@@ -22,6 +22,8 @@ Transport threads must never manipulate Minecraft directly. They may only submit
 - Spark client profiling
 - debug snapshots
 
+`BaritoneActions` adapts the complete embedded Baritone runtime to the same queued action model. CMA uses only Baritone's supported `baritone.api` package. Navigation completion, failure, timeout, and cancellation become ordinary `ActionOutcome` results, while Baritone remains responsible for path calculation and movement execution.
+
 New actions implement `ControlAction` and create an `ActionExecution`. `ActionExecution.tick` returns `null` while work remains and an `ActionOutcome` when complete. Cancellation cleanup belongs in `ActionExecution.cancel`.
 
 Batch submission preserves insertion order. A future scenario runner should build on batch submission but add explicit failure policies, variables, assertions, and cleanup blocks rather than placing those concerns in individual actions.
@@ -31,6 +33,14 @@ Batch submission preserves insertion order. A future scenario runner should buil
 `InputController` tracks every key mapping held by CMA. Cancellation, logout, `/cma reset`, and the emergency key binding release all tracked inputs. Multi-tick key actions also release their mapping in cancellation cleanup.
 
 Screen actions call the currently open `Screen` directly. Their coordinates are GUI-scaled coordinates, not raw framebuffer pixels. They fail if no screen is open.
+
+Baritone navigation is governed by a CMA policy applied after client setup and before every navigation action. Destructive movement, placement, inventory access, water-bucket falls, portals, and Baritone's independent chat controls are disabled by default. Opening a screen, dying, changing dimensions, logging out, cancelling the request, or reaching the navigation timeout stops pathing.
+
+## Embedded Dependency
+
+Baritone is packaged as an intact Forge JarJar dependency rather than flattened into CMA. This preserves Baritone's own Forge metadata, Mixin connector, refmap, implementation packages, and public API boundary. It also keeps the LGPL-covered library separable from CMA's MIT-licensed application code.
+
+The vendored artifact is pinned by SHA-256 and corresponds to an adjacent clean upstream checkout. Build-time verification rejects unrecorded replacement of that binary. The generated CMA JAR includes Baritone's notice and LGPL license.
 
 ## Observability
 
@@ -48,4 +58,4 @@ Observed element clicks require both a frame ID and element ID. The service reje
 
 CMA is client-only. It does not bypass server authority or permissions. Server commands and teleports remain subject to normal permissions, and direct local movement may be corrected by a multiplayer server.
 
-No external transport is enabled in `0.2.0`.
+No external transport is enabled in `0.3.0`. World interaction and perception are intentionally scheduled before transport so the eventual link exposes a tested semantic action API.

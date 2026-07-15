@@ -23,3 +23,10 @@ mandatory=true
 versionRange="[${minecraft_version},1.19)"
 ordering="NONE"
 side="CLIENT"
+
+[[dependencies.${mod_id}]]
+modId="baritoe"
+mandatory=true
+versionRange="[1.8.6]"
+ordering="AFTER"
+side="CLIENT"

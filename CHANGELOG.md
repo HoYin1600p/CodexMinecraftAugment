@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.0
+
+- Embed the complete Baritone 1.8.6 Forge runtime as an intact nested JAR.
+- Pin Baritone source commit `1d090d4292542f855963aa7e3d4bcc9662ac2e11` and verify the vendored runtime SHA-256 during every build.
+- Add a conservative, configurable Baritone policy that disables breaking, placing, inventory manipulation, bucket falls, portals, and Baritone chat commands by default.
+- Add queued coordinate navigation, stop, policy reload, and status commands through the CMA control API.
+- Cancel navigation on timeout, cancellation, logout, death, an opened screen, or a dimension change.
+- Include Baritone attribution, provenance, and LGPL-3.0-or-later license text in the source tree and built CMA JAR.
+- Record world perception, verified interaction, checkpoints, and closed-loop movement as the next milestone before external transport.
+
 ## 0.2.0
 
 - Add semantic screen and widget observations with stable element IDs.

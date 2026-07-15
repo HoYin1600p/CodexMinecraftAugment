@@ -5,6 +5,8 @@ plugins {
     id 'net.minecraftforge.gradle' version '5.1.+'
 }
 
+import java.security.MessageDigest
+
 version = mod_version
 group = mod_group_id
 archivesBaseName = 'CodexMinecraftAugment'
@@ -34,10 +36,51 @@ minecraft {
 }
 
 repositories {
+    flatDir {
+        name = 'vendoredBaritone'
+        dirs 'vendor/baritone'
+    }
 }
 
 dependencies {
     minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
+
+    def baritoneRuntime = 'baritone:baritone-unoptimized-forge:1.8.6'
+    implementation fg.deobf(baritoneRuntime)
+    jarJar(baritoneRuntime) {
+        jarJar.ranged(it, '[1.8.6,1.8.7)')
+        jarJar.pin(it, '1.8.6')
+    }
+}
+
+jarJar.enable()
+
+def baritoneRuntimeFile = file('vendor/baritone/baritone-unoptimized-forge-1.8.6.jar')
+def baritoneRuntimeSha256 = '32A289F9F09D2DB09D1B6B15C1E825E4F81024090CB2E81FF20DEF986FDD7FA5'
+
+tasks.register('verifyBaritoneRuntime') {
+    inputs.file(baritoneRuntimeFile)
+    doLast {
+        if (!baritoneRuntimeFile.isFile()) {
+            throw new GradleException("Missing pinned Baritone runtime: ${baritoneRuntimeFile}")
+        }
+        def digest = MessageDigest.getInstance('SHA-256')
+        baritoneRuntimeFile.withInputStream { stream ->
+            byte[] buffer = new byte[8192]
+            int read
+            while ((read = stream.read(buffer)) != -1) {
+                digest.update(buffer, 0, read)
+            }
+        }
+        def actual = digest.digest().encodeHex().toString().toUpperCase(Locale.ROOT)
+        if (actual != baritoneRuntimeSha256) {
+            throw new GradleException("Pinned Baritone SHA-256 mismatch: expected ${baritoneRuntimeSha256}, found ${actual}")
+        }
+    }
+}
+
+tasks.named('compileJava').configure {
+    dependsOn 'verifyBaritoneRuntime'
 }
 
 tasks.named('processResources', ProcessResources).configure {
@@ -60,6 +103,7 @@ tasks.named('processResources', ProcessResources).configure {
 }
 
 tasks.named('jar', Jar).configure {
+    archiveClassifier = 'slim'
     manifest {
         attributes([
                 'Specification-Title': mod_id,
@@ -72,4 +116,37 @@ tasks.named('jar', Jar).configure {
     }
 }
 
+tasks.withType(Jar).configureEach {
+    from('third_party/baritone/LICENSE') {
+        into 'META-INF/licenses'
+        rename { 'baritone-LGPL-3.0-or-later.txt' }
+    }
+    from('third_party/baritone/NOTICE.md') {
+        into 'META-INF/notices'
+        rename { 'baritone.md' }
+    }
+}
+
+tasks.named('jarJar', Jar).configure {
+    archiveClassifier = ''
+    manifest {
+        attributes([
+                'Specification-Title': mod_id,
+                'Specification-Vendor': mod_authors,
+                'Specification-Version': '1',
+                'Implementation-Title': project.name,
+                'Implementation-Version': project.version,
+                'Implementation-Vendor': mod_authors
+        ])
+    }
+}
+
 jar.finalizedBy('reobfJar')
+tasks.named('jarJar').configure {
+    finalizedBy 'reobfJarJar'
+    dependsOn 'verifyBaritoneRuntime'
+}
+
+tasks.named('assemble').configure {
+    dependsOn 'jarJar'
+}

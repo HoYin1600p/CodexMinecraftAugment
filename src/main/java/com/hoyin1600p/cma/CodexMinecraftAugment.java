@@ -1,6 +1,7 @@
 package com.hoyin1600p.cma;
 
 import com.hoyin1600p.cma.api.ControlGateway;
+import com.hoyin1600p.cma.baritone.BaritoneIntegration;
 import com.hoyin1600p.cma.client.CmaCommands;
 import com.hoyin1600p.cma.client.CmaKeys;
 import com.hoyin1600p.cma.config.CmaConfig;
@@ -30,6 +31,7 @@ public final class CodexMinecraftAugment {
     private static final FrameMonitor FRAME_MONITOR = new FrameMonitor();
     private static final SparkMonitor SPARK_MONITOR = new SparkMonitor();
     private static final ObservationService OBSERVATIONS = new ObservationService();
+    private static final BaritoneIntegration BARITONE = new BaritoneIntegration();
 
     public CodexMinecraftAugment() {
         ModLoadingContext.get().registerConfig(ModConfig.Type.CLIENT, CmaConfig.SPEC, "cma/cma-client.toml");
@@ -58,8 +60,15 @@ public final class CodexMinecraftAugment {
         return OBSERVATIONS;
     }
 
+    public static BaritoneIntegration baritone() {
+        return BARITONE;
+    }
+
     private void onClientSetup(FMLClientSetupEvent event) {
-        event.enqueueWork(CmaKeys::register);
+        event.enqueueWork(() -> {
+            CmaKeys.register();
+            BARITONE.initialize();
+        });
     }
 
     @SubscribeEvent
@@ -74,6 +83,9 @@ public final class CodexMinecraftAugment {
         }
         while (CmaKeys.EMERGENCY_RESET.consumeClick()) {
             int affected = CONTROL.emergencyReset();
+            if (BARITONE.stop()) {
+                affected++;
+            }
             Minecraft minecraft = Minecraft.getInstance();
             if (minecraft.player != null) {
                 minecraft.player.displayClientMessage(new TextComponent("CMA: emergency reset affected " + affected + " item(s)"), false);
@@ -99,5 +111,6 @@ public final class CodexMinecraftAugment {
     @SubscribeEvent
     public void onLogout(ClientPlayerNetworkEvent.LoggedOutEvent event) {
         CONTROL.emergencyReset();
+        BARITONE.stop();
     }
 }

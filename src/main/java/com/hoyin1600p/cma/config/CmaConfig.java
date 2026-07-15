@@ -18,6 +18,16 @@ public final class CmaConfig {
     public static final ForgeConfigSpec.IntValue OBSERVATION_HISTORY_LIMIT;
     public static final ForgeConfigSpec.IntValue OBSERVATION_MAX_WIDTH;
     public static final ForgeConfigSpec.DoubleValue OBSERVATION_JPEG_QUALITY;
+    public static final ForgeConfigSpec.BooleanValue BARITONE_ENABLED;
+    public static final ForgeConfigSpec.BooleanValue BARITONE_ALLOW_BREAK;
+    public static final ForgeConfigSpec.BooleanValue BARITONE_ALLOW_PLACE;
+    public static final ForgeConfigSpec.BooleanValue BARITONE_ALLOW_INVENTORY;
+    public static final ForgeConfigSpec.BooleanValue BARITONE_ALLOW_WATER_BUCKET_FALL;
+    public static final ForgeConfigSpec.BooleanValue BARITONE_ALLOW_PORTALS;
+    public static final ForgeConfigSpec.BooleanValue BARITONE_CHAT_COMMANDS;
+    public static final ForgeConfigSpec.BooleanValue BARITONE_RENDER_PATH;
+    public static final ForgeConfigSpec.BooleanValue BARITONE_RENDER_GOAL;
+    public static final ForgeConfigSpec.IntValue BARITONE_NAVIGATION_TIMEOUT_TICKS;
 
     static {
         ForgeConfigSpec.Builder builder = new ForgeConfigSpec.Builder();
@@ -68,6 +78,39 @@ public final class CmaConfig {
         OBSERVATION_JPEG_QUALITY = builder
                 .comment("JPEG quality for observation images.")
                 .defineInRange("jpegQuality", 0.84D, 0.1D, 1.0D);
+        builder.pop();
+
+        builder.push("baritone");
+        BARITONE_ENABLED = builder
+                .comment("Allow CMA actions to use the embedded Baritone navigation engine.")
+                .define("enabled", true);
+        BARITONE_ALLOW_BREAK = builder
+                .comment("Allow Baritone to break blocks. Disabled by default for non-destructive navigation.")
+                .define("allowBreak", false);
+        BARITONE_ALLOW_PLACE = builder
+                .comment("Allow Baritone to place blocks. Disabled by default for non-destructive navigation.")
+                .define("allowPlace", false);
+        BARITONE_ALLOW_INVENTORY = builder
+                .comment("Allow Baritone to move items in the player inventory.")
+                .define("allowInventory", false);
+        BARITONE_ALLOW_WATER_BUCKET_FALL = builder
+                .comment("Allow Baritone to use a water bucket to survive falls.")
+                .define("allowWaterBucketFall", false);
+        BARITONE_ALLOW_PORTALS = builder
+                .comment("Allow Baritone routes to enter portals.")
+                .define("allowPortals", false);
+        BARITONE_CHAT_COMMANDS = builder
+                .comment("Expose Baritone's own chat command controls. CMA commands do not require this.")
+                .define("chatCommands", false);
+        BARITONE_RENDER_PATH = builder
+                .comment("Render Baritone's calculated path in the world.")
+                .define("renderPath", false);
+        BARITONE_RENDER_GOAL = builder
+                .comment("Render Baritone's goal marker in the world.")
+                .define("renderGoal", false);
+        BARITONE_NAVIGATION_TIMEOUT_TICKS = builder
+                .comment("Maximum duration of one Baritone navigation action before CMA cancels it.")
+                .defineInRange("navigationTimeoutTicks", 12000, 20, 144000);
         builder.pop();
 
         SPEC = builder.build();

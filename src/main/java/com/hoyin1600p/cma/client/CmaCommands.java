@@ -2,6 +2,8 @@ package com.hoyin1600p.cma.client;
 
 import com.hoyin1600p.cma.CodexMinecraftAugment;
 import com.hoyin1600p.cma.api.ControlResult;
+import com.hoyin1600p.cma.baritone.BaritoneActions;
+import com.hoyin1600p.cma.baritone.BaritoneIntegration;
 import com.hoyin1600p.cma.control.ControlService;
 import com.hoyin1600p.cma.control.MinecraftActions;
 import com.hoyin1600p.cma.observation.ObservationActions;
@@ -14,6 +16,7 @@ import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.TextComponent;
 import net.minecraftforge.client.event.RegisterClientCommandsEvent;
 
@@ -61,6 +64,7 @@ public final class CmaCommands {
         root.then(keyCommand());
         root.then(uiCommand());
         root.then(observeCommand());
+        root.then(baritoneCommand());
         root.then(Commands.literal("wait")
                 .then(Commands.argument("ticks", IntegerArgumentType.integer(0, 72000))
                         .executes(context -> enqueue(context, MinecraftActions.waitTicks(
@@ -189,6 +193,54 @@ public final class CmaCommands {
                                                 StringArgumentType.getString(context, "elementId"),
                                                 IntegerArgumentType.getInteger(context, "button"))))))));
         return observe;
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> baritoneCommand() {
+        LiteralArgumentBuilder<CommandSourceStack> baritone = Commands.literal("baritone");
+        baritone.then(Commands.literal("status").executes(CmaCommands::baritoneStatus));
+        baritone.then(Commands.literal("stop")
+                .executes(context -> enqueue(context, BaritoneActions.stop(CodexMinecraftAugment.baritone()))));
+        baritone.then(Commands.literal("policy")
+                .executes(context -> enqueue(context, BaritoneActions.applyPolicy(CodexMinecraftAugment.baritone()))));
+        var destination = Commands.argument("z", IntegerArgumentType.integer())
+                .executes(context -> enqueue(context, BaritoneActions.navigateTo(
+                        CodexMinecraftAugment.baritone(),
+                        blockPos(context),
+                        0)))
+                .then(Commands.argument("radius", IntegerArgumentType.integer(0, 128))
+                        .executes(context -> enqueue(context, BaritoneActions.navigateTo(
+                                CodexMinecraftAugment.baritone(),
+                                blockPos(context),
+                                IntegerArgumentType.getInteger(context, "radius")))));
+        baritone.then(Commands.literal("goto")
+                .then(Commands.argument("x", IntegerArgumentType.integer())
+                        .then(Commands.argument("y", IntegerArgumentType.integer())
+                                .then(destination))));
+        return baritone;
+    }
+
+    private static BlockPos blockPos(CommandContext<CommandSourceStack> context) {
+        return new BlockPos(
+                IntegerArgumentType.getInteger(context, "x"),
+                IntegerArgumentType.getInteger(context, "y"),
+                IntegerArgumentType.getInteger(context, "z")
+        );
+    }
+
+    private static int baritoneStatus(CommandContext<CommandSourceStack> context) {
+        BaritoneIntegration.Status status = CodexMinecraftAugment.baritone().status();
+        return send(context, String.format(
+                Locale.ROOT,
+                "Baritone %s initialized=%s enabled=%s pathing=%s goal=%s source=%s policy=%s error=%s",
+                BaritoneIntegration.VERSION,
+                status.initialized(),
+                status.enabled(),
+                status.pathing(),
+                status.goal().isBlank() ? "none" : status.goal(),
+                status.runtimeSource().isBlank() ? "unknown" : status.runtimeSource(),
+                status.policy(),
+                status.error().isBlank() ? "none" : status.error()
+        ));
     }
 
     private static int observationStatus(CommandContext<CommandSourceStack> context) {

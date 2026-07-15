@@ -2,7 +2,7 @@
 
 CMA is a client-only Minecraft Forge automation and diagnostics mod. It provides a queued Minecraft-side control API intended for deterministic visual testing, profiling, debugging, and player/client automation.
 
-This repository currently contains the Minecraft control and local observation layers. Version `0.2.0` does not open a socket, watch an inbox, or accept commands from another process.
+This repository currently contains the Minecraft control, local observation, and embedded navigation layers. Version `0.3.0` does not open a socket, watch an inbox, or accept commands from another process.
 
 ## Platform
 
@@ -26,6 +26,8 @@ This repository currently contains the Minecraft control and local observation l
 - Publish event-driven, on-demand, and heartbeat framebuffer observations as correlated JSON and JPEG files.
 - Click observed elements by frame ID and element ID, rejecting stale screen or widget state.
 - Retain a bounded timestamped observation history with capture performance metrics.
+- Navigate to block coordinates with the complete embedded Baritone 1.8.6 Forge engine.
+- Apply a non-destructive Baritone policy and cancel navigation safely through the normal CMA request lifecycle.
 
 ## Development Commands
 
@@ -55,6 +57,10 @@ The `/cma` client command is a temporary local adapter over the same API a futur
 /cma observe capture [reason]
 /cma observe status
 /cma observe click <frame-id> <element-id> [button]
+/cma baritone status
+/cma baritone goto <x> <y> <z> [radius]
+/cma baritone stop
+/cma baritone policy
 /cma wait <ticks>
 /cma screenshot [name]
 /cma profile start
@@ -86,17 +92,29 @@ The audit file contains completed request IDs, sources, action descriptions, sta
 
 `cma-client.toml` controls the retained result count, action timeout, Spark commands, semantic polling, heartbeat captures, observation history, JPEG width, and JPEG quality.
 
+It also controls Baritone navigation, destructive capabilities, inventory access, water-bucket falls, portals, chat commands, path/goal rendering, and the navigation timeout. Breaking, placing, inventory manipulation, bucket falls, portals, and Baritone's own chat commands are disabled by default. CMA coordinate navigation does not require Baritone chat commands.
+
+## Embedded Baritone
+
+CMA contains the complete Baritone Forge runtime as an intact Forge JarJar dependency. The embedded version is Baritone `1.8.6`, built from the official Minecraft 1.18.2 branch at commit `1d090d4292542f855963aa7e3d4bcc9662ac2e11`.
+
+The corresponding source checkout is maintained beside this repository at `E:\Git Repo's\Baritone-1.18.2`. Artifact provenance, the expected SHA-256, rebuild notes, and the LGPL license are under `third_party/baritone/`. The build fails if the embedded runtime differs from the pinned hash.
+
+Do not install a separate standalone Baritone JAR alongside CMA. Forge JarJar deduplicates an identical contained artifact when possible, but differently named standalone Baritone distributions can present the same upstream Forge mod ID before CMA starts. CMA's bundled runtime is the supported Baritone provider.
+
 ## Build
 
 ```powershell
 .\gradlew.bat build
 ```
 
-The reobfuscated JAR is written to:
+The complete reobfuscated JAR is written to:
 
 ```text
-build/libs/CodexMinecraftAugment-0.2.0.jar
+build/libs/CodexMinecraftAugment-0.3.0.jar
 ```
+
+`CodexMinecraftAugment-0.3.0-slim.jar` is a development artifact without the embedded Baritone runtime and is not the JAR to install.
 
 ## Design Documents
 
@@ -104,3 +122,4 @@ build/libs/CodexMinecraftAugment-0.2.0.jar
 - [Observations](docs/OBSERVATIONS.md)
 - [Transport plan](docs/TRANSPORT.md)
 - [Roadmap](docs/ROADMAP.md)
+- [World interaction plan](docs/WORLD_INTERACTION.md)
