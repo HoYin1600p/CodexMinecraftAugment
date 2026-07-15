@@ -7,6 +7,7 @@ import com.hoyin1600p.cma.config.CmaConfig;
 import com.hoyin1600p.cma.control.ControlService;
 import com.hoyin1600p.cma.control.FrameMonitor;
 import com.hoyin1600p.cma.control.SparkMonitor;
+import com.hoyin1600p.cma.observation.ObservationService;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.TextComponent;
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
@@ -28,11 +29,13 @@ public final class CodexMinecraftAugment {
     private static final ControlService CONTROL = new ControlService();
     private static final FrameMonitor FRAME_MONITOR = new FrameMonitor();
     private static final SparkMonitor SPARK_MONITOR = new SparkMonitor();
+    private static final ObservationService OBSERVATIONS = new ObservationService();
 
     public CodexMinecraftAugment() {
         ModLoadingContext.get().registerConfig(ModConfig.Type.CLIENT, CmaConfig.SPEC, "cma/cma-client.toml");
         FMLJavaModLoadingContext.get().getModEventBus().addListener(this::onClientSetup);
         MinecraftForge.EVENT_BUS.register(this);
+        CONTROL.setCompletionListener(OBSERVATIONS::actionCompleted);
     }
 
     public static ControlGateway gateway() {
@@ -49,6 +52,10 @@ public final class CodexMinecraftAugment {
 
     public static SparkMonitor sparkMonitor() {
         return SPARK_MONITOR;
+    }
+
+    public static ObservationService observations() {
+        return OBSERVATIONS;
     }
 
     private void onClientSetup(FMLClientSetupEvent event) {
@@ -73,12 +80,14 @@ public final class CodexMinecraftAugment {
             }
         }
         CONTROL.clientTick();
+        OBSERVATIONS.clientTick(Minecraft.getInstance());
     }
 
     @SubscribeEvent
     public void onRenderTick(TickEvent.RenderTickEvent event) {
         if (event.phase == TickEvent.Phase.END) {
             FRAME_MONITOR.frameRendered();
+            OBSERVATIONS.renderTickEnd(Minecraft.getInstance());
         }
     }
 

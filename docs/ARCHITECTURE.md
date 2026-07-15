@@ -38,8 +38,14 @@ Every completed request can be appended to `config/cma/audit.jsonl`. Results con
 
 `FrameMonitor` records a rolling frame-rate estimate, latest frame time, and worst observed frame time. This is intentionally independent of private Minecraft FPS fields and therefore stable under official 1.18.2 mappings.
 
+`WidgetInspector` reads the current public `Screen` control tree and produces semantic widget records. `ObservationService` correlates that semantic state with a framebuffer image and publishes the result through atomic local files. OpenGL readback remains on the render thread; pixel conversion, scaling, JPEG encoding, hashing, history management, and file writes run on one bounded worker.
+
+Only one observation image may be in flight. Requests arriving during a capture are coalesced into the next frame rather than queued as stale screenshots. The latest manifest is replaced after the latest image and includes its SHA-256 so readers can detect the narrow two-file replacement window.
+
+Observed element clicks require both a frame ID and element ID. The service rejects the click if the screen instance or semantic widget fingerprint changed after that frame.
+
 ## Boundaries
 
 CMA is client-only. It does not bypass server authority or permissions. Server commands and teleports remain subject to normal permissions, and direct local movement may be corrected by a multiplayer server.
 
-No external transport is enabled in `0.1.0`.
+No external transport is enabled in `0.2.0`.

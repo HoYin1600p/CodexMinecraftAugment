@@ -1,0 +1,684 @@
+package com.hoyin1600p.cma.observation;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonParser;
+import com.hoyin1600p.cma.api.ControlResult;
+import com.hoyin1600p.cma.config.CmaConfig;
+import com.hoyin1600p.cma.observation.ObservationSnapshot.CaptureMetrics;
+import com.hoyin1600p.cma.observation.ObservationSnapshot.ImageInfo;
+import com.hoyin1600p.cma.observation.WidgetInspector.ElementTarget;
+import com.hoyin1600p.cma.observation.WidgetInspector.Inspection;
+import com.mojang.blaze3d.platform.NativeImage;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.Screenshot;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraftforge.fml.loading.FMLPaths;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
+import javax.imageio.IIOImage;
+import javax.imageio.ImageIO;
+import javax.imageio.ImageWriteParam;
+import javax.imageio.ImageWriter;
+import javax.imageio.stream.MemoryCacheImageOutputStream;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.PriorityQueue;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
+
+public final class ObservationService {
+    private static final Logger LOGGER = LogManager.getLogger("cma/observations");
+    private static final Gson GSON = new GsonBuilder()
+            .disableHtmlEscaping()
+            .serializeNulls()
+            .setPrettyPrinting()
+            .create();
+    private static final DateTimeFormatter HISTORY_TIME = DateTimeFormatter
+            .ofPattern("yyyyMMdd'T'HHmmss.SSS'Z'", Locale.ROOT)
+            .withZone(ZoneOffset.UTC);
+
+    private final WidgetInspector inspector = new WidgetInspector();
+    private final Path outputDirectory = FMLPaths.CONFIGDIR.get().resolve("cma").resolve("observations");
+    private final Path historyDirectory = outputDirectory.resolve("history");
+    private final Set<String> pendingReasons = new TreeSet<>();
+    private final AtomicBoolean captureInFlight = new AtomicBoolean();
+    private final AtomicLong nextFrameId = new AtomicLong();
+    private final PriorityQueue<ScheduledCapture> scheduledCaptures = new PriorityQueue<>(
+            Comparator.comparingLong(ScheduledCapture::dueTick)
+    );
+    private final ExecutorService writer = Executors.newSingleThreadExecutor(runnable -> {
+        Thread thread = new Thread(runnable, "cma-observation-writer");
+        thread.setDaemon(true);
+        return thread;
+    });
+
+    private Screen lastPolledScreen;
+    private String lastPolledFingerprint = "";
+    private boolean pollInitialized;
+    private long clientTicks;
+
+    private volatile long latestCompletedFrameId;
+    private volatile ObservationSnapshot latestSnapshot;
+    private volatile Registry latestRegistry;
+    private volatile Status status = Status.empty();
+
+    public ObservationService() {
+        Path latestManifest = outputDirectory.resolve("latest.json");
+        if (!Files.isRegularFile(latestManifest)) {
+            return;
+        }
+        try {
+            String json = Files.readString(latestManifest, StandardCharsets.UTF_8);
+            long previousFrameId = JsonParser.parseString(json).getAsJsonObject().get("frameId").getAsLong();
+            nextFrameId.set(Math.max(0L, previousFrameId));
+        } catch (RuntimeException | IOException exception) {
+            LOGGER.warn("Unable to continue the previous CMA observation frame sequence", exception);
+        }
+    }
+
+    public void clientTick(Minecraft minecraft) {
+        if (!CmaConfig.OBSERVATIONS_ENABLED.get()) {
+            return;
+        }
+        clientTicks++;
+        releaseScheduledCaptures();
+
+        int pollTicks = CmaConfig.OBSERVATION_POLL_TICKS.get();
+        if (!pollInitialized || clientTicks % pollTicks == 0L) {
+            Inspection inspection = inspector.inspect(minecraft);
+            if (!pollInitialized) {
+                pollInitialized = true;
+                requestCapture("initial_state");
+            } else if (inspection.screenIdentity() != lastPolledScreen) {
+                requestCapture("screen_changed");
+            } else if (!inspection.fingerprint().equals(lastPolledFingerprint)) {
+                requestCapture("semantic_state_changed");
+            }
+            lastPolledScreen = inspection.screenIdentity();
+            lastPolledFingerprint = inspection.fingerprint();
+        }
+
+        int heartbeatTicks = CmaConfig.OBSERVATION_HEARTBEAT_TICKS.get();
+        if (heartbeatTicks > 0 && clientTicks % heartbeatTicks == 0L) {
+            requestCapture("heartbeat");
+        }
+    }
+
+    public void renderTickEnd(Minecraft minecraft) {
+        if (!CmaConfig.OBSERVATIONS_ENABLED.get() || !hasPendingReasons()) {
+            return;
+        }
+        if (!captureInFlight.compareAndSet(false, true)) {
+            return;
+        }
+
+        List<String> reasons = drainReasons();
+        if (reasons.isEmpty()) {
+            captureInFlight.set(false);
+            return;
+        }
+
+        long captureStarted = System.nanoTime();
+        try {
+            long inspectionStarted = System.nanoTime();
+            Inspection inspection = inspector.inspect(minecraft);
+            double inspectionMilliseconds = elapsedMilliseconds(inspectionStarted);
+
+            long readbackStarted = System.nanoTime();
+            int width;
+            int height;
+            NativeImage image = Screenshot.takeScreenshot(minecraft.getMainRenderTarget());
+            width = image.getWidth();
+            height = image.getHeight();
+            double readbackMilliseconds = elapsedMilliseconds(readbackStarted);
+
+            long frameId = nextFrameId.incrementAndGet();
+            Instant capturedAt = Instant.now();
+            CaptureDraft draft = new CaptureDraft(
+                    frameId,
+                    capturedAt,
+                    captureStarted,
+                    reasons,
+                    inspection,
+                    width,
+                    height,
+                    image,
+                    inspectionMilliseconds,
+                    readbackMilliseconds
+            );
+            try {
+                writer.execute(() -> writeCapture(draft));
+            } catch (RuntimeException exception) {
+                image.close();
+                throw exception;
+            }
+        } catch (RuntimeException exception) {
+            captureInFlight.set(false);
+            recordFailure("Framebuffer capture failed", exception);
+        }
+    }
+
+    public synchronized boolean requestCapture(String reason) {
+        if (!CmaConfig.OBSERVATIONS_ENABLED.get()) {
+            return false;
+        }
+        String normalized = reason == null || reason.isBlank() ? "requested" : reason.trim();
+        if (normalized.length() > 96) {
+            normalized = normalized.substring(0, 96);
+        }
+        boolean added = pendingReasons.add(normalized);
+        if (!added || captureInFlight.get()) {
+            recordCoalescedRequest();
+        }
+        return true;
+    }
+
+    public void actionCompleted(ControlResult result) {
+        if (!CmaConfig.OBSERVE_AFTER_ACTIONS.get() || result == null) {
+            return;
+        }
+        String type = result.actionType();
+        if (type.equals("observe_capture") || type.equals("observe_status") || type.equals("debug_snapshot")
+                || type.equals("profile_report") || type.equals("wait")) {
+            return;
+        }
+        scheduleCapture(
+                "action_completed:" + type,
+                CmaConfig.OBSERVATION_POST_ACTION_DELAY_TICKS.get()
+        );
+    }
+
+    public Map<String, Object> clickElement(long frameId, String elementId, int button) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (!minecraft.isSameThread()) {
+            throw new IllegalStateException("Element clicks must run on the Minecraft client thread");
+        }
+
+        Registry registry = latestRegistry;
+        if (registry == null || frameId != latestCompletedFrameId || registry.frameId() != frameId) {
+            throw new IllegalStateException("Stale observation frame. Latest completed frame is " + latestCompletedFrameId);
+        }
+        if (minecraft.screen == null || minecraft.screen != registry.screenIdentity()) {
+            throw new IllegalStateException("The observed screen is no longer open");
+        }
+
+        Inspection current = inspector.inspect(minecraft);
+        if (!current.fingerprint().equals(registry.fingerprint())) {
+            requestCapture("stale_element_tree");
+            throw new IllegalStateException("The widget tree changed after frame " + frameId + "; request a new observation");
+        }
+        ElementTarget target = current.targets().get(elementId);
+        if (target == null) {
+            throw new IllegalArgumentException("Unknown or non-actionable element ID: " + elementId);
+        }
+        ObservationSnapshot.WidgetInfo info = target.info();
+        if (!info.visible() || !info.active()) {
+            throw new IllegalStateException("Element is not currently visible and active: " + elementId);
+        }
+
+        double x = info.x() + info.width() / 2.0D;
+        double y = info.y() + info.height() / 2.0D;
+        Screen screen = minecraft.screen;
+        boolean pressed = screen.mouseClicked(x, y, button);
+        if (!pressed) {
+            pressed = target.listener().mouseClicked(x, y, button);
+        }
+        boolean released = screen.mouseReleased(x, y, button);
+        if (!released) {
+            released = target.listener().mouseReleased(x, y, button);
+        }
+        screen.afterMouseAction();
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("frameId", frameId);
+        result.put("elementId", elementId);
+        result.put("button", button);
+        result.put("x", x);
+        result.put("y", y);
+        result.put("pressedHandled", pressed);
+        result.put("releasedHandled", released);
+        result.put("screen", screen.getClass().getName());
+        return result;
+    }
+
+    public long latestCompletedFrameId() {
+        return latestCompletedFrameId;
+    }
+
+    public ObservationSnapshot latestSnapshot() {
+        return latestSnapshot;
+    }
+
+    public Status status() {
+        return status;
+    }
+
+    public Path outputDirectory() {
+        return outputDirectory;
+    }
+
+    private void writeCapture(CaptureDraft draft) {
+        long conversionStarted = System.nanoTime();
+        try {
+            int[] pixels;
+            try (NativeImage image = draft.image()) {
+                pixels = copyArgbPixels(image);
+            }
+            double conversionMilliseconds = elapsedMilliseconds(conversionStarted);
+            long encodeStarted = System.nanoTime();
+            EncodedImage encoded = encodeJpeg(
+                    pixels,
+                    draft.width(),
+                    draft.height(),
+                    CmaConfig.OBSERVATION_MAX_WIDTH.get(),
+                    CmaConfig.OBSERVATION_JPEG_QUALITY.get().floatValue()
+            );
+            double encodeMilliseconds = elapsedMilliseconds(encodeStarted);
+            String imageHash = sha256(encoded.bytes());
+            String basename = String.format(
+                    Locale.ROOT,
+                    "%012d-%s",
+                    draft.frameId(),
+                    HISTORY_TIME.format(draft.capturedAt())
+            );
+
+            Files.createDirectories(outputDirectory);
+            int historyLimit = CmaConfig.OBSERVATION_HISTORY_LIMIT.get();
+            boolean historyImageWritten = false;
+            long imageWriteStarted = System.nanoTime();
+            if (historyLimit > 0) {
+                try {
+                    Files.createDirectories(historyDirectory);
+                    atomicWrite(historyDirectory.resolve(basename + ".jpg"), encoded.bytes());
+                    historyImageWritten = true;
+                } catch (IOException exception) {
+                    LOGGER.warn("Unable to write CMA observation history image", exception);
+                }
+            }
+            atomicWrite(outputDirectory.resolve("latest.jpg"), encoded.bytes());
+            double imageWriteMilliseconds = elapsedMilliseconds(imageWriteStarted);
+
+            CaptureMetrics metrics = new CaptureMetrics(
+                    draft.inspectionMilliseconds(),
+                    draft.readbackMilliseconds(),
+                    conversionMilliseconds,
+                    encodeMilliseconds,
+                    imageWriteMilliseconds,
+                    elapsedMilliseconds(draft.captureStartedNanos())
+            );
+            ImageInfo latestImage = new ImageInfo(
+                    "latest.jpg",
+                    imageHash,
+                    encoded.bytes().length,
+                    encoded.width(),
+                    encoded.height(),
+                    "jpeg"
+            );
+            ObservationSnapshot latest = new ObservationSnapshot(
+                    1,
+                    draft.frameId(),
+                    draft.capturedAt().toString(),
+                    draft.captureStartedNanos(),
+                    List.copyOf(draft.reasons()),
+                    draft.inspection().viewport(),
+                    draft.inspection().mouse(),
+                    draft.inspection().screen(),
+                    draft.inspection().player(),
+                    draft.inspection().widgets(),
+                    latestImage,
+                    metrics
+            );
+
+            if (historyLimit > 0 && historyImageWritten) {
+                try {
+                    ObservationSnapshot historical = latest.withImageFilename(basename + ".jpg");
+                    atomicWrite(
+                            historyDirectory.resolve(basename + ".json"),
+                            GSON.toJson(historical).getBytes(StandardCharsets.UTF_8)
+                    );
+                } catch (IOException exception) {
+                    LOGGER.warn("Unable to write CMA observation history manifest", exception);
+                    try {
+                        Files.deleteIfExists(historyDirectory.resolve(basename + ".jpg"));
+                    } catch (IOException cleanupException) {
+                        LOGGER.debug("Unable to remove orphaned CMA observation history image", cleanupException);
+                    }
+                }
+            }
+            atomicWrite(
+                    outputDirectory.resolve("latest.json"),
+                    GSON.toJson(latest).getBytes(StandardCharsets.UTF_8)
+            );
+            try {
+                trimHistory(historyLimit);
+            } catch (IOException exception) {
+                LOGGER.warn("Unable to trim CMA observation history", exception);
+            }
+
+            double totalMilliseconds = elapsedMilliseconds(draft.captureStartedNanos());
+            latestSnapshot = latest;
+            latestRegistry = new Registry(
+                    draft.frameId(),
+                    draft.inspection().screenIdentity(),
+                    draft.inspection().fingerprint()
+            );
+            recordSuccess(
+                    draft.frameId(),
+                    draft.capturedAt().toString(),
+                    draft.reasons(),
+                    totalMilliseconds,
+                    encoded.bytes().length,
+                    draft.inspection().widgets().size(),
+                    outputDirectory.resolve("latest.json").toString(),
+                    outputDirectory.resolve("latest.jpg").toString()
+            );
+            latestCompletedFrameId = draft.frameId();
+        } catch (Exception exception) {
+            recordFailure("Observation write failed", exception);
+        } finally {
+            captureInFlight.set(false);
+        }
+    }
+
+    private synchronized List<String> drainReasons() {
+        List<String> reasons = new ArrayList<>(pendingReasons);
+        pendingReasons.removeAll(reasons);
+        return reasons;
+    }
+
+    private synchronized boolean hasPendingReasons() {
+        return !pendingReasons.isEmpty();
+    }
+
+    private synchronized void scheduleCapture(String reason, int delayTicks) {
+        if (delayTicks <= 0) {
+            requestCapture(reason);
+            return;
+        }
+        scheduledCaptures.add(new ScheduledCapture(clientTicks + delayTicks, reason));
+    }
+
+    private synchronized void releaseScheduledCaptures() {
+        while (!scheduledCaptures.isEmpty() && scheduledCaptures.peek().dueTick() <= clientTicks) {
+            requestCapture(scheduledCaptures.remove().reason());
+        }
+    }
+
+    private void trimHistory(int limit) throws IOException {
+        if (!Files.isDirectory(historyDirectory)) {
+            return;
+        }
+        List<Path> manifests;
+        try (var files = Files.list(historyDirectory)) {
+            manifests = files
+                    .filter(path -> path.getFileName().toString().endsWith(".json"))
+                    .sorted(Comparator.comparing(path -> path.getFileName().toString()))
+                    .toList();
+        }
+        int removeCount = Math.max(0, manifests.size() - limit);
+        for (int index = 0; index < removeCount; index++) {
+            Path manifest = manifests.get(index);
+            String filename = manifest.getFileName().toString();
+            String basename = filename.substring(0, filename.length() - ".json".length());
+            Files.deleteIfExists(manifest);
+            Files.deleteIfExists(historyDirectory.resolve(basename + ".jpg"));
+        }
+        try (var files = Files.list(historyDirectory)) {
+            for (Path image : files.filter(path -> path.getFileName().toString().endsWith(".jpg")).toList()) {
+                String filename = image.getFileName().toString();
+                String basename = filename.substring(0, filename.length() - ".jpg".length());
+                if (!Files.exists(historyDirectory.resolve(basename + ".json"))) {
+                    Files.deleteIfExists(image);
+                }
+            }
+        }
+    }
+
+    private static EncodedImage encodeJpeg(int[] pixels, int width, int height, int maxWidth, float quality) throws IOException {
+        BufferedImage source = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+        source.setRGB(0, 0, width, height, pixels, 0, width);
+
+        BufferedImage output = source;
+        if (maxWidth > 0 && width > maxWidth) {
+            int outputHeight = Math.max(1, (int) Math.round(height * (maxWidth / (double) width)));
+            output = new BufferedImage(maxWidth, outputHeight, BufferedImage.TYPE_INT_RGB);
+            Graphics2D graphics = output.createGraphics();
+            try {
+                graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+                graphics.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+                graphics.drawImage(source, 0, 0, maxWidth, outputHeight, null);
+            } finally {
+                graphics.dispose();
+            }
+        }
+
+        ImageWriter imageWriter = ImageIO.getImageWritersByFormatName("jpeg").next();
+        try (ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+             MemoryCacheImageOutputStream imageOutput = new MemoryCacheImageOutputStream(bytes)) {
+            imageWriter.setOutput(imageOutput);
+            ImageWriteParam parameters = imageWriter.getDefaultWriteParam();
+            if (parameters.canWriteCompressed()) {
+                parameters.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
+                parameters.setCompressionQuality(Math.max(0.1F, Math.min(1.0F, quality)));
+            }
+            imageWriter.write(null, new IIOImage(output, null, null), parameters);
+            imageOutput.flush();
+            return new EncodedImage(bytes.toByteArray(), output.getWidth(), output.getHeight());
+        } finally {
+            imageWriter.dispose();
+        }
+    }
+
+    private static int[] copyArgbPixels(NativeImage image) {
+        int width = image.getWidth();
+        int height = image.getHeight();
+        int[] pixels = new int[width * height];
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                int rgba = image.getPixelRGBA(x, y);
+                pixels[x + y * width] = NativeImage.getA(rgba) << 24
+                        | NativeImage.getR(rgba) << 16
+                        | NativeImage.getG(rgba) << 8
+                        | NativeImage.getB(rgba);
+            }
+        }
+        return pixels;
+    }
+
+    private static void atomicWrite(Path target, byte[] bytes) throws IOException {
+        Files.createDirectories(target.getParent());
+        Path temporary = target.resolveSibling(target.getFileName() + ".tmp-" + Long.toUnsignedString(System.nanoTime()));
+        try {
+            Files.write(temporary, bytes);
+            try {
+                Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (AtomicMoveNotSupportedException exception) {
+                Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } finally {
+            Files.deleteIfExists(temporary);
+        }
+    }
+
+    private synchronized void recordFailure(String message, Throwable throwable) {
+        LOGGER.warn(message, throwable);
+        status = status.withFailure(message + ": " + throwable);
+    }
+
+    private synchronized void recordSuccess(
+            long frameId,
+            String capturedAt,
+            List<String> reasons,
+            double totalMilliseconds,
+            long imageBytes,
+            int widgetCount,
+            String manifestPath,
+            String imagePath
+    ) {
+        status = status.withSuccess(
+                frameId,
+                capturedAt,
+                reasons,
+                totalMilliseconds,
+                imageBytes,
+                widgetCount,
+                manifestPath,
+                imagePath
+        );
+    }
+
+    private synchronized void recordCoalescedRequest() {
+        status = status.withCoalescedRequest();
+    }
+
+    private static String sha256(byte[] bytes) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] hash = digest.digest(bytes);
+            StringBuilder value = new StringBuilder(hash.length * 2);
+            for (byte item : hash) {
+                value.append(String.format(Locale.ROOT, "%02x", item));
+            }
+            return value.toString();
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException("SHA-256 is unavailable", exception);
+        }
+    }
+
+    private static double elapsedMilliseconds(long startedNanos) {
+        return (System.nanoTime() - startedNanos) / 1_000_000.0D;
+    }
+
+    private record CaptureDraft(
+            long frameId,
+            Instant capturedAt,
+            long captureStartedNanos,
+            List<String> reasons,
+            Inspection inspection,
+            int width,
+            int height,
+            NativeImage image,
+            double inspectionMilliseconds,
+            double readbackMilliseconds
+    ) {
+    }
+
+    private record EncodedImage(byte[] bytes, int width, int height) {
+    }
+
+    private record Registry(long frameId, Screen screenIdentity, String fingerprint) {
+    }
+
+    private record ScheduledCapture(long dueTick, String reason) {
+    }
+
+    public record Status(
+            long completedCaptures,
+            long failedCaptures,
+            long coalescedRequests,
+            long latestFrameId,
+            String latestCapturedAt,
+            List<String> latestReasons,
+            double latestTotalMilliseconds,
+            double averageTotalMilliseconds,
+            long latestImageBytes,
+            int latestWidgetCount,
+            String latestManifestPath,
+            String latestImagePath,
+            String latestError
+    ) {
+        private static Status empty() {
+            return new Status(0L, 0L, 0L, 0L, "", List.of(), 0.0D, 0.0D, 0L, 0, "", "", "");
+        }
+
+        private Status withSuccess(
+                long frameId,
+                String capturedAt,
+                List<String> reasons,
+                double totalMilliseconds,
+                long imageBytes,
+                int widgetCount,
+                String manifestPath,
+                String imagePath
+        ) {
+            long newCount = completedCaptures + 1L;
+            double newAverage = ((averageTotalMilliseconds * completedCaptures) + totalMilliseconds) / newCount;
+            return new Status(
+                    newCount,
+                    failedCaptures,
+                    coalescedRequests,
+                    frameId,
+                    capturedAt,
+                    List.copyOf(reasons),
+                    totalMilliseconds,
+                    newAverage,
+                    imageBytes,
+                    widgetCount,
+                    manifestPath,
+                    imagePath,
+                    ""
+            );
+        }
+
+        private Status withFailure(String error) {
+            return new Status(
+                    completedCaptures,
+                    failedCaptures + 1L,
+                    coalescedRequests,
+                    latestFrameId,
+                    latestCapturedAt,
+                    latestReasons,
+                    latestTotalMilliseconds,
+                    averageTotalMilliseconds,
+                    latestImageBytes,
+                    latestWidgetCount,
+                    latestManifestPath,
+                    latestImagePath,
+                    error
+            );
+        }
+
+        private Status withCoalescedRequest() {
+            return new Status(
+                    completedCaptures,
+                    failedCaptures,
+                    coalescedRequests + 1L,
+                    latestFrameId,
+                    latestCapturedAt,
+                    latestReasons,
+                    latestTotalMilliseconds,
+                    averageTotalMilliseconds,
+                    latestImageBytes,
+                    latestWidgetCount,
+                    latestManifestPath,
+                    latestImagePath,
+                    latestError
+            );
+        }
+    }
+}

@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.function.Consumer;
 
 public final class ControlService implements ControlGateway {
     private static final Logger LOGGER = LogManager.getLogger("cma/control");
@@ -29,6 +30,8 @@ public final class ControlService implements ControlGateway {
     private final Map<UUID, MutableResult> results = new LinkedHashMap<>();
     private final InputController inputs = new InputController();
     private final AuditLog auditLog = new AuditLog();
+    private volatile Consumer<ControlResult> completionListener = result -> {
+    };
 
     private ActiveRequest active;
 
@@ -157,6 +160,11 @@ public final class ControlService implements ControlGateway {
         if (CmaConfig.AUDIT_LOG_ENABLED.get()) {
             auditLog.append(snapshot);
         }
+        try {
+            completionListener.accept(snapshot);
+        } catch (RuntimeException exception) {
+            LOGGER.warn("CMA completion listener failed", exception);
+        }
     }
 
     @Override
@@ -238,6 +246,11 @@ public final class ControlService implements ControlGateway {
 
     public InputController inputs() {
         return inputs;
+    }
+
+    public void setCompletionListener(Consumer<ControlResult> listener) {
+        completionListener = listener == null ? result -> {
+        } : listener;
     }
 
     private synchronized void trimHistory() {

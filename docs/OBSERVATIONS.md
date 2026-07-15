@@ -1,0 +1,82 @@
+# Local Observations
+
+## Purpose
+
+The observation subsystem gives an automation client both a visual framebuffer and Minecraft's semantic understanding of the current screen. It is local-only in version `0.2.0`.
+
+## Output Contract
+
+CMA writes:
+
+```text
+config/cma/observations/latest.jpg
+config/cma/observations/latest.json
+config/cma/observations/history/<frame>-<utc-time>.jpg
+config/cma/observations/history/<frame>-<utc-time>.json
+```
+
+`latest.json` is written last and acts as the commit marker. Its `image.sha256` field identifies the expected bytes in `latest.jpg`. A reader should:
+
+1. Read and parse `latest.json`.
+2. Read `latest.jpg`.
+3. Verify the JPEG SHA-256 against the manifest.
+4. Retry from step 1 if the hash differs.
+
+Every observation has an increasing frame ID, UTC timestamp, monotonic capture timestamp, and one or more reasons.
+
+## Capture Triggers
+
+- first semantic poll after CMA starts
+- screen instance, viewport, GUI scale, player-presence, dimension, or game-mode change
+- widget text, bounds-related identity, visibility, active state, focus, value, selection, or scroll change
+- completion of a potentially display-changing CMA action
+- explicit `/cma observe` or `/cma observe capture`
+- configurable heartbeat, defaulting to 100 client ticks
+
+Only one capture is processed at a time. Additional triggers are coalesced by reason and produce a fresh frame after the worker becomes available. CMA does not accumulate a video-style frame backlog.
+
+## Semantic Widgets
+
+The inspector walks `Screen.children()`, additional renderable controls, and nested public container children. It recognizes:
+
+- buttons
+- cycle buttons and their values
+- text fields, values, selections, and cursor positions
+- sliders
+- selection lists, scroll state, entry count, and selection
+- generic `AbstractWidget` controls
+- other public GUI listeners
+
+Known controls include their class, type, text, GUI-scaled bounds, visible/active/focused/hovered state, attributes, and stable element ID. Custom draw-only controls that expose no public listener or geometry remain visible in the JPEG but cannot yet be clicked semantically.
+
+## Element Clicks
+
+Use:
+
+```text
+/cma observe click <frame-id> <element-id> [mouse-button]
+```
+
+The frame ID must be the latest completed frame. Before dispatching the click, CMA re-inspects the screen and compares its semantic fingerprint with the requested frame. A changed screen or widget tree is rejected, and CMA requests a replacement observation.
+
+Coordinates in the manifest and click API are GUI-scaled coordinates. The mouse record distinguishes GLFW window, framebuffer, and GUI-scaled coordinates so high-DPI displays remain unambiguous.
+
+## Performance
+
+Framebuffer texture download is performed at render-tick end. Native pixel conversion, optional downscaling, JPEG encoding, SHA-256, and disk writes are moved to a daemon worker. The worker retains at most one image; triggers arriving while it runs are coalesced.
+
+Each manifest reports semantic inspection, framebuffer readback, pixel conversion, JPEG encoding, image writing, and pre-manifest elapsed times. `/cma observe status` also reports completed/failed captures, coalesced requests, latest and average total duration, image bytes, widget count, and paths.
+
+The defaults are:
+
+```text
+semanticPollTicks = 4
+heartbeatTicks = 100
+captureAfterActions = true
+postActionDelayTicks = 2
+historyLimit = 100
+maxImageWidth = 1280
+jpegQuality = 0.84
+```
+
+Set `historyLimit` to `0` to retain only the latest pair. Set `heartbeatTicks` to `0` to disable unchanged-state heartbeat captures.

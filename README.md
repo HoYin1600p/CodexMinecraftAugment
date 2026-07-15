@@ -2,7 +2,7 @@
 
 CMA is a client-only Minecraft Forge automation and diagnostics mod. It provides a queued Minecraft-side control API intended for deterministic visual testing, profiling, debugging, and player/client automation.
 
-This repository currently contains the Minecraft control layer only. Version `0.1.0` does not open a socket, watch an inbox, or accept commands from another process.
+This repository currently contains the Minecraft control and local observation layers. Version `0.2.0` does not open a socket, watch an inbox, or accept commands from another process.
 
 ## Platform
 
@@ -22,6 +22,10 @@ This repository currently contains the Minecraft control layer only. Version `0.
 - Start and stop Spark client profiles and capture the resulting report URL.
 - Capture client, world, player, memory, chunk, entity, window, and frame diagnostics.
 - Queue multi-tick actions, cancel requests, retain structured results, and write a JSONL audit trail.
+- Inspect open screens and publish semantic widget text, bounds, state, focus, values, and stable element IDs.
+- Publish event-driven, on-demand, and heartbeat framebuffer observations as correlated JSON and JPEG files.
+- Click observed elements by frame ID and element ID, rejecting stale screen or widget state.
+- Retain a bounded timestamped observation history with capture performance metrics.
 
 ## Development Commands
 
@@ -47,6 +51,10 @@ The `/cma` client command is a temporary local adapter over the same API a futur
 /cma ui scroll <gui-x> <gui-y> <amount>
 /cma ui key <glfw-key-code> <scan-code> <modifiers>
 /cma ui type <text>
+/cma observe
+/cma observe capture [reason]
+/cma observe status
+/cma observe click <frame-id> <element-id> [button]
 /cma wait <ticks>
 /cma screenshot [name]
 /cma profile start
@@ -66,12 +74,17 @@ After first launch, CMA uses:
 ```text
 config/cma/cma-client.toml
 config/cma/audit.jsonl
+config/cma/observations/latest.json
+config/cma/observations/latest.jpg
+config/cma/observations/history/
 screenshots/<requested-name>.png
 ```
 
 The audit file contains completed request IDs, sources, action descriptions, statuses, timestamps, messages, and result data.
 
-`cma-client.toml` also controls the retained result count, the global action timeout, and the Spark start/stop commands.
+`latest.json` is the observation commit marker. It identifies `latest.jpg`, includes the image SHA-256, and contains the screen, player, mouse, viewport, widget, reason, and capture-performance data associated with that image. Readers should verify the hash and retry if the image is replaced during a read.
+
+`cma-client.toml` controls the retained result count, action timeout, Spark commands, semantic polling, heartbeat captures, observation history, JPEG width, and JPEG quality.
 
 ## Build
 
@@ -82,11 +95,12 @@ The audit file contains completed request IDs, sources, action descriptions, sta
 The reobfuscated JAR is written to:
 
 ```text
-build/libs/CodexMinecraftAugment-0.1.0.jar
+build/libs/CodexMinecraftAugment-0.2.0.jar
 ```
 
 ## Design Documents
 
 - [Architecture](docs/ARCHITECTURE.md)
+- [Observations](docs/OBSERVATIONS.md)
 - [Transport plan](docs/TRANSPORT.md)
 - [Roadmap](docs/ROADMAP.md)

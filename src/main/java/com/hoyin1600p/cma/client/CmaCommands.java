@@ -4,9 +4,11 @@ import com.hoyin1600p.cma.CodexMinecraftAugment;
 import com.hoyin1600p.cma.api.ControlResult;
 import com.hoyin1600p.cma.control.ControlService;
 import com.hoyin1600p.cma.control.MinecraftActions;
+import com.hoyin1600p.cma.observation.ObservationActions;
 import com.mojang.brigadier.arguments.DoubleArgumentType;
 import com.mojang.brigadier.arguments.FloatArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.arguments.LongArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
@@ -58,6 +60,7 @@ public final class CmaCommands {
         root.then(moveCommand());
         root.then(keyCommand());
         root.then(uiCommand());
+        root.then(observeCommand());
         root.then(Commands.literal("wait")
                 .then(Commands.argument("ticks", IntegerArgumentType.integer(0, 72000))
                         .executes(context -> enqueue(context, MinecraftActions.waitTicks(
@@ -161,6 +164,47 @@ public final class CmaCommands {
                         .executes(context -> enqueue(context, MinecraftActions.typeScreenText(
                                 StringArgumentType.getString(context, "text"))))));
         return ui;
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> observeCommand() {
+        LiteralArgumentBuilder<CommandSourceStack> observe = Commands.literal("observe")
+                .executes(context -> enqueue(context, ObservationActions.capture("local_command")));
+        observe.then(Commands.literal("capture")
+                .executes(context -> enqueue(context, ObservationActions.capture("local_command")))
+                .then(Commands.argument("reason", StringArgumentType.greedyString())
+                        .executes(context -> enqueue(context, ObservationActions.capture(
+                                StringArgumentType.getString(context, "reason"))))));
+        observe.then(Commands.literal("status")
+                .executes(CmaCommands::observationStatus));
+        observe.then(Commands.literal("click")
+                .then(Commands.argument("frameId", LongArgumentType.longArg(1L))
+                        .then(Commands.argument("elementId", StringArgumentType.word())
+                                .executes(context -> enqueue(context, ObservationActions.clickElement(
+                                        LongArgumentType.getLong(context, "frameId"),
+                                        StringArgumentType.getString(context, "elementId"),
+                                        0)))
+                                .then(Commands.argument("button", IntegerArgumentType.integer(0, 16))
+                                        .executes(context -> enqueue(context, ObservationActions.clickElement(
+                                                LongArgumentType.getLong(context, "frameId"),
+                                                StringArgumentType.getString(context, "elementId"),
+                                                IntegerArgumentType.getInteger(context, "button"))))))));
+        return observe;
+    }
+
+    private static int observationStatus(CommandContext<CommandSourceStack> context) {
+        var status = CodexMinecraftAugment.observations().status();
+        return send(context, String.format(
+                Locale.ROOT,
+                "observations frame=%d captures=%d failures=%d coalesced=%d widgets=%d latest=%.2f ms average=%.2f ms manifest=%s",
+                status.latestFrameId(),
+                status.completedCaptures(),
+                status.failedCaptures(),
+                status.coalescedRequests(),
+                status.latestWidgetCount(),
+                status.latestTotalMilliseconds(),
+                status.averageTotalMilliseconds(),
+                status.latestManifestPath().isBlank() ? "not captured" : status.latestManifestPath()
+        ));
     }
 
     private static int enqueue(CommandContext<CommandSourceStack> context, com.hoyin1600p.cma.api.ControlAction action) {
