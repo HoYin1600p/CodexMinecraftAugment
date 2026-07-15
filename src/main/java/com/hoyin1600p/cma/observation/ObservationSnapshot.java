@@ -13,6 +13,7 @@ public record ObservationSnapshot(
         Mouse mouse,
         ScreenInfo screen,
         PlayerInfo player,
+        Map<String, Object> crosshair,
         List<WidgetInfo> widgets,
         ImageInfo image,
         CaptureMetrics metrics
@@ -28,6 +29,7 @@ public record ObservationSnapshot(
                 mouse,
                 screen,
                 player,
+                crosshair,
                 widgets,
                 new ImageInfo(filename, image.sha256(), image.bytes(), image.width(), image.height(), image.format()),
                 metrics

@@ -20,6 +20,8 @@
 
 ## Milestone 3: World Interaction and Navigation
 
+Status: implemented in `0.4.0`; runtime validation remains part of the later test-automation milestone.
+
 - complete embedded Baritone 1.8.6 runtime with pinned source and artifact verification
 - complete conservative Baritone policy, coordinate navigation, cancellation, timeout, and status
 - saved pose checkpoints and return-to-checkpoint actions
@@ -31,7 +33,7 @@
 - obstruction, server correction, death, dimension, screen, and timeout handling
 - optional Baritone delegation for routes that exceed CMA's simple movement controller
 
-See [World interaction plan](WORLD_INTERACTION.md).
+See [World interaction](WORLD_INTERACTION.md).
 
 ## Milestone 4: Scenario Engine
 

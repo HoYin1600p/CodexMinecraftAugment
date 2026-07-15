@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The observation subsystem gives an automation client both a visual framebuffer and Minecraft's semantic understanding of the current screen. It is local-only in version `0.2.0`.
+The observation subsystem gives an automation client a visual framebuffer plus Minecraft's semantic understanding of the current screen and crosshair target. It is local-only in version `0.4.0`.
 
 ## Output Contract
 
@@ -23,6 +23,8 @@ config/cma/observations/history/<frame>-<utc-time>.json
 4. Retry from step 1 if the hash differs.
 
 Every observation has an increasing frame ID, UTC timestamp, monotonic capture timestamp, and one or more reasons.
+
+Schema version `2` adds `crosshair`. It reports `unavailable`, `miss`, `block`, or `entity`; block hits include registry ID, position, state properties, block-entity/fluid identity, face, distance, and visibility, while entity hits include registry ID, UUID, position, bounds, name, distance, visibility, and living health when available.
 
 ## Capture Triggers
 

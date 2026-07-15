@@ -1,31 +1,30 @@
-# World Interaction Plan
+# World Interaction
 
-This milestone is the next implementation target after embedded Baritone and before external control. The link tool should expose stable semantic actions, not raw key presses that still require movement and targeting logic in the transport.
+This layer was implemented in CMA `0.4.0` after embedded Baritone and before external control. It exposes stable semantic actions so the future link does not need to implement movement, targeting, or registry inspection itself.
 
 ## Checkpoints and Movement
 
-- Record named checkpoints containing dimension, position, yaw, and pitch.
-- Restore view exactly and navigate back to a checkpoint through normal server-authoritative movement.
-- Walk an absolute cardinal direction or a distance relative to the current view.
-- Turn by a relative angle and look at a world-space position.
-- Measure actual player displacement every tick and account for server correction.
-- Stop on collision stalls, unexpected screens, death, dimension changes, cancellation, and timeout.
+- Named checkpoints record dimension, exact position, yaw, pitch, and capture time. They remain in memory for the current client process.
+- Checkpoint return delegates coordinate movement to Baritone, then restores the saved view and reports final position error.
+- Relative-forward and cardinal walking hold Minecraft's normal forward mapping while measuring actual horizontal displacement.
+- Relative turn and world-space look actions set a deterministic camera direction.
+- Walks stop on collision or correction stalls, excessive lateral deviation, unexpected screens, death, dimension changes, cancellation, and timeout.
 
 Simple unobstructed movement remains in CMA. Routes around terrain and obstacles may delegate to the embedded Baritone adapter.
 
 ## World Perception
 
-- Inspect loaded blocks in a bounded radius with a per-tick work budget.
-- Report registry ID, block position, state properties, distance, and visibility candidates.
-- Inspect nearby entities with registry ID, UUID, position, bounds, health when available, and distance.
-- Report the current Minecraft hit result as miss, block, or entity.
-- Avoid whole-chunk scans on the render thread and reject requests outside configured limits.
+- Loaded blocks are inspected inside a bounded sphere with a configurable per-tick work budget. Scans never request unloaded chunks.
+- Block results report registry ID, position, state properties, block-entity/fluid identity when present, distance, and line-of-sight visibility. Arbitrary block-entity NBT is intentionally excluded.
+- Nearby loaded entities report registry ID, UUID, numeric ID, position, bounds, name, distance, visibility, alive state, and health when available.
+- Crosshair inspection refreshes Minecraft's normal pick result and reports miss, block, or entity data.
+- Radius and result count are rejected before execution when they exceed configured limits.
 
 ## Verified Interaction
 
-- Aim at the center or selected face of a block/entity bounding shape.
-- Raycast after aiming and require the expected registry ID and position before input.
-- Use normal Minecraft use/attack key paths so multiplayer servers remain authoritative.
-- Return structured failures for occlusion, reach limits, target changes, and unsuccessful interaction.
+- Block aiming targets the center of the block's current voxel shape; entity aiming targets its bounding-box center.
+- Use and attack actions refresh the raycast and require the expected registry ID plus an optional block position or entity UUID.
+- Input is dispatched through Minecraft's normal use or attack key mapping, keeping multiplayer servers authoritative.
+- Action results contain the validated target and immediate post-input state. A successful action means the validated input was dispatched; callers should inspect `stateChanged`, opened-screen, entity, or later observation data for the domain-specific outcome.
 
-For a request such as finding and toggling a lever, CMA should locate `minecraft:lever` semantically, navigate to a reachable position, aim, verify the crosshair hit, use the block, and report the observed result. Image recognition remains a fallback for objects not represented in client world state.
+For a request such as finding and toggling a lever, a caller can inspect for `minecraft:lever`, navigate near the returned position, aim, verify and use that exact block, then inspect the returned state. A future scenario layer will compose that sequence atomically. Image recognition remains a fallback for objects not represented in client world state.

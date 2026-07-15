@@ -2,7 +2,7 @@
 
 CMA is a client-only Minecraft Forge automation and diagnostics mod. It provides a queued Minecraft-side control API intended for deterministic visual testing, profiling, debugging, and player/client automation.
 
-This repository currently contains the Minecraft control, local observation, and embedded navigation layers. Version `0.3.0` does not open a socket, watch an inbox, or accept commands from another process.
+This repository currently contains the Minecraft control, local observation, semantic world-interaction, and embedded navigation layers. Version `0.4.0` does not open a socket, watch an inbox, or accept commands from another process.
 
 ## Platform
 
@@ -28,6 +28,11 @@ This repository currently contains the Minecraft control, local observation, and
 - Retain a bounded timestamped observation history with capture performance metrics.
 - Navigate to block coordinates with the complete embedded Baritone 1.8.6 Forge engine.
 - Apply a non-destructive Baritone policy and cancel navigation safely through the normal CMA request lifecycle.
+- Save named player pose checkpoints and return through normal Baritone navigation.
+- Walk measured distances relative to the view or in cardinal directions using normal player input.
+- Inspect the current crosshair target plus bounded nearby loaded blocks and entities.
+- Aim at world positions, shape-aware block centers, and loaded entities.
+- Use blocks/entities and attack entities only after validating a fresh raycast against the expected target.
 
 ## Development Commands
 
@@ -61,6 +66,23 @@ The `/cma` client command is a temporary local adapter over the same API a futur
 /cma baritone goto <x> <y> <z> [radius]
 /cma baritone stop
 /cma baritone policy
+/cma world checkpoint save <name>
+/cma world checkpoint list
+/cma world checkpoint delete <name>
+/cma world checkpoint clear
+/cma world checkpoint return <name> [radius]
+/cma world turn <yaw-delta> [pitch-delta]
+/cma world look <x> <y> <z>
+/cma world aim block <x> <y> <z>
+/cma world aim entity <uuid>
+/cma world walk forward <distance>
+/cma world walk <north|east|south|west> <distance>
+/cma world inspect crosshair
+/cma world inspect blocks <registry-id|*> <radius> [limit]
+/cma world inspect entities <registry-id|*> <radius> [limit]
+/cma world use block <expected-id> [x y z]
+/cma world use entity <expected-id> [uuid]
+/cma world attack entity <expected-id> [uuid]
 /cma wait <ticks>
 /cma screenshot [name]
 /cma profile start
@@ -90,9 +112,13 @@ The audit file contains completed request IDs, sources, action descriptions, sta
 
 `latest.json` is the observation commit marker. It identifies `latest.jpg`, includes the image SHA-256, and contains the screen, player, mouse, viewport, widget, reason, and capture-performance data associated with that image. Readers should verify the hash and retry if the image is replaced during a read.
 
+Observation schema version `2` also includes the current semantic crosshair hit: miss, block, entity, or unavailable. Block and entity records use registry IDs and include target-specific state.
+
 `cma-client.toml` controls the retained result count, action timeout, Spark commands, semantic polling, heartbeat captures, observation history, JPEG width, and JPEG quality.
 
 It also controls Baritone navigation, destructive capabilities, inventory access, water-bucket falls, portals, chat commands, path/goal rendering, and the navigation timeout. Breaking, placing, inventory manipulation, bucket falls, portals, and Baritone's own chat commands are disabled by default. CMA coordinate navigation does not require Baritone chat commands.
+
+World-interaction settings bound normal-input walk distance and duration, stall detection, block-scan radius and per-tick budget, entity radius, result count, and post-interaction settle time. Block scans inspect only loaded chunks and never request chunk loads. Named checkpoints are process-local in `0.4.0` and are cleared when the client exits.
 
 ## Embedded Baritone
 
@@ -111,10 +137,10 @@ Do not install a separate standalone Baritone JAR alongside CMA. Forge JarJar de
 The complete reobfuscated JAR is written to:
 
 ```text
-build/libs/CodexMinecraftAugment-0.3.0.jar
+build/libs/CodexMinecraftAugment-0.4.0.jar
 ```
 
-`CodexMinecraftAugment-0.3.0-slim.jar` is a development artifact without the embedded Baritone runtime and is not the JAR to install.
+`CodexMinecraftAugment-0.4.0-slim.jar` is a development artifact without the embedded Baritone runtime and is not the JAR to install.
 
 ## Design Documents
 
@@ -122,4 +148,4 @@ build/libs/CodexMinecraftAugment-0.3.0.jar
 - [Observations](docs/OBSERVATIONS.md)
 - [Transport plan](docs/TRANSPORT.md)
 - [Roadmap](docs/ROADMAP.md)
-- [World interaction plan](docs/WORLD_INTERACTION.md)
+- [World interaction](docs/WORLD_INTERACTION.md)

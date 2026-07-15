@@ -1,0 +1,729 @@
+package com.hoyin1600p.cma.world;
+
+import com.hoyin1600p.cma.api.ActionExecution;
+import com.hoyin1600p.cma.api.ActionOutcome;
+import com.hoyin1600p.cma.api.ControlAction;
+import com.hoyin1600p.cma.baritone.BaritoneActions;
+import com.hoyin1600p.cma.baritone.BaritoneIntegration;
+import com.hoyin1600p.cma.config.CmaConfig;
+import com.hoyin1600p.cma.control.ControlContext;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.BlockPos;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.EntityHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.registries.ForgeRegistries;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.PriorityQueue;
+import java.util.UUID;
+
+public final class WorldActions {
+    private static final double WALK_TOLERANCE = 0.12D;
+    private static final double MOVEMENT_EPSILON_SQUARED = 0.000025D;
+
+    private WorldActions() {
+    }
+
+    public static ControlAction saveCheckpoint(CheckpointStore store, String name) {
+        return immediate("world.checkpoint.save", "Save checkpoint " + name, context -> {
+            CheckpointStore.Checkpoint checkpoint = store.save(name, requirePlayer(context.minecraft()));
+            return ActionOutcome.success("Saved checkpoint " + checkpoint.name(), checkpoint.data());
+        });
+    }
+
+    public static ControlAction listCheckpoints(CheckpointStore store) {
+        return immediate("world.checkpoint.list", "List checkpoints", context -> {
+            List<Map<String, Object>> checkpoints = store.list().stream()
+                    .map(CheckpointStore.Checkpoint::data)
+                    .toList();
+            return ActionOutcome.success(
+                    "Found " + checkpoints.size() + " checkpoint(s)",
+                    Map.of("count", checkpoints.size(), "checkpoints", checkpoints)
+            );
+        });
+    }
+
+    public static ControlAction deleteCheckpoint(CheckpointStore store, String name) {
+        return immediate("world.checkpoint.delete", "Delete checkpoint " + name, context -> store.remove(name)
+                .map(checkpoint -> ActionOutcome.success("Deleted checkpoint " + checkpoint.name(), checkpoint.data()))
+                .orElseGet(() -> ActionOutcome.failure("Unknown checkpoint: " + name)));
+    }
+
+    public static ControlAction clearCheckpoints(CheckpointStore store) {
+        return immediate("world.checkpoint.clear", "Clear checkpoints", context -> {
+            int count = store.clear();
+            return ActionOutcome.success("Cleared " + count + " checkpoint(s)", Map.of("cleared", count));
+        });
+    }
+
+    public static ControlAction returnToCheckpoint(
+            CheckpointStore store,
+            BaritoneIntegration integration,
+            String name,
+            int radius
+    ) {
+        return new DescribedAction(
+                "world.checkpoint.return",
+                "Return to checkpoint " + name + " within " + radius + " block(s)",
+                context -> {
+                    CheckpointStore.Checkpoint checkpoint = store.get(name)
+                            .orElseThrow(() -> new IllegalArgumentException("Unknown checkpoint: " + name));
+                    LocalPlayer player = requirePlayer(context.minecraft());
+                    String currentDimension = player.level.dimension().location().toString();
+                    if (!checkpoint.dimension().equals(currentDimension)) {
+                        throw new IllegalStateException(
+                                "Checkpoint is in " + checkpoint.dimension() + ", current dimension is " + currentDimension
+                        );
+                    }
+
+                    BlockPos target = new BlockPos(checkpoint.x(), checkpoint.y(), checkpoint.z());
+                    ControlAction navigate = BaritoneActions.navigateTo(integration, target, radius);
+                    ActionExecution navigation = navigate.start(context);
+                    return new ActionExecution() {
+                        @Override
+                        public ActionOutcome tick(ControlContext tickContext) throws Exception {
+                            ActionOutcome outcome = navigation.tick(tickContext);
+                            if (outcome == null) {
+                                return null;
+                            }
+                            if (!outcome.success()) {
+                                return outcome;
+                            }
+                            LocalPlayer current = requirePlayer(tickContext.minecraft());
+                            setView(current, checkpoint.yaw(), checkpoint.pitch());
+                            Map<String, Object> data = new LinkedHashMap<>(outcome.data());
+                            data.put("checkpoint", checkpoint.data());
+                            data.put("positionError", current.position().distanceTo(
+                                    new Vec3(checkpoint.x(), checkpoint.y(), checkpoint.z())
+                            ));
+                            return ActionOutcome.success("Returned to checkpoint " + checkpoint.name(), data);
+                        }
+
+                        @Override
+                        public void cancel(ControlContext cancelContext) {
+                            navigation.cancel(cancelContext);
+                        }
+                    };
+                }
+        );
+    }
+
+    public static ControlAction turnRelative(float yawDelta, float pitchDelta) {
+        return immediate(
+                "world.turn_relative",
+                String.format(Locale.ROOT, "Turn by yaw %.3f pitch %.3f", yawDelta, pitchDelta),
+                context -> {
+                    LocalPlayer player = requirePlayer(context.minecraft());
+                    float yaw = player.getYRot() + yawDelta;
+                    float pitch = clampPitch(player.getXRot() + pitchDelta);
+                    setView(player, yaw, pitch);
+                    return ActionOutcome.success("Turned player view", Map.of("yaw", yaw, "pitch", pitch));
+                }
+        );
+    }
+
+    public static ControlAction lookAt(double x, double y, double z) {
+        Vec3 target = new Vec3(x, y, z);
+        return immediate(
+                "world.look_at",
+                String.format(Locale.ROOT, "Look at %.3f %.3f %.3f", x, y, z),
+                context -> aimAt(context.minecraft(), target, "Aimed at world position")
+        );
+    }
+
+    public static ControlAction aimAtBlock(BlockPos pos) {
+        return immediate("world.aim_block", "Aim at block " + pos.toShortString(), context -> {
+            Minecraft minecraft = context.minecraft();
+            ClientLevel level = requireLevel(minecraft);
+            if (!level.getChunkSource().hasChunk(pos.getX() >> 4, pos.getZ() >> 4)) {
+                return ActionOutcome.failure("Target block is not loaded: " + pos.toShortString());
+            }
+            BlockState state = level.getBlockState(pos);
+            Vec3 target = WorldInspector.targetPoint(level, pos, state);
+            ActionOutcome outcome = aimAt(minecraft, target, "Aimed at block");
+            Map<String, Object> data = new LinkedHashMap<>(outcome.data());
+            data.put("target", WorldInspector.blockData(level, pos, state, requirePlayer(minecraft)));
+            return ActionOutcome.success(outcome.message(), data);
+        });
+    }
+
+    public static ControlAction aimAtEntity(UUID uuid) {
+        return immediate("world.aim_entity", "Aim at entity " + uuid, context -> {
+            Minecraft minecraft = context.minecraft();
+            Entity entity = WorldInspector.findEntity(requireLevel(minecraft), uuid)
+                    .orElseThrow(() -> new IllegalArgumentException("Loaded entity not found: " + uuid));
+            Vec3 target = entity.getBoundingBox().getCenter();
+            ActionOutcome outcome = aimAt(minecraft, target, "Aimed at entity");
+            Map<String, Object> data = new LinkedHashMap<>(outcome.data());
+            data.put("target", WorldInspector.entityData(requirePlayer(minecraft), entity));
+            return ActionOutcome.success(outcome.message(), data);
+        });
+    }
+
+    public static ControlAction walkForward(double distance) {
+        return walk(distance, null);
+    }
+
+    public static ControlAction walkCardinal(double distance, CardinalDirection direction) {
+        return walk(distance, direction);
+    }
+
+    private static ControlAction walk(double requestedDistance, CardinalDirection cardinal) {
+        if (!Double.isFinite(requestedDistance) || requestedDistance < 0.0D) {
+            throw new IllegalArgumentException("Walk distance must be a finite non-negative number");
+        }
+        if (requestedDistance > CmaConfig.WORLD_MAX_WALK_DISTANCE.get()) {
+            throw new IllegalArgumentException(
+                    "Walk distance exceeds configured maximum of " + CmaConfig.WORLD_MAX_WALK_DISTANCE.get()
+            );
+        }
+        String directionName = cardinal == null ? "forward" : cardinal.name().toLowerCase(Locale.ROOT);
+        return new DescribedAction(
+                "world.walk",
+                String.format(Locale.ROOT, "Walk %s %.3f block(s)", directionName, requestedDistance),
+                context -> {
+                    Minecraft minecraft = context.minecraft();
+                    LocalPlayer player = requirePlayer(minecraft);
+                    if (minecraft.screen != null) {
+                        throw new IllegalStateException("Close the current screen before walking");
+                    }
+                    ResourceKey<Level> dimension = requireLevel(minecraft).dimension();
+                    float originalPitch = player.getXRot();
+                    float yaw = cardinal == null ? player.getYRot() : cardinal.yaw();
+                    boolean flattenedFlightPitch = cardinal != null && player.getAbilities().flying;
+                    setView(player, yaw, flattenedFlightPitch ? 0.0F : player.getXRot());
+
+                    double radians = Math.toRadians(yaw);
+                    double directionX = -Math.sin(radians);
+                    double directionZ = Math.cos(radians);
+                    Vec3 start = player.position();
+                    Vec3[] last = {start};
+                    KeyMapping forward = minecraft.options.keyUp;
+                    context.inputs().set(forward, requestedDistance > WALK_TOLERANCE);
+
+                    return new ActionExecution() {
+                        private int elapsedTicks;
+                        private int stalledTicks;
+
+                        @Override
+                        public ActionOutcome tick(ControlContext tickContext) {
+                            elapsedTicks++;
+                            Minecraft currentMinecraft = tickContext.minecraft();
+                            LocalPlayer current = currentMinecraft.player;
+                            ClientLevel level = currentMinecraft.level;
+                            String safetyFailure = movementSafetyFailure(currentMinecraft, current, level, dimension);
+                            if (safetyFailure != null) {
+                                release(tickContext, current, forward, flattenedFlightPitch, originalPitch);
+                                return ActionOutcome.failure(safetyFailure);
+                            }
+
+                            Vec3 position = current.position();
+                            double deltaX = position.x - start.x;
+                            double deltaZ = position.z - start.z;
+                            double progress = deltaX * directionX + deltaZ * directionZ;
+                            double lateralError = Math.abs(deltaX * directionZ - deltaZ * directionX);
+                            double traveled = Math.sqrt(deltaX * deltaX + deltaZ * deltaZ);
+
+                            if (progress >= requestedDistance - WALK_TOLERANCE) {
+                                release(tickContext, current, forward, flattenedFlightPitch, originalPitch);
+                                return ActionOutcome.success("Completed closed-loop walk", walkData(
+                                        directionName, requestedDistance, progress, traveled, lateralError, elapsedTicks, position
+                                ));
+                            }
+                            if (elapsedTicks > CmaConfig.WORLD_MOVEMENT_TIMEOUT_TICKS.get()) {
+                                release(tickContext, current, forward, flattenedFlightPitch, originalPitch);
+                                return new ActionOutcome(false, "Walk timed out", walkData(
+                                        directionName, requestedDistance, progress, traveled, lateralError, elapsedTicks, position
+                                ));
+                            }
+                            if (lateralError > Math.max(1.5D, requestedDistance * 0.35D)) {
+                                release(tickContext, current, forward, flattenedFlightPitch, originalPitch);
+                                return new ActionOutcome(false, "Walk deviated too far from its requested line", walkData(
+                                        directionName, requestedDistance, progress, traveled, lateralError, elapsedTicks, position
+                                ));
+                            }
+
+                            if (elapsedTicks > 5 && position.distanceToSqr(last[0]) < MOVEMENT_EPSILON_SQUARED) {
+                                stalledTicks++;
+                            } else {
+                                stalledTicks = 0;
+                            }
+                            last[0] = position;
+                            if (stalledTicks >= CmaConfig.WORLD_MOVEMENT_STALL_TICKS.get()) {
+                                release(tickContext, current, forward, flattenedFlightPitch, originalPitch);
+                                return new ActionOutcome(false, "Walk stalled against terrain or server correction", walkData(
+                                        directionName, requestedDistance, progress, traveled, lateralError, elapsedTicks, position
+                                ));
+                            }
+                            return null;
+                        }
+
+                        @Override
+                        public void cancel(ControlContext cancelContext) {
+                            release(cancelContext, cancelContext.minecraft().player, forward, flattenedFlightPitch, originalPitch);
+                        }
+                    };
+                }
+        );
+    }
+
+    public static ControlAction inspectCrosshair() {
+        return immediate("world.inspect.crosshair", "Inspect crosshair target", context -> ActionOutcome.success(
+                "Inspected crosshair target",
+                WorldInspector.crosshair(context.minecraft(), true)
+        ));
+    }
+
+    public static ControlAction inspectEntities(String selector, double radius, int limit) {
+        validateInspection(radius, limit, CmaConfig.WORLD_MAX_ENTITY_RADIUS.get());
+        WorldInspector.parseSelector(selector);
+        return immediate("world.inspect.entities", "Inspect entities " + selector, context -> {
+            List<Map<String, Object>> entities = WorldInspector.entities(context.minecraft(), selector, radius, limit);
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("selector", selector);
+            data.put("radius", radius);
+            data.put("limit", limit);
+            data.put("returned", entities.size());
+            data.put("entities", entities);
+            return ActionOutcome.success("Inspected " + entities.size() + " nearby entity(s)", data);
+        });
+    }
+
+    public static ControlAction inspectBlocks(String selector, int radius, int limit) {
+        validateInspection(radius, limit, CmaConfig.WORLD_MAX_BLOCK_SCAN_RADIUS.get());
+        ResourceLocation requestedId = WorldInspector.parseSelector(selector);
+        Block requestedBlock = requestedId == null ? null : Optional.ofNullable(ForgeRegistries.BLOCKS.getValue(requestedId))
+                .orElseThrow(() -> new IllegalArgumentException("Unknown block ID: " + requestedId));
+
+        return new DescribedAction(
+                "world.inspect.blocks",
+                "Inspect blocks " + selector + " within " + radius + " block(s)",
+                context -> {
+                    Minecraft minecraft = context.minecraft();
+                    LocalPlayer player = requirePlayer(minecraft);
+                    ClientLevel level = requireLevel(minecraft);
+                    ResourceKey<Level> dimension = level.dimension();
+                    BlockPos origin = player.blockPosition();
+                    int diameter = radius * 2 + 1;
+                    long total = (long) diameter * diameter * diameter;
+                    PriorityQueue<BlockMatch> nearest = new PriorityQueue<>(
+                            Comparator.comparingDouble(BlockMatch::distanceSquared).reversed()
+                    );
+
+                    return new ActionExecution() {
+                        private long cursor;
+                        private long scanned;
+                        private long skippedUnloaded;
+                        private long matchesFound;
+
+                        @Override
+                        public ActionOutcome tick(ControlContext tickContext) {
+                            Minecraft currentMinecraft = tickContext.minecraft();
+                            ClientLevel currentLevel = currentMinecraft.level;
+                            LocalPlayer currentPlayer = currentMinecraft.player;
+                            if (currentLevel == null || currentPlayer == null) {
+                                return ActionOutcome.failure("Player or world became unavailable during block scan");
+                            }
+                            if (!currentLevel.dimension().equals(dimension)) {
+                                return ActionOutcome.failure("Dimension changed during block scan");
+                            }
+
+                            int budget = CmaConfig.WORLD_BLOCK_SCAN_BUDGET_PER_TICK.get();
+                            int consumed = 0;
+                            while (cursor < total && consumed < budget) {
+                                long index = cursor++;
+                                consumed++;
+                                int dx = (int) (index % diameter) - radius;
+                                long remainder = index / diameter;
+                                int dz = (int) (remainder % diameter) - radius;
+                                int dy = (int) (remainder / diameter) - radius;
+                                if ((long) dx * dx + (long) dy * dy + (long) dz * dz > (long) radius * radius) {
+                                    continue;
+                                }
+
+                                BlockPos pos = origin.offset(dx, dy, dz);
+                                if (currentLevel.isOutsideBuildHeight(pos)) {
+                                    continue;
+                                }
+                                if (!currentLevel.getChunkSource().hasChunk(pos.getX() >> 4, pos.getZ() >> 4)) {
+                                    skippedUnloaded++;
+                                    continue;
+                                }
+                                scanned++;
+                                BlockState state = currentLevel.getBlockState(pos);
+                                if ((requestedBlock == null && state.isAir())
+                                        || (requestedBlock != null && state.getBlock() != requestedBlock)) {
+                                    continue;
+                                }
+
+                                matchesFound++;
+                                double distanceSquared = currentPlayer.position().distanceToSqr(Vec3.atCenterOf(pos));
+                                BlockMatch match = new BlockMatch(pos.immutable(), state, distanceSquared);
+                                if (nearest.size() < limit) {
+                                    nearest.add(match);
+                                } else if (distanceSquared < nearest.peek().distanceSquared()) {
+                                    nearest.poll();
+                                    nearest.add(match);
+                                }
+                            }
+
+                            if (cursor < total) {
+                                return null;
+                            }
+
+                            List<BlockMatch> sorted = new ArrayList<>(nearest);
+                            sorted.sort(Comparator.comparingDouble(BlockMatch::distanceSquared));
+                            List<Map<String, Object>> blocks = new ArrayList<>();
+                            for (BlockMatch match : sorted) {
+                                blocks.add(WorldInspector.blockData(
+                                        currentLevel,
+                                        match.pos(),
+                                        match.state(),
+                                        currentPlayer
+                                ));
+                            }
+                            Map<String, Object> data = new LinkedHashMap<>();
+                            data.put("selector", selector);
+                            data.put("origin", Map.of("x", origin.getX(), "y", origin.getY(), "z", origin.getZ()));
+                            data.put("radius", radius);
+                            data.put("limit", limit);
+                            data.put("candidatePositions", total);
+                            data.put("scannedLoadedPositions", scanned);
+                            data.put("skippedUnloadedPositions", skippedUnloaded);
+                            data.put("matchesFound", matchesFound);
+                            data.put("returned", blocks.size());
+                            data.put("blocks", blocks);
+                            return ActionOutcome.success("Completed bounded block inspection", data);
+                        }
+                    };
+                }
+        );
+    }
+
+    public static ControlAction verifiedUseBlock(String expectedId, BlockPos expectedPos) {
+        ResourceLocation expected = ResourceLocation.parse(expectedId);
+        return verifiedInteraction(
+                "world.interact.use_block",
+                "Use expected block " + expected,
+                expected.toString(),
+                expectedPos,
+                null,
+                InteractionKind.USE_BLOCK
+        );
+    }
+
+    public static ControlAction verifiedUseEntity(String expectedId, UUID expectedUuid) {
+        ResourceLocation expected = ResourceLocation.parse(expectedId);
+        return verifiedInteraction(
+                "world.interact.use_entity",
+                "Use expected entity " + expected,
+                expected.toString(),
+                null,
+                expectedUuid,
+                InteractionKind.USE_ENTITY
+        );
+    }
+
+    public static ControlAction verifiedAttackEntity(String expectedId, UUID expectedUuid) {
+        ResourceLocation expected = ResourceLocation.parse(expectedId);
+        return verifiedInteraction(
+                "world.interact.attack_entity",
+                "Attack expected entity " + expected,
+                expected.toString(),
+                null,
+                expectedUuid,
+                InteractionKind.ATTACK_ENTITY
+        );
+    }
+
+    private static ControlAction verifiedInteraction(
+            String type,
+            String description,
+            String expectedId,
+            BlockPos expectedPos,
+            UUID expectedUuid,
+            InteractionKind kind
+    ) {
+        return new DescribedAction(type, description, context -> {
+            Minecraft minecraft = context.minecraft();
+            LocalPlayer player = requirePlayer(minecraft);
+            ClientLevel level = requireLevel(minecraft);
+            if (minecraft.screen != null) {
+                throw new IllegalStateException("Close the current screen before world interaction");
+            }
+            minecraft.gameRenderer.pick(1.0F);
+            HitResult hit = minecraft.hitResult;
+            Map<String, Object> before = validateHit(player, level, hit, expectedId, expectedPos, expectedUuid, kind);
+            BlockPos interactedBlock = hit instanceof BlockHitResult blockHit ? blockHit.getBlockPos() : null;
+            UUID interactedEntity = hit instanceof EntityHitResult entityHit ? entityHit.getEntity().getUUID() : null;
+            KeyMapping key = kind == InteractionKind.ATTACK_ENTITY
+                    ? minecraft.options.keyAttack
+                    : minecraft.options.keyUse;
+            context.inputs().click(key);
+
+            return new ActionExecution() {
+                private int elapsedTicks;
+
+                @Override
+                public ActionOutcome tick(ControlContext tickContext) {
+                    elapsedTicks++;
+                    if (elapsedTicks < CmaConfig.WORLD_INTERACTION_SETTLE_TICKS.get()) {
+                        return null;
+                    }
+                    Minecraft current = tickContext.minecraft();
+                    Map<String, Object> data = new LinkedHashMap<>();
+                    data.put("expectedId", expectedId);
+                    data.put("interaction", kind.name().toLowerCase(Locale.ROOT));
+                    data.put("key", key.getName());
+                    data.put("before", before);
+                    data.put("settleTicks", elapsedTicks);
+                    data.put("screenOpened", current.screen == null ? "" : current.screen.getClass().getName());
+
+                    if (current.level == null || current.player == null) {
+                        data.put("after", Map.of("available", false));
+                    } else if (interactedBlock != null && current.level.getChunkSource().hasChunk(
+                            interactedBlock.getX() >> 4,
+                            interactedBlock.getZ() >> 4
+                    )) {
+                        BlockState state = current.level.getBlockState(interactedBlock);
+                        Map<String, Object> after = WorldInspector.blockData(
+                                current.level,
+                                interactedBlock,
+                                state,
+                                current.player
+                        );
+                        data.put("after", after);
+                        data.put("stateChanged", !before.get("properties").equals(after.get("properties"))
+                                || !before.get("id").equals(after.get("id")));
+                    } else if (interactedEntity != null) {
+                        Optional<Entity> entity = WorldInspector.findEntity(current.level, interactedEntity);
+                        data.put("after", entity
+                                .map(value -> WorldInspector.entityData(current.player, value))
+                                .orElseGet(() -> Map.of("present", false, "uuid", interactedEntity.toString())));
+                    }
+                    return ActionOutcome.success("Dispatched verified world interaction", data);
+                }
+            };
+        });
+    }
+
+    private static Map<String, Object> validateHit(
+            LocalPlayer player,
+            ClientLevel level,
+            HitResult hit,
+            String expectedId,
+            BlockPos expectedPos,
+            UUID expectedUuid,
+            InteractionKind kind
+    ) {
+        if (hit == null || hit.getType() == HitResult.Type.MISS) {
+            throw new IllegalStateException("Crosshair is not targeting an interactable object");
+        }
+        if (kind == InteractionKind.USE_BLOCK) {
+            if (!(hit instanceof BlockHitResult blockHit)) {
+                throw new IllegalStateException("Expected a block crosshair target, found " + hit.getType());
+            }
+            BlockPos pos = blockHit.getBlockPos();
+            BlockState state = level.getBlockState(pos);
+            ResourceLocation actual = ForgeRegistries.BLOCKS.getKey(state.getBlock());
+            if (actual == null || !actual.toString().equals(expectedId)) {
+                throw new IllegalStateException("Expected block " + expectedId + ", found " + actual);
+            }
+            if (expectedPos != null && !expectedPos.equals(pos)) {
+                throw new IllegalStateException("Expected block at " + expectedPos.toShortString()
+                        + ", crosshair is on " + pos.toShortString());
+            }
+            return WorldInspector.blockData(level, pos, state, player);
+        }
+
+        if (!(hit instanceof EntityHitResult entityHit)) {
+            throw new IllegalStateException("Expected an entity crosshair target, found " + hit.getType());
+        }
+        Entity entity = entityHit.getEntity();
+        ResourceLocation actual = ForgeRegistries.ENTITIES.getKey(entity.getType());
+        if (actual == null || !actual.toString().equals(expectedId)) {
+            throw new IllegalStateException("Expected entity " + expectedId + ", found " + actual);
+        }
+        if (expectedUuid != null && !expectedUuid.equals(entity.getUUID())) {
+            throw new IllegalStateException("Expected entity UUID " + expectedUuid
+                    + ", crosshair is on " + entity.getUUID());
+        }
+        return WorldInspector.entityData(player, entity);
+    }
+
+    private static ActionOutcome aimAt(Minecraft minecraft, Vec3 target, String message) {
+        LocalPlayer player = requirePlayer(minecraft);
+        Vec3 eye = player.getEyePosition();
+        Vec3 delta = target.subtract(eye);
+        double horizontal = Math.sqrt(delta.x * delta.x + delta.z * delta.z);
+        float yaw = (float) (Math.toDegrees(Math.atan2(delta.z, delta.x)) - 90.0D);
+        float pitch = clampPitch((float) -Math.toDegrees(Math.atan2(delta.y, horizontal)));
+        setView(player, yaw, pitch);
+        minecraft.gameRenderer.pick(1.0F);
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("target", Map.of("x", target.x, "y", target.y, "z", target.z));
+        data.put("yaw", yaw);
+        data.put("pitch", pitch);
+        data.put("crosshair", WorldInspector.crosshair(minecraft, false));
+        return ActionOutcome.success(message, data);
+    }
+
+    private static String movementSafetyFailure(
+            Minecraft minecraft,
+            LocalPlayer player,
+            ClientLevel level,
+            ResourceKey<Level> expectedDimension
+    ) {
+        if (player == null || level == null) {
+            return "Player or world became unavailable during walk";
+        }
+        if (!player.isAlive()) {
+            return "Player died during walk";
+        }
+        if (minecraft.screen != null) {
+            return "A screen opened during walk";
+        }
+        if (!level.dimension().equals(expectedDimension)) {
+            return "Dimension changed during walk";
+        }
+        return null;
+    }
+
+    private static void release(
+            ControlContext context,
+            LocalPlayer player,
+            KeyMapping forward,
+            boolean restorePitch,
+            float originalPitch
+    ) {
+        context.inputs().set(forward, false);
+        if (restorePitch && player != null) {
+            setView(player, player.getYRot(), originalPitch);
+        }
+    }
+
+    private static Map<String, Object> walkData(
+            String direction,
+            double requested,
+            double progress,
+            double traveled,
+            double lateralError,
+            int elapsedTicks,
+            Vec3 position
+    ) {
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("direction", direction);
+        data.put("requestedDistance", requested);
+        data.put("forwardProgress", progress);
+        data.put("traveledDistance", traveled);
+        data.put("lateralError", lateralError);
+        data.put("elapsedTicks", elapsedTicks);
+        data.put("x", position.x);
+        data.put("y", position.y);
+        data.put("z", position.z);
+        return data;
+    }
+
+    private static void validateInspection(double radius, int limit, double maximumRadius) {
+        if (!Double.isFinite(radius) || radius < 0.0D || radius > maximumRadius) {
+            throw new IllegalArgumentException("Inspection radius must be between 0 and " + maximumRadius);
+        }
+        if (limit < 1 || limit > CmaConfig.WORLD_MAX_INSPECTION_RESULTS.get()) {
+            throw new IllegalArgumentException(
+                    "Inspection result limit must be between 1 and " + CmaConfig.WORLD_MAX_INSPECTION_RESULTS.get()
+            );
+        }
+    }
+
+    private static LocalPlayer requirePlayer(Minecraft minecraft) {
+        if (minecraft.player == null) {
+            throw new IllegalStateException("No client player is loaded");
+        }
+        return minecraft.player;
+    }
+
+    private static ClientLevel requireLevel(Minecraft minecraft) {
+        if (minecraft.level == null) {
+            throw new IllegalStateException("No client world is loaded");
+        }
+        return minecraft.level;
+    }
+
+    private static void setView(LocalPlayer player, float yaw, float pitch) {
+        float boundedPitch = clampPitch(pitch);
+        player.setYRot(yaw);
+        player.setXRot(boundedPitch);
+        player.setYHeadRot(yaw);
+        player.yRotO = yaw;
+        player.xRotO = boundedPitch;
+        player.yHeadRotO = yaw;
+    }
+
+    private static float clampPitch(float pitch) {
+        return Math.max(-90.0F, Math.min(90.0F, pitch));
+    }
+
+    private static ControlAction immediate(String type, String description, ImmediateOperation operation) {
+        return new DescribedAction(type, description, context -> tickContext -> operation.run(tickContext));
+    }
+
+    public enum CardinalDirection {
+        NORTH(180.0F),
+        EAST(-90.0F),
+        SOUTH(0.0F),
+        WEST(90.0F);
+
+        private final float yaw;
+
+        CardinalDirection(float yaw) {
+            this.yaw = yaw;
+        }
+
+        public float yaw() {
+            return yaw;
+        }
+    }
+
+    private enum InteractionKind {
+        USE_BLOCK,
+        USE_ENTITY,
+        ATTACK_ENTITY
+    }
+
+    private record BlockMatch(BlockPos pos, BlockState state, double distanceSquared) {
+    }
+
+    private record DescribedAction(String type, String describe, Starter starter) implements ControlAction {
+        @Override
+        public ActionExecution start(ControlContext context) throws Exception {
+            return starter.start(context);
+        }
+    }
+
+    @FunctionalInterface
+    private interface Starter {
+        ActionExecution start(ControlContext context) throws Exception;
+    }
+
+    @FunctionalInterface
+    private interface ImmediateOperation {
+        ActionOutcome run(ControlContext context) throws Exception;
+    }
+}

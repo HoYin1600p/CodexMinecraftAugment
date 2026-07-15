@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.0
+
+- Add process-local named pose checkpoints and Baritone-backed checkpoint return.
+- Add measured forward and cardinal walking through normal Minecraft input with stall, deviation, timeout, screen, death, and dimension guards.
+- Add bounded loaded-block and entity inspection with registry IDs, state, distance, health, and visibility data.
+- Add world-position, shape-aware block, and entity aiming actions.
+- Add fresh crosshair inspection to both queued actions and observation schema version 2.
+- Add expected-target validation before normal use or attack input is dispatched.
+- Add configurable world-interaction distance, radius, result, work-budget, and settle-time limits.
+
 ## 0.3.0
 
 - Embed the complete Baritone 1.8.6 Forge runtime as an intact nested JAR.

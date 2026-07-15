@@ -9,6 +9,7 @@ import com.hoyin1600p.cma.observation.ObservationSnapshot.CaptureMetrics;
 import com.hoyin1600p.cma.observation.ObservationSnapshot.ImageInfo;
 import com.hoyin1600p.cma.observation.WidgetInspector.ElementTarget;
 import com.hoyin1600p.cma.observation.WidgetInspector.Inspection;
+import com.hoyin1600p.cma.world.WorldInspector;
 import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
@@ -147,6 +148,7 @@ public final class ObservationService {
         try {
             long inspectionStarted = System.nanoTime();
             Inspection inspection = inspector.inspect(minecraft);
+            Map<String, Object> crosshair = WorldInspector.crosshair(minecraft, false);
             double inspectionMilliseconds = elapsedMilliseconds(inspectionStarted);
 
             long readbackStarted = System.nanoTime();
@@ -165,6 +167,7 @@ public final class ObservationService {
                     captureStarted,
                     reasons,
                     inspection,
+                    crosshair,
                     width,
                     height,
                     image,
@@ -340,7 +343,7 @@ public final class ObservationService {
                     "jpeg"
             );
             ObservationSnapshot latest = new ObservationSnapshot(
-                    1,
+                    2,
                     draft.frameId(),
                     draft.capturedAt().toString(),
                     draft.captureStartedNanos(),
@@ -349,6 +352,7 @@ public final class ObservationService {
                     draft.inspection().mouse(),
                     draft.inspection().screen(),
                     draft.inspection().player(),
+                    draft.crosshair(),
                     draft.inspection().widgets(),
                     latestImage,
                     metrics
@@ -580,6 +584,7 @@ public final class ObservationService {
             long captureStartedNanos,
             List<String> reasons,
             Inspection inspection,
+            Map<String, Object> crosshair,
             int width,
             int height,
             NativeImage image,

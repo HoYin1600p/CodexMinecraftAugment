@@ -65,6 +65,7 @@ public final class CmaCommands {
         root.then(uiCommand());
         root.then(observeCommand());
         root.then(baritoneCommand());
+        root.then(WorldCommands.command(CmaCommands::enqueue));
         root.then(Commands.literal("wait")
                 .then(Commands.argument("ticks", IntegerArgumentType.integer(0, 72000))
                         .executes(context -> enqueue(context, MinecraftActions.waitTicks(

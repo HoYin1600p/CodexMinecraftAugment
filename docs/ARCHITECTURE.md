@@ -24,6 +24,8 @@ Transport threads must never manipulate Minecraft directly. They may only submit
 
 `BaritoneActions` adapts the complete embedded Baritone runtime to the same queued action model. CMA uses only Baritone's supported `baritone.api` package. Navigation completion, failure, timeout, and cancellation become ordinary `ActionOutcome` results, while Baritone remains responsible for path calculation and movement execution.
 
+`WorldActions` adds the semantic interaction layer above raw controls. It owns measured normal-input walking, checkpoints, incremental loaded-block inspection, entity inspection, aiming, and target-verified use/attack actions. `WorldInspector` produces registry-based block, entity, visibility, and crosshair records shared by action results and observations.
+
 New actions implement `ControlAction` and create an `ActionExecution`. `ActionExecution.tick` returns `null` while work remains and an `ActionOutcome` when complete. Cancellation cleanup belongs in `ActionExecution.cancel`.
 
 Batch submission preserves insertion order. A future scenario runner should build on batch submission but add explicit failure policies, variables, assertions, and cleanup blocks rather than placing those concerns in individual actions.
@@ -54,8 +56,10 @@ Only one observation image may be in flight. Requests arriving during a capture 
 
 Observed element clicks require both a frame ID and element ID. The service rejects the click if the screen instance or semantic widget fingerprint changed after that frame.
 
+Observation schema version 2 includes Minecraft's current semantic crosshair hit. It gives a future transport the block position/state or entity UUID/type associated with the framebuffer without relying on image recognition for ordinary world objects.
+
 ## Boundaries
 
 CMA is client-only. It does not bypass server authority or permissions. Server commands and teleports remain subject to normal permissions, and direct local movement may be corrected by a multiplayer server.
 
-No external transport is enabled in `0.3.0`. World interaction and perception are intentionally scheduled before transport so the eventual link exposes a tested semantic action API.
+No external transport is enabled in `0.4.0`. The control, observation, navigation, and world-interaction layers are transport-neutral so the eventual link can submit the same queued actions used by the local command adapter.

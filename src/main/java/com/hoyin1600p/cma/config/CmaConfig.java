@@ -28,6 +28,14 @@ public final class CmaConfig {
     public static final ForgeConfigSpec.BooleanValue BARITONE_RENDER_PATH;
     public static final ForgeConfigSpec.BooleanValue BARITONE_RENDER_GOAL;
     public static final ForgeConfigSpec.IntValue BARITONE_NAVIGATION_TIMEOUT_TICKS;
+    public static final ForgeConfigSpec.DoubleValue WORLD_MAX_WALK_DISTANCE;
+    public static final ForgeConfigSpec.IntValue WORLD_MOVEMENT_TIMEOUT_TICKS;
+    public static final ForgeConfigSpec.IntValue WORLD_MOVEMENT_STALL_TICKS;
+    public static final ForgeConfigSpec.IntValue WORLD_MAX_BLOCK_SCAN_RADIUS;
+    public static final ForgeConfigSpec.IntValue WORLD_BLOCK_SCAN_BUDGET_PER_TICK;
+    public static final ForgeConfigSpec.DoubleValue WORLD_MAX_ENTITY_RADIUS;
+    public static final ForgeConfigSpec.IntValue WORLD_MAX_INSPECTION_RESULTS;
+    public static final ForgeConfigSpec.IntValue WORLD_INTERACTION_SETTLE_TICKS;
 
     static {
         ForgeConfigSpec.Builder builder = new ForgeConfigSpec.Builder();
@@ -111,6 +119,33 @@ public final class CmaConfig {
         BARITONE_NAVIGATION_TIMEOUT_TICKS = builder
                 .comment("Maximum duration of one Baritone navigation action before CMA cancels it.")
                 .defineInRange("navigationTimeoutTicks", 12000, 20, 144000);
+        builder.pop();
+
+        builder.push("worldInteraction");
+        WORLD_MAX_WALK_DISTANCE = builder
+                .comment("Maximum distance accepted by one normal-input walk action.")
+                .defineInRange("maxWalkDistance", 256.0D, 0.0D, 4096.0D);
+        WORLD_MOVEMENT_TIMEOUT_TICKS = builder
+                .comment("Maximum duration of one normal-input walk action.")
+                .defineInRange("movementTimeoutTicks", 2400, 20, 144000);
+        WORLD_MOVEMENT_STALL_TICKS = builder
+                .comment("Consecutive motionless ticks before a walk reports an obstruction or server correction stall.")
+                .defineInRange("movementStallTicks", 40, 5, 1200);
+        WORLD_MAX_BLOCK_SCAN_RADIUS = builder
+                .comment("Maximum spherical radius for a bounded loaded-block inspection.")
+                .defineInRange("maxBlockScanRadius", 32, 1, 128);
+        WORLD_BLOCK_SCAN_BUDGET_PER_TICK = builder
+                .comment("Candidate block positions inspected per client tick.")
+                .defineInRange("blockScanBudgetPerTick", 4096, 64, 65536);
+        WORLD_MAX_ENTITY_RADIUS = builder
+                .comment("Maximum radius for nearby loaded-entity inspection.")
+                .defineInRange("maxEntityRadius", 128.0D, 1.0D, 1024.0D);
+        WORLD_MAX_INSPECTION_RESULTS = builder
+                .comment("Maximum block or entity records returned by one inspection action.")
+                .defineInRange("maxInspectionResults", 256, 1, 4096);
+        WORLD_INTERACTION_SETTLE_TICKS = builder
+                .comment("Ticks retained after a verified use or attack input to observe its immediate result.")
+                .defineInRange("interactionSettleTicks", 2, 1, 40);
         builder.pop();
 
         SPEC = builder.build();

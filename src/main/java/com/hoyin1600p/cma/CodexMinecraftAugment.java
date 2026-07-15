@@ -9,6 +9,7 @@ import com.hoyin1600p.cma.control.ControlService;
 import com.hoyin1600p.cma.control.FrameMonitor;
 import com.hoyin1600p.cma.control.SparkMonitor;
 import com.hoyin1600p.cma.observation.ObservationService;
+import com.hoyin1600p.cma.world.CheckpointStore;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.TextComponent;
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
@@ -32,6 +33,7 @@ public final class CodexMinecraftAugment {
     private static final SparkMonitor SPARK_MONITOR = new SparkMonitor();
     private static final ObservationService OBSERVATIONS = new ObservationService();
     private static final BaritoneIntegration BARITONE = new BaritoneIntegration();
+    private static final CheckpointStore CHECKPOINTS = new CheckpointStore();
 
     public CodexMinecraftAugment() {
         ModLoadingContext.get().registerConfig(ModConfig.Type.CLIENT, CmaConfig.SPEC, "cma/cma-client.toml");
@@ -62,6 +64,10 @@ public final class CodexMinecraftAugment {
 
     public static BaritoneIntegration baritone() {
         return BARITONE;
+    }
+
+    public static CheckpointStore checkpoints() {
+        return CHECKPOINTS;
     }
 
     private void onClientSetup(FMLClientSetupEvent event) {
