@@ -1,0 +1,94 @@
+package com.hoyin1600p.cma;
+
+import com.hoyin1600p.cma.api.ControlGateway;
+import com.hoyin1600p.cma.client.CmaCommands;
+import com.hoyin1600p.cma.client.CmaKeys;
+import com.hoyin1600p.cma.config.CmaConfig;
+import com.hoyin1600p.cma.control.ControlService;
+import com.hoyin1600p.cma.control.FrameMonitor;
+import com.hoyin1600p.cma.control.SparkMonitor;
+import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.TextComponent;
+import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
+import net.minecraftforge.client.event.ClientChatReceivedEvent;
+import net.minecraftforge.client.event.RegisterClientCommandsEvent;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.ModLoadingContext;
+import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.fml.config.ModConfig;
+import net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent;
+import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
+
+@Mod(CodexMinecraftAugment.MOD_ID)
+public final class CodexMinecraftAugment {
+    public static final String MOD_ID = "cma";
+
+    private static final ControlService CONTROL = new ControlService();
+    private static final FrameMonitor FRAME_MONITOR = new FrameMonitor();
+    private static final SparkMonitor SPARK_MONITOR = new SparkMonitor();
+
+    public CodexMinecraftAugment() {
+        ModLoadingContext.get().registerConfig(ModConfig.Type.CLIENT, CmaConfig.SPEC, "cma/cma-client.toml");
+        FMLJavaModLoadingContext.get().getModEventBus().addListener(this::onClientSetup);
+        MinecraftForge.EVENT_BUS.register(this);
+    }
+
+    public static ControlGateway gateway() {
+        return CONTROL;
+    }
+
+    public static ControlService control() {
+        return CONTROL;
+    }
+
+    public static FrameMonitor frameMonitor() {
+        return FRAME_MONITOR;
+    }
+
+    public static SparkMonitor sparkMonitor() {
+        return SPARK_MONITOR;
+    }
+
+    private void onClientSetup(FMLClientSetupEvent event) {
+        event.enqueueWork(CmaKeys::register);
+    }
+
+    @SubscribeEvent
+    public void onRegisterClientCommands(RegisterClientCommandsEvent event) {
+        CmaCommands.register(event);
+    }
+
+    @SubscribeEvent
+    public void onClientTick(TickEvent.ClientTickEvent event) {
+        if (event.phase != TickEvent.Phase.END) {
+            return;
+        }
+        while (CmaKeys.EMERGENCY_RESET.consumeClick()) {
+            int affected = CONTROL.emergencyReset();
+            Minecraft minecraft = Minecraft.getInstance();
+            if (minecraft.player != null) {
+                minecraft.player.displayClientMessage(new TextComponent("CMA: emergency reset affected " + affected + " item(s)"), false);
+            }
+        }
+        CONTROL.clientTick();
+    }
+
+    @SubscribeEvent
+    public void onRenderTick(TickEvent.RenderTickEvent event) {
+        if (event.phase == TickEvent.Phase.END) {
+            FRAME_MONITOR.frameRendered();
+        }
+    }
+
+    @SubscribeEvent
+    public void onClientChat(ClientChatReceivedEvent event) {
+        SPARK_MONITOR.handleChat(event.getMessage());
+    }
+
+    @SubscribeEvent
+    public void onLogout(ClientPlayerNetworkEvent.LoggedOutEvent event) {
+        CONTROL.emergencyReset();
+    }
+}

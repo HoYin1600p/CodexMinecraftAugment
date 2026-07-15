@@ -1,0 +1,435 @@
+package com.hoyin1600p.cma.control;
+
+import com.hoyin1600p.cma.CodexMinecraftAugment;
+import com.hoyin1600p.cma.api.ActionExecution;
+import com.hoyin1600p.cma.api.ActionOutcome;
+import com.hoyin1600p.cma.api.ControlAction;
+import com.hoyin1600p.cma.config.CmaConfig;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.Screenshot;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.TextComponent;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.client.ClientCommandHandler;
+
+import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
+
+public final class MinecraftActions {
+    private MinecraftActions() {
+    }
+
+    public static ControlAction displayMessage(String message) {
+        return immediate("display_message", "Display a client-side message", context -> {
+            LocalPlayer player = requirePlayer(context.minecraft());
+            player.displayClientMessage(new TextComponent(message), false);
+            return ActionOutcome.success("Displayed client message");
+        });
+    }
+
+    public static ControlAction sendChat(String message) {
+        return immediate("send_chat", "Send chat: " + message, context -> {
+            LocalPlayer player = requirePlayer(context.minecraft());
+            if (message == null || message.isBlank()) {
+                return ActionOutcome.failure("Chat message cannot be blank");
+            }
+            player.chat(message);
+            return ActionOutcome.success("Sent chat message");
+        });
+    }
+
+    public static ControlAction runCommand(String command) {
+        String normalized = normalizeCommand(command);
+        return immediate("run_command", "Run command: " + normalized, context -> {
+            return executeCommand(context, normalized);
+        });
+    }
+
+    public static ControlAction setView(float yaw, float pitch) {
+        float boundedPitch = Math.max(-90.0F, Math.min(90.0F, pitch));
+        return immediate("set_view", String.format(Locale.ROOT, "Set view to %.3f %.3f", yaw, boundedPitch), context -> {
+            LocalPlayer player = requirePlayer(context.minecraft());
+            setPose(player, player.getX(), player.getY(), player.getZ(), yaw, boundedPitch);
+            return ActionOutcome.success("Updated player view", Map.of("yaw", yaw, "pitch", boundedPitch));
+        });
+    }
+
+    public static ControlAction teleport(double x, double y, double z, float yaw, float pitch) {
+        String command = String.format(Locale.ROOT, "/tp @s %.6f %.6f %.6f %.3f %.3f", x, y, z, yaw, pitch);
+        return runCommand(command);
+    }
+
+    public static ControlAction setKey(String translationKey, boolean down) {
+        return immediate("set_key", (down ? "Press " : "Release ") + translationKey, context -> {
+            KeyMapping mapping = requireKey(context.inputs(), translationKey);
+            context.inputs().set(mapping, down);
+            return ActionOutcome.success(
+                    down ? "Pressed key binding" : "Released key binding",
+                    Map.of("key", mapping.getName(), "down", down)
+            );
+        });
+    }
+
+    public static ControlAction tapKey(String translationKey, int holdTicks) {
+        int duration = Math.max(1, holdTicks);
+        return new DescribedAction("tap_key", "Tap " + translationKey + " for " + duration + " tick(s)") {
+            @Override
+            public ActionExecution start(ControlContext context) {
+                KeyMapping mapping = requireKey(context.inputs(), translationKey);
+                return new ActionExecution() {
+                    private int elapsed;
+                    private boolean started;
+
+                    @Override
+                    public ActionOutcome tick(ControlContext tickContext) {
+                        if (!started) {
+                            started = true;
+                            tickContext.inputs().click(mapping);
+                            tickContext.inputs().set(mapping, true);
+                        }
+                        elapsed++;
+                        if (elapsed < duration) {
+                            return null;
+                        }
+                        tickContext.inputs().set(mapping, false);
+                        return ActionOutcome.success(
+                                "Tapped key binding",
+                                Map.of("key", mapping.getName(), "holdTicks", duration)
+                        );
+                    }
+
+                    @Override
+                    public void cancel(ControlContext cancelContext) {
+                        cancelContext.inputs().set(mapping, false);
+                    }
+                };
+            }
+        };
+    }
+
+    public static ControlAction releaseInputs() {
+        return immediate("release_inputs", "Release every CMA-controlled input", context -> {
+            int released = context.inputs().releaseAll();
+            return ActionOutcome.success("Released CMA-controlled inputs", Map.of("released", released));
+        });
+    }
+
+    public static ControlAction clickScreen(double guiX, double guiY, int button) {
+        return immediate("screen_click", String.format(Locale.ROOT, "Click screen at %.2f %.2f with button %d", guiX, guiY, button), context -> {
+            Screen screen = requireScreen(context.minecraft());
+            boolean pressed = screen.mouseClicked(guiX, guiY, button);
+            boolean released = screen.mouseReleased(guiX, guiY, button);
+            return ActionOutcome.success("Dispatched screen click", Map.of(
+                    "x", guiX,
+                    "y", guiY,
+                    "button", button,
+                    "pressedHandled", pressed,
+                    "releasedHandled", released,
+                    "screen", screen.getClass().getName()
+            ));
+        });
+    }
+
+    public static ControlAction scrollScreen(double guiX, double guiY, double amount) {
+        return immediate("screen_scroll", String.format(Locale.ROOT, "Scroll screen at %.2f %.2f by %.2f", guiX, guiY, amount), context -> {
+            Screen screen = requireScreen(context.minecraft());
+            boolean handled = screen.mouseScrolled(guiX, guiY, amount);
+            return ActionOutcome.success("Dispatched screen scroll", Map.of(
+                    "x", guiX,
+                    "y", guiY,
+                    "amount", amount,
+                    "handled", handled,
+                    "screen", screen.getClass().getName()
+            ));
+        });
+    }
+
+    public static ControlAction pressScreenKey(int keyCode, int scanCode, int modifiers) {
+        return immediate("screen_key", "Dispatch screen key " + keyCode, context -> {
+            Screen screen = requireScreen(context.minecraft());
+            boolean handled = screen.keyPressed(keyCode, scanCode, modifiers);
+            screen.keyReleased(keyCode, scanCode, modifiers);
+            return ActionOutcome.success("Dispatched screen key", Map.of(
+                    "keyCode", keyCode,
+                    "scanCode", scanCode,
+                    "modifiers", modifiers,
+                    "handled", handled,
+                    "screen", screen.getClass().getName()
+            ));
+        });
+    }
+
+    public static ControlAction typeScreenText(String text) {
+        return immediate("screen_type", "Type text into the current screen", context -> {
+            Screen screen = requireScreen(context.minecraft());
+            int handled = 0;
+            for (int index = 0; index < text.length(); index++) {
+                if (screen.charTyped(text.charAt(index), 0)) {
+                    handled++;
+                }
+            }
+            return ActionOutcome.success("Dispatched screen text", Map.of(
+                    "characters", text.length(),
+                    "handledCharacters", handled,
+                    "screen", screen.getClass().getName()
+            ));
+        });
+    }
+
+    public static ControlAction waitTicks(int ticks) {
+        int duration = Math.max(0, ticks);
+        return new DescribedAction("wait", "Wait " + duration + " client tick(s)") {
+            @Override
+            public ActionExecution start(ControlContext context) {
+                return new ActionExecution() {
+                    private int elapsed;
+
+                    @Override
+                    public ActionOutcome tick(ControlContext tickContext) {
+                        if (elapsed++ < duration) {
+                            return null;
+                        }
+                        return ActionOutcome.success("Wait completed", Map.of("ticks", duration));
+                    }
+                };
+            }
+        };
+    }
+
+    public static ControlAction moveTo(double x, double y, double z, float yaw, float pitch, double blocksPerSecond) {
+        double speed = Math.max(0.1D, blocksPerSecond);
+        return new DescribedAction(
+                "move_to",
+                String.format(Locale.ROOT, "Move to %.3f %.3f %.3f at %.3f blocks/s", x, y, z, speed)
+        ) {
+            @Override
+            public ActionExecution start(ControlContext context) {
+                requirePlayer(context.minecraft());
+                Vec3 target = new Vec3(x, y, z);
+                return new ActionExecution() {
+                    @Override
+                    public ActionOutcome tick(ControlContext tickContext) {
+                        LocalPlayer player = requirePlayer(tickContext.minecraft());
+                        Vec3 current = player.position();
+                        Vec3 delta = target.subtract(current);
+                        double distance = delta.length();
+                        double step = speed / 20.0D;
+                        if (distance <= step) {
+                            setPose(player, x, y, z, yaw, pitch);
+                            return ActionOutcome.success("Reached movement target", Map.of(
+                                    "x", x, "y", y, "z", z,
+                                    "yaw", yaw, "pitch", pitch,
+                                    "blocksPerSecond", speed
+                            ));
+                        }
+                        Vec3 next = current.add(delta.normalize().scale(step));
+                        setPose(player, next.x, next.y, next.z, yaw, pitch);
+                        return null;
+                    }
+
+                    @Override
+                    public void cancel(ControlContext cancelContext) {
+                        LocalPlayer player = cancelContext.minecraft().player;
+                        if (player != null) {
+                            player.setDeltaMovement(Vec3.ZERO);
+                        }
+                    }
+                };
+            }
+        };
+    }
+
+    public static ControlAction screenshot(String requestedName) {
+        String filename = sanitizeScreenshotName(requestedName);
+        return new DescribedAction("screenshot", "Capture screenshot " + filename) {
+            @Override
+            public ActionExecution start(ControlContext context) {
+                Minecraft minecraft = context.minecraft();
+                AtomicReference<ActionOutcome> outcome = new AtomicReference<>();
+                Screenshot.grab(
+                        minecraft.gameDirectory,
+                        filename,
+                        minecraft.getMainRenderTarget(),
+                        component -> outcome.set(ActionOutcome.success(
+                                component.getString(),
+                                Map.of("filename", filename)
+                        ))
+                );
+                return tickContext -> outcome.get();
+            }
+        };
+    }
+
+    public static ControlAction profileStart() {
+        return immediate("profile_start", "Start Spark client profile", context -> {
+            CodexMinecraftAugment.sparkMonitor().begin();
+            return executeCommand(context, normalizeCommand(CmaConfig.SPARK_START_COMMAND.get()));
+        });
+    }
+
+    public static ControlAction profileStop() {
+        return immediate("profile_stop", "Stop Spark client profile", context ->
+                executeCommand(context, normalizeCommand(CmaConfig.SPARK_STOP_COMMAND.get())));
+    }
+
+    public static ControlAction profileReport() {
+        return immediate("profile_report", "Read the last captured Spark report", context ->
+                CodexMinecraftAugment.sparkMonitor().lastReport()
+                        .map(report -> ActionOutcome.success("Captured Spark report", Map.of(
+                                "viewerUrl", report.viewerUrl(),
+                                "key", report.key(),
+                                "rawDataUrl", report.rawDataUrl(),
+                                "capturedAt", report.capturedAt().toString()
+                        )))
+                        .orElseGet(() -> ActionOutcome.failure("No Spark report URL has been captured")));
+    }
+
+    public static ControlAction debugSnapshot() {
+        return immediate("debug_snapshot", "Capture client debug state", context -> {
+            Minecraft minecraft = context.minecraft();
+            Runtime runtime = Runtime.getRuntime();
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("capturedAt", Instant.now().toString());
+            FrameMonitor.Snapshot frame = CodexMinecraftAugment.frameMonitor().snapshot();
+            data.put("fps", frame.framesPerSecond());
+            data.put("lastFrameMilliseconds", frame.lastFrameMilliseconds());
+            data.put("worstFrameMilliseconds", frame.worstFrameMilliseconds());
+            data.put("memoryUsedBytes", runtime.totalMemory() - runtime.freeMemory());
+            data.put("memoryCommittedBytes", runtime.totalMemory());
+            data.put("memoryMaxBytes", runtime.maxMemory());
+            data.put("availableProcessors", runtime.availableProcessors());
+            data.put("renderDistance", minecraft.options.renderDistance);
+            data.put("windowWidth", minecraft.getWindow().getWidth());
+            data.put("windowHeight", minecraft.getWindow().getHeight());
+            data.put("screen", minecraft.screen == null ? "none" : minecraft.screen.getClass().getName());
+            data.put("controlledKeys", context.inputs().controlledKeys());
+
+            ClientLevel level = minecraft.level;
+            if (level != null) {
+                data.put("dimension", level.dimension().location().toString());
+                data.put("loadedChunks", level.getChunkSource().getLoadedChunksCount());
+                data.put("renderedChunks", minecraft.levelRenderer.countRenderedChunks());
+                int entityCount = 0;
+                for (Entity ignored : level.entitiesForRendering()) {
+                    entityCount++;
+                }
+                data.put("entitiesForRendering", entityCount);
+            }
+
+            LocalPlayer player = minecraft.player;
+            if (player != null) {
+                data.put("x", player.getX());
+                data.put("y", player.getY());
+                data.put("z", player.getZ());
+                data.put("yaw", player.getYRot());
+                data.put("pitch", player.getXRot());
+                data.put("gameMode", minecraft.gameMode == null ? "unknown" : minecraft.gameMode.getPlayerMode().getName());
+            }
+            return ActionOutcome.success("Captured client debug state", data);
+        });
+    }
+
+    private static ControlAction immediate(String type, String description, ImmediateOperation operation) {
+        return new DescribedAction(type, description) {
+            @Override
+            public ActionExecution start(ControlContext context) {
+                return tickContext -> operation.run(tickContext);
+            }
+        };
+    }
+
+    private static LocalPlayer requirePlayer(Minecraft minecraft) {
+        if (minecraft.player == null) {
+            throw new IllegalStateException("No client player is loaded");
+        }
+        return minecraft.player;
+    }
+
+    private static Screen requireScreen(Minecraft minecraft) {
+        if (minecraft.screen == null) {
+            throw new IllegalStateException("No Minecraft screen is open");
+        }
+        return minecraft.screen;
+    }
+
+    private static KeyMapping requireKey(InputController inputs, String translationKey) {
+        Optional<KeyMapping> mapping = inputs.find(translationKey);
+        if (mapping.isEmpty()) {
+            throw new IllegalArgumentException("Unknown key binding: " + translationKey);
+        }
+        return mapping.get();
+    }
+
+    private static String normalizeCommand(String command) {
+        if (command == null || command.isBlank()) {
+            throw new IllegalArgumentException("Command cannot be blank");
+        }
+        String trimmed = command.trim();
+        return trimmed.startsWith("/") ? trimmed : "/" + trimmed;
+    }
+
+    private static ActionOutcome executeCommand(ControlContext context, String normalizedCommand) {
+        LocalPlayer player = requirePlayer(context.minecraft());
+        boolean clientHandled = ClientCommandHandler.sendMessage(normalizedCommand);
+        if (!clientHandled) {
+            player.chat(normalizedCommand);
+        }
+        return ActionOutcome.success(
+                clientHandled ? "Executed client command" : "Sent command to server",
+                Map.of("command", normalizedCommand, "clientHandled", clientHandled)
+        );
+    }
+
+    private static String sanitizeScreenshotName(String requestedName) {
+        String name = requestedName == null || requestedName.isBlank()
+                ? "cma-" + Instant.now().toString().replace(':', '-') + ".png"
+                : requestedName.trim();
+        name = name.replaceAll("[^A-Za-z0-9._-]", "_");
+        return name.toLowerCase(Locale.ROOT).endsWith(".png") ? name : name + ".png";
+    }
+
+    private static void setPose(LocalPlayer player, double x, double y, double z, float yaw, float pitch) {
+        float boundedPitch = Math.max(-90.0F, Math.min(90.0F, pitch));
+        player.setDeltaMovement(Vec3.ZERO);
+        player.setPos(x, y, z);
+        player.setYRot(yaw);
+        player.setXRot(boundedPitch);
+        player.setYHeadRot(yaw);
+        player.yRotO = yaw;
+        player.xRotO = boundedPitch;
+        player.yHeadRotO = yaw;
+    }
+
+    @FunctionalInterface
+    private interface ImmediateOperation {
+        ActionOutcome run(ControlContext context);
+    }
+
+    private abstract static class DescribedAction implements ControlAction {
+        private final String type;
+        private final String description;
+
+        private DescribedAction(String type, String description) {
+            this.type = type;
+            this.description = description;
+        }
+
+        @Override
+        public final String type() {
+            return type;
+        }
+
+        @Override
+        public final String describe() {
+            return description;
+        }
+    }
+}
