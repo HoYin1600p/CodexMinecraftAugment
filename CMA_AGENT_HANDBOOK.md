@@ -1569,6 +1569,10 @@ Archives use optimal ZIP compression and are verified by reopening them before t
 temporary session directory is removed. `index.jsonl` records archive path, size,
 entry count, outcome, and SHA-256.
 
+Archive closure is fail-fast. Timeline, manifest, ZIP creation, verification, or
+index errors leave the active evidence state available for recovery instead of
+silently reporting a clean close.
+
 Each ZIP also includes a concise `summary.md`, chronological `timeline.md`, canonical
 `events.jsonl`, individual command transcripts, and `manifest.json` with byte size
 and SHA-256 for each retained file written before the manifest itself. This makes a

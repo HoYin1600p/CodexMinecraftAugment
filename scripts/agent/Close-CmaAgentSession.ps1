@@ -5,6 +5,7 @@ param(
 )
 
 . (Join-Path $PSScriptRoot 'AgentLog.Common.ps1')
+$ErrorActionPreference = 'Stop'
 
 $session = Get-CmaActiveSession
 $repository = Get-CmaRepositoryRoot
@@ -55,8 +56,9 @@ $timelineLines.Add('')
 Get-Content -LiteralPath (Join-Path $session.sessionDirectory 'events.jsonl') | ForEach-Object {
     $event = $_ | ConvertFrom-Json
     $line = "- [$($event.timestampUtc)] $($event.type): $($event.message)"
-    if ($event.data -and $event.data.transcript) {
-        $line += " (transcript: $($event.data.transcript))"
+    $transcriptProperty = if ($event.data) { $event.data.PSObject.Properties['transcript'] } else { $null }
+    if ($null -ne $transcriptProperty -and -not [string]::IsNullOrWhiteSpace([string]$transcriptProperty.Value)) {
+        $line += " (transcript: $($transcriptProperty.Value))"
     }
     $timelineLines.Add($line)
 }
