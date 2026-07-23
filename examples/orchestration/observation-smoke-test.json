@@ -1,0 +1,62 @@
+{
+  "schemaVersion": 1,
+  "name": "observation-smoke-test",
+  "description": "Read-only bridge, observation, render, and diagnostic smoke test.",
+  "defaults": {
+    "timeoutTicks": 1200,
+    "completionTimeoutSeconds": 120,
+    "maxAttempts": 2,
+    "retryDelayMillis": 1000,
+    "retryStatuses": [
+      "FAILED",
+      "TIMED_OUT",
+      "ORCHESTRATOR_TIMEOUT"
+    ],
+    "observe": "none",
+    "onFailure": "stop"
+  },
+  "steps": [
+    {
+      "id": "wait-for-world",
+      "action": "wait.world",
+      "arguments": {
+        "timeoutTicks": 1200
+      }
+    },
+    {
+      "id": "initial-frame",
+      "action": "observe.capture",
+      "arguments": {
+        "reason": "orchestrator-smoke-initial"
+      }
+    },
+    {
+      "id": "render-status",
+      "action": "render.status",
+      "arguments": {},
+      "observe": "after"
+    },
+    {
+      "id": "not-frozen",
+      "action": "assert.not_frozen",
+      "arguments": {},
+      "observe": "on_failure"
+    },
+    {
+      "id": "diagnostic-snapshot",
+      "action": "diagnostics.snapshot",
+      "arguments": {}
+    }
+  ],
+  "cleanup": [
+    {
+      "id": "release-input",
+      "action": "key.release_all",
+      "arguments": {},
+      "retry": {
+        "maxAttempts": 1,
+        "allowMutating": false
+      }
+    }
+  ]
+}

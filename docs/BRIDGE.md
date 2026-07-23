@@ -2,15 +2,19 @@
 
 ## Status
 
-CMA 0.7.0 implements protocol version 1 over authenticated HTTP/1.1 on IPv4
+CMA 0.8.0 implements protocol version 1 over authenticated HTTP/1.1 on IPv4
 loopback. The bridge is disabled by default and starts disarmed every time it is
 started. Version 0.7.0 adds bounded cursor events, complete action schemas,
 SHA-correlated observation transfer, approved artifact downloads, and an optional
 persistent controller.
 
+Version 0.8.0 retains protocol version 1 and adds a repository-owned orchestration
+client. It does not broaden the bridge network or filesystem authority.
+
 The bridge exists inside the Minecraft client. `scripts/cma-cli.ps1` is a
 short-lived client. `scripts/cma-controller.ps1` is an optional persistent client
 that retains commands, responses, events, observations, and its resume cursor.
+`scripts/cma-plan.ps1` runs strict durable multi-action plans above the same API.
 
 ## Security model
 
@@ -133,6 +137,12 @@ controller-runtime/
   observations/
   logs/controller-YYYY-MM-DD.jsonl
   state.json
+  plans/
+    inbox/
+    processed/
+    failed/
+    process-logs/
+    runs/<run-id>/
 ```
 
 Submit work by atomically placing a JSON file in `inbox/`. Producers should write a
@@ -160,6 +170,16 @@ detects when its cursor fell behind the bounded bridge history. Token rotation i
 handled on the next retry because each request rereads the token file. By default,
 `observation.completed` events trigger metadata and JPEG download with a SHA-256
 verification. Create an empty `controller-runtime/stop` file for a clean shutdown.
+
+Plan JSON files placed atomically in `controller-runtime/plans/inbox/` are launched
+through `scripts/cma-plan.ps1` in a hidden child PowerShell process. The controller
+records the exact invocation and redirected process output. Accepted plan inputs
+move to `plans/processed/`; invalid runner inputs move to `plans/failed/`. Run state
+and results remain under `plans/runs/<run-id>/`. Nonterminal runs are resumed when
+the controller starts. A `WAITING_OPERATOR` run is never resumed until its uncertain
+active action receives an explicit resolution.
+
+See [External orchestration](ORCHESTRATION.md) for the plan format and controls.
 
 ## HTTP API
 
@@ -327,5 +347,5 @@ actions on the client thread.
 - In-game startup and third-party render-stack behavior still require manual testing.
 
 The next bridge milestone should focus on Prism launch/session orchestration,
-controlled world selection, crash-process detection, and runtime acceptance rather
-than adding a second Minecraft automation engine.
+controlled world selection, crash-process detection, visual comparison, and runtime
+acceptance rather than adding a second Minecraft automation engine.

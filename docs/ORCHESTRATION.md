@@ -1,0 +1,319 @@
+# CMA External Orchestration
+
+## Purpose
+
+Version 0.8.0 adds a durable external plan runner above the authenticated CMA
+protocol-v1 bridge. It coordinates existing typed CMA actions; it does not execute
+Minecraft code, shell commands, arbitrary Java, reflection, or arbitrary filesystem
+requests inside the client.
+
+Use orchestration when one operator or agent request requires multiple actions,
+terminal-result checks, retries, observations, cleanup, and a reconstructable run
+record. Continue using `cma-cli.ps1` for one action and Minecraft's local scenario
+engine when one in-client scenario file is sufficient.
+
+## Entry Points
+
+The standalone runner is:
+
+```powershell
+.\scripts\cma-plan.ps1
+```
+
+The persistent controller also watches:
+
+```text
+controller-runtime/plans/inbox/
+```
+
+The bridge must be running. State-changing actions still require local
+`/cma bridge arm`, and multiplayer mutation still requires the independent client
+configuration gate. Orchestration never bypasses those controls.
+
+Set the token path without placing the token itself on a command line:
+
+```powershell
+$env:CMA_TOKEN_FILE = 'C:\path\to\.minecraft\config\cma\bridge-token.txt'
+```
+
+## Operations
+
+Validate against the currently running client's live action schemas:
+
+```powershell
+.\scripts\cma-plan.ps1 validate `
+  -PlanPath '.\examples\orchestration\observation-smoke-test.json'
+```
+
+Start a foreground run:
+
+```powershell
+.\scripts\cma-plan.ps1 start `
+  -PlanPath '.\my-plan.json' `
+  -RunId 'shader-regression-001'
+```
+
+`RunId` is optional for `start`; a UUID is generated when omitted. IDs contain 1
+through 64 letters, numbers, dots, dashes, or underscores.
+
+Inspect or control a run:
+
+```powershell
+.\scripts\cma-plan.ps1 status -RunId 'shader-regression-001'
+.\scripts\cma-plan.ps1 pause -RunId 'shader-regression-001'
+.\scripts\cma-plan.ps1 continue -RunId 'shader-regression-001'
+.\scripts\cma-plan.ps1 cancel -RunId 'shader-regression-001'
+.\scripts\cma-plan.ps1 resume -RunId 'shader-regression-001'
+```
+
+Pause takes effect before the next action. It does not suspend an action already
+executing inside Minecraft. Cancel asks CMA to cancel the active action, then runs
+the plan cleanup list.
+
+An uncertain mutating action requires an explicit decision:
+
+```powershell
+.\scripts\cma-plan.ps1 resolve `
+  -RunId 'shader-regression-001' `
+  -Resolution resubmit
+
+.\scripts\cma-plan.ps1 resume -RunId 'shader-regression-001'
+```
+
+Allowed resolutions are:
+
+- `resubmit`: explicitly accept possible duplicate side effects and retry.
+- `succeeded`: record operator-confirmed success and continue.
+- `failed`: record operator-confirmed failure and apply normal failure policy.
+
+## Plan Format
+
+```json
+{
+  "schemaVersion": 1,
+  "name": "turn-and-inspect",
+  "description": "Example orchestration plan.",
+  "defaults": {
+    "timeoutTicks": 1200,
+    "completionTimeoutSeconds": 120,
+    "maxAttempts": 1,
+    "retryDelayMillis": 1000,
+    "retryStatuses": ["FAILED", "TIMED_OUT", "ORCHESTRATOR_TIMEOUT"],
+    "observe": "none",
+    "onFailure": "stop"
+  },
+  "steps": [
+    {
+      "id": "turn-left",
+      "action": "world.turn",
+      "arguments": {
+        "yawDelta": -45,
+        "pitchDelta": 0
+      },
+      "observe": "after",
+      "resumePolicy": "manual"
+    },
+    {
+      "id": "inspect-target",
+      "action": "world.inspect.crosshair",
+      "arguments": {},
+      "onFailure": "continue"
+    }
+  ],
+  "cleanup": [
+    {
+      "id": "release-input",
+      "action": "key.release_all",
+      "arguments": {}
+    }
+  ]
+}
+```
+
+Top-level fields are strict:
+
+| Field | Required | Meaning |
+| --- | --- | --- |
+| `schemaVersion` | Yes | Must be `1`. |
+| `name` | Yes | Human-readable run name, 1 through 128 characters. |
+| `description` | No | Human context retained in the immutable plan copy. |
+| `defaults` | No | Default execution policy inherited by steps and cleanup. |
+| `steps` | Yes | One or more ordered action steps. |
+| `cleanup` | No | Ordered actions attempted after success, failure, or cancellation. |
+
+Steps plus cleanup are limited to 512 entries and the plan file is limited to
+1 MiB. Step IDs are unique across both lists.
+
+## Step Fields
+
+| Field | Required | Meaning |
+| --- | --- | --- |
+| `id` | Yes | Stable unique step ID. |
+| `action` | Yes | Exact action name from `GET /v1/actions`. |
+| `arguments` | No | Action argument object; defaults to empty. |
+| `timeoutTicks` | No | Minecraft action timeout sent to the bridge. |
+| `completionTimeoutSeconds` | No | External wall-clock wait before cancellation. |
+| `retry` | No | Explicit retry policy. |
+| `observe` | No | `none`, `before`, `after`, `both`, or `on_failure`. |
+| `onFailure` | No | `stop` or `continue`. Cleanup always continues. |
+| `resumePolicy` | No | `manual` or `resubmit` for uncertain outcomes. |
+
+The runner fetches live schemas before validation and rejects unknown actions,
+missing required arguments, wrong primitive types, invalid UUIDs, out-of-range
+numbers, invalid enum values, unknown action arguments, partial optional block
+coordinates, excessive timeouts, and unknown plan policy fields.
+Minecraft remains the final argument-validation boundary.
+
+## Retry Policy
+
+```json
+{
+  "retry": {
+    "maxAttempts": 3,
+    "delayMillis": 1000,
+    "statuses": ["FAILED", "TIMED_OUT", "ORCHESTRATOR_TIMEOUT"],
+    "allowMutating": false
+  }
+}
+```
+
+`maxAttempts` is 1 through 10 and delay is 0 through 60,000 milliseconds. Retry
+statuses may include `FAILED`, `CANCELLED`, `TIMED_OUT`,
+`ORCHESTRATOR_TIMEOUT`, and `UNKNOWN`.
+
+Read-only actions may retry under ordinary policy. A state-changing action with
+more than one attempt is rejected unless `retry.allowMutating` is explicitly
+`true`. This prevents a generic retry default from duplicating chat, commands,
+attacks, interactions, movement, or configuration changes.
+
+Each attempt receives a new client request UUID. A transport-level replay of the
+same attempt retains the same UUID and uses bridge idempotency.
+
+## Resume And Uncertainty
+
+The runner writes active state before submitting an action. On restart it queries
+the retained request UUID:
+
+- A known queued/running request continues to be polled.
+- A terminal result is recorded normally.
+- A missing or evicted read-only request may be safely resubmitted.
+- A missing or evicted mutating request defaults to `WAITING_OPERATOR`.
+- `resumePolicy: "resubmit"` is an explicit plan-author opt-in to possible
+  duplicate mutation.
+
+The conservative stop exists because a process can fail after Minecraft performed
+an action but before the external runner recorded its result. Automatic replay
+cannot prove whether a mutating action already happened.
+
+Only one process may own a run. The runner holds an exclusive `run.lock` for its
+lifetime. Plan copies are hashed at creation and rechecked on resume.
+
+## Observations
+
+Observation checkpoints submit the normal read-only `observe.capture` action.
+After success the runner downloads metadata and JPEG, rereads metadata, and accepts
+the files only when frame ID and SHA-256 remain identical. It retries the transfer
+three times if a newer observation commits during the read.
+
+Observation checkpoint errors are logged but do not replace the action's own
+success or failure. Use an explicit `observe.capture` or assertion step when the
+capture itself must determine plan success.
+
+## Cleanup And Failure Recovery
+
+Cleanup runs after:
+
+- all steps succeed;
+- a step stops the plan;
+- operator cancellation;
+- external completion timeout;
+- an ordinary failed or timed-out CMA action.
+
+Cleanup entries continue after individual cleanup failures. A cleanup failure turns
+an otherwise successful run into `FAILED`.
+
+The outer runner fault boundary also makes a best-effort attempt to cancel the
+known active request and execute remaining cleanup. A process kill, power loss, or
+machine failure cannot execute cleanup immediately; resume the run after recovery.
+
+## Run Files
+
+Standalone default:
+
+```text
+orchestrator-runtime/
+  runs/<run-id>/
+    plan.json
+    state.json
+    run.lock
+    events.jsonl
+    attempts/<step-id>-<attempt>.json
+    observations/<frame>-<step>-<position>.json
+    observations/<frame>-<step>-<position>.jpg
+    pause
+    cancel
+```
+
+`plan.json` is the immutable retained source. `state.json` is atomically replaced
+and records phase, status, cursors, active request, attempts, failure counts,
+operator resolution, and timestamps. `events.jsonl` records full action arguments,
+request IDs, retries, bridge outages, observations, cleanup, controls, and errors.
+
+Run statuses include `PENDING`, `RUNNING`, `PAUSED`, `CLEANUP`,
+`WAITING_OPERATOR`, `SUCCEEDED`, `FAILED`, and `CANCELLED`.
+
+## Persistent Controller Inbox
+
+Run the controller normally:
+
+```powershell
+.\scripts\cma-controller.ps1 `
+  -TokenFile 'C:\path\to\bridge-token.txt' `
+  -Workspace '.\controller-runtime'
+```
+
+Write a plan to a temporary filename and rename it to `.json` only after the write
+finishes:
+
+```text
+controller-runtime/plans/inbox/my-plan.json
+```
+
+The controller launches the same runner in a hidden child PowerShell process. It
+records executable, arguments, run ID, stdout, stderr, and exit code. The child
+keeps plan execution independent from controller event polling. Nonterminal runs
+are resumed when the controller starts; `WAITING_OPERATOR` runs remain stopped.
+
+Creating `controller-runtime/stop` requests controller shutdown and is passed to an
+active plan as cancellation, allowing cleanup before exit.
+
+## Exit Codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Validation passed, management control accepted, or run succeeded. |
+| `2` | Run reached `FAILED` or `CANCELLED`. |
+| `3` | Run stopped at `WAITING_OPERATOR`. |
+| `1` | Invalid input, bridge/protocol failure, lock conflict, or runner fault. |
+
+## Verification
+
+The isolated acceptance harness does not launch Minecraft:
+
+```powershell
+.\scripts\tests\Test-CmaPlan.ps1
+```
+
+It starts a loopback mock bridge and verifies:
+
+- live schema validation;
+- a successful multi-step run;
+- failed-attempt retry;
+- SHA-correlated observation retention;
+- cleanup;
+- uncertain mutating-action refusal;
+- operator resolution and resume;
+- persistent-controller plan inbox processing and clean shutdown.
+
+Real acceptance still requires the Forge client, local bridge arming for mutation,
+the intended mod stack, and in-game observation of movement/render behavior.

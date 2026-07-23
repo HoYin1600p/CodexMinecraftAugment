@@ -6,6 +6,7 @@ run/
 out/
 logs/
 controller-runtime/
+orchestrator-runtime/
 
 # Local agent evidence may contain large dumps, machine paths, logs, and private data.
 # Keep the policy and tooling in Git, but retain generated evidence only on this machine.

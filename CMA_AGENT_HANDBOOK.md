@@ -35,14 +35,14 @@ must be corrected in the same commit as the implementation.
 | --- | --- |
 | Full name | Codex Minecraft Augment |
 | Short name | CMA |
-| Current version | `0.7.0` |
+| Current version | `0.8.0` |
 | Mod ID | `cma` |
 | Minecraft | `1.18.2` |
 | Forge | `40.3.11` or a compatible newer Forge 40 release |
 | Java target | Java 17 bytecode |
 | Logical side | Client only |
 | Repository | `E:\Git Repo's\CodexMinecraftAugment` |
-| Complete artifact | `libs/CodexMinecraftAugment-0.7.0.jar` |
+| Complete artifact | `libs/CodexMinecraftAugment-0.8.0.jar` |
 | Main command | `/cma` |
 
 CMA is a client-side automation, observation, diagnostics, profiling, and test
@@ -55,8 +55,8 @@ video streamer, or general-purpose scripting runtime.
 
 ## 2. Current scope and status
 
-Version 0.7.0 implements the Minecraft control system and second external bridge. It
-accepts actions through:
+Version 0.8.0 implements the Minecraft control system, second external bridge, and
+durable external orchestration layer. It accepts actions through:
 
 1. Local client commands under `/cma`.
 2. Trusted local JSON scenario files under `config/cma/scenarios/`.
@@ -65,7 +65,7 @@ accepts actions through:
 
 The bridge is disabled by default, binds only to `127.0.0.1`, requires a random
 bearer token, and starts disarmed. State-changing actions require local arming and
-multiplayer mutation has an independent default-off gate. Version 0.7.0 provides
+multiplayer mutation has an independent default-off gate. Version 0.8.0 provides
 cursor-based event delivery, full action schemas, observation/image transfer,
 approved artifact downloads, and persistent controller retention. It does not
 provide LAN binding, browser CORS access, or live video.
@@ -88,6 +88,8 @@ The implemented feature groups are:
   SHA-correlated observation transfer, and opaque approved-artifact downloads.
 - Optional persistent PowerShell controller with durable inbox, responses,
   observation archive, resume cursor, and JSONL activity log.
+- Strict live-schema-validated external plans with durable progress, attempts,
+  results, retry policy, observations, cleanup, operator controls, and resume.
 
 ## 3. Safety and authority model
 
@@ -178,8 +180,8 @@ From the repository root:
 The build produces:
 
 ```text
-build/libs/CodexMinecraftAugment-0.7.0.jar
-build/libs/CodexMinecraftAugment-0.7.0-slim.jar
+build/libs/CodexMinecraftAugment-0.8.0.jar
+build/libs/CodexMinecraftAugment-0.8.0-slim.jar
 ```
 
 Install the first file. The `-slim` file is a development artifact and does not
@@ -188,7 +190,7 @@ contain Baritone.
 The repository also keeps a canonical complete copy in:
 
 ```text
-libs/CodexMinecraftAugment-0.7.0.jar
+libs/CodexMinecraftAugment-0.8.0.jar
 ```
 
 After a release-worthy change, copy the newly built complete JAR to `libs/`, verify
@@ -200,7 +202,7 @@ leave a custom installed JAR whose source is absent from Git.
 1. Close the Minecraft client for the target instance.
 2. Open the instance's `.minecraft/mods/` directory.
 3. Preserve or disable the previous CMA JAR.
-4. Copy `CodexMinecraftAugment-0.7.0.jar` into `mods/`.
+4. Copy `CodexMinecraftAugment-0.8.0.jar` into `mods/`.
 5. Confirm there is only one active CMA JAR.
 6. Confirm there is no separate Baritone JAR. CMA contains Baritone.
 7. Launch through Prism so the instance's Java executable and JVM arguments apply.
@@ -758,6 +760,12 @@ controller-runtime/
   observations/
   logs/controller-YYYY-MM-DD.jsonl
   state.json
+  plans/
+    inbox/
+    processed/
+    failed/
+    process-logs/
+    runs/<run-id>/
 ```
 
 An inbox request is a JSON object with `action`, optional `requestId`, optional
@@ -775,6 +783,47 @@ restarts. Create an empty `controller-runtime/stop` file to request clean shutdo
 By default, an `observation.completed` event downloads the current immutable
 observation JSON and JPEG. The controller verifies the JPEG SHA-256 before recording
 success.
+
+### 6.19 External orchestration
+
+`scripts/cma-plan.ps1` coordinates strict multi-action plans above protocol 1. It
+validates every action and argument against the running client's live schema, then
+persists an immutable plan copy, SHA-256, step and cleanup cursors, active request,
+per-attempt results, observation checkpoints, operator decisions, and terminal
+status.
+
+Primary operations are:
+
+```powershell
+.\scripts\cma-plan.ps1 validate -PlanPath '.\plan.json'
+.\scripts\cma-plan.ps1 start -PlanPath '.\plan.json' -RunId 'test-001'
+.\scripts\cma-plan.ps1 status -RunId 'test-001'
+.\scripts\cma-plan.ps1 pause -RunId 'test-001'
+.\scripts\cma-plan.ps1 continue -RunId 'test-001'
+.\scripts\cma-plan.ps1 cancel -RunId 'test-001'
+.\scripts\cma-plan.ps1 resume -RunId 'test-001'
+.\scripts\cma-plan.ps1 resolve -RunId 'test-001' -Resolution failed
+```
+
+Pause applies between actions. Cancel asks CMA to cancel the active request and then
+runs cleanup. A missing or evicted read-only request may be resubmitted safely. A
+mutating request with an uncertain outcome stops at `WAITING_OPERATOR` unless its
+plan explicitly selected `resumePolicy: "resubmit"`. Operator resolutions are
+`resubmit`, `succeeded`, and `failed`.
+
+Retries are disabled by default. Read-only retries may be configured normally.
+State-changing retries require the explicit `retry.allowMutating: true` field.
+Cleanup always continues after individual cleanup failures and is attempted on
+success, action failure, cancellation, timeout, and unexpected runner failure.
+
+The standalone workspace defaults to `orchestrator-runtime/runs/<run-id>/`. The
+persistent controller also accepts complete plan JSON files under
+`controller-runtime/plans/inbox/`, starts the same runner in a hidden child process,
+retains stdout/stderr, and resumes nonterminal runs when the controller restarts.
+
+The complete format, retry and resume semantics, file layout, exit codes, and
+acceptance procedure are in `docs/ORCHESTRATION.md`. The read-only starting example
+is `examples/orchestration/observation-smoke-test.json`.
 
 ## 7. Observation contract
 
@@ -1215,7 +1264,7 @@ and reconnect behavior in its own daily JSONL.
 ## 11. Configuration reference
 
 Configuration is generated at `config/cma/cma-client.toml`. Values below are the
-version 0.7.0 defaults and accepted ranges.
+version 0.8.0 defaults and accepted ranges.
 
 ### 11.1 Control
 
@@ -1375,7 +1424,7 @@ Inspect artifacts:
 
 ```powershell
 Get-ChildItem build\libs
-Get-FileHash build\libs\CodexMinecraftAugment-0.7.0.jar -Algorithm SHA256
+Get-FileHash build\libs\CodexMinecraftAugment-0.8.0.jar -Algorithm SHA256
 ```
 
 The build verifies the pinned embedded Baritone artifact. Unit tests validate
@@ -1388,8 +1437,8 @@ approved artifact boundaries, size limits, and binary HTTP transfer.
 After the build passes and the user wants an installable checkpoint:
 
 ```powershell
-Copy-Item build\libs\CodexMinecraftAugment-0.7.0.jar libs\CodexMinecraftAugment-0.7.0.jar -Force
-Get-FileHash build\libs\CodexMinecraftAugment-0.7.0.jar, libs\CodexMinecraftAugment-0.7.0.jar -Algorithm SHA256
+Copy-Item build\libs\CodexMinecraftAugment-0.8.0.jar libs\CodexMinecraftAugment-0.8.0.jar -Force
+Get-FileHash build\libs\CodexMinecraftAugment-0.8.0.jar, libs\CodexMinecraftAugment-0.8.0.jar -Algorithm SHA256
 ```
 
 Hashes must match. Use safe native PowerShell file operations and do not replace a
@@ -1479,6 +1528,9 @@ a world framebuffer or composite target is stale.
 - Idempotency records are process-local and do not survive restart or token rotation.
 - The bridge supports IPv4 loopback only, with no LAN binding or browser CORS.
 - Runtime arming is intentionally local-command only.
+- Plan pause takes effect between actions and cannot suspend an active Minecraft action.
+- A mutating action interrupted across client/controller state loss may require an
+  explicit operator resolution before resume.
 - Event history is bounded; consumers must detect `truncated=true`.
 - Artifact IDs are process-local and require an authenticated category listing.
 - Approved diagnostic bundle files download individually rather than as generated ZIPs.
@@ -1493,10 +1545,12 @@ a world framebuffer or composite target is stale.
 - Spark CPU profiles do not diagnose GPU rendering output.
 - The still-image heartbeat may miss very short visual corruption.
 - Unit tests do not replace in-game Forge and render-stack tests.
+- Prism launch, world selection, crash-process classification, and image comparison
+  are not yet orchestrated.
 
 ## 16. External bridge boundary
 
-CMA 0.7.0 hosts authenticated protocol-v1 HTTP on `127.0.0.1`. The short-lived
+CMA 0.8.0 hosts authenticated protocol-v1 HTTP on `127.0.0.1`. The short-lived
 `scripts/cma-cli.ps1` handles one-shot operations and
 `scripts/cma-controller.ps1` provides optional durable continuous operation.
 Implemented properties are:
@@ -1517,13 +1571,17 @@ Implemented properties are:
   observation history, audit JSONL, and session state only.
 - Persistent controller inbox, processed/failed retention, cursor state,
   observation archive, reconnect handling, and daily JSONL activity log.
+- Live-schema-validated external plans with immutable source hashes, atomic state,
+  exclusive run ownership, terminal polling, explicit retries, observations,
+  cleanup, pause/cancel controls, uncertain-action resolution, and resume.
 - Network threads limited to `ControlGateway`; Minecraft work remains on client tick.
 - No arbitrary reflection, filesystem path, or shell execution protocol fields.
 
 The next milestone is runtime acceptance and launch/session orchestration: Prism
 startup handoff, world selection, controlled client exit, process/crash detection,
-and end-to-end testing against the real Forge/render stack. It must retain the same
-loopback/authentication/arming limits and must not embed launcher credentials.
+visual comparison, and end-to-end testing against the real Forge/render stack. It
+must retain the same loopback/authentication/arming limits and must not embed
+launcher credentials.
 
 ## 17. Handoff checklist for a new agent
 

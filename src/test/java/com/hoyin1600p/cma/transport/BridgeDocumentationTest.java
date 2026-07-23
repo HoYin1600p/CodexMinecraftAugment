@@ -17,6 +17,7 @@ class BridgeDocumentationTest {
 
         assertTrue(Files.isRegularFile(Path.of("scripts/cma-cli.ps1")));
         assertTrue(Files.isRegularFile(Path.of("scripts/cma-controller.ps1")));
+        assertTrue(Files.isRegularFile(Path.of("scripts/cma-plan.ps1")));
         assertTrue(readme.contains("docs/BRIDGE.md"));
         assertTrue(readme.contains("controller-runtime/"));
         assertTrue(handbook.contains("/cma bridge arm"));

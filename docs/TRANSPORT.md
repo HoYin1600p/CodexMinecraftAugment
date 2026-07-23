@@ -2,8 +2,9 @@
 
 ## Current State
 
-Version `0.7.0` implements protocol-v1 authenticated HTTP on `127.0.0.1`, a
-repository-owned CLI, and a persistent controller. Requests enter the existing Java
+Version `0.8.0` implements protocol-v1 authenticated HTTP on `127.0.0.1`, a
+repository-owned CLI, persistent controller, and durable external plan runner.
+Requests enter the existing Java
 `ControlGateway` through the strict shared `ActionCatalog`; transport workers never
 access Minecraft directly. See [Bridge protocol](BRIDGE.md) for the wire contract
 and operation.
@@ -19,11 +20,17 @@ The likely long-term design is:
 5. Bounded cursor-based event long polling for reconnectable near-real-time state.
 6. A persistent controller that retains an inbox, responses, events, observations,
    and its resume cursor.
+7. A strict live-schema-validated plan runner that retains progress, results,
+   observations, cleanup, retries, operator decisions, and restart state.
 
 The controller is optional. Codex can continue using the short-lived CLI, or run
 `cma-controller.ps1` when continuous event and observation retention is useful. The
 controller's file inbox is implemented as a durable local handoff, but all Minecraft
 work still enters the normal Java action queue.
+
+The plan runner is also optional. It coordinates normal protocol requests and does
+not become another Minecraft action engine. See
+[External orchestration](ORCHESTRATION.md).
 
 ## Required Safety Properties
 

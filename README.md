@@ -11,7 +11,7 @@ All repository work is performed under the mandatory evidence-retention procedur
 in [AGENTS.md](AGENTS.md). Commands, findings, sources, changes, tests, and supporting
 dumps are retained in date-organized local ZIP archives under `agent-archives/`.
 
-This repository contains the Minecraft control, local observation, semantic world-interaction, embedded navigation, diagnostics, render-stack adapters, local scenario engine, and an authenticated loopback HTTP bridge. Version `0.7.0` adds reconnectable event delivery, complete action schemas, observation and approved-artifact transfer, and a persistent repository-owned controller.
+This repository contains the Minecraft control, local observation, semantic world-interaction, embedded navigation, diagnostics, render-stack adapters, local scenario engine, and an authenticated loopback HTTP bridge. Version `0.8.0` adds durable external plan orchestration above the version 0.7 bridge.
 
 ## Platform
 
@@ -55,6 +55,10 @@ This repository contains the Minecraft control, local observation, semantic worl
 - Resume a bounded event feed by sequence cursor and retain controller commands, responses, findings, and lifecycle events in JSONL.
 - Retrieve SHA-correlated observation metadata/JPEGs and opaque-ID artifacts from approved CMA output roots.
 - Discover every action's category, safety class, arguments, defaults, ranges, and enum values.
+- Validate and run strict external multi-action plans against the live bridge schema.
+- Persist plan source hashes, progress, attempts, results, observations, cleanup, and operator decisions.
+- Pause, continue, cancel, resolve uncertain work, and resume interrupted runs conservatively.
+- Submit plans through the persistent controller without adding another Minecraft-side action engine.
 
 ## Development Commands
 
@@ -170,6 +174,11 @@ controller-runtime/failed/
 controller-runtime/observations/
 controller-runtime/logs/
 controller-runtime/state.json
+controller-runtime/plans/inbox/
+controller-runtime/plans/processed/
+controller-runtime/plans/failed/
+controller-runtime/plans/runs/<run-id>/
+orchestrator-runtime/runs/<run-id>/
 screenshots/<requested-name>.png
 ```
 
@@ -206,10 +215,10 @@ Do not install a separate standalone Baritone JAR alongside CMA. Forge JarJar de
 The complete reobfuscated JAR is written to:
 
 ```text
-build/libs/CodexMinecraftAugment-0.7.0.jar
+build/libs/CodexMinecraftAugment-0.8.0.jar
 ```
 
-`CodexMinecraftAugment-0.7.0-slim.jar` is a development artifact without the embedded Baritone runtime and is not the JAR to install.
+`CodexMinecraftAugment-0.8.0-slim.jar` is a development artifact without the embedded Baritone runtime and is not the JAR to install.
 
 ## Design Documents
 
@@ -221,3 +230,4 @@ build/libs/CodexMinecraftAugment-0.7.0.jar
 - [Diagnostics](docs/DIAGNOSTICS.md)
 - [Scenarios](docs/SCENARIOS.md)
 - [Loopback bridge](docs/BRIDGE.md)
+- [External orchestration](docs/ORCHESTRATION.md)

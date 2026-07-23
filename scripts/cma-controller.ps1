@@ -26,6 +26,12 @@ $observationDirectory = Join-Path $Workspace 'observations'
 $logDirectory = Join-Path $Workspace 'logs'
 $statePath = Join-Path $Workspace 'state.json'
 $stopPath = Join-Path $Workspace 'stop'
+$planWorkspace = Join-Path $Workspace 'plans'
+$planInboxDirectory = Join-Path $planWorkspace 'inbox'
+$planProcessedDirectory = Join-Path $planWorkspace 'processed'
+$planFailedDirectory = Join-Path $planWorkspace 'failed'
+$planLogDirectory = Join-Path $planWorkspace 'process-logs'
+$planScript = Join-Path $PSScriptRoot 'cma-plan.ps1'
 
 @(
     $Workspace,
@@ -33,7 +39,12 @@ $stopPath = Join-Path $Workspace 'stop'
     $processedDirectory,
     $failedDirectory,
     $observationDirectory,
-    $logDirectory
+    $logDirectory,
+    $planWorkspace,
+    $planInboxDirectory,
+    $planProcessedDirectory,
+    $planFailedDirectory,
+    $planLogDirectory
 ) | ForEach-Object {
     New-Item -ItemType Directory -Path $_ -Force | Out-Null
 }
@@ -47,7 +58,24 @@ function Write-ControllerJson {
     $json = $Value | ConvertTo-Json -Depth 40
     $temporary = "$Path.tmp"
     [System.IO.File]::WriteAllText($temporary, $json, [System.Text.UTF8Encoding]::new($false))
-    Move-Item -LiteralPath $temporary -Destination $Path -Force
+    $backup = "$Path.$([Guid]::NewGuid().ToString('N')).bak"
+    for ($attempt = 1; $attempt -le 20; $attempt++) {
+        try {
+            if ([System.IO.File]::Exists($Path)) {
+                [System.IO.File]::Replace($temporary, $Path, $backup, $true)
+                Remove-Item -LiteralPath $backup -Force -ErrorAction SilentlyContinue
+            } else {
+                [System.IO.File]::Move($temporary, $Path)
+            }
+            return
+        } catch {
+            Remove-Item -LiteralPath $backup -Force -ErrorAction SilentlyContinue
+            if ($attempt -eq 20) {
+                throw
+            }
+            Start-Sleep -Milliseconds 25
+        }
+    }
 }
 
 function Write-ControllerLog {
@@ -104,10 +132,9 @@ function Save-BridgeFile {
     )
 
     $temporary = "$Destination.tmp"
-    $response = Invoke-WebRequest -Uri ($BaseUrl + $Path) -Headers (Get-BridgeHeaders) `
+    Invoke-WebRequest -Uri ($BaseUrl + $Path) -Headers (Get-BridgeHeaders) `
         -OutFile $temporary -UseBasicParsing
     Move-Item -LiteralPath $temporary -Destination $Destination -Force
-    return $response
 }
 
 function Read-ControllerState {
@@ -155,11 +182,14 @@ function Save-LatestObservation {
             $frameId = [long]$response.observation.frameId
             $manifestPath = Join-Path $observationDirectory ("{0:D12}.json" -f $frameId)
             $imagePath = Join-Path $observationDirectory ("{0:D12}.jpg" -f $frameId)
-            $download = Save-BridgeFile -Path '/v1/observations/latest/image' -Destination $imagePath
+            Save-BridgeFile -Path '/v1/observations/latest/image' -Destination $imagePath
             $actualHash = (Get-FileHash -LiteralPath $imagePath -Algorithm SHA256).Hash
             $expectedHash = [string]$response.observation.image.sha256
-            $downloadedFrameId = [long]$download.Headers['X-CMA-Frame-ID']
-            if ($downloadedFrameId -eq $frameId -and $actualHash -eq $expectedHash) {
+            $confirmation = Invoke-BridgeJson -Method GET -Path '/v1/observations/latest'
+            $confirmedFrameId = [long]$confirmation.observation.frameId
+            $confirmedHash = [string]$confirmation.observation.image.sha256
+            if ($confirmedFrameId -eq $frameId -and $confirmedHash -eq $expectedHash -and
+                    $actualHash -eq $expectedHash) {
                 Write-ControllerJson -Path $manifestPath -Value $response.observation
                 Write-ControllerLog -Type 'observation.saved' -Message "Saved observation frame $frameId." `
                     -Data @{
@@ -244,6 +274,118 @@ function Process-Inbox {
     }
 }
 
+function Quote-ProcessArgument {
+    param([Parameter(Mandatory = $true)][string]$Value)
+    return '"' + $Value.Replace('"', '\"') + '"'
+}
+
+function Invoke-PlanProcess {
+    param(
+        [Parameter(Mandatory = $true)][ValidateSet('start', 'resume')][string]$Operation,
+        [Parameter(Mandatory = $true)][string]$RunId,
+        [string]$PlanPath = ''
+    )
+
+    if (-not (Test-Path -LiteralPath $planScript -PathType Leaf)) {
+        throw "CMA plan runner is missing: $planScript"
+    }
+    $hostExecutable = (Get-Process -Id $PID).Path
+    $arguments = @(
+        '-NoProfile',
+        '-ExecutionPolicy', 'Bypass',
+        '-File', $planScript,
+        $Operation,
+        '-RunId', $RunId,
+        '-TokenFile', $TokenFile,
+        '-BaseUrl', $BaseUrl,
+        '-Workspace', $planWorkspace,
+        '-ParentStopPath', $stopPath
+    )
+    if ($Operation -eq 'start') {
+        $arguments += @('-PlanPath', $PlanPath)
+    }
+    $argumentLine = ($arguments | ForEach-Object { Quote-ProcessArgument ([string]$_) }) -join ' '
+    $stamp = [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ')
+    $stdoutPath = Join-Path $planLogDirectory "$stamp-$RunId.stdout.log"
+    $stderrPath = Join-Path $planLogDirectory "$stamp-$RunId.stderr.log"
+
+    Write-ControllerLog -Type 'plan.process_start' -Message "Starting plan $Operation for $RunId." `
+        -Data @{
+            operation = $Operation
+            runId = $RunId
+            planPath = $PlanPath
+            executable = $hostExecutable
+            arguments = $arguments
+            stdout = $stdoutPath
+            stderr = $stderrPath
+        }
+    $process = Start-Process -FilePath $hostExecutable -ArgumentList $argumentLine `
+        -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath `
+        -WindowStyle Hidden -Wait -PassThru
+    Write-ControllerLog -Type 'plan.process_exit' -Message "Plan $RunId exited with $($process.ExitCode)." `
+        -Data @{
+            operation = $Operation
+            runId = $RunId
+            exitCode = $process.ExitCode
+            stdout = $stdoutPath
+            stderr = $stderrPath
+        }
+    return $process.ExitCode
+}
+
+function Resume-UnfinishedPlanRuns {
+    $runs = Join-Path $planWorkspace 'runs'
+    if (-not (Test-Path -LiteralPath $runs -PathType Container)) {
+        return
+    }
+    Get-ChildItem -LiteralPath $runs -Directory | Sort-Object Name | ForEach-Object {
+        $statePath = Join-Path $_.FullName 'state.json'
+        if (-not (Test-Path -LiteralPath $statePath -PathType Leaf)) {
+            return
+        }
+        try {
+            $runState = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
+            if ([string]$runState.status -in @('PENDING', 'RUNNING', 'PAUSED', 'CLEANUP')) {
+                $null = Invoke-PlanProcess -Operation resume -RunId ([string]$runState.runId)
+            }
+        } catch {
+            Write-ControllerLog -Type 'plan.resume_error' `
+                -Message "Unable to resume plan state at $statePath." `
+                -Data @{ error = $_.Exception.Message; statePath = $statePath }
+        }
+    }
+}
+
+function Process-PlanInbox {
+    $file = Get-ChildItem -LiteralPath $planInboxDirectory -Filter '*.json' -File |
+        Sort-Object Name |
+        Select-Object -First 1
+    if ($null -eq $file) {
+        return
+    }
+
+    $stamp = [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ')
+    $baseName = [System.IO.Path]::GetFileNameWithoutExtension($file.Name)
+    $runId = [Guid]::NewGuid().ToString()
+    try {
+        $exitCode = Invoke-PlanProcess -Operation start -RunId $runId -PlanPath $file.FullName
+        $destinationDirectory = if ($exitCode -in @(0, 2, 3)) {
+            $planProcessedDirectory
+        } else {
+            $planFailedDirectory
+        }
+        Move-Item -LiteralPath $file.FullName `
+            -Destination (Join-Path $destinationDirectory "$stamp-$runId-$baseName.json") -Force
+    } catch {
+        if (Test-Path -LiteralPath $file.FullName -PathType Leaf) {
+            Move-Item -LiteralPath $file.FullName `
+                -Destination (Join-Path $planFailedDirectory "$stamp-$runId-$baseName.json") -Force
+        }
+        Write-ControllerLog -Type 'plan.failed' -Message "Unable to process plan $($file.Name)." `
+            -Data @{ error = $_.Exception.Message; runId = $runId; source = $file.FullName }
+    }
+}
+
 $state = Read-ControllerState
 $afterSequence = [long]$state.afterSequence
 Write-ControllerLog -Type 'controller.started' -Message 'CMA persistent controller started.' `
@@ -254,8 +396,11 @@ Write-ControllerLog -Type 'controller.started' -Message 'CMA persistent controll
         downloadObservations = $DownloadObservations
     }
 
+Resume-UnfinishedPlanRuns
+
 try {
     while (-not (Test-Path -LiteralPath $stopPath -PathType Leaf)) {
+        Process-PlanInbox
         Process-Inbox
         try {
             $eventResponse = Invoke-BridgeJson -Method GET -Path (

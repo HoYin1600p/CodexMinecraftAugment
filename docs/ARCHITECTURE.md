@@ -70,7 +70,7 @@ Observation schema version 3 includes Minecraft's semantic crosshair hit and a c
 
 CMA is client-only. It does not bypass server authority or permissions. Server commands and teleports remain subject to normal permissions, and direct local movement may be corrected by a multiplayer server.
 
-Version `0.7.0` provides an authenticated HTTP/1.1 transport bound only to
+Version `0.8.0` provides an authenticated HTTP/1.1 transport bound only to
 `127.0.0.1`. It submits through the same `ControlGateway` used by local commands,
 starts disabled and disarmed, independently gates multiplayer mutation, and applies
 bounded request, queue, rate, worker, and timeout limits. Transport threads never
@@ -80,3 +80,13 @@ transfer, and artifact access uses opaque IDs indexed only from approved CMA out
 roots. The persistent PowerShell controller retains its own cursor, commands,
 responses, observations, and JSONL activity log without becoming a second action
 engine.
+
+`scripts/cma-plan.ps1` is the orchestration layer above that transport. It validates
+plans against the live action schema and submits only ordinary protocol-v1 actions.
+It persists an immutable plan copy, SHA-256, active request, per-attempt results,
+step and cleanup cursors, observations, operator decisions, and terminal status.
+An exclusive run lock prevents concurrent owners. Atomic state replacement plus
+bounded read retry makes restart and status inspection deterministic on Windows.
+The persistent controller may launch this runner for files in `plans/inbox`, but
+the runner remains a separate process so controller state and plan state have
+independent failure boundaries.
