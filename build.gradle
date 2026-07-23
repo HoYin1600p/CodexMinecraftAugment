@@ -45,12 +45,18 @@ repositories {
 dependencies {
     minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
 
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.8.2'
+
     def baritoneRuntime = 'baritone:baritone-unoptimized-forge:1.8.6'
     implementation fg.deobf(baritoneRuntime)
     jarJar(baritoneRuntime) {
         jarJar.ranged(it, '[1.8.6,1.8.7)')
         jarJar.pin(it, '1.8.6')
     }
+}
+
+tasks.named('test').configure {
+    useJUnitPlatform()
 }
 
 jarJar.enable()

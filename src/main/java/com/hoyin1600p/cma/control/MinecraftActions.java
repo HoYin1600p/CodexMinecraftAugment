@@ -15,6 +15,7 @@ import net.minecraft.network.chat.TextComponent;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.client.ClientCommandHandler;
+import org.lwjgl.glfw.GLFW;
 
 import java.time.Instant;
 import java.util.LinkedHashMap;
@@ -22,6 +23,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.CompletableFuture;
 
 public final class MinecraftActions {
     private MinecraftActions() {
@@ -268,16 +270,150 @@ public final class MinecraftActions {
         };
     }
 
+    public static ControlAction setFullscreen(boolean enabled) {
+        return immediate("set_fullscreen", "Set fullscreen enabled=" + enabled, context -> {
+            boolean before = context.minecraft().getWindow().isFullscreen();
+            if (before != enabled) {
+                context.minecraft().getWindow().toggleFullScreen();
+            }
+            return ActionOutcome.success("Updated fullscreen state", Map.of(
+                    "before", before,
+                    "fullscreen", context.minecraft().getWindow().isFullscreen()
+            ));
+        });
+    }
+
+    public static ControlAction resizeWindow(int width, int height) {
+        int boundedWidth = Math.max(320, Math.min(width, 16384));
+        int boundedHeight = Math.max(240, Math.min(height, 16384));
+        return immediate("resize_window", "Resize window to " + boundedWidth + "x" + boundedHeight, context -> {
+            if (context.minecraft().getWindow().isFullscreen()) {
+                return ActionOutcome.failure("Window resize requires windowed mode");
+            }
+            GLFW.glfwSetWindowSize(context.minecraft().getWindow().getWindow(), boundedWidth, boundedHeight);
+            return ActionOutcome.success("Requested window resize", Map.of(
+                    "width", boundedWidth,
+                    "height", boundedHeight
+            ));
+        });
+    }
+
+    public static ControlAction setHudHidden(boolean hidden) {
+        return immediate("set_hud_hidden", "Set HUD hidden=" + hidden, context -> {
+            boolean before = context.minecraft().options.hideGui;
+            context.minecraft().options.hideGui = hidden;
+            return ActionOutcome.success("Updated HUD visibility", Map.of("before", before, "hidden", hidden));
+        });
+    }
+
+    public static ControlAction setRenderDistance(int chunks) {
+        int bounded = Math.max(2, Math.min(chunks, 64));
+        return immediate("set_render_distance", "Set vanilla render distance to " + bounded, context -> {
+            int before = context.minecraft().options.renderDistance;
+            context.minecraft().options.renderDistance = bounded;
+            context.minecraft().options.save();
+            context.minecraft().levelRenderer.allChanged();
+            return ActionOutcome.success("Updated vanilla render distance", Map.of(
+                    "before", before,
+                    "renderDistance", bounded
+            ));
+        });
+    }
+
+    public static ControlAction reloadResources() {
+        return new DescribedAction("reload_resources", "Reload resource packs") {
+            @Override
+            public ActionExecution start(ControlContext context) {
+                CompletableFuture<Void> reload = context.minecraft().reloadResourcePacks();
+                return tickContext -> {
+                    if (!reload.isDone()) {
+                        return null;
+                    }
+                    if (reload.isCompletedExceptionally()) {
+                        return ActionOutcome.failure("Resource reload failed");
+                    }
+                    return ActionOutcome.success("Resource reload completed");
+                };
+            }
+        };
+    }
+
     public static ControlAction profileStart() {
         return immediate("profile_start", "Start Spark client profile", context -> {
-            CodexMinecraftAugment.sparkMonitor().begin();
+            CodexMinecraftAugment.sparkMonitor().begin("manual");
             return executeCommand(context, normalizeCommand(CmaConfig.SPARK_START_COMMAND.get()));
         });
     }
 
     public static ControlAction profileStop() {
-        return immediate("profile_stop", "Stop Spark client profile", context ->
-                executeCommand(context, normalizeCommand(CmaConfig.SPARK_STOP_COMMAND.get())));
+        return immediate("profile_stop", "Stop Spark client profile", context -> {
+            ActionOutcome outcome = executeCommand(context, normalizeCommand(CmaConfig.SPARK_STOP_COMMAND.get()));
+            CodexMinecraftAugment.sparkMonitor().stopped();
+            return outcome;
+        });
+    }
+
+    public static ControlAction profileTimed(String requestedName, int durationTicks) {
+        String name = requestedName == null || requestedName.isBlank() ? "timed" : requestedName.trim();
+        if (!name.matches("[A-Za-z0-9._-]{1,80}")) {
+            throw new IllegalArgumentException("Spark session name must use 1-80 letters, numbers, dots, dashes, or underscores");
+        }
+        int duration = Math.max(20, Math.min(durationTicks, 144000));
+        return new DescribedAction("profile_timed", "Run Spark profile " + name + " for " + duration + " ticks") {
+            @Override
+            public ActionExecution start(ControlContext context) {
+                return new ActionExecution() {
+                    private int elapsed;
+                    private int reportWait;
+                    private boolean started;
+                    private boolean stopped;
+
+                    @Override
+                    public ActionOutcome tick(ControlContext tickContext) {
+                        if (!started) {
+                            CodexMinecraftAugment.diagnostics().marker("Spark session " + name + " starting");
+                            CodexMinecraftAugment.sparkMonitor().begin(name);
+                            executeCommand(tickContext, normalizeCommand(CmaConfig.SPARK_START_COMMAND.get()));
+                            started = true;
+                            return null;
+                        }
+                        if (!stopped && elapsed++ >= duration) {
+                            executeCommand(tickContext, normalizeCommand(CmaConfig.SPARK_STOP_COMMAND.get()));
+                            CodexMinecraftAugment.sparkMonitor().stopped();
+                            CodexMinecraftAugment.diagnostics().marker("Spark session " + name + " stopped");
+                            stopped = true;
+                            return null;
+                        }
+                        if (!stopped) {
+                            return null;
+                        }
+                        Optional<SparkMonitor.Report> report = CodexMinecraftAugment.sparkMonitor().lastReport();
+                        if (report.isPresent()) {
+                            SparkMonitor.Report value = report.get();
+                            return ActionOutcome.success("Completed timed Spark profile", Map.of(
+                                    "name", name,
+                                    "durationTicks", duration,
+                                    "viewerUrl", value.viewerUrl(),
+                                    "rawDataUrl", value.rawDataUrl(),
+                                    "capturedAt", value.capturedAt().toString()
+                            ));
+                        }
+                        if (reportWait++ >= CmaConfig.SPARK_REPORT_TIMEOUT_TICKS.get()) {
+                            return ActionOutcome.failure("Spark stopped but no report URL was captured before the timeout");
+                        }
+                        return null;
+                    }
+
+                    @Override
+                    public void cancel(ControlContext cancelContext) {
+                        if (started && !stopped) {
+                            executeCommand(cancelContext, normalizeCommand(CmaConfig.SPARK_STOP_COMMAND.get()));
+                            CodexMinecraftAugment.sparkMonitor().stopped();
+                        }
+                    }
+                };
+            }
+        };
     }
 
     public static ControlAction profileReport() {

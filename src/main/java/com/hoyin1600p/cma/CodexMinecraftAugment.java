@@ -8,16 +8,20 @@ import com.hoyin1600p.cma.config.CmaConfig;
 import com.hoyin1600p.cma.control.ControlService;
 import com.hoyin1600p.cma.control.FrameMonitor;
 import com.hoyin1600p.cma.control.SparkMonitor;
+import com.hoyin1600p.cma.diagnostic.DiagnosticsService;
 import com.hoyin1600p.cma.observation.ObservationService;
+import com.hoyin1600p.cma.scenario.ScenarioService;
 import com.hoyin1600p.cma.world.CheckpointStore;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.TextComponent;
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
 import net.minecraftforge.client.event.ClientChatReceivedEvent;
 import net.minecraftforge.client.event.RegisterClientCommandsEvent;
+import net.minecraftforge.client.event.InputEvent;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.fml.ModLoadingContext;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.config.ModConfig;
@@ -34,6 +38,8 @@ public final class CodexMinecraftAugment {
     private static final ObservationService OBSERVATIONS = new ObservationService();
     private static final BaritoneIntegration BARITONE = new BaritoneIntegration();
     private static final CheckpointStore CHECKPOINTS = new CheckpointStore();
+    private static final DiagnosticsService DIAGNOSTICS = new DiagnosticsService();
+    private static final ScenarioService SCENARIOS = new ScenarioService();
 
     public CodexMinecraftAugment() {
         ModLoadingContext.get().registerConfig(ModConfig.Type.CLIENT, CmaConfig.SPEC, "cma/cma-client.toml");
@@ -70,10 +76,20 @@ public final class CodexMinecraftAugment {
         return CHECKPOINTS;
     }
 
+    public static DiagnosticsService diagnostics() {
+        return DIAGNOSTICS;
+    }
+
+    public static ScenarioService scenarios() {
+        return SCENARIOS;
+    }
+
     private void onClientSetup(FMLClientSetupEvent event) {
         event.enqueueWork(() -> {
             CmaKeys.register();
             BARITONE.initialize();
+            DIAGNOSTICS.initialize(Minecraft.getInstance());
+            SCENARIOS.initialize(Minecraft.getInstance());
         });
     }
 
@@ -99,14 +115,32 @@ public final class CodexMinecraftAugment {
         }
         CONTROL.clientTick();
         OBSERVATIONS.clientTick(Minecraft.getInstance());
+        DIAGNOSTICS.clientTick(Minecraft.getInstance());
     }
 
     @SubscribeEvent
     public void onRenderTick(TickEvent.RenderTickEvent event) {
         if (event.phase == TickEvent.Phase.END) {
             FRAME_MONITOR.frameRendered();
+            DIAGNOSTICS.renderTickEnd();
             OBSERVATIONS.renderTickEnd(Minecraft.getInstance());
         }
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public void onKeyInputStart(InputEvent.KeyInputEvent event) {
+        DIAGNOSTICS.inputTrace().record(
+                event.getKey(), event.getScanCode(), event.getAction(), event.getModifiers(),
+                "forge_highest", event.isCanceled()
+        );
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public void onKeyInputEnd(InputEvent.KeyInputEvent event) {
+        DIAGNOSTICS.inputTrace().record(
+                event.getKey(), event.getScanCode(), event.getAction(), event.getModifiers(),
+                "forge_lowest", event.isCanceled()
+        );
     }
 
     @SubscribeEvent

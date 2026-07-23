@@ -6,7 +6,9 @@ import com.hoyin1600p.cma.baritone.BaritoneActions;
 import com.hoyin1600p.cma.baritone.BaritoneIntegration;
 import com.hoyin1600p.cma.control.ControlService;
 import com.hoyin1600p.cma.control.MinecraftActions;
+import com.hoyin1600p.cma.diagnostic.DiagnosticActions;
 import com.hoyin1600p.cma.observation.ObservationActions;
+import com.mojang.brigadier.arguments.BoolArgumentType;
 import com.mojang.brigadier.arguments.DoubleArgumentType;
 import com.mojang.brigadier.arguments.FloatArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
@@ -65,6 +67,12 @@ public final class CmaCommands {
         root.then(uiCommand());
         root.then(observeCommand());
         root.then(baritoneCommand());
+        root.then(diagnosticsCommand());
+        root.then(shaderCommand());
+        root.then(distantHorizonsCommand());
+        root.then(inputCommand());
+        root.then(clientStateCommand());
+        root.then(scenarioCommand());
         root.then(WorldCommands.command(CmaCommands::enqueue));
         root.then(Commands.literal("wait")
                 .then(Commands.argument("ticks", IntegerArgumentType.integer(0, 72000))
@@ -78,7 +86,13 @@ public final class CmaCommands {
         root.then(Commands.literal("profile")
                 .then(Commands.literal("start").executes(context -> enqueue(context, MinecraftActions.profileStart())))
                 .then(Commands.literal("stop").executes(context -> enqueue(context, MinecraftActions.profileStop())))
-                .then(Commands.literal("last").executes(context -> enqueue(context, MinecraftActions.profileReport()))));
+                .then(Commands.literal("last").executes(context -> enqueue(context, MinecraftActions.profileReport())))
+                .then(Commands.literal("timed")
+                        .then(Commands.argument("name", StringArgumentType.word())
+                                .then(Commands.argument("ticks", IntegerArgumentType.integer(20, 144000))
+                                        .executes(context -> enqueue(context, MinecraftActions.profileTimed(
+                                                StringArgumentType.getString(context, "name"),
+                                                IntegerArgumentType.getInteger(context, "ticks"))))))));
         root.then(Commands.literal("debug")
                 .executes(context -> enqueue(context, MinecraftActions.debugSnapshot())));
         event.getDispatcher().register(root);
@@ -218,6 +232,149 @@ public final class CmaCommands {
                         .then(Commands.argument("y", IntegerArgumentType.integer())
                                 .then(destination))));
         return baritone;
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> diagnosticsCommand() {
+        LiteralArgumentBuilder<CommandSourceStack> root = Commands.literal("diagnostics");
+        root.then(Commands.literal("snapshot")
+                .executes(context -> enqueue(context, DiagnosticActions.snapshot())));
+        root.then(Commands.literal("threads")
+                .executes(context -> enqueue(context, DiagnosticActions.threadDump())));
+        root.then(Commands.literal("render")
+                .executes(context -> enqueue(context, DiagnosticActions.renderStatus())));
+        root.then(Commands.literal("marker")
+                .then(Commands.argument("message", StringArgumentType.greedyString())
+                        .executes(context -> enqueue(context, DiagnosticActions.marker(
+                                StringArgumentType.getString(context, "message"))))));
+        root.then(Commands.literal("bundle")
+                .executes(context -> enqueue(context, DiagnosticActions.bundle("manual")))
+                .then(Commands.argument("name", StringArgumentType.word())
+                        .executes(context -> enqueue(context, DiagnosticActions.bundle(
+                                StringArgumentType.getString(context, "name"))))));
+        return root;
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> shaderCommand() {
+        LiteralArgumentBuilder<CommandSourceStack> root = Commands.literal("shader");
+        root.then(Commands.literal("status")
+                .executes(context -> enqueue(context, DiagnosticActions.renderStatus())));
+        root.then(Commands.literal("set")
+                .then(Commands.argument("enabled", BoolArgumentType.bool())
+                        .executes(context -> enqueue(context, DiagnosticActions.setShaders(
+                                BoolArgumentType.getBool(context, "enabled"))))));
+        root.then(Commands.literal("reload")
+                .executes(context -> enqueue(context, DiagnosticActions.reloadShaders())));
+        root.then(Commands.literal("select")
+                .then(Commands.argument("pack", StringArgumentType.string())
+                        .executes(context -> enqueue(context, DiagnosticActions.selectShaderPack(
+                                StringArgumentType.getString(context, "pack"))))));
+        root.then(Commands.literal("option")
+                .then(Commands.argument("option", StringArgumentType.word())
+                        .then(Commands.argument("value", StringArgumentType.string())
+                                .executes(context -> enqueue(context, DiagnosticActions.setShaderOption(
+                                        StringArgumentType.getString(context, "option"),
+                                        StringArgumentType.getString(context, "value")))))));
+        return root;
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> distantHorizonsCommand() {
+        LiteralArgumentBuilder<CommandSourceStack> root = Commands.literal("dh");
+        root.then(Commands.literal("status")
+                .executes(context -> enqueue(context, DiagnosticActions.renderStatus())));
+        root.then(Commands.literal("set")
+                .then(Commands.argument("enabled", BoolArgumentType.bool())
+                        .executes(context -> enqueue(context, DiagnosticActions.setDistantHorizons(
+                                BoolArgumentType.getBool(context, "enabled"))))));
+        root.then(Commands.literal("rebuild")
+                .then(Commands.argument("radius", IntegerArgumentType.integer(1, 64))
+                        .executes(context -> enqueue(context, DiagnosticActions.rebuildDistantHorizons(
+                                IntegerArgumentType.getInteger(context, "radius"))))));
+        return root;
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> inputCommand() {
+        LiteralArgumentBuilder<CommandSourceStack> root = Commands.literal("input");
+        root.then(Commands.literal("trace")
+                .then(Commands.argument("enabled", BoolArgumentType.bool())
+                        .executes(context -> enqueue(context, DiagnosticActions.setInputTrace(
+                                BoolArgumentType.getBool(context, "enabled"))))));
+        root.then(Commands.literal("bindings")
+                .then(Commands.argument("key", IntegerArgumentType.integer())
+                        .executes(context -> enqueue(context, DiagnosticActions.inputBindings(
+                                IntegerArgumentType.getInteger(context, "key"), 0)))
+                        .then(Commands.argument("scanCode", IntegerArgumentType.integer())
+                                .executes(context -> enqueue(context, DiagnosticActions.inputBindings(
+                                        IntegerArgumentType.getInteger(context, "key"),
+                                        IntegerArgumentType.getInteger(context, "scanCode")))))));
+        root.then(Commands.literal("recent")
+                .executes(context -> enqueue(context, DiagnosticActions.inputRecent(64)))
+                .then(Commands.argument("limit", IntegerArgumentType.integer(1, 512))
+                        .executes(context -> enqueue(context, DiagnosticActions.inputRecent(
+                                IntegerArgumentType.getInteger(context, "limit"))))));
+        root.then(Commands.literal("conflicts")
+                .executes(context -> enqueue(context, DiagnosticActions.inputConflicts())));
+        return root;
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> clientStateCommand() {
+        LiteralArgumentBuilder<CommandSourceStack> root = Commands.literal("client");
+        root.then(Commands.literal("fullscreen")
+                .then(Commands.argument("enabled", BoolArgumentType.bool())
+                        .executes(context -> enqueue(context, MinecraftActions.setFullscreen(
+                                BoolArgumentType.getBool(context, "enabled"))))));
+        root.then(Commands.literal("resize")
+                .then(Commands.argument("width", IntegerArgumentType.integer(320, 16384))
+                        .then(Commands.argument("height", IntegerArgumentType.integer(240, 16384))
+                                .executes(context -> enqueue(context, MinecraftActions.resizeWindow(
+                                        IntegerArgumentType.getInteger(context, "width"),
+                                        IntegerArgumentType.getInteger(context, "height")))))));
+        root.then(Commands.literal("hud")
+                .then(Commands.argument("hidden", BoolArgumentType.bool())
+                        .executes(context -> enqueue(context, MinecraftActions.setHudHidden(
+                                BoolArgumentType.getBool(context, "hidden"))))));
+        root.then(Commands.literal("renderDistance")
+                .then(Commands.argument("chunks", IntegerArgumentType.integer(2, 64))
+                        .executes(context -> enqueue(context, MinecraftActions.setRenderDistance(
+                                IntegerArgumentType.getInteger(context, "chunks"))))));
+        root.then(Commands.literal("reloadResources")
+                .executes(context -> enqueue(context, MinecraftActions.reloadResources())));
+        return root;
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> scenarioCommand() {
+        LiteralArgumentBuilder<CommandSourceStack> root = Commands.literal("scenario");
+        root.then(Commands.literal("list").executes(context -> {
+            try {
+                return send(context, "Scenarios: " + CodexMinecraftAugment.scenarios().list(
+                        net.minecraft.client.Minecraft.getInstance()));
+            } catch (Exception exception) {
+                return send(context, "Unable to list scenarios: " + exception);
+            }
+        }));
+        root.then(Commands.literal("actions")
+                .executes(context -> send(context, "Scenario actions: "
+                        + CodexMinecraftAugment.scenarios().catalog().actionNames())));
+        root.then(Commands.literal("validate")
+                .then(Commands.argument("name", StringArgumentType.word()).executes(context -> {
+                    try {
+                        return send(context, "Valid scenario: " + CodexMinecraftAugment.scenarios().validate(
+                                net.minecraft.client.Minecraft.getInstance(),
+                                StringArgumentType.getString(context, "name")));
+                    } catch (Exception exception) {
+                        return send(context, "Invalid scenario: " + exception.getMessage());
+                    }
+                })));
+        root.then(Commands.literal("run")
+                .then(Commands.argument("name", StringArgumentType.word()).executes(context -> {
+                    try {
+                        return enqueue(context, CodexMinecraftAugment.scenarios().run(
+                                net.minecraft.client.Minecraft.getInstance(),
+                                StringArgumentType.getString(context, "name")));
+                    } catch (Exception exception) {
+                        return send(context, "Unable to run scenario: " + exception.getMessage());
+                    }
+                })));
+        return root;
     }
 
     private static BlockPos blockPos(CommandContext<CommandSourceStack> context) {

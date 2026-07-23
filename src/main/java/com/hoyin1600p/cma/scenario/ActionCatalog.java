@@ -1,0 +1,232 @@
+package com.hoyin1600p.cma.scenario;
+
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.hoyin1600p.cma.CodexMinecraftAugment;
+import com.hoyin1600p.cma.api.ControlAction;
+import com.hoyin1600p.cma.baritone.BaritoneActions;
+import com.hoyin1600p.cma.control.MinecraftActions;
+import com.hoyin1600p.cma.diagnostic.DiagnosticActions;
+import com.hoyin1600p.cma.observation.ObservationActions;
+import com.hoyin1600p.cma.world.WorldActions;
+import net.minecraft.core.BlockPos;
+
+import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.Locale;
+import java.util.Set;
+import java.util.UUID;
+
+public final class ActionCatalog {
+    private static final Set<String> ACTIONS;
+
+    static {
+        Set<String> actions = new LinkedHashSet<>();
+        Collections.addAll(actions,
+                "message", "chat", "command", "look", "teleport", "move", "wait", "screenshot",
+                "client.fullscreen", "client.resize", "client.hud", "client.render_distance", "client.reload_resources",
+                "key.press", "key.release", "key.tap", "key.release_all",
+                "ui.click", "ui.scroll", "ui.key", "ui.type",
+                "observe.capture", "observe.click", "observe.status",
+                "profile.start", "profile.stop", "profile.report", "profile.timed",
+                "diagnostics.snapshot", "diagnostics.bundle", "diagnostics.marker", "diagnostics.threads",
+                "render.status", "shader.set", "shader.reload", "shader.select", "shader.option",
+                "dh.set", "dh.rebuild",
+                "input.trace", "input.bindings", "input.recent", "input.conflicts",
+                "baritone.goto", "baritone.stop", "baritone.policy",
+                "world.checkpoint.save", "world.checkpoint.list", "world.checkpoint.delete",
+                "world.checkpoint.clear", "world.checkpoint.return", "world.turn", "world.look",
+                "world.aim.block", "world.aim.entity", "world.walk.forward", "world.walk.cardinal",
+                "world.inspect.crosshair", "world.inspect.blocks", "world.inspect.entities",
+                "world.use.block", "world.use.entity", "world.attack.entity",
+                "wait.world", "wait.screen", "wait.stable_frames",
+                "assert.mod", "assert.shader", "assert.dh", "assert.dimension", "assert.screen",
+                "assert.not_frozen"
+        );
+        ACTIONS = Collections.unmodifiableSet(actions);
+    }
+
+    public Set<String> actionNames() {
+        return ACTIONS;
+    }
+
+    public ControlAction create(String requestedAction, JsonObject args) {
+        String action = requestedAction == null ? "" : requestedAction.toLowerCase(Locale.ROOT);
+        JsonObject values = args == null ? new JsonObject() : args;
+        return switch (action) {
+            case "message" -> MinecraftActions.displayMessage(string(values, "text"));
+            case "chat" -> MinecraftActions.sendChat(string(values, "text"));
+            case "command" -> MinecraftActions.runCommand(string(values, "command"));
+            case "look" -> MinecraftActions.setView(floating(values, "yaw"), floating(values, "pitch"));
+            case "teleport" -> MinecraftActions.teleport(
+                    decimal(values, "x"), decimal(values, "y"), decimal(values, "z"),
+                    floating(values, "yaw"), floating(values, "pitch"));
+            case "move" -> MinecraftActions.moveTo(
+                    decimal(values, "x"), decimal(values, "y"), decimal(values, "z"),
+                    floating(values, "yaw"), floating(values, "pitch"), decimal(values, "blocksPerSecond"));
+            case "wait" -> MinecraftActions.waitTicks(integer(values, "ticks"));
+            case "screenshot" -> MinecraftActions.screenshot(optionalString(values, "name", null));
+            case "client.fullscreen" -> MinecraftActions.setFullscreen(bool(values, "enabled"));
+            case "client.resize" -> MinecraftActions.resizeWindow(integer(values, "width"), integer(values, "height"));
+            case "client.hud" -> MinecraftActions.setHudHidden(bool(values, "hidden"));
+            case "client.render_distance" -> MinecraftActions.setRenderDistance(integer(values, "chunks"));
+            case "client.reload_resources" -> MinecraftActions.reloadResources();
+            case "key.press" -> MinecraftActions.setKey(string(values, "key"), true);
+            case "key.release" -> MinecraftActions.setKey(string(values, "key"), false);
+            case "key.tap" -> MinecraftActions.tapKey(string(values, "key"), integer(values, "ticks", 1));
+            case "key.release_all" -> MinecraftActions.releaseInputs();
+            case "ui.click" -> MinecraftActions.clickScreen(
+                    decimal(values, "x"), decimal(values, "y"), integer(values, "button", 0));
+            case "ui.scroll" -> MinecraftActions.scrollScreen(
+                    decimal(values, "x"), decimal(values, "y"), decimal(values, "amount"));
+            case "ui.key" -> MinecraftActions.pressScreenKey(
+                    integer(values, "keyCode"), integer(values, "scanCode", 0), integer(values, "modifiers", 0));
+            case "ui.type" -> MinecraftActions.typeScreenText(string(values, "text"));
+            case "observe.capture" -> ObservationActions.capture(optionalString(values, "reason", "scenario"));
+            case "observe.click" -> ObservationActions.clickElement(
+                    longInteger(values, "frameId"), string(values, "elementId"), integer(values, "button", 0));
+            case "observe.status" -> ObservationActions.status();
+            case "profile.start" -> MinecraftActions.profileStart();
+            case "profile.stop" -> MinecraftActions.profileStop();
+            case "profile.report" -> MinecraftActions.profileReport();
+            case "profile.timed" -> MinecraftActions.profileTimed(
+                    optionalString(values, "name", "scenario"), integer(values, "durationTicks"));
+            case "diagnostics.snapshot" -> DiagnosticActions.snapshot();
+            case "diagnostics.bundle" -> DiagnosticActions.bundle(optionalString(values, "name", "scenario"));
+            case "diagnostics.marker" -> DiagnosticActions.marker(string(values, "message"));
+            case "diagnostics.threads" -> DiagnosticActions.threadDump();
+            case "render.status" -> DiagnosticActions.renderStatus();
+            case "shader.set" -> DiagnosticActions.setShaders(bool(values, "enabled"));
+            case "shader.reload" -> DiagnosticActions.reloadShaders();
+            case "shader.select" -> DiagnosticActions.selectShaderPack(string(values, "pack"));
+            case "shader.option" -> DiagnosticActions.setShaderOption(
+                    string(values, "option"), string(values, "value"));
+            case "dh.set" -> DiagnosticActions.setDistantHorizons(bool(values, "enabled"));
+            case "dh.rebuild" -> DiagnosticActions.rebuildDistantHorizons(integer(values, "radius"));
+            case "input.trace" -> DiagnosticActions.setInputTrace(bool(values, "enabled"));
+            case "input.bindings" -> DiagnosticActions.inputBindings(
+                    integer(values, "key"), integer(values, "scanCode", 0));
+            case "input.recent" -> DiagnosticActions.inputRecent(integer(values, "limit", 64));
+            case "input.conflicts" -> DiagnosticActions.inputConflicts();
+            case "baritone.goto" -> BaritoneActions.navigateTo(
+                    CodexMinecraftAugment.baritone(), blockPos(values), integer(values, "radius", 0));
+            case "baritone.stop" -> BaritoneActions.stop(CodexMinecraftAugment.baritone());
+            case "baritone.policy" -> BaritoneActions.applyPolicy(CodexMinecraftAugment.baritone());
+            case "world.checkpoint.save" -> WorldActions.saveCheckpoint(
+                    CodexMinecraftAugment.checkpoints(), string(values, "name"));
+            case "world.checkpoint.list" -> WorldActions.listCheckpoints(CodexMinecraftAugment.checkpoints());
+            case "world.checkpoint.delete" -> WorldActions.deleteCheckpoint(
+                    CodexMinecraftAugment.checkpoints(), string(values, "name"));
+            case "world.checkpoint.clear" -> WorldActions.clearCheckpoints(CodexMinecraftAugment.checkpoints());
+            case "world.checkpoint.return" -> WorldActions.returnToCheckpoint(
+                    CodexMinecraftAugment.checkpoints(), CodexMinecraftAugment.baritone(),
+                    string(values, "name"), integer(values, "radius", 0));
+            case "world.turn" -> WorldActions.turnRelative(
+                    floating(values, "yawDelta"), floating(values, "pitchDelta", 0.0F));
+            case "world.look" -> WorldActions.lookAt(
+                    decimal(values, "x"), decimal(values, "y"), decimal(values, "z"));
+            case "world.aim.block" -> WorldActions.aimAtBlock(blockPos(values));
+            case "world.aim.entity" -> WorldActions.aimAtEntity(uuid(values, "uuid"));
+            case "world.walk.forward" -> WorldActions.walkForward(decimal(values, "distance"));
+            case "world.walk.cardinal" -> WorldActions.walkCardinal(
+                    decimal(values, "distance"),
+                    WorldActions.CardinalDirection.valueOf(string(values, "direction").toUpperCase(Locale.ROOT)));
+            case "world.inspect.crosshair" -> WorldActions.inspectCrosshair();
+            case "world.inspect.blocks" -> WorldActions.inspectBlocks(
+                    optionalString(values, "selector", "*"), integer(values, "radius"), integer(values, "limit", 256));
+            case "world.inspect.entities" -> WorldActions.inspectEntities(
+                    optionalString(values, "selector", "*"), decimal(values, "radius"), integer(values, "limit", 256));
+            case "world.use.block" -> WorldActions.verifiedUseBlock(
+                    string(values, "expectedId"), hasCoordinates(values) ? blockPos(values) : null);
+            case "world.use.entity" -> WorldActions.verifiedUseEntity(
+                    string(values, "expectedId"), optionalUuid(values, "uuid"));
+            case "world.attack.entity" -> WorldActions.verifiedAttackEntity(
+                    string(values, "expectedId"), optionalUuid(values, "uuid"));
+            case "wait.world" -> ScenarioActions.waitForWorld(integer(values, "timeoutTicks", 1200));
+            case "wait.screen" -> ScenarioActions.waitForScreen(
+                    string(values, "contains"), integer(values, "timeoutTicks", 1200));
+            case "wait.stable_frames" -> ScenarioActions.waitForStableFrames(
+                    decimal(values, "maximumMilliseconds", 33.4D),
+                    integer(values, "consecutiveFrames", 20), integer(values, "timeoutTicks", 1200));
+            case "assert.mod" -> ScenarioActions.assertModLoaded(
+                    string(values, "modId"), bool(values, "loaded", true));
+            case "assert.shader" -> ScenarioActions.assertShaderEnabled(bool(values, "enabled"));
+            case "assert.dh" -> ScenarioActions.assertDistantHorizonsEnabled(bool(values, "enabled"));
+            case "assert.dimension" -> ScenarioActions.assertDimension(string(values, "dimension"));
+            case "assert.screen" -> ScenarioActions.assertScreen(string(values, "contains"));
+            case "assert.not_frozen" -> ScenarioActions.assertNoFrozenFrame();
+            default -> throw new IllegalArgumentException("Unknown scenario action: " + requestedAction);
+        };
+    }
+
+    private static BlockPos blockPos(JsonObject args) {
+        return new BlockPos(integer(args, "x"), integer(args, "y"), integer(args, "z"));
+    }
+
+    private static boolean hasCoordinates(JsonObject args) {
+        return args.has("x") && args.has("y") && args.has("z");
+    }
+
+    private static UUID uuid(JsonObject args, String key) {
+        return UUID.fromString(string(args, key));
+    }
+
+    private static UUID optionalUuid(JsonObject args, String key) {
+        String value = optionalString(args, key, "");
+        return value.isBlank() ? null : UUID.fromString(value);
+    }
+
+    private static String string(JsonObject args, String key) {
+        if (!args.has(key) || !args.get(key).isJsonPrimitive()) {
+            throw new IllegalArgumentException("Missing string argument: " + key);
+        }
+        return args.get(key).getAsString();
+    }
+
+    private static String optionalString(JsonObject args, String key, String fallback) {
+        return args.has(key) && args.get(key).isJsonPrimitive() ? args.get(key).getAsString() : fallback;
+    }
+
+    private static int integer(JsonObject args, String key) {
+        return required(args, key).getAsInt();
+    }
+
+    private static int integer(JsonObject args, String key, int fallback) {
+        return args.has(key) ? args.get(key).getAsInt() : fallback;
+    }
+
+    private static long longInteger(JsonObject args, String key) {
+        return required(args, key).getAsLong();
+    }
+
+    private static float floating(JsonObject args, String key) {
+        return required(args, key).getAsFloat();
+    }
+
+    private static float floating(JsonObject args, String key, float fallback) {
+        return args.has(key) ? args.get(key).getAsFloat() : fallback;
+    }
+
+    private static double decimal(JsonObject args, String key) {
+        return required(args, key).getAsDouble();
+    }
+
+    private static double decimal(JsonObject args, String key, double fallback) {
+        return args.has(key) ? args.get(key).getAsDouble() : fallback;
+    }
+
+    private static boolean bool(JsonObject args, String key) {
+        return required(args, key).getAsBoolean();
+    }
+
+    private static boolean bool(JsonObject args, String key, boolean fallback) {
+        return args.has(key) ? args.get(key).getAsBoolean() : fallback;
+    }
+
+    private static JsonElement required(JsonObject args, String key) {
+        if (!args.has(key) || args.get(key).isJsonNull()) {
+            throw new IllegalArgumentException("Missing argument: " + key);
+        }
+        return args.get(key);
+    }
+}

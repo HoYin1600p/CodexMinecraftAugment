@@ -2,7 +2,7 @@
 
 CMA is a client-only Minecraft Forge automation and diagnostics mod. It provides a queued Minecraft-side control API intended for deterministic visual testing, profiling, debugging, and player/client automation.
 
-This repository currently contains the Minecraft control, local observation, semantic world-interaction, and embedded navigation layers. Version `0.4.0` does not open a socket, watch an inbox, or accept commands from another process.
+This repository currently contains the Minecraft control, local observation, semantic world-interaction, embedded navigation, diagnostics, render-stack adapters, and local scenario layers. Version `0.5.0` does not open a socket, watch an inbox, or accept commands from another process.
 
 ## Platform
 
@@ -33,6 +33,13 @@ This repository currently contains the Minecraft control, local observation, sem
 - Inspect the current crosshair target plus bounded nearby loaded blocks and entities.
 - Aim at world positions, shape-aware block centers, and loaded entities.
 - Use blocks/entities and attack entities only after validating a fresh raycast against the expected target.
+- Record frame-time percentiles, hitches, JVM/GC/thread state, OpenGL bindings, render-stack state, and possible frozen observations.
+- Inventory active mods and hash every JAR in the instance without modifying it.
+- Write bounded diagnostic bundles containing telemetry, thread dumps, observations, selected render configuration, shader settings, and a latest-log tail.
+- Run named or automatic timed Spark client profiles and correlate the report URL with diagnostic markers.
+- Inspect Oculus shader and Distant Horizons state, toggle/reload/select shaders, update shader options, toggle DH, and invoke the custom nearby DH rebuild command.
+- Trace Forge key events at high and low priority and report conflicting Minecraft key mappings.
+- Run strict local JSON scenarios with waits, assertions, cleanup, and state restoration.
 
 ## Development Commands
 
@@ -88,7 +95,34 @@ The `/cma` client command is a temporary local adapter over the same API a futur
 /cma profile start
 /cma profile stop
 /cma profile last
+/cma profile timed <name> <ticks>
 /cma debug
+/cma diagnostics snapshot
+/cma diagnostics bundle [name]
+/cma diagnostics marker <message>
+/cma diagnostics threads
+/cma diagnostics render
+/cma shader status
+/cma shader set <true|false>
+/cma shader reload
+/cma shader select <pack>
+/cma shader option <option> <value>
+/cma dh status
+/cma dh set <true|false>
+/cma dh rebuild <radius>
+/cma input trace <true|false>
+/cma input bindings <glfw-key> [scan-code]
+/cma input conflicts
+/cma input recent [limit]
+/cma client fullscreen <true|false>
+/cma client resize <width> <height>
+/cma client hud <hidden>
+/cma client renderDistance <chunks>
+/cma client reloadResources
+/cma scenario list
+/cma scenario actions
+/cma scenario validate <name>
+/cma scenario run <name>
 ```
 
 Minecraft key mappings are addressed by translation key, for example `key.forward`, `key.jump`, or a mod's registered key name. The emergency-reset key binding is unbound by default and can be assigned under `Codex Minecraft Augment` in Minecraft controls.
@@ -105,6 +139,9 @@ config/cma/audit.jsonl
 config/cma/observations/latest.json
 config/cma/observations/latest.jpg
 config/cma/observations/history/
+config/cma/diagnostics/
+config/cma/scenarios/
+config/cma/session.json
 screenshots/<requested-name>.png
 ```
 
@@ -112,13 +149,13 @@ The audit file contains completed request IDs, sources, action descriptions, sta
 
 `latest.json` is the observation commit marker. It identifies `latest.jpg`, includes the image SHA-256, and contains the screen, player, mouse, viewport, widget, reason, and capture-performance data associated with that image. Readers should verify the hash and retry if the image is replaced during a read.
 
-Observation schema version `2` also includes the current semantic crosshair hit: miss, block, entity, or unavailable. Block and entity records use registry IDs and include target-specific state.
+Observation schema version `3` includes the semantic crosshair hit introduced in version 2 plus a center-scene fingerprint for frozen-world detection. Block and entity records use registry IDs and include target-specific state.
 
-`cma-client.toml` controls the retained result count, action timeout, Spark commands, semantic polling, heartbeat captures, observation history, JPEG width, and JPEG quality.
+`cma-client.toml` controls the retained result count, action timeout, Spark commands and optional automatic hitch profiling, semantic polling, heartbeat captures, observation history, JPEG width, diagnostic bundle limits, and JPEG quality.
 
 It also controls Baritone navigation, destructive capabilities, inventory access, water-bucket falls, portals, chat commands, path/goal rendering, and the navigation timeout. Breaking, placing, inventory manipulation, bucket falls, portals, and Baritone's own chat commands are disabled by default. CMA coordinate navigation does not require Baritone chat commands.
 
-World-interaction settings bound normal-input walk distance and duration, stall detection, block-scan radius and per-tick budget, entity radius, result count, and post-interaction settle time. Block scans inspect only loaded chunks and never request chunk loads. Named checkpoints are process-local in `0.4.0` and are cleared when the client exits.
+World-interaction settings bound normal-input walk distance and duration, stall detection, block-scan radius and per-tick budget, entity radius, result count, and post-interaction settle time. Block scans inspect only loaded chunks and never request chunk loads. Named checkpoints remain process-local and are cleared when the client exits.
 
 ## Embedded Baritone
 
@@ -137,10 +174,10 @@ Do not install a separate standalone Baritone JAR alongside CMA. Forge JarJar de
 The complete reobfuscated JAR is written to:
 
 ```text
-build/libs/CodexMinecraftAugment-0.4.0.jar
+build/libs/CodexMinecraftAugment-0.5.0.jar
 ```
 
-`CodexMinecraftAugment-0.4.0-slim.jar` is a development artifact without the embedded Baritone runtime and is not the JAR to install.
+`CodexMinecraftAugment-0.5.0-slim.jar` is a development artifact without the embedded Baritone runtime and is not the JAR to install.
 
 ## Design Documents
 
@@ -149,3 +186,5 @@ build/libs/CodexMinecraftAugment-0.4.0.jar
 - [Transport plan](docs/TRANSPORT.md)
 - [Roadmap](docs/ROADMAP.md)
 - [World interaction](docs/WORLD_INTERACTION.md)
+- [Diagnostics](docs/DIAGNOSTICS.md)
+- [Scenarios](docs/SCENARIOS.md)

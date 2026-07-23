@@ -36,6 +36,14 @@ public final class CmaConfig {
     public static final ForgeConfigSpec.DoubleValue WORLD_MAX_ENTITY_RADIUS;
     public static final ForgeConfigSpec.IntValue WORLD_MAX_INSPECTION_RESULTS;
     public static final ForgeConfigSpec.IntValue WORLD_INTERACTION_SETTLE_TICKS;
+    public static final ForgeConfigSpec.BooleanValue DIAGNOSTICS_CAPTURE_ON_HITCH;
+    public static final ForgeConfigSpec.IntValue DIAGNOSTICS_LOG_TAIL_LINES;
+    public static final ForgeConfigSpec.IntValue DIAGNOSTICS_MAX_CONFIG_BYTES;
+    public static final ForgeConfigSpec.IntValue SPARK_REPORT_TIMEOUT_TICKS;
+    public static final ForgeConfigSpec.BooleanValue SPARK_AUTO_PROFILE_ON_HITCHES;
+    public static final ForgeConfigSpec.IntValue SPARK_AUTO_PROFILE_HITCH_COUNT;
+    public static final ForgeConfigSpec.IntValue SPARK_AUTO_PROFILE_DURATION_TICKS;
+    public static final ForgeConfigSpec.IntValue SPARK_AUTO_PROFILE_COOLDOWN_TICKS;
 
     static {
         ForgeConfigSpec.Builder builder = new ForgeConfigSpec.Builder();
@@ -59,6 +67,33 @@ public final class CmaConfig {
         SPARK_STOP_COMMAND = builder
                 .comment("Spark client command used by the CMA profile stop action.")
                 .define("stopCommand", "sparkc profiler stop");
+        SPARK_REPORT_TIMEOUT_TICKS = builder
+                .comment("Ticks a timed Spark session waits for the report URL after stopping.")
+                .defineInRange("reportTimeoutTicks", 1200, 20, 12000);
+        SPARK_AUTO_PROFILE_ON_HITCHES = builder
+                .comment("Automatically queue a timed Spark profile after repeated 50 ms frames. Disabled by default.")
+                .define("autoProfileOnHitches", false);
+        SPARK_AUTO_PROFILE_HITCH_COUNT = builder
+                .comment("Hitches observed in a 10-second window before an automatic Spark profile is queued.")
+                .defineInRange("autoProfileHitchCount", 4, 2, 100);
+        SPARK_AUTO_PROFILE_DURATION_TICKS = builder
+                .comment("Duration of an automatically triggered Spark profile.")
+                .defineInRange("autoProfileDurationTicks", 1200, 100, 144000);
+        SPARK_AUTO_PROFILE_COOLDOWN_TICKS = builder
+                .comment("Minimum client ticks between automatic Spark profiles.")
+                .defineInRange("autoProfileCooldownTicks", 12000, 1200, 1_728_000);
+        builder.pop();
+
+        builder.push("diagnostics");
+        DIAGNOSTICS_CAPTURE_ON_HITCH = builder
+                .comment("Request a correlated observation whenever a frame takes at least 50 ms.")
+                .define("captureOnHitch", true);
+        DIAGNOSTICS_LOG_TAIL_LINES = builder
+                .comment("Maximum latest.log lines included in a diagnostic bundle.")
+                .defineInRange("logTailLines", 4000, 100, 50000);
+        DIAGNOSTICS_MAX_CONFIG_BYTES = builder
+                .comment("Maximum size of one allowlisted config file included in a diagnostic bundle.")
+                .defineInRange("maxConfigFileBytes", 2_000_000, 1024, 20_000_000);
         builder.pop();
 
         builder.push("observations");

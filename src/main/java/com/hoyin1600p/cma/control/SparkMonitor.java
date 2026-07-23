@@ -11,9 +11,26 @@ public final class SparkMonitor {
     private static final Pattern SPARK_URL = Pattern.compile("https?://spark\\.lucko\\.me/([A-Za-z0-9_-]+)");
 
     private volatile Report lastReport;
+    private volatile Session session;
 
     public void begin() {
+        begin("manual");
+    }
+
+    public void begin(String name) {
         lastReport = null;
+        session = new Session(
+                name == null || name.isBlank() ? "profile" : name,
+                Instant.now(),
+                true
+        );
+    }
+
+    public void stopped() {
+        Session current = session;
+        if (current != null) {
+            session = new Session(current.name(), current.startedAt(), false);
+        }
     }
 
     public void handleChat(Component message) {
@@ -27,7 +44,8 @@ public final class SparkMonitor {
                     viewerUrl,
                     matcher.group(1),
                     viewerUrl + "?raw=1&full=true",
-                    Instant.now()
+                    Instant.now(),
+                    session == null ? "unknown" : session.name()
             );
         }
     }
@@ -36,6 +54,13 @@ public final class SparkMonitor {
         return Optional.ofNullable(lastReport);
     }
 
-    public record Report(String viewerUrl, String key, String rawDataUrl, Instant capturedAt) {
+    public Optional<Session> session() {
+        return Optional.ofNullable(session);
+    }
+
+    public record Report(String viewerUrl, String key, String rawDataUrl, Instant capturedAt, String sessionName) {
+    }
+
+    public record Session(String name, Instant startedAt, boolean running) {
     }
 }

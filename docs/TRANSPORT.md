@@ -2,7 +2,7 @@
 
 ## Current State
 
-The mod exposes a Java `ControlGateway` and a `ControlTransport` lifecycle interface, but ships no external transport implementation. This avoids locking the project into a protocol before the action and scenario requirements are tested in game.
+The mod exposes a Java `ControlGateway`, strict shared `ActionCatalog`, and a `ControlTransport` lifecycle interface, but version `0.5.0` ships no external transport implementation. Local JSON scenarios exercise the same actions the transport will eventually expose.
 
 ## Recommended Direction
 

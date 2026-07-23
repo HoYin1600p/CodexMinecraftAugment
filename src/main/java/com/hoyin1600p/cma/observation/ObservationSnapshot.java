@@ -31,7 +31,15 @@ public record ObservationSnapshot(
                 player,
                 crosshair,
                 widgets,
-                new ImageInfo(filename, image.sha256(), image.bytes(), image.width(), image.height(), image.format()),
+                new ImageInfo(
+                        filename,
+                        image.sha256(),
+                        image.sceneSha256(),
+                        image.bytes(),
+                        image.width(),
+                        image.height(),
+                        image.format()
+                ),
                 metrics
         );
     }
@@ -90,7 +98,15 @@ public record ObservationSnapshot(
     ) {
     }
 
-    public record ImageInfo(String filename, String sha256, long bytes, int width, int height, String format) {
+    public record ImageInfo(
+            String filename,
+            String sha256,
+            String sceneSha256,
+            long bytes,
+            int width,
+            int height,
+            String format
+    ) {
     }
 
     public record CaptureMetrics(

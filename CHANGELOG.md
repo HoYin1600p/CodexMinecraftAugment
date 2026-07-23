@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.5.0
+
+- Add retained frame-time telemetry with median, p95, p99, hitch counts, and correlated observation capture.
+- Add JVM memory, garbage collector, thread CPU/stack, client/world, OpenGL, mod inventory, render-stack, and input diagnostics.
+- Add bounded diagnostic bundles containing checksummed manifests, selected configuration, shader settings, latest observations, thread dumps, and log tails.
+- Add named timed Spark profiles, report URL correlation, diagnostic markers, and optional recurring-hitch profile triggers.
+- Add reflection-isolated Oculus and Distant Horizons adapters for shader state, shader reload/selection/options, DH state, and nearby LOD rebuild requests.
+- Add Forge key-event tracing at high and low priority plus keybind conflict reports.
+- Add client fullscreen, window size, HUD, vanilla render distance, and resource-reload actions.
+- Add strict JSON scenarios with a shared action catalog, waits, assertions, failure policies, cleanup, cancellation safety, and render/client state restoration.
+- Add a local session heartbeat and clean-shutdown marker for later external process monitoring.
+- Add JUnit coverage for scenario validation and action-catalog boundaries.
+
 ## 0.4.0
 
 - Add process-local named pose checkpoints and Baritone-backed checkpoint return.

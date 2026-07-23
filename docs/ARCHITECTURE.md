@@ -4,7 +4,7 @@
 
 `ControlGateway` is the stable submission boundary. A caller submits a `ControlAction` and receives a UUID immediately. `ControlService` keeps structured state for queued, running, successful, failed, and cancelled requests.
 
-Only one action runs at a time. The service advances it during the Forge client tick end phase, ensuring Minecraft state is only accessed from the client thread. Immediate actions complete on their first tick. Movement, waits, key holds, screenshots, and future scenario actions may span multiple ticks.
+Only one action runs at a time. The service advances it during the Forge client tick end phase, ensuring Minecraft state is only accessed from the client thread. Immediate actions complete on their first tick. Movement, waits, key holds, screenshots, Spark sessions, and scenarios may span multiple ticks.
 
 A configurable global action timeout prevents a stalled screenshot callback, server-corrected movement action, or future faulty action from blocking the queue indefinitely.
 
@@ -28,7 +28,11 @@ Transport threads must never manipulate Minecraft directly. They may only submit
 
 New actions implement `ControlAction` and create an `ActionExecution`. `ActionExecution.tick` returns `null` while work remains and an `ActionOutcome` when complete. Cancellation cleanup belongs in `ActionExecution.cancel`.
 
-Batch submission preserves insertion order. A future scenario runner should build on batch submission but add explicit failure policies, variables, assertions, and cleanup blocks rather than placing those concerns in individual actions.
+Batch submission preserves insertion order. The scenario runner adds explicit failure policies, assertions, cleanup, and state restoration without placing those concerns in individual actions.
+
+`ActionCatalog` is the strict name/argument-to-action boundary shared by local JSON scenarios and the future authenticated transport. It exposes an allowlist of typed operations and never accepts Java class names, reflection targets, or filesystem paths.
+
+`ScenarioService` executes one nested action at a time inside an ordinary queued `scenario` action. It records every step result, obeys stop/continue policies, runs cleanup steps, releases controlled input, and restores captured client/render state on completion or cancellation.
 
 ## Input Safety
 
@@ -50,16 +54,20 @@ Every completed request can be appended to `config/cma/audit.jsonl`. Results con
 
 `FrameMonitor` records a rolling frame-rate estimate, latest frame time, and worst observed frame time. This is intentionally independent of private Minecraft FPS fields and therefore stable under official 1.18.2 mappings.
 
+`DiagnosticsService` extends this with a bounded frame-time ring, percentiles, hitch markers, JVM/GC/thread snapshots, mod JAR hashes, optional key tracing, render-stack status, requested render-thread OpenGL snapshots, diagnostic bundles, and a session heartbeat. OpenGL state is queried only on request and CMA does not consume `glGetError`.
+
+`RenderStackAdapter` keeps Oculus and Distant Horizons optional. It reaches their public API surfaces through reflection so CMA has no mandatory load-time dependency on either mod and can report an unsupported version as an action failure.
+
 `WidgetInspector` reads the current public `Screen` control tree and produces semantic widget records. `ObservationService` correlates that semantic state with a framebuffer image and publishes the result through atomic local files. OpenGL readback remains on the render thread; pixel conversion, scaling, JPEG encoding, hashing, history management, and file writes run on one bounded worker.
 
 Only one observation image may be in flight. Requests arriving during a capture are coalesced into the next frame rather than queued as stale screenshots. The latest manifest is replaced after the latest image and includes its SHA-256 so readers can detect the narrow two-file replacement window.
 
 Observed element clicks require both a frame ID and element ID. The service rejects the click if the screen instance or semantic widget fingerprint changed after that frame.
 
-Observation schema version 2 includes Minecraft's current semantic crosshair hit. It gives a future transport the block position/state or entity UUID/type associated with the framebuffer without relying on image recognition for ordinary world objects.
+Observation schema version 3 includes Minecraft's semantic crosshair hit and a center-scene fingerprint. It gives a future transport block/entity state without image recognition and lets diagnostics distinguish a frozen world region from independently changing edge overlays.
 
 ## Boundaries
 
 CMA is client-only. It does not bypass server authority or permissions. Server commands and teleports remain subject to normal permissions, and direct local movement may be corrected by a multiplayer server.
 
-No external transport is enabled in `0.4.0`. The control, observation, navigation, and world-interaction layers are transport-neutral so the eventual link can submit the same queued actions used by the local command adapter.
+No external transport is enabled in `0.5.0`. The control, observation, navigation, diagnostics, scenario, and world-interaction layers are transport-neutral so the eventual link can submit the same queued actions used by the local command adapter.

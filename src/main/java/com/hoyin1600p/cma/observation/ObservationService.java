@@ -293,6 +293,7 @@ public final class ObservationService {
                 pixels = copyArgbPixels(image);
             }
             double conversionMilliseconds = elapsedMilliseconds(conversionStarted);
+            String sceneHash = sceneSha256(pixels, draft.width(), draft.height());
             long encodeStarted = System.nanoTime();
             EncodedImage encoded = encodeJpeg(
                     pixels,
@@ -337,13 +338,14 @@ public final class ObservationService {
             ImageInfo latestImage = new ImageInfo(
                     "latest.jpg",
                     imageHash,
+                    sceneHash,
                     encoded.bytes().length,
                     encoded.width(),
                     encoded.height(),
                     "jpeg"
             );
             ObservationSnapshot latest = new ObservationSnapshot(
-                    2,
+                    3,
                     draft.frameId(),
                     draft.capturedAt().toString(),
                     draft.captureStartedNanos(),
@@ -512,6 +514,24 @@ public final class ObservationService {
             }
         }
         return pixels;
+    }
+
+    private static String sceneSha256(int[] pixels, int width, int height) {
+        int columns = 24;
+        int rows = 14;
+        byte[] sample = new byte[columns * rows * 3];
+        int offset = 0;
+        for (int row = 0; row < rows; row++) {
+            int y = Math.min(height - 1, (int) Math.round(height * (0.15D + 0.70D * (row + 0.5D) / rows)));
+            for (int column = 0; column < columns; column++) {
+                int x = Math.min(width - 1, (int) Math.round(width * (0.15D + 0.70D * (column + 0.5D) / columns)));
+                int argb = pixels[x + y * width];
+                sample[offset++] = (byte) (((argb >>> 16) & 0xFF) >>> 3);
+                sample[offset++] = (byte) (((argb >>> 8) & 0xFF) >>> 3);
+                sample[offset++] = (byte) ((argb & 0xFF) >>> 3);
+            }
+        }
+        return sha256(sample);
     }
 
     private static void atomicWrite(Path target, byte[] bytes) throws IOException {

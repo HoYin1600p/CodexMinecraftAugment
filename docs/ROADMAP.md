@@ -37,13 +37,15 @@ See [World interaction](WORLD_INTERACTION.md).
 
 ## Milestone 4: Scenario Engine
 
-- JSON scenario format
+Status: implemented in `0.5.0`; runtime validation remains pending.
+
+- strict JSON scenario format and shared action catalog
 - action sequences with stop/continue failure policies
-- conditions and assertions
-- wait for world, screen, player, chunks, stable FPS, or fixed frame count
+- world, screen, mod, shader, DH, dimension, and frozen-frame assertions
+- wait for world, screen, stable frames, or fixed client ticks
 - deterministic framebuffer captures and output manifests
-- cleanup/finally actions that restore camera, HUD, time, weather, shader, and player state
-- reusable spectator tracks compatible with VH Benchmark route data
+- cleanup/finally actions and restoration of camera, HUD, window, render distance, shader, and DH state
+- reusable spectator tracks remain compatible with the existing movement and Baritone actions
 
 ## Milestone 5: External Control
 
@@ -56,12 +58,14 @@ See [World interaction](WORLD_INTERACTION.md).
 
 ## Milestone 6: Diagnostics
 
-- frame-time ring buffer and hitch markers
-- heap, GC, render, chunk, entity, and integrated-server snapshots
-- Spark profile lifecycle and artifact retrieval
-- log markers and bounded log streaming
-- mod-list, shader, resource-pack, world, and graphics configuration inventory
-- benchmark result bundles with machine-readable manifests
+Status: core implemented in `0.5.0`; deeper mod-specific queue/cache instrumentation remains future work.
+
+- frame-time ring buffer, percentiles, hitch markers, and possible frozen-frame detection
+- heap, GC, thread, render, chunk, entity, OpenGL, and integrated-client snapshots
+- named/timed Spark profile lifecycle and report retrieval
+- log markers and bounded log capture
+- mod JAR hashes plus shader, DH, world, window, and graphics configuration inventory
+- diagnostic result bundles with machine-readable checksummed manifests
 
 ## Milestone 7: Test Automation
 
