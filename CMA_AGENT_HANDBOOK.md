@@ -1,0 +1,1426 @@
+# Codex Minecraft Augment Agent Handbook
+
+This is the authoritative operating and handoff manual for Codex Minecraft
+Augment (CMA). It is written for a person or a new coding agent that has no access
+to the conversation in which CMA was designed.
+
+The source code remains the final authority when this document and an
+implementation detail disagree. Any such disagreement is a documentation bug and
+must be corrected in the same commit as the implementation.
+
+## Contents
+
+1. [Project identity](#1-project-identity)
+2. [Current scope and status](#2-current-scope-and-status)
+3. [Safety and authority model](#3-safety-and-authority-model)
+4. [Install and first launch](#4-install-and-first-launch)
+5. [Mental model: requests, actions, and results](#5-mental-model-requests-actions-and-results)
+6. [Complete local command reference](#6-complete-local-command-reference)
+7. [Observation contract](#7-observation-contract)
+8. [World interaction operating recipes](#8-world-interaction-operating-recipes)
+9. [Scenario system](#9-scenario-system)
+10. [Diagnostics and output contracts](#10-diagnostics-and-output-contracts)
+11. [Configuration reference](#11-configuration-reference)
+12. [Architecture for maintainers](#12-architecture-for-maintainers)
+13. [Build, test, and release procedure](#13-build-test-and-release-procedure)
+14. [Troubleshooting guide](#14-troubleshooting-guide)
+15. [Known limitations](#15-known-limitations)
+16. [Planned external-link boundary](#16-planned-external-link-boundary)
+17. [Handoff checklist for a new agent](#17-handoff-checklist-for-a-new-agent)
+
+## 1. Project identity
+
+| Item | Value |
+| --- | --- |
+| Full name | Codex Minecraft Augment |
+| Short name | CMA |
+| Current version | `0.5.0` |
+| Mod ID | `cma` |
+| Minecraft | `1.18.2` |
+| Forge | `40.3.11` or a compatible newer Forge 40 release |
+| Java target | Java 17 bytecode |
+| Logical side | Client only |
+| Repository | `E:\Git Repo's\CodexMinecraftAugment` |
+| Complete artifact | `libs/CodexMinecraftAugment-0.5.0.jar` |
+| Main command | `/cma` |
+
+CMA is a client-side automation, observation, diagnostics, profiling, and test
+orchestration mod. It is intended to let an operator or a future external agent
+control the Minecraft client through a narrow, inspectable API instead of fragile
+desktop mouse and keyboard automation.
+
+It is not a gameplay content mod, server plugin, anti-cheat bypass, remote desktop,
+video streamer, or general-purpose scripting runtime.
+
+## 2. Current scope and status
+
+Version 0.5.0 implements the Minecraft side of the control system. It currently
+accepts actions through:
+
+1. Local client commands under `/cma`.
+2. Trusted local JSON scenario files under `config/cma/scenarios/`.
+
+Version 0.5.0 does **not** open a WebSocket, HTTP server, TCP socket, named pipe,
+or watched command inbox. It cannot yet receive a request directly from a Codex
+process. The planned external link will call the same queue and action types that
+the local commands and scenarios already use. Do not claim that external control
+exists until a transport is implemented and documented.
+
+The implemented feature groups are:
+
+- Serialized action queue with IDs, results, cancellation, timeouts, and audit log.
+- Chat, command, camera, direct spectator movement, key, and screen input control.
+- Framebuffer screenshots and correlated semantic/image observations.
+- Stable widget discovery and stale-safe widget clicking.
+- Conservative embedded Baritone navigation.
+- Checkpoints, measured walking, world aiming, inspection, and verified interaction.
+- Frame, JVM, thread, mod, input, render-stack, and OpenGL diagnostics.
+- Spark client profile orchestration and report URL correlation.
+- Optional Oculus and Distant Horizons control/status adapters.
+- Deterministic JSON scenarios with waits, assertions, cleanup, and state restore.
+
+## 3. Safety and authority model
+
+Read this section before using CMA in multiplayer or extending its command surface.
+
+### 3.1 Client-only does not mean consequence-free
+
+CMA runs only on the client and declares `IGNORE_SERVER_VERSION`, so a server does
+not need CMA installed. However, CMA can send ordinary chat messages and commands,
+press gameplay keys, use or attack targets, and navigate the player. Those actions
+have the same server-visible consequences as the player performing them manually.
+
+CMA does not bypass server permission checks. For example, `/cma tp` sends a normal
+`/tp` command and only succeeds if the current player has permission.
+
+### 3.2 One action owns control at a time
+
+All control actions enter one queue and execute on the client tick. Only one action
+is active at a time. This prevents two requests from holding contradictory keys or
+mutating the same client state concurrently. Multi-tick actions remain active until
+they succeed, fail, time out, or are cancelled.
+
+Every queued request receives a UUID. Keep that UUID when an action matters. Use
+`/cma result <uuid>` to retrieve the retained structured result.
+
+### 3.3 Emergency stop
+
+Use `/cma reset` if CMA leaves input held or an action behaves unexpectedly. Reset:
+
+- Cancels queued and active CMA requests.
+- Releases input owned by CMA.
+- Cancels active Baritone navigation.
+
+CMA also registers an emergency reset key binding under the `Codex Minecraft
+Augment` controls category. It is unbound by default and should be assigned before
+running unattended movement tests.
+
+Input is also released on logout, cancellation, and normal shutdown paths.
+
+### 3.4 Baritone defaults are intentionally non-destructive
+
+CMA embeds the full Baritone 1.8.6 Forge engine, but applies a conservative policy:
+
+- Block breaking is disabled.
+- Block placement is disabled.
+- Inventory manipulation is disabled.
+- Water-bucket fall behavior is disabled.
+- Portal use is disabled.
+- Baritone chat commands are disabled.
+- Path and goal rendering are disabled.
+
+Do not enable destructive behavior by default. A future request that permits block
+changes must be explicit, narrowly scoped, and leave a clear audit trail.
+
+### 3.5 Local scenarios are trusted input
+
+Scenarios can send chat and server commands and control the player. Treat JSON files
+in `config/cma/scenarios/` as executable test instructions. Do not run an unknown
+scenario on a valuable world without reviewing it.
+
+### 3.6 Diagnostic privacy boundary
+
+Diagnostic bundles inventory mods and copy selected render configuration and a
+bounded tail of `latest.log`. Review a bundle before sharing it. CMA intentionally
+does not copy shader ZIPs, saves, account credentials, arbitrary files, or an
+unbounded full log.
+
+## 4. Install and first launch
+
+### 4.1 Build requirements
+
+- Windows PowerShell or another shell capable of running the Gradle wrapper.
+- A Java 17 JDK available to Gradle.
+- Network access on the first dependency-resolving build.
+
+The Minecraft instance itself may be launched with a newer compatible JVM during
+experimentation, but the supported build target and baseline runtime contract are
+Java 17.
+
+### 4.2 Build
+
+From the repository root:
+
+```powershell
+.\gradlew.bat clean build
+```
+
+The build produces:
+
+```text
+build/libs/CodexMinecraftAugment-0.5.0.jar
+build/libs/CodexMinecraftAugment-0.5.0-slim.jar
+```
+
+Install the first file. The `-slim` file is a development artifact and does not
+contain Baritone.
+
+The repository also keeps a canonical complete copy in:
+
+```text
+libs/CodexMinecraftAugment-0.5.0.jar
+```
+
+After a release-worthy change, copy the newly built complete JAR to `libs/`, verify
+its hash against `build/libs/`, and commit source plus artifact together. Do not
+leave a custom installed JAR whose source is absent from Git.
+
+### 4.3 Install in Prism Launcher
+
+1. Close the Minecraft client for the target instance.
+2. Open the instance's `.minecraft/mods/` directory.
+3. Preserve or disable the previous CMA JAR.
+4. Copy `CodexMinecraftAugment-0.5.0.jar` into `mods/`.
+5. Confirm there is only one active CMA JAR.
+6. Confirm there is no separate Baritone JAR. CMA contains Baritone.
+7. Launch through Prism so the instance's Java executable and JVM arguments apply.
+
+Do not copy the slim JAR and do not install a second standalone Baritone
+distribution. Differently packaged Baritone JARs can expose the same upstream mod
+ID before CMA starts.
+
+### 4.4 First-launch verification
+
+After entering a world:
+
+```text
+/cma status
+/cma message CMA is active
+/cma observe capture first_launch
+/cma diagnostics snapshot
+```
+
+Then verify these files exist relative to the instance `.minecraft` directory:
+
+```text
+config/cma/cma-client.toml
+config/cma/audit.jsonl
+config/cma/observations/latest.json
+config/cma/observations/latest.jpg
+config/cma/session.json
+```
+
+## 5. Mental model: requests, actions, and results
+
+Local commands do not directly perform most work. They construct a typed action,
+submit it to `ControlService`, and report the request UUID. The service starts the
+action on a later client tick when it reaches the front of the queue.
+
+An action result has a lifecycle status such as queued, running, succeeded, failed,
+cancelled, or timed out. Completed results are retained in memory up to the
+configured history limit and appended to the audit log when enabled.
+
+Recommended operating sequence:
+
+1. Issue one command.
+2. Record the UUID printed in chat.
+3. Use `/cma status` to see queue and active request state.
+4. Use `/cma result <uuid>` for the final structured message and data.
+5. Use `/cma cancel <uuid>` or `/cma reset` if progress is unsafe or impossible.
+
+The default maximum action lifetime is 144,000 ticks. Individual actions can use a
+shorter limit. At the normal 20 ticks per second, 20 ticks is approximately one
+second, but lag can make wall-clock duration longer.
+
+## 6. Complete local command reference
+
+Arguments written in angle brackets are required. Arguments in square brackets are
+optional. Quote Brigadier string arguments containing spaces where noted.
+
+### 6.1 Queue and lifecycle
+
+#### `/cma status`
+
+Reports the active request, queue depth, retained result count, and control state.
+Use it first when an action appears stuck.
+
+#### `/cma result <request-uuid>`
+
+Retrieves a retained request result by UUID. A missing result usually means the UUID
+is wrong or the bounded result history has evicted it.
+
+#### `/cma cancel <request-uuid>`
+
+Cancels the matching queued or active request. Active multi-tick actions receive a
+cancellation opportunity and owned input is released.
+
+#### `/cma cancel all`
+
+Cancels all queued and active requests.
+
+#### `/cma reset`
+
+Emergency stop. Cancels requests, releases CMA input, and stops navigation. Use this
+instead of trying to manually untangle held keys.
+
+### 6.2 Messages and commands
+
+#### `/cma message <text>`
+
+Displays a client-only chat message. Nothing is sent to the server. Useful for test
+markers visible to the operator.
+
+#### `/cma chat <text>`
+
+Sends ordinary chat through the current connection. This is server-visible.
+
+#### `/cma command <command>`
+
+Sends an ordinary server command. Supply the command without relying on CMA to grant
+permissions. Example:
+
+```text
+/cma command time set 12000
+```
+
+### 6.3 Camera and direct position control
+
+#### `/cma look <yaw> <pitch>`
+
+Sets the local player's view. Pitch is limited to -90 through 90 degrees. Minecraft
+yaw uses its normal coordinate convention.
+
+#### `/cma tp <x> <y> <z> <yaw> <pitch>`
+
+Sends a normal `/tp` command to the server. It requires permission and should not be
+confused with local direct movement.
+
+#### `/cma move <x> <y> <z> <speed> <yaw> <pitch>`
+
+Moves the local player directly toward a coordinate at `speed` blocks per second,
+then applies the requested view. This is intended for deterministic spectator test
+tracks. A multiplayer server can correct the position. Do not use it as a general
+survival navigation command; use Baritone or normal-input walking instead.
+
+#### `/cma wait <ticks>`
+
+Keeps the queue occupied for the specified number of client ticks, from 0 through
+72,000. This is useful between state changes that need time to settle.
+
+### 6.4 Minecraft key mappings
+
+Key actions address Minecraft key mapping translation keys, not printable
+characters. Examples include `key.forward`, `key.jump`, and mod-registered keys.
+
+#### `/cma key press <translation-key>`
+
+Presses and holds a key mapping until released, cancelled, reset, or logout occurs.
+
+#### `/cma key release <translation-key>`
+
+Releases a key mapping previously owned by CMA.
+
+#### `/cma key tap <translation-key> [ticks]`
+
+Presses the mapping for the specified number of ticks. The default is one tick and
+the accepted range is 1 through 1,200.
+
+#### `/cma key releaseAll`
+
+Releases every key currently owned by CMA.
+
+### 6.5 Open-screen input
+
+These commands target the currently open Minecraft `Screen`. Coordinates are
+GUI-scaled coordinates, not raw framebuffer pixels.
+
+#### `/cma ui click <x> <y> <button>`
+
+Clicks at a GUI position. Button 0 is normally left, 1 right, and 2 middle. Prefer
+semantic observed-element clicking when possible because raw coordinates become
+stale after resize, GUI-scale changes, or layout changes.
+
+#### `/cma ui scroll <x> <y> <amount>`
+
+Dispatches a scroll event at the GUI position. Positive and negative directions
+follow Minecraft's screen event convention.
+
+#### `/cma ui key <glfw-key-code> <scan-code> <modifiers>`
+
+Dispatches a key event to the current screen. GLFW integer codes are required. This
+is lower level and less readable than a key mapping action.
+
+#### `/cma ui type <text>`
+
+Dispatches text characters to the current screen. It is suitable for an already
+focused text field. It does not discover or focus a field automatically.
+
+### 6.6 Screenshots and observations
+
+#### `/cma screenshot [name]`
+
+Captures Minecraft's framebuffer using the normal screenshot path. A supplied name
+must be a single safe command word. Output is under `screenshots/`.
+
+#### `/cma observe`
+
+Equivalent to an explicit observation capture with a local-command reason.
+
+#### `/cma observe capture [reason]`
+
+Publishes a correlated semantic JSON record and JPEG image. A reason can explain
+the test phase, for example `before_shader_reload`.
+
+#### `/cma observe status`
+
+Reports observation service state, latest frame ID, and capture information.
+
+#### `/cma observe click <frame-id> <element-id> [button]`
+
+Clicks the center of a widget previously reported in an observation. CMA rejects
+the operation if the frame is not current or the screen/widget fingerprint has
+changed. This prevents an agent from clicking an old coordinate after a menu
+transition. Button defaults to 0.
+
+### 6.7 Baritone navigation
+
+#### `/cma baritone status`
+
+Reports whether the embedded engine is available and current navigation state.
+
+#### `/cma baritone policy`
+
+Reapplies and reports CMA's configured conservative Baritone policy.
+
+#### `/cma baritone goto <x> <y> <z> [radius]`
+
+Navigates to an integer block coordinate. Radius defaults to 0 and may be 0 through
+128. A nonzero radius allows success near the exact goal. Navigation cancels on
+logout, death, dimension change, screen interruption, request cancellation, or
+timeout.
+
+#### `/cma baritone stop`
+
+Stops active Baritone navigation through CMA's queue.
+
+### 6.8 Checkpoints and world movement
+
+Checkpoints are process-local. They disappear when Minecraft exits and are tied to
+their saved dimension.
+
+#### `/cma world checkpoint save <name>`
+
+Saves current dimension, position, yaw, and pitch under a name.
+
+#### `/cma world checkpoint list`
+
+Lists process-local checkpoints.
+
+#### `/cma world checkpoint delete <name>`
+
+Deletes one checkpoint.
+
+#### `/cma world checkpoint clear`
+
+Deletes every checkpoint.
+
+#### `/cma world checkpoint return <name> [radius]`
+
+Returns using normal Baritone navigation and restores saved view on arrival. It
+fails if the player is in a different dimension. Radius follows Baritone goal
+radius semantics.
+
+#### `/cma world turn <yaw-delta> [pitch-delta]`
+
+Rotates relative to the current view. Pitch delta defaults to zero.
+
+#### `/cma world look <x> <y> <z>`
+
+Looks at an exact world-space point.
+
+#### `/cma world aim block <x> <y> <z>`
+
+Finds a visible point on the block's collision/selection shape and aims at it. This
+is more reliable than blindly aiming at a block center for partial blocks.
+
+#### `/cma world aim entity <uuid>`
+
+Aims at a currently loaded entity identified by UUID.
+
+#### `/cma world walk forward <distance>`
+
+Walks the requested number of blocks relative to current yaw using normal movement
+input. It detects stalls, excessive deviation, death, dimension changes, screens,
+and timeout.
+
+#### `/cma world walk <north|east|south|west> <distance>`
+
+Walks a cardinal distance using normal input. Distance is bounded by the
+`worldInteraction.maxWalkDistance` configuration.
+
+### 6.9 World inspection and verified interaction
+
+World scans inspect loaded data only. They do not request chunk loads.
+
+#### `/cma world inspect crosshair`
+
+Reports whether the current crosshair is a miss, block, entity, or unavailable,
+including registry IDs and target-specific state when available.
+
+#### `/cma world inspect blocks <registry-id|*> <radius> [limit]`
+
+Scans loaded blocks around the player over multiple ticks. Use `*` for all blocks
+or a full ID such as `minecraft:lever`. Radius and result count are bounded by
+configuration and per-tick work is budgeted.
+
+#### `/cma world inspect entities <registry-id|*> <radius> [limit]`
+
+Finds loaded entities around the player. Use a full entity registry ID or `*`.
+
+#### `/cma world use block <expected-id> [x y z]`
+
+Uses a block only after a fresh raycast confirms the expected registry ID. If a
+coordinate is provided, CMA also confirms the hit position. This is the preferred
+safe primitive for operating a lever or button.
+
+#### `/cma world use entity <expected-id> [uuid]`
+
+Uses an entity only after a fresh raycast confirms its registry ID and optional
+UUID.
+
+#### `/cma world attack entity <expected-id> [uuid]`
+
+Attacks an entity only after the same fresh expected-target validation. This can
+have irreversible gameplay consequences.
+
+### 6.10 Spark client profiles
+
+Spark must already be installed in the client and provide `sparkc`.
+
+#### `/cma profile start`
+
+Sends the configured Spark client start command. The default is:
+
+```text
+sparkc profiler start --thread *
+```
+
+#### `/cma profile stop`
+
+Sends the configured stop command and waits for Spark's report URL. Default:
+
+```text
+sparkc profiler stop
+```
+
+#### `/cma profile last`
+
+Reports the latest Spark URL detected by CMA.
+
+#### `/cma profile timed <name> <ticks>`
+
+Writes a diagnostic marker, starts Spark, waits 20 through 144,000 ticks, stops it,
+and correlates the resulting URL with the named request.
+
+On Windows, Spark may fall back to its built-in Java sampler because async-profiler
+and allocation profiling depend on platform support. Spark is useful for CPU stack
+sampling. It does not explain framebuffer corruption, shader output, or GPU-only
+cost by itself.
+
+### 6.11 Diagnostics
+
+#### `/cma debug`
+
+Captures the lightweight built-in debug snapshot retained by the action layer.
+
+#### `/cma diagnostics snapshot`
+
+Returns a structured point-in-time client diagnostic snapshot.
+
+#### `/cma diagnostics threads`
+
+Captures every JVM thread, state, stack, lock, wait/block counts, and CPU time where
+supported.
+
+#### `/cma diagnostics render`
+
+Requests render-stack and OpenGL state. OpenGL reads occur on the render thread only
+when requested; CMA avoids per-frame state queries that could perturb performance.
+
+#### `/cma diagnostics marker <message>`
+
+Writes `CMA DIAGNOSTIC MARKER` plus a bounded message to the Minecraft log. Use it
+at the exact moment a problem starts or stops so another agent can align telemetry
+and logs with the operator's observation.
+
+#### `/cma diagnostics bundle [name]`
+
+Writes a timestamped, checksummed diagnostic directory asynchronously under
+`config/cma/diagnostics/`. See section 10 for contents and privacy limits.
+
+### 6.12 Oculus shader control
+
+These actions use an optional reflection adapter so CMA does not hard-depend on
+Oculus. They fail with structured data if Oculus is absent, incompatible, or not
+initialized.
+
+#### `/cma shader status`
+
+Reports the complete render-stack snapshot, including shader state when available.
+
+#### `/cma shader set <true|false>`
+
+Enables or disables shaders and applies the required reload through supported Oculus
+or Iris APIs/configuration.
+
+#### `/cma shader reload`
+
+Reloads the current shader pipeline.
+
+#### `/cma shader select <pack>`
+
+Selects a shader pack and reloads. Quote names containing spaces, for example:
+
+```text
+/cma shader select "SolasVH-1.0.zip"
+```
+
+Names containing path separators or `..` are rejected.
+
+#### `/cma shader option <option> <value>`
+
+Updates one shader option and reloads. Option names may contain letters, numbers,
+underscore, dot, and hyphen. Values are bounded and cannot contain a newline. Quote
+values containing spaces.
+
+### 6.13 Distant Horizons control
+
+These actions also use an optional adapter and fail clearly when DH is unavailable.
+
+#### `/cma dh status`
+
+Reports rendering enabled state, configured distance, rendering mode, LOD-only
+state, and worker/thread information available through the installed DH API.
+
+#### `/cma dh set <true|false>`
+
+Enables or disables DH rendering through its client API/configuration.
+
+#### `/cma dh rebuild <radius>`
+
+Sends the client-side `/dhrefresh <radius>` command for radius 1 through 64. This
+nearby rebuild command exists in the project's custom DH build and is not guaranteed
+to exist in a public DH release.
+
+### 6.14 Input tracing and keybind diagnosis
+
+#### `/cma input trace <true|false>`
+
+Enables or disables Forge key-event tracing at both high and low event priority.
+Use it to determine whether another handler consumed or cancelled a press.
+
+#### `/cma input bindings <key-code> [scan-code]`
+
+Reports Minecraft key mappings assigned to the supplied GLFW key and optional scan
+code.
+
+#### `/cma input conflicts`
+
+Reports keys with multiple active Minecraft key mappings.
+
+#### `/cma input recent [limit]`
+
+Returns recent traced events. Limit defaults at the action layer and is bounded to
+1 through 512 for the local command.
+
+### 6.15 Client state control
+
+#### `/cma client fullscreen <true|false>`
+
+Sets fullscreen state and waits for the client/window change to settle.
+
+#### `/cma client resize <width> <height>`
+
+Sets a windowed client size. Width range is 320 through 16,384; height range is 240
+through 16,384. Fullscreen/window manager behavior can constrain the result.
+
+#### `/cma client hud <true|false>`
+
+Sets whether the HUD is hidden. The argument is named `hidden`, so `true` hides it.
+
+#### `/cma client renderDistance <chunks>`
+
+Sets vanilla render distance from 2 through 64 chunks.
+
+#### `/cma client reloadResources`
+
+Starts a client resource reload and waits for completion. This can be expensive and
+can trigger other mods' resource lifecycle hooks.
+
+### 6.16 Scenarios
+
+#### `/cma scenario list`
+
+Lists safe scenario filenames under `config/cma/scenarios/`.
+
+#### `/cma scenario actions`
+
+Lists every registered scenario action name.
+
+#### `/cma scenario validate <name>`
+
+Parses and validates a scenario without executing it.
+
+#### `/cma scenario run <name>`
+
+Runs a validated scenario as one parent request that serially submits nested CMA
+actions. The `.json` extension is optional. Valid names contain only letters,
+numbers, dot, underscore, and hyphen.
+
+## 7. Observation contract
+
+Observations are the future external agent's primary way to understand Minecraft
+without desktop screen control.
+
+### 7.1 Output files
+
+```text
+config/cma/observations/latest.json
+config/cma/observations/latest.jpg
+config/cma/observations/history/
+```
+
+`latest.json` is the commit marker and is written after the image. A reader must:
+
+1. Read `latest.json`.
+2. Read the image named by its image record.
+3. Calculate the image SHA-256.
+4. Compare it to `image.sha256` in JSON.
+5. Retry if the hash does not match because a new capture replaced the pair.
+
+Never assume two independently read `latest` files belong to the same frame without
+performing this check.
+
+### 7.2 What an observation contains
+
+Schema version 3 includes:
+
+- Increasing `frameId`.
+- Capture timestamp and reason.
+- Image filename, dimensions, and SHA-256.
+- Raw and GUI-scaled viewport/window information.
+- Current screen class and semantic fingerprint.
+- Mouse position.
+- Player presence, pose, dimension, and game mode.
+- Current crosshair hit, registry ID, position/UUID, and target-specific state.
+- Visible widgets with text, bounds, active/visible/focused state, value, and stable
+  element ID.
+- A quantized center-scene SHA-256 used to detect suspicious frozen world imagery.
+- Capture and encoding performance metrics.
+
+Element IDs are stable for the same semantic widget arrangement, but are not a
+permanent identity across arbitrary screen changes.
+
+### 7.3 When captures happen
+
+Depending on configuration, CMA captures on:
+
+- First observation poll.
+- Screen changes.
+- Viewport or GUI-scale changes.
+- Player, dimension, or game-mode changes.
+- Meaningful widget state changes.
+- Explicit `/cma observe` requests.
+- Completion of actions when post-action capture is enabled.
+- Heartbeat intervals.
+- Selected hitch/frozen-image diagnostics.
+
+Only one capture runs at a time. Additional reasons are coalesced. Framebuffer
+readback occurs on the render thread; JPEG encoding and file writes occur on a
+worker so expensive I/O is not performed every render frame.
+
+### 7.4 How an agent should click a button
+
+1. Request `/cma observe capture before_click`.
+2. Read a hash-correlated JSON/JPEG pair.
+3. Find the intended visible and active widget by text and bounds.
+4. Record `frameId` and `elementId`.
+5. Submit `/cma observe click <frameId> <elementId> 0`.
+6. Wait for the action result.
+7. Capture again and verify the expected screen transition.
+
+Do not cache a raw coordinate across frames when semantic widget data exists.
+
+### 7.5 Current visual limitations
+
+- CMA provides still JPEG observations, not video.
+- It cannot semantically identify arbitrary textures or 3D objects that are not
+  represented by a widget or world registry record.
+- Image understanding must be supplied by the future external agent.
+- Very fast one-frame flicker may not be captured by a low-frequency heartbeat.
+- An unchanged center fingerprint is evidence of a possible frozen scene, not proof;
+  the player may simply be looking at a static view.
+
+## 8. World interaction operating recipes
+
+### 8.1 Walk, operate a lever, and return
+
+This is the intended safe workflow for a request such as "walk north, turn left,
+find a lever, use it, and return."
+
+```text
+/cma world checkpoint save start
+/cma world walk north 10
+/cma world turn -45 0
+/cma world walk forward 3
+/cma world inspect blocks minecraft:lever 8 32
+/cma world aim block <x> <y> <z>
+/cma world inspect crosshair
+/cma world use block minecraft:lever <x> <y> <z>
+/cma world checkpoint return start 1
+```
+
+An autonomous agent should inspect each request result, not blindly issue the whole
+sequence. In particular it must verify that the block inspection found the intended
+lever and the crosshair points to it before use.
+
+### 8.2 Diagnose a missing keybind
+
+1. Enable tracing: `/cma input trace true`.
+2. Press the failing key manually.
+3. Run `/cma input recent 64`.
+4. Query mappings with `/cma input bindings <glfw-code> <scan-code>`.
+5. Run `/cma input conflicts`.
+6. Add `/cma diagnostics marker key_test_complete`.
+7. Disable tracing when finished to reduce noise.
+
+This can show registered conflicts and Forge event cancellation. It cannot always
+identify a mod that polls raw GLFW state outside Forge events.
+
+### 8.3 Capture a rendering failure
+
+```text
+/cma diagnostics marker before_failure
+/cma observe capture before_failure
+...perform the smallest action that triggers the fault...
+/cma diagnostics marker failure_visible
+/cma observe capture failure_visible
+/cma diagnostics render
+/cma diagnostics threads
+/cma diagnostics bundle rendering_failure
+```
+
+If CPU sampling is relevant, bracket the reproduction with a timed Spark profile.
+For a framebuffer or shader corruption bug, the image, render state, configuration,
+and log markers are usually more useful than Spark alone.
+
+### 8.4 Test shader and DH lifecycle transitions
+
+A robust lifecycle test should cover:
+
+1. Capture baseline with shader and DH status.
+2. Disable DH, wait for stable frames, capture, and assert state.
+3. Re-enable DH, wait, capture, and assert state.
+4. Disable shaders, wait, capture, and assert state.
+5. Re-enable shaders, wait, capture, and assert state.
+6. Reload shaders.
+7. Resize the window while windowed.
+8. Change dimension and return if the test world permits it.
+9. Capture a diagnostic bundle on the first visual failure.
+10. Restore initial shader, DH, window, HUD, camera, and render-distance state.
+
+Use a JSON scenario for repeatability. Do not assume that a successful API toggle
+proves the rendered image is correct; inspect observations too.
+
+## 9. Scenario system
+
+Scenarios are strict local JSON test programs. They are intentionally declarative
+and expose a fixed action catalog rather than arbitrary Java reflection, shell
+commands, or filesystem access.
+
+### 9.1 File location and limits
+
+```text
+config/cma/scenarios/<name>.json
+```
+
+- Filename characters: letters, numbers, dot, underscore, and hyphen.
+- Maximum file size: 1 MiB.
+- Maximum combined normal and cleanup steps: 512.
+- Schema version: 1.
+- Unknown actions, malformed arguments, or invalid bounds fail validation.
+
+### 9.2 Complete scenario shape
+
+```json
+{
+  "schemaVersion": 1,
+  "name": "shader-dh-lifecycle",
+  "stopOnFailure": true,
+  "restoreState": true,
+  "steps": [
+    {
+      "label": "Capture baseline",
+      "action": "observe.capture",
+      "args": { "reason": "baseline" },
+      "continueOnFailure": false
+    }
+  ],
+  "cleanup": [
+    {
+      "label": "Release keys",
+      "action": "key.release_all",
+      "args": {}
+    }
+  ]
+}
+```
+
+`label` is for readable reports. `action` must match the catalog exactly. `args` is
+an object. `continueOnFailure` overrides the scenario's stop behavior for that
+step.
+
+### 9.3 Execution semantics
+
+- The whole scenario is one parent queue request.
+- It submits one nested action at a time and waits for its result.
+- Normal steps run in order.
+- With `stopOnFailure: true`, the first non-overridden failure aborts later normal
+  steps.
+- Cleanup steps are attempted even after normal failure.
+- Cleanup continues through its own failures so one cleanup error does not suppress
+  the rest.
+- Cancellation attempts immediate cleanup, cancels multi-tick cleanup that cannot
+  complete, restores captured state, and releases CMA input.
+- The final result records every step, failures, aborted state, and restore errors.
+
+### 9.4 Automatic state restoration
+
+When `restoreState` is true, CMA captures and attempts to restore:
+
+- Shader enabled state.
+- Distant Horizons rendering enabled state.
+- Camera yaw and pitch.
+- Fullscreen state.
+- Window size when applicable.
+- HUD hidden state.
+- Vanilla render distance.
+- CMA-owned input release.
+
+It does not implicitly restore server-owned time, weather, dimension, inventory,
+health, blocks, entities, or player position. Add explicit cleanup for those when a
+test has permission and a safe method.
+
+### 9.5 Complete scenario action catalog
+
+The following names and argument keys are exact.
+
+| Action | Arguments | Purpose |
+| --- | --- | --- |
+| `message` | `text` | Client-only message. |
+| `chat` | `text` | Send server-visible chat. |
+| `command` | `command` | Send an ordinary server command. |
+| `look` | `yaw`, `pitch` | Set absolute camera view. |
+| `teleport` | `x`, `y`, `z`, `yaw`, `pitch` | Send permission-controlled teleport command. |
+| `move` | `x`, `y`, `z`, `yaw`, `pitch`, `blocksPerSecond` | Direct local spectator-style movement. |
+| `wait` | `ticks` | Wait client ticks. |
+| `screenshot` | optional `name` | Save framebuffer screenshot. |
+| `client.fullscreen` | `enabled` | Set fullscreen state. |
+| `client.resize` | `width`, `height` | Resize windowed client. |
+| `client.hud` | `hidden` | Hide/show HUD. |
+| `client.render_distance` | `chunks` | Set vanilla render distance. |
+| `client.reload_resources` | none | Reload client resources. |
+| `key.press` | `key` | Hold translation-key mapping. |
+| `key.release` | `key` | Release mapping. |
+| `key.tap` | `key`, optional `ticks` | Tap mapping; default one tick. |
+| `key.release_all` | none | Release all CMA-owned input. |
+| `ui.click` | `x`, `y`, optional `button` | Raw GUI-scaled click; button defaults to 0. |
+| `ui.scroll` | `x`, `y`, `amount` | Raw screen scroll. |
+| `ui.key` | `keyCode`, optional `scanCode`, optional `modifiers` | Raw screen key event; optional values default to 0. |
+| `ui.type` | `text` | Type into focused screen field. |
+| `observe.capture` | optional `reason` | Publish JSON/JPEG observation. |
+| `observe.click` | `frameId`, `elementId`, optional `button` | Stale-safe semantic widget click. |
+| `observe.status` | none | Observation state. |
+| `profile.start` | none | Start configured Spark client profile. |
+| `profile.stop` | none | Stop profile and await URL. |
+| `profile.report` | none | Return latest Spark report. |
+| `profile.timed` | optional `name`, `durationTicks` | Named timed Spark profile. |
+| `diagnostics.snapshot` | none | Point-in-time diagnostic state. |
+| `diagnostics.bundle` | optional `name` | Write complete bounded bundle. |
+| `diagnostics.marker` | `message` | Add timestamped log marker. |
+| `diagnostics.threads` | none | Thread dump. |
+| `render.status` | none | Render stack and OpenGL state. |
+| `shader.set` | `enabled` | Toggle shaders. |
+| `shader.reload` | none | Reload shader pipeline. |
+| `shader.select` | `pack` | Select safe pack filename. |
+| `shader.option` | `option`, `value` | Set one bounded shader option and reload. |
+| `dh.set` | `enabled` | Toggle DH rendering. |
+| `dh.rebuild` | `radius` | Invoke custom nearby DH rebuild. |
+| `input.trace` | `enabled` | Toggle Forge key tracing. |
+| `input.bindings` | `key`, optional `scanCode` | Find mappings for GLFW key. |
+| `input.recent` | optional `limit` | Read recent traced input. |
+| `input.conflicts` | none | List mapping conflicts. |
+| `baritone.goto` | integer `x`, `y`, `z`, optional `radius` | Conservative coordinate navigation. |
+| `baritone.stop` | none | Stop navigation. |
+| `baritone.policy` | none | Reapply/report policy. |
+| `world.checkpoint.save` | `name` | Save process-local pose. |
+| `world.checkpoint.list` | none | List checkpoints. |
+| `world.checkpoint.delete` | `name` | Delete checkpoint. |
+| `world.checkpoint.clear` | none | Clear checkpoints. |
+| `world.checkpoint.return` | `name`, optional `radius` | Navigate to saved pose. |
+| `world.turn` | `yawDelta`, optional `pitchDelta` | Relative camera turn. |
+| `world.look` | `x`, `y`, `z` | Look at world point. |
+| `world.aim.block` | integer `x`, `y`, `z` | Aim at visible block shape. |
+| `world.aim.entity` | `uuid` | Aim at loaded entity. |
+| `world.walk.forward` | `distance` | Normal-input forward walk. |
+| `world.walk.cardinal` | `distance`, `direction` | Walk north/east/south/west. |
+| `world.inspect.crosshair` | none | Inspect current hit. |
+| `world.inspect.blocks` | optional `selector`, `radius`, optional `limit` | Bounded loaded-block scan; selector defaults to `*`. |
+| `world.inspect.entities` | optional `selector`, `radius`, optional `limit` | Bounded loaded-entity scan. |
+| `world.use.block` | `expectedId`, optional `x`, `y`, `z` | Verified block use. |
+| `world.use.entity` | `expectedId`, optional `uuid` | Verified entity use. |
+| `world.attack.entity` | `expectedId`, optional `uuid` | Verified entity attack. |
+| `wait.world` | optional `timeoutTicks` | Wait until world and player exist; default 1,200. |
+| `wait.screen` | `contains`, optional `timeoutTicks` | Wait for screen class/text match. |
+| `wait.stable_frames` | optional `maximumMilliseconds`, `consecutiveFrames`, `timeoutTicks` | Wait for bounded consecutive frame times. |
+| `assert.mod` | `modId`, optional `loaded` | Assert mod presence/absence; loaded defaults true. |
+| `assert.shader` | `enabled` | Assert shader state. |
+| `assert.dh` | `enabled` | Assert DH state. |
+| `assert.dimension` | `dimension` | Assert dimension registry ID. |
+| `assert.screen` | `contains` | Assert screen match. |
+| `assert.not_frozen` | none | Assert observation fingerprint is not suspiciously frozen. |
+
+Direction for `world.walk.cardinal` must be one of `north`, `east`, `south`, or
+`west`. Default block/entity result limit is 256. Default stable-frame values are
+33.4 ms maximum, 20 consecutive frames, and 1,200 timeout ticks.
+
+### 9.6 Minimal rendering scenario example
+
+```json
+{
+  "schemaVersion": 1,
+  "name": "dh-toggle-smoke-test",
+  "stopOnFailure": true,
+  "restoreState": true,
+  "steps": [
+    { "label": "World ready", "action": "wait.world", "args": { "timeoutTicks": 1200 } },
+    { "label": "DH installed", "action": "assert.mod", "args": { "modId": "distanthorizons" } },
+    { "label": "Baseline", "action": "observe.capture", "args": { "reason": "dh_baseline" } },
+    { "label": "Disable DH", "action": "dh.set", "args": { "enabled": false } },
+    { "label": "Settle off", "action": "wait.stable_frames", "args": { "maximumMilliseconds": 50.0, "consecutiveFrames": 20, "timeoutTicks": 1200 } },
+    { "label": "Capture off", "action": "observe.capture", "args": { "reason": "dh_off" } },
+    { "label": "DH off", "action": "assert.dh", "args": { "enabled": false } },
+    { "label": "Enable DH", "action": "dh.set", "args": { "enabled": true } },
+    { "label": "Settle on", "action": "wait.stable_frames", "args": { "maximumMilliseconds": 50.0, "consecutiveFrames": 20, "timeoutTicks": 1200 } },
+    { "label": "Capture on", "action": "observe.capture", "args": { "reason": "dh_on" } },
+    { "label": "Not frozen", "action": "assert.not_frozen", "args": {} }
+  ],
+  "cleanup": [
+    { "label": "Release CMA keys", "action": "key.release_all", "args": {} },
+    { "label": "Final diagnostic bundle", "action": "diagnostics.bundle", "args": { "name": "dh_toggle_smoke" }, "continueOnFailure": true }
+  ]
+}
+```
+
+The generated first-launch example `render-lifecycle-example.json` is another
+starting point. Validate before running.
+
+## 10. Diagnostics and output contracts
+
+### 10.1 Frame monitor
+
+CMA retains a 2,400-frame ring and calculates:
+
+- Current/last and worst frame times.
+- Approximate FPS.
+- Median, p95, and p99 frame time.
+- Hitch records at or above 50 ms.
+- A recent frame-time slice for bundles.
+
+Hitches can trigger log markers, observation capture, and optional automatic Spark
+profiling. Automatic Spark profiling is disabled by default because it changes the
+workload and can create unwanted profiles.
+
+### 10.2 JVM and thread state
+
+Snapshots include Java version/vendor/VM, uptime, processor count, heap used,
+committed and maximum memory, garbage collector counts/time, memory pools, and full
+thread state where requested. Thread CPU time is included when the runtime supports
+and enables it.
+
+### 10.3 Render and OpenGL state
+
+On explicit or selected diagnostic requests, CMA records:
+
+- OpenGL vendor, renderer, version, and GLSL version.
+- Draw/read framebuffer bindings.
+- Current program.
+- Active texture and relevant buffer bindings.
+- Viewport.
+- Blend, depth-test, cull-face, and scissor state.
+- Depth write mask.
+- Oculus and DH adapter state.
+
+These queries execute on the render thread. CMA deliberately avoids `glGetError`
+polling and continuous per-frame GL queries because diagnostics must not become a
+rendering regression.
+
+### 10.4 Mod inventory
+
+A diagnostic bundle records loaded mod IDs/display names/versions and every active
+or `.disabled` JAR in `mods/` with filename, size, modification time, and SHA-256.
+It does not edit the mods directory.
+
+### 10.5 Diagnostic bundle contents
+
+A typical directory is:
+
+```text
+config/cma/diagnostics/20260722T123456Z-rendering_failure/
+  diagnostics.json
+  mods.json
+  thread-dump.json
+  latest.json
+  latest.jpg
+  latest-log-tail.txt
+  config/
+  manifest.json
+```
+
+The config subtree is allowlisted by names related to CMA, Oculus/Iris,
+Embeddium/Sodium, and Distant Horizons, plus `options.txt` and small text/property
+files directly under `shaderpacks/`. Each copied config file is bounded by the
+configured maximum size. `manifest.json` lists included files, byte sizes, and
+SHA-256 values.
+
+### 10.6 Session heartbeat
+
+`config/cma/session.json` is updated asynchronously about every five seconds and
+contains RUNNING/STOPPED state, timestamp, client ticks, and dimension when known.
+A stale RUNNING record suggests an abnormal exit, but is not proof of a crash. The
+OS or JVM can terminate before a final STOPPED write for many reasons.
+
+### 10.7 Audit log
+
+`config/cma/audit.jsonl` contains one JSON object per completed request with request
+ID, source, action description, status, timestamps, message, and result data. The
+source is currently typically `local-command` or scenario-related. The future
+transport must assign an explicit authenticated source identity.
+
+## 11. Configuration reference
+
+Configuration is generated at `config/cma/cma-client.toml`. Values below are the
+version 0.5.0 defaults and accepted ranges.
+
+### 11.1 Control
+
+| Setting | Default | Range/purpose |
+| --- | --- | --- |
+| `auditLogEnabled` | `true` | Append completed actions to JSONL audit. |
+| `resultHistoryLimit` | `256` | 16 through 4,096 retained results. |
+| `maxActionTicks` | `144000` | 20 through 1,728,000 global action limit. |
+
+### 11.2 Spark
+
+| Setting | Default | Range/purpose |
+| --- | --- | --- |
+| `startCommand` | `sparkc profiler start --thread *` | Client command without slash. |
+| `stopCommand` | `sparkc profiler stop` | Client command without slash. |
+| `reportTimeoutTicks` | `1200` | 20 through 12,000. |
+| `autoProfileOnHitches` | `false` | Start timed profile after hitch burst. |
+| `autoProfileHitchCount` | `4` | 2 through 100 hitches in a 200-tick window. |
+| `autoProfileDurationTicks` | `1200` | 100 through 144,000. |
+| `autoProfileCooldownTicks` | `12000` | 1,200 through 1,728,000. |
+
+### 11.3 Diagnostics
+
+| Setting | Default | Range/purpose |
+| --- | --- | --- |
+| `captureOnHitch` | `true` | Request diagnostic observation on hitch. |
+| `logTailLines` | `4000` | 100 through 50,000. |
+| `maxConfigFileBytes` | `2000000` | 1,024 through 20,000,000. |
+
+### 11.4 Observations
+
+| Setting | Default | Range/purpose |
+| --- | --- | --- |
+| `enabled` | `true` | Master observation output. |
+| `semanticPollTicks` | `4` | 1 through 1,200. |
+| `heartbeatTicks` | `100` | 0 through 72,000; zero disables heartbeat. |
+| `captureAfterActions` | `true` | Schedule post-action observation. |
+| `postActionDelayTicks` | `2` | 0 through 1,200. |
+| `historyLimit` | `100` | 0 through 10,000 frames. |
+| `maxImageWidth` | `1280` | 0 through 16,384; zero keeps native width. |
+| `jpegQuality` | `0.84` | 0.1 through 1.0. |
+
+### 11.5 Baritone
+
+| Setting | Default | Purpose/range |
+| --- | --- | --- |
+| `enabled` | `true` | Allow CMA navigation. |
+| `allowBreak` | `false` | Permit block breaking. |
+| `allowPlace` | `false` | Permit block placement. |
+| `allowInventory` | `false` | Permit inventory behavior. |
+| `allowWaterBucketFall` | `false` | Permit bucket-fall behavior. |
+| `allowPortals` | `false` | Permit portal pathing. |
+| `chatCommands` | `false` | Expose Baritone's own chat commands. |
+| `renderPath` | `false` | Draw path. |
+| `renderGoal` | `false` | Draw goal. |
+| `navigationTimeoutTicks` | `12000` | 20 through 144,000. |
+
+### 11.6 World interaction
+
+| Setting | Default | Range/purpose |
+| --- | --- | --- |
+| `maxWalkDistance` | `256` | 0 through 4,096 blocks. |
+| `movementTimeoutTicks` | `2400` | 20 through 144,000. |
+| `movementStallTicks` | `40` | 5 through 1,200. |
+| `maxBlockScanRadius` | `32` | 1 through 128. |
+| `blockScanBudgetPerTick` | `4096` | 64 through 65,536 positions. |
+| `maxEntityRadius` | `128` | 1 through 1,024. |
+| `maxInspectionResults` | `256` | 1 through 4,096. |
+| `interactionSettleTicks` | `2` | 1 through 40. |
+
+Changing config limits can materially increase per-tick work, file volume, or the
+blast radius of automation. Increase them only for a measured reason.
+
+## 12. Architecture for maintainers
+
+### 12.1 Package map
+
+| Package | Responsibility |
+| --- | --- |
+| `api` | Action/result/request contracts and gateway interface. |
+| `control` | Serialized queue, execution context, input ownership, frame/Spark monitoring, audit. |
+| `client` | `/cma` Brigadier command registration and key binding. |
+| `observation` | Frame capture, semantic screen/widget inspection, stale-safe clicks. |
+| `world` | Checkpoints, movement, aim, scans, verified interaction. |
+| `baritone` | Embedded engine adapter and policy-bound actions. |
+| `diagnostic` | Telemetry, bundles, input tracing, Oculus/DH reflection adapters. |
+| `scenario` | Strict JSON model, action catalog, validation, execution, restore. |
+| `transport` | Boundary reserved for the future external link. |
+
+### 12.2 Extension rules
+
+When adding an action:
+
+1. Implement a typed `ControlAction`; do not perform client mutation from a random
+   worker thread.
+2. Use client ticks for multi-tick lifecycle and honor cancellation.
+3. Release any owned input in success, failure, timeout, cancellation, logout, and
+   reset paths.
+4. Return structured result data useful to a non-visual caller.
+5. Add a local command only if it is useful for human testing.
+6. Add a scenario action only if it can be validated without arbitrary code.
+7. Add tests for argument validation and lifecycle-sensitive logic.
+8. Add the action and exact arguments to this handbook.
+9. Rebuild, update `libs/`, and commit source plus artifact together when approved.
+
+### 12.3 Threading rules
+
+- Minecraft and OpenGL state is accessed on the proper client/render thread.
+- Long file hashing, JPEG encoding, diagnostics bundle writing, and lifecycle file
+  writes use bounded worker executors.
+- No unbounded thread creation.
+- No per-frame disk writes or expensive GL state sweeps.
+- Scenario execution remains serialized through the control service.
+
+### 12.4 Optional render integrations
+
+Oculus and DH are optional and are intentionally not mandatory Gradle/runtime mod
+dependencies. `RenderStackAdapter` discovers supported APIs reflectively and
+returns an explicit unavailable/incompatible result instead of crashing CMA when
+the mod is absent. Reflection must remain narrowly allowlisted and version-aware.
+
+## 13. Build, test, and release procedure
+
+### 13.1 Before editing
+
+```powershell
+git status --short --branch
+git log -1 --oneline
+```
+
+Do not discard unrelated user changes. Work with them or leave them untouched.
+
+### 13.2 Verification
+
+Run the full build:
+
+```powershell
+.\gradlew.bat clean build
+```
+
+Inspect artifacts:
+
+```powershell
+Get-ChildItem build\libs
+Get-FileHash build\libs\CodexMinecraftAugment-0.5.0.jar -Algorithm SHA256
+```
+
+The build verifies the pinned embedded Baritone artifact. Unit tests validate
+scenario parsing/catalog behavior and handbook catalog coverage.
+
+### 13.3 Preserve the canonical JAR
+
+After the build passes and the user wants an installable checkpoint:
+
+```powershell
+Copy-Item build\libs\CodexMinecraftAugment-0.5.0.jar libs\CodexMinecraftAugment-0.5.0.jar -Force
+Get-FileHash build\libs\CodexMinecraftAugment-0.5.0.jar, libs\CodexMinecraftAugment-0.5.0.jar -Algorithm SHA256
+```
+
+Hashes must match. Use safe native PowerShell file operations and do not replace a
+JAR in a running client unless the user explicitly accepts crash/locking risk.
+
+### 13.4 Commit checkpoint
+
+Commit source, documentation, tests, and canonical artifact with a message that
+describes actual behavior. Confirm a clean tree afterward. Do not push unless the
+user asks.
+
+### 13.5 In-game acceptance
+
+Automated Java tests cannot prove Forge startup, mixin compatibility, GPU behavior,
+shader output, or third-party mod integration. A release candidate still needs:
+
+- Client launch through the real Prism configuration.
+- Single-player world load.
+- `/cma status`, observation, and diagnostics smoke tests.
+- Key release/reset test.
+- Baritone navigation in a disposable area.
+- Oculus/DH actions with the intended custom stack when applicable.
+- Repeated shader/DH toggles, resize, and dimension transitions for render changes.
+
+Document which checks were not run.
+
+## 14. Troubleshooting guide
+
+### Action stays queued
+
+Run `/cma status`. Another multi-tick request may own the queue. Retrieve or cancel
+the active UUID. Use `/cma reset` if ownership is unclear.
+
+### Player keeps moving
+
+Run `/cma key releaseAll`, then `/cma reset`. If movement continues, it may be
+Baritone or another mod; run `/cma baritone stop` and inspect key tracing.
+
+### Baritone is unavailable or startup fails
+
+Confirm the complete CMA JAR is installed, not `-slim`. Remove a separate Baritone
+JAR. Check `latest.log` for duplicate mod ID `baritoe` or JarJar failures.
+
+### Semantic click is rejected as stale
+
+This is expected safety behavior. Capture a fresh observation, use the new frame ID
+and element ID, then click.
+
+### Observation JSON and JPEG do not match
+
+Retry the hash-correlated read procedure. The writer may have committed a newer
+pair between reads. Persistent mismatch is a bug and warrants a diagnostic bundle.
+
+### Shader or DH command reports unavailable
+
+Confirm the relevant mod is loaded and supported. Capture `/cma diagnostics render`
+and inspect `latest.log`. Do not convert optional integration failure into a hard CMA
+startup crash.
+
+### DH rebuild command does nothing
+
+`dh.rebuild` depends on the custom DH `/dhrefresh` command. A public DH build may
+not support it. Check chat/action result and DH version.
+
+### Spark returns no URL
+
+Confirm Spark is installed client-side, `sparkc` works manually, commands in
+`cma-client.toml` match the installed Spark syntax, and the report timeout is long
+enough. Inspect recent log lines in a diagnostic bundle.
+
+### Diagnostic bundle is slow
+
+Mod JAR hashing, thread capture, and selected file copies can take time. Bundle I/O
+runs asynchronously, but storage and antivirus can still contribute load. Do not
+spam concurrent bundle requests.
+
+### Screen appears frozen while UI elements move
+
+Immediately add a marker if possible, capture an observation, request render state,
+and write a bundle. Test shader and DH toggles separately only if doing so will not
+destroy the reproduction. The moving UI indicates the game loop may still run while
+a world framebuffer or composite target is stale.
+
+## 15. Known limitations
+
+- No external Codex link exists in 0.5.0.
+- No authentication, remote authorization, or network protocol exists yet.
+- No live video stream exists.
+- Visual understanding outside semantic UI/world records requires image analysis.
+- Server authority can reject or correct commands and local movement.
+- Block scans see loaded chunks only.
+- Entity scans see loaded entities only.
+- Checkpoints are not persisted across process restarts.
+- State restoration cannot undo arbitrary server/world mutations.
+- Optional Oculus/DH integration is sensitive to upstream API/version changes.
+- Spark CPU profiles do not diagnose GPU rendering output.
+- The still-image heartbeat may miss very short visual corruption.
+- Unit tests do not replace in-game Forge and render-stack tests.
+
+## 16. Planned external-link boundary
+
+The next major milestone is an external harness that lets Codex or another local
+controller submit requests and consume results/observations without desktop control.
+The existing `transport.ControlTransport` package is the intended boundary.
+
+The transport should, at minimum:
+
+- Bind to loopback by default.
+- Require an explicit per-session secret.
+- Use versioned request/result schemas.
+- Submit only registered typed actions through `ControlGateway`.
+- Expose queue status, result lookup, cancellation, and reset.
+- Publish observation commit notifications while retaining hash verification.
+- Apply request size, rate, and concurrency limits.
+- Record source identity in the audit log.
+- Never expose arbitrary shell execution, reflection, or filesystem reads.
+- Require explicit opt-in before any non-loopback binding.
+- Provide a clear connected/disconnected indicator and immediate revoke control.
+
+Do not duplicate action logic in the harness. The harness is a transport and client
+for the existing queue, not a second automation engine.
+
+## 17. Handoff checklist for a new agent
+
+Before doing work:
+
+1. Read this entire file and `README.md`.
+2. Run `git status --short --branch` and preserve existing work.
+3. Read `docs/ARCHITECTURE.md`, plus the feature-specific design document.
+4. Confirm current version and complete JAR name.
+5. Determine whether the request is source-only or also asks for build, install,
+   commit, or push. Do not infer instance deployment.
+
+Before reporting completion:
+
+1. Run `./gradlew.bat clean build`.
+2. Report tests and anything not tested in-game.
+3. If requested, update `libs/` and verify matching SHA-256.
+4. Confirm all behavior changes are represented in source and this handbook.
+5. Commit with an accurate message when requested or when maintaining the established
+   restore-point workflow.
+6. State explicitly whether any Prism instance was changed.
+
+This handbook exists so a future operator does not need the original agent chat to
+understand what CMA can do, how to invoke it, what evidence it produces, and where
+its safety boundaries are.

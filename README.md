@@ -2,6 +2,11 @@
 
 CMA is a client-only Minecraft Forge automation and diagnostics mod. It provides a queued Minecraft-side control API intended for deterministic visual testing, profiling, debugging, and player/client automation.
 
+For the complete project scope, operating procedures, exact command and scenario
+reference, configuration defaults, output contracts, safety model, troubleshooting,
+and agent handoff instructions, read the
+[CMA Agent Handbook](CMA_AGENT_HANDBOOK.md).
+
 This repository currently contains the Minecraft control, local observation, semantic world-interaction, embedded navigation, diagnostics, render-stack adapters, and local scenario layers. Version `0.5.0` does not open a socket, watch an inbox, or accept commands from another process.
 
 ## Platform
