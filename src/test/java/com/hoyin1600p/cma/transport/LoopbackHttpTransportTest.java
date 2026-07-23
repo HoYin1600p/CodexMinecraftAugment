@@ -1,0 +1,318 @@
+package com.hoyin1600p.cma.transport;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.hoyin1600p.cma.api.ActionStatus;
+import com.hoyin1600p.cma.api.ControlAction;
+import com.hoyin1600p.cma.api.ControlGateway;
+import com.hoyin1600p.cma.api.ControlResult;
+import com.hoyin1600p.cma.scenario.ActionCatalog;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.net.URI;
+import java.net.Socket;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class LoopbackHttpTransportTest {
+    private static final String TOKEN = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+
+    private final FakeGateway gateway = new FakeGateway();
+    private final AtomicBoolean armed = new AtomicBoolean();
+    private final AtomicBoolean multiplayer = new AtomicBoolean();
+    private final HttpClient client = HttpClient.newHttpClient();
+    private LoopbackHttpTransport transport;
+    private String baseUrl;
+
+    @BeforeEach
+    void startTransport() throws Exception {
+        transport = new LoopbackHttpTransport(
+                new BridgeSettings(0, 65536, 16, 1000, 1200, false),
+                TOKEN,
+                new ActionCatalog(),
+                armed::get,
+                multiplayer::get
+        );
+        transport.start(gateway);
+        baseUrl = "http://127.0.0.1:" + transport.boundPort();
+    }
+
+    @AfterEach
+    void stopTransport() {
+        transport.close();
+    }
+
+    @Test
+    void requiresAuthentication() throws Exception {
+        HttpResponse<String> response = send("GET", "/v1/health", null, false);
+
+        assertEquals(401, response.statusCode());
+        assertEquals("Unauthorized", json(response).get("error").getAsString());
+    }
+
+    @Test
+    void rejectsInvalidAuthentication() throws Exception {
+        HttpRequest request = HttpRequest.newBuilder(URI.create(baseUrl + "/v1/health"))
+                .header("Authorization", "Bearer BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB")
+                .GET()
+                .build();
+
+        assertEquals(401, client.send(request, HttpResponse.BodyHandlers.ofString()).statusCode());
+    }
+
+    @Test
+    void permitsReadOnlyActionWhileDisarmedAndReplaysIdempotently() throws Exception {
+        UUID requestId = UUID.randomUUID();
+        String body = actionBody(requestId, "diagnostics.snapshot", "{}");
+
+        HttpResponse<String> accepted = send("POST", "/v1/actions", body, true);
+        HttpResponse<String> replay = send("POST", "/v1/actions", body, true);
+
+        assertEquals(202, accepted.statusCode());
+        assertFalse(json(accepted).get("idempotentReplay").getAsBoolean());
+        assertEquals(202, replay.statusCode());
+        assertTrue(json(replay).get("idempotentReplay").getAsBoolean());
+        assertEquals(1, gateway.submissionCount());
+
+        HttpResponse<String> result = send("GET", "/v1/requests/" + requestId, null, true);
+        assertEquals(200, result.statusCode());
+        assertEquals("QUEUED", json(result).getAsJsonObject("result").get("status").getAsString());
+    }
+
+    @Test
+    void rejectsMutationUntilLocallyArmed() throws Exception {
+        UUID requestId = UUID.randomUUID();
+        String body = actionBody(requestId, "look", "{\"yaw\":45,\"pitch\":0}");
+
+        assertEquals(423, send("POST", "/v1/actions", body, true).statusCode());
+        armed.set(true);
+        assertEquals(202, send("POST", "/v1/actions", body, true).statusCode());
+    }
+
+    @Test
+    void rejectsArmedMutationInMultiplayerWhenDisabled() throws Exception {
+        armed.set(true);
+        multiplayer.set(true);
+
+        HttpResponse<String> response = send(
+                "POST",
+                "/v1/actions",
+                actionBody(UUID.randomUUID(), "look", "{\"yaw\":90,\"pitch\":10}"),
+                true
+        );
+
+        assertEquals(403, response.statusCode());
+        assertEquals(0, gateway.submissionCount());
+    }
+
+    @Test
+    void rejectsConflictingIdempotencyKey() throws Exception {
+        UUID requestId = UUID.randomUUID();
+        assertEquals(202, send(
+                "POST", "/v1/actions", actionBody(requestId, "diagnostics.snapshot", "{}"), true
+        ).statusCode());
+
+        HttpResponse<String> conflict = send(
+                "POST", "/v1/actions", actionBody(requestId, "render.status", "{}"), true
+        );
+        assertEquals(409, conflict.statusCode());
+        assertEquals(1, gateway.submissionCount());
+    }
+
+    @Test
+    void cancelsByClientRequestId() throws Exception {
+        UUID requestId = UUID.randomUUID();
+        send("POST", "/v1/actions", actionBody(requestId, "diagnostics.snapshot", "{}"), true);
+
+        HttpResponse<String> cancelled = send("POST", "/v1/requests/" + requestId + "/cancel", "", true);
+
+        assertEquals(200, cancelled.statusCode());
+        assertTrue(json(cancelled).get("cancellationAccepted").getAsBoolean());
+    }
+
+    @Test
+    void rejectsUnknownTopLevelRequestFields() throws Exception {
+        UUID requestId = UUID.randomUUID();
+        String body = actionBody(requestId, "diagnostics.snapshot", "{}");
+        body = body.substring(0, body.length() - 1) + ",\"unexpected\":true}";
+
+        assertEquals(400, send("POST", "/v1/actions", body, true).statusCode());
+        assertEquals(0, gateway.submissionCount());
+    }
+
+    @Test
+    void resetRemainsAvailableWhileDisarmed() throws Exception {
+        send("POST", "/v1/actions", actionBody(UUID.randomUUID(), "diagnostics.snapshot", "{}"), true);
+
+        HttpResponse<String> response = send("POST", "/v1/reset", "{}", true);
+
+        assertEquals(200, response.statusCode());
+        assertEquals(1, json(response).get("cancelled").getAsInt());
+    }
+
+    @Test
+    void enforcesBridgeQueueLimit() throws Exception {
+        restart(new BridgeSettings(0, 65536, 1, 1000, 1200, false));
+        assertEquals(202, send(
+                "POST", "/v1/actions", actionBody(UUID.randomUUID(), "diagnostics.snapshot", "{}"), true
+        ).statusCode());
+
+        assertEquals(429, send(
+                "POST", "/v1/actions", actionBody(UUID.randomUUID(), "render.status", "{}"), true
+        ).statusCode());
+    }
+
+    @Test
+    void enforcesRequestRateLimit() throws Exception {
+        restart(new BridgeSettings(0, 65536, 16, 1, 1200, false));
+
+        assertEquals(200, send("GET", "/v1/health", null, true).statusCode());
+        assertEquals(429, send("GET", "/v1/health", null, true).statusCode());
+    }
+
+    @Test
+    void enforcesRequestBodyLimit() throws Exception {
+        restart(new BridgeSettings(0, 1024, 16, 1000, 1200, false));
+        String oversized = "{\"padding\":\"" + "x".repeat(2048) + "\"}";
+
+        assertEquals(413, send("POST", "/v1/actions", oversized, true).statusCode());
+    }
+
+    @Test
+    void rejectsMalformedQueryEncodingAsBadRequest() throws Exception {
+        try (Socket socket = new Socket("127.0.0.1", transport.boundPort())) {
+            String request = "GET /v1/results?limit=% HTTP/1.1\r\n"
+                    + "Host: 127.0.0.1\r\n"
+                    + "Authorization: Bearer " + TOKEN + "\r\n"
+                    + "Connection: close\r\n\r\n";
+            socket.getOutputStream().write(request.getBytes(StandardCharsets.US_ASCII));
+            String response = new String(socket.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+
+            assertTrue(response.startsWith("HTTP/1.1 400 Bad Request\r\n"));
+        }
+    }
+
+    private HttpResponse<String> send(String method, String path, String body, boolean authenticated)
+            throws Exception {
+        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(baseUrl + path));
+        if (authenticated) {
+            builder.header("Authorization", "Bearer " + TOKEN);
+        }
+        if (method.equals("POST")) {
+            builder.header("Content-Type", "application/json");
+            builder.POST(HttpRequest.BodyPublishers.ofString(body == null ? "" : body));
+        } else {
+            builder.GET();
+        }
+        return client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private void restart(BridgeSettings settings) throws Exception {
+        transport.close();
+        transport = new LoopbackHttpTransport(settings, TOKEN, new ActionCatalog(), armed::get, multiplayer::get);
+        transport.start(gateway);
+        baseUrl = "http://127.0.0.1:" + transport.boundPort();
+    }
+
+    private static JsonObject json(HttpResponse<String> response) {
+        return JsonParser.parseString(response.body()).getAsJsonObject();
+    }
+
+    private static String actionBody(UUID requestId, String action, String arguments) {
+        return "{\"protocolVersion\":1,\"requestId\":\"" + requestId + "\",\"action\":\""
+                + action + "\",\"arguments\":" + arguments + ",\"timeoutTicks\":200}";
+    }
+
+    private static final class FakeGateway implements ControlGateway {
+        private final Map<UUID, ControlResult> results = new LinkedHashMap<>();
+        private final List<ControlAction> submissions = new ArrayList<>();
+
+        @Override
+        public synchronized UUID submit(String source, ControlAction action) {
+            UUID id = UUID.randomUUID();
+            submissions.add(action);
+            results.put(id, new ControlResult(
+                    id,
+                    source,
+                    action.type(),
+                    action.describe(),
+                    ActionStatus.QUEUED,
+                    Instant.now(),
+                    null,
+                    null,
+                    "",
+                    Map.of()
+            ));
+            return id;
+        }
+
+        @Override
+        public synchronized List<UUID> submitBatch(String source, List<? extends ControlAction> actions) {
+            return actions.stream().map(action -> submit(source, action)).toList();
+        }
+
+        @Override
+        public synchronized Optional<ControlResult> result(UUID id) {
+            return Optional.ofNullable(results.get(id));
+        }
+
+        @Override
+        public synchronized List<ControlResult> recentResults(int limit) {
+            return results.values().stream().limit(limit).toList();
+        }
+
+        @Override
+        public synchronized boolean cancel(UUID id) {
+            ControlResult result = results.get(id);
+            if (result == null || result.status() != ActionStatus.QUEUED) {
+                return false;
+            }
+            results.put(id, new ControlResult(
+                    result.id(), result.source(), result.actionType(), result.description(), ActionStatus.CANCELLED,
+                    result.submittedAt(), result.startedAt(), Instant.now(), "Cancelled", Map.of()
+            ));
+            return true;
+        }
+
+        @Override
+        public synchronized int cancelAll() {
+            int cancelled = 0;
+            for (UUID id : List.copyOf(results.keySet())) {
+                if (cancel(id)) {
+                    cancelled++;
+                }
+            }
+            return cancelled;
+        }
+
+        @Override
+        public synchronized int queuedCount() {
+            return (int) results.values().stream().filter(value -> value.status() == ActionStatus.QUEUED).count();
+        }
+
+        @Override
+        public synchronized Optional<ControlResult> active() {
+            return Optional.empty();
+        }
+
+        private synchronized int submissionCount() {
+            return submissions.size();
+        }
+    }
+}

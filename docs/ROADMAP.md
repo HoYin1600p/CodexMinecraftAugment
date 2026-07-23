@@ -49,12 +49,16 @@ Status: implemented in `0.5.0`; runtime validation remains pending.
 
 ## Milestone 5: External Control
 
-- authenticated loopback transport
+Status: HTTP request/response core implemented in `0.6.0`; event streaming and
+runtime in-game validation remain pending.
+
+- authenticated IPv4 loopback HTTP transport
 - `cma-cli` request client
-- capability and protocol version negotiation
-- progress and state-change events
-- reconnect and idempotency behavior
-- explicit armed/disarmed user controls
+- protocol version and strict action capability discovery
+- bounded request, queue, rate, timeout, worker, and backlog handling
+- client request IDs, idempotent replay, result polling, cancellation, and reset
+- explicit local armed/disarmed controls and independent multiplayer mutation gate
+- progress, observation, and state-change WebSocket events remain future work
 
 ## Milestone 6: Diagnostics
 

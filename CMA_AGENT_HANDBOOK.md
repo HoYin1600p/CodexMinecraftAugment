@@ -25,7 +25,7 @@ must be corrected in the same commit as the implementation.
 13. [Build, test, and release procedure](#13-build-test-and-release-procedure)
 14. [Troubleshooting guide](#14-troubleshooting-guide)
 15. [Known limitations](#15-known-limitations)
-16. [Planned external-link boundary](#16-planned-external-link-boundary)
+16. [External bridge boundary](#16-external-bridge-boundary)
 17. [Handoff checklist for a new agent](#17-handoff-checklist-for-a-new-agent)
 18. [Mandatory agent evidence retention](#18-mandatory-agent-evidence-retention)
 
@@ -35,14 +35,14 @@ must be corrected in the same commit as the implementation.
 | --- | --- |
 | Full name | Codex Minecraft Augment |
 | Short name | CMA |
-| Current version | `0.5.0` |
+| Current version | `0.6.0` |
 | Mod ID | `cma` |
 | Minecraft | `1.18.2` |
 | Forge | `40.3.11` or a compatible newer Forge 40 release |
 | Java target | Java 17 bytecode |
 | Logical side | Client only |
 | Repository | `E:\Git Repo's\CodexMinecraftAugment` |
-| Complete artifact | `libs/CodexMinecraftAugment-0.5.0.jar` |
+| Complete artifact | `libs/CodexMinecraftAugment-0.6.0.jar` |
 | Main command | `/cma` |
 
 CMA is a client-side automation, observation, diagnostics, profiling, and test
@@ -55,17 +55,18 @@ video streamer, or general-purpose scripting runtime.
 
 ## 2. Current scope and status
 
-Version 0.5.0 implements the Minecraft side of the control system. It currently
+Version 0.6.0 implements the Minecraft control system and first external bridge. It
 accepts actions through:
 
 1. Local client commands under `/cma`.
 2. Trusted local JSON scenario files under `config/cma/scenarios/`.
+3. Authenticated protocol-v1 HTTP on IPv4 loopback through `scripts/cma-cli.ps1`.
 
-Version 0.5.0 does **not** open a WebSocket, HTTP server, TCP socket, named pipe,
-or watched command inbox. It cannot yet receive a request directly from a Codex
-process. The planned external link will call the same queue and action types that
-the local commands and scenarios already use. Do not claim that external control
-exists until a transport is implemented and documented.
+The bridge is disabled by default, binds only to `127.0.0.1`, requires a random
+bearer token, and starts disarmed. State-changing actions require local arming and
+multiplayer mutation has an independent default-off gate. Version 0.6.0 does not
+yet provide WebSocket events, observation image transfer, LAN binding, or browser
+CORS access.
 
 The implemented feature groups are:
 
@@ -79,6 +80,8 @@ The implemented feature groups are:
 - Spark client profile orchestration and report URL correlation.
 - Optional Oculus and Distant Horizons control/status adapters.
 - Deterministic JSON scenarios with waits, assertions, cleanup, and state restore.
+- Bounded authenticated HTTP submission, idempotency, polling, cancellation, reset,
+  runtime arming, and a short-lived PowerShell CLI.
 
 ## 3. Safety and authority model
 
@@ -169,8 +172,8 @@ From the repository root:
 The build produces:
 
 ```text
-build/libs/CodexMinecraftAugment-0.5.0.jar
-build/libs/CodexMinecraftAugment-0.5.0-slim.jar
+build/libs/CodexMinecraftAugment-0.6.0.jar
+build/libs/CodexMinecraftAugment-0.6.0-slim.jar
 ```
 
 Install the first file. The `-slim` file is a development artifact and does not
@@ -179,7 +182,7 @@ contain Baritone.
 The repository also keeps a canonical complete copy in:
 
 ```text
-libs/CodexMinecraftAugment-0.5.0.jar
+libs/CodexMinecraftAugment-0.6.0.jar
 ```
 
 After a release-worthy change, copy the newly built complete JAR to `libs/`, verify
@@ -191,7 +194,7 @@ leave a custom installed JAR whose source is absent from Git.
 1. Close the Minecraft client for the target instance.
 2. Open the instance's `.minecraft/mods/` directory.
 3. Preserve or disable the previous CMA JAR.
-4. Copy `CodexMinecraftAugment-0.5.0.jar` into `mods/`.
+4. Copy `CodexMinecraftAugment-0.6.0.jar` into `mods/`.
 5. Confirm there is only one active CMA JAR.
 6. Confirm there is no separate Baritone JAR. CMA contains Baritone.
 7. Launch through Prism so the instance's Java executable and JVM arguments apply.
@@ -219,6 +222,7 @@ config/cma/audit.jsonl
 config/cma/observations/latest.json
 config/cma/observations/latest.jpg
 config/cma/session.json
+config/cma/bridge-token.txt
 ```
 
 ## 5. Mental model: requests, actions, and results
@@ -688,9 +692,45 @@ Runs a validated scenario as one parent request that serially submits nested CMA
 actions. The `.json` extension is optional. Valid names contain only letters,
 numbers, dot, underscore, and hyphen.
 
+### 6.17 External bridge lifecycle
+
+The bridge is disabled in configuration by default and always starts disarmed. See
+[`docs/BRIDGE.md`](docs/BRIDGE.md) for the complete protocol and CLI contract.
+
+#### `/cma bridge status`
+
+Reports running and armed state, loopback address, token path/fingerprint, queue and
+request limits, multiplayer state/gate, and current action. It never prints the
+bearer token.
+
+#### `/cma bridge start`
+
+Starts protocol-v1 HTTP on the configured IPv4 loopback port for this process. It
+creates `config/cma/bridge-token.txt` when absent and leaves the bridge disarmed.
+
+#### `/cma bridge stop`
+
+Disarms, requests cancellation of outstanding bridge actions, closes the listener,
+and stops bounded worker threads.
+
+#### `/cma bridge arm`
+
+Locally permits state-changing bridge actions. It fails if the listener is not
+running. The bridge must be armed again after start, token rotation, or logout.
+
+#### `/cma bridge disarm`
+
+Rejects new state-changing bridge actions and requests cancellation of outstanding
+bridge actions. Authenticated read-only queries and emergency reset remain usable.
+
+#### `/cma bridge token rotate`
+
+Generates a new random 256-bit token, invalidates the old token, and restarts a
+running listener in the disarmed state. The token is stored only in the token file.
+
 ## 7. Observation contract
 
-Observations are the future external agent's primary way to understand Minecraft
+Observations are an external agent's primary way to understand Minecraft
 without desktop screen control.
 
 ### 7.1 Output files
@@ -1121,7 +1161,7 @@ transport must assign an explicit authenticated source identity.
 ## 11. Configuration reference
 
 Configuration is generated at `config/cma/cma-client.toml`. Values below are the
-version 0.5.0 defaults and accepted ranges.
+version 0.6.0 defaults and accepted ranges.
 
 ### 11.1 Control
 
@@ -1192,6 +1232,18 @@ version 0.5.0 defaults and accepted ranges.
 | `maxInspectionResults` | `256` | 1 through 4,096. |
 | `interactionSettleTicks` | `2` | 1 through 40. |
 
+### 11.7 External bridge
+
+| Setting | Default | Range/purpose |
+| --- | --- | --- |
+| `enabled` | `false` | Start listener during client setup. Runtime still starts disarmed. |
+| `port` | `47653` | IPv4 loopback port, 1,024 through 65,535. |
+| `maxRequestBytes` | `65536` | HTTP body limit, 1,024 through 1,048,576 bytes. |
+| `maxQueueDepth` | `128` | Reject new bridge work at 1 through 4,096 queued actions. |
+| `requestsPerMinute` | `240` | Fixed-window limit, 10 through 10,000, including failed authentication. |
+| `maxTimeoutTicks` | `144000` | Maximum accepted per-request timeout, 20 through 1,728,000. |
+| `allowMultiplayerControl` | `false` | Permit armed state-changing requests while connected to multiplayer. |
+
 Changing config limits can materially increase per-tick work, file volume, or the
 blast radius of automation. Increase them only for a measured reason.
 
@@ -1209,7 +1261,7 @@ blast radius of automation. Increase them only for a measured reason.
 | `baritone` | Embedded engine adapter and policy-bound actions. |
 | `diagnostic` | Telemetry, bundles, input tracing, Oculus/DH reflection adapters. |
 | `scenario` | Strict JSON model, action catalog, validation, execution, restore. |
-| `transport` | Boundary reserved for the future external link. |
+| `transport` | Authenticated loopback HTTP, token lifecycle, protocol bounds, and timeout wrapper. |
 
 ### 12.2 Extension rules
 
@@ -1266,7 +1318,7 @@ Inspect artifacts:
 
 ```powershell
 Get-ChildItem build\libs
-Get-FileHash build\libs\CodexMinecraftAugment-0.5.0.jar -Algorithm SHA256
+Get-FileHash build\libs\CodexMinecraftAugment-0.6.0.jar -Algorithm SHA256
 ```
 
 The build verifies the pinned embedded Baritone artifact. Unit tests validate
@@ -1277,8 +1329,8 @@ scenario parsing/catalog behavior and handbook catalog coverage.
 After the build passes and the user wants an installable checkpoint:
 
 ```powershell
-Copy-Item build\libs\CodexMinecraftAugment-0.5.0.jar libs\CodexMinecraftAugment-0.5.0.jar -Force
-Get-FileHash build\libs\CodexMinecraftAugment-0.5.0.jar, libs\CodexMinecraftAugment-0.5.0.jar -Algorithm SHA256
+Copy-Item build\libs\CodexMinecraftAugment-0.6.0.jar libs\CodexMinecraftAugment-0.6.0.jar -Force
+Get-FileHash build\libs\CodexMinecraftAugment-0.6.0.jar, libs\CodexMinecraftAugment-0.6.0.jar -Algorithm SHA256
 ```
 
 Hashes must match. Use safe native PowerShell file operations and do not replace a
@@ -1364,8 +1416,11 @@ a world framebuffer or composite target is stale.
 
 ## 15. Known limitations
 
-- No external Codex link exists in 0.5.0.
-- No authentication, remote authorization, or network protocol exists yet.
+- Protocol 1 provides HTTP polling but no WebSocket progress/event stream.
+- Observation JPEGs are not served over HTTP; local consumers use correlated files.
+- Idempotency records are process-local and do not survive restart or token rotation.
+- The bridge supports IPv4 loopback only, with no LAN binding or browser CORS.
+- Runtime arming is intentionally local-command only.
 - No live video stream exists.
 - Visual understanding outside semantic UI/world records requires image analysis.
 - Server authority can reject or correct commands and local movement.
@@ -1378,28 +1433,28 @@ a world framebuffer or composite target is stale.
 - The still-image heartbeat may miss very short visual corruption.
 - Unit tests do not replace in-game Forge and render-stack tests.
 
-## 16. Planned external-link boundary
+## 16. External bridge boundary
 
-The next major milestone is an external harness that lets Codex or another local
-controller submit requests and consume results/observations without desktop control.
-The existing `transport.ControlTransport` package is the intended boundary.
+CMA 0.6.0 hosts authenticated protocol-v1 HTTP on `127.0.0.1`. The short-lived
+`scripts/cma-cli.ps1` client submits strict actions and polls results. Implemented
+properties are:
 
-The transport should, at minimum:
+- Random per-install 256-bit bearer token stored under `config/cma`.
+- Disabled-by-default listener and local-only runtime arm/disarm.
+- Independent default-off multiplayer state-changing control.
+- Versioned strict requests and allowlisted `ActionCatalog` dispatch.
+- Client request UUIDs, bounded process-local idempotency, and conflicting replay
+  rejection.
+- Queue, body, header, rate, timeout, worker, and backlog bounds.
+- Status, capabilities, submission, result polling, cancellation, recent results,
+  and emergency reset endpoints.
+- Network threads limited to `ControlGateway`; Minecraft work remains on client tick.
+- No arbitrary reflection, filesystem path, or shell execution protocol fields.
 
-- Bind to loopback by default.
-- Require an explicit per-session secret.
-- Use versioned request/result schemas.
-- Submit only registered typed actions through `ControlGateway`.
-- Expose queue status, result lookup, cancellation, and reset.
-- Publish observation commit notifications while retaining hash verification.
-- Apply request size, rate, and concurrency limits.
-- Record source identity in the audit log.
-- Never expose arbitrary shell execution, reflection, or filesystem reads.
-- Require explicit opt-in before any non-loopback binding.
-- Provide a clear connected/disconnected indicator and immediate revoke control.
-
-Do not duplicate action logic in the harness. The harness is a transport and client
-for the existing queue, not a second automation engine.
+The next bridge milestone is authenticated event delivery for request transitions,
+observation commits, profile completion, and lifecycle changes. It must retain the
+same loopback/authentication/arming limits and must not duplicate action logic in a
+second automation engine.
 
 ## 17. Handoff checklist for a new agent
 

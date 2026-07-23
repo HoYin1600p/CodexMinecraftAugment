@@ -1,0 +1,26 @@
+package com.hoyin1600p.cma.transport;
+
+import org.junit.jupiter.api.Test;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class BridgeDocumentationTest {
+    @Test
+    void repositoryDocumentsAndShipsBridgeClient() throws IOException {
+        String readme = Files.readString(Path.of("README.md"));
+        String handbook = Files.readString(Path.of("CMA_AGENT_HANDBOOK.md"));
+        String bridge = Files.readString(Path.of("docs/BRIDGE.md"));
+
+        assertTrue(Files.isRegularFile(Path.of("scripts/cma-cli.ps1")));
+        assertTrue(readme.contains("docs/BRIDGE.md"));
+        assertTrue(handbook.contains("/cma bridge arm"));
+        assertTrue(handbook.contains("allowMultiplayerControl"));
+        assertTrue(bridge.contains("POST /v1/actions"));
+        assertTrue(bridge.contains("Authorization: Bearer"));
+        assertTrue(bridge.contains("idempotent"));
+    }
+}

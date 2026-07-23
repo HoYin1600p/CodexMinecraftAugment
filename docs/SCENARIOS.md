@@ -44,4 +44,4 @@ Each step has an action, optional label, argument object, and optional `continue
 /cma scenario run <filename>
 ```
 
-The final control result contains every step status, message, elapsed time, returned data, cleanup status, restoration errors, and overall failure count. Scenario actions execute through the same `ControlAction` boundary used by local commands and the future authenticated transport.
+The final control result contains every step status, message, elapsed time, returned data, cleanup status, restoration errors, and overall failure count. Scenario actions execute through the same `ControlAction` boundary used by local commands and the authenticated loopback transport.

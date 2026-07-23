@@ -30,7 +30,7 @@ New actions implement `ControlAction` and create an `ActionExecution`. `ActionEx
 
 Batch submission preserves insertion order. The scenario runner adds explicit failure policies, assertions, cleanup, and state restoration without placing those concerns in individual actions.
 
-`ActionCatalog` is the strict name/argument-to-action boundary shared by local JSON scenarios and the future authenticated transport. It exposes an allowlist of typed operations and never accepts Java class names, reflection targets, or filesystem paths.
+`ActionCatalog` is the strict name/argument-to-action boundary shared by local JSON scenarios and the authenticated loopback transport. It exposes an allowlist of typed operations and never accepts Java class names, reflection targets, or filesystem paths.
 
 `ScenarioService` executes one nested action at a time inside an ordinary queued `scenario` action. It records every step result, obeys stop/continue policies, runs cleanup steps, releases controlled input, and restores captured client/render state on completion or cancellation.
 
@@ -70,4 +70,9 @@ Observation schema version 3 includes Minecraft's semantic crosshair hit and a c
 
 CMA is client-only. It does not bypass server authority or permissions. Server commands and teleports remain subject to normal permissions, and direct local movement may be corrected by a multiplayer server.
 
-No external transport is enabled in `0.5.0`. The control, observation, navigation, diagnostics, scenario, and world-interaction layers are transport-neutral so the eventual link can submit the same queued actions used by the local command adapter.
+Version `0.6.0` adds an authenticated HTTP/1.1 transport bound only to
+`127.0.0.1`. It submits through the same `ControlGateway` used by local commands,
+starts disabled and disarmed, independently gates multiplayer mutation, and applies
+bounded request, queue, rate, worker, and timeout limits. Transport threads never
+touch Minecraft state directly. WebSocket events and image streaming remain future
+transport layers over the existing observation and result models.

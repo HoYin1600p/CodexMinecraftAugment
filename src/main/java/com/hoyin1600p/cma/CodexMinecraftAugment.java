@@ -11,6 +11,7 @@ import com.hoyin1600p.cma.control.SparkMonitor;
 import com.hoyin1600p.cma.diagnostic.DiagnosticsService;
 import com.hoyin1600p.cma.observation.ObservationService;
 import com.hoyin1600p.cma.scenario.ScenarioService;
+import com.hoyin1600p.cma.transport.BridgeService;
 import com.hoyin1600p.cma.world.CheckpointStore;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.TextComponent;
@@ -40,6 +41,7 @@ public final class CodexMinecraftAugment {
     private static final CheckpointStore CHECKPOINTS = new CheckpointStore();
     private static final DiagnosticsService DIAGNOSTICS = new DiagnosticsService();
     private static final ScenarioService SCENARIOS = new ScenarioService();
+    private static final BridgeService BRIDGE = new BridgeService();
 
     public CodexMinecraftAugment() {
         ModLoadingContext.get().registerConfig(ModConfig.Type.CLIENT, CmaConfig.SPEC, "cma/cma-client.toml");
@@ -84,12 +86,20 @@ public final class CodexMinecraftAugment {
         return SCENARIOS;
     }
 
+    public static BridgeService bridge() {
+        return BRIDGE;
+    }
+
     private void onClientSetup(FMLClientSetupEvent event) {
         event.enqueueWork(() -> {
             CmaKeys.register();
             BARITONE.initialize();
             DIAGNOSTICS.initialize(Minecraft.getInstance());
             SCENARIOS.initialize(Minecraft.getInstance());
+            BRIDGE.initialize(
+                    CONTROL,
+                    Minecraft.getInstance().gameDirectory.toPath().resolve("config").resolve("cma")
+            );
         });
     }
 
@@ -152,5 +162,12 @@ public final class CodexMinecraftAugment {
     public void onLogout(ClientPlayerNetworkEvent.LoggedOutEvent event) {
         CONTROL.emergencyReset();
         BARITONE.stop();
+        BRIDGE.onLogout();
+    }
+
+    @SubscribeEvent
+    public void onLogin(ClientPlayerNetworkEvent.LoggedInEvent event) {
+        Minecraft minecraft = Minecraft.getInstance();
+        BRIDGE.setMultiplayerConnected(!minecraft.hasSingleplayerServer());
     }
 }

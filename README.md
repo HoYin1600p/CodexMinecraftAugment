@@ -11,7 +11,7 @@ All repository work is performed under the mandatory evidence-retention procedur
 in [AGENTS.md](AGENTS.md). Commands, findings, sources, changes, tests, and supporting
 dumps are retained in date-organized local ZIP archives under `agent-archives/`.
 
-This repository currently contains the Minecraft control, local observation, semantic world-interaction, embedded navigation, diagnostics, render-stack adapters, and local scenario layers. Version `0.5.0` does not open a socket, watch an inbox, or accept commands from another process.
+This repository contains the Minecraft control, local observation, semantic world-interaction, embedded navigation, diagnostics, render-stack adapters, local scenario engine, and an authenticated loopback HTTP bridge. Version `0.6.0` accepts strict external requests through the repository-owned PowerShell CLI; WebSocket event streaming remains future work.
 
 ## Platform
 
@@ -49,6 +49,9 @@ This repository currently contains the Minecraft control, local observation, sem
 - Inspect Oculus shader and Distant Horizons state, toggle/reload/select shaders, update shader options, toggle DH, and invoke the custom nearby DH rebuild command.
 - Trace Forge key events at high and low priority and report conflicting Minecraft key mappings.
 - Run strict local JSON scenarios with waits, assertions, cleanup, and state restoration.
+- Accept authenticated, idempotent protocol-v1 actions over bounded HTTP on IPv4 loopback.
+- Require local runtime arming for state-changing bridge actions and independently gate multiplayer control.
+- Operate the bridge through a short-lived repository CLI without exposing its token on the command line.
 
 ## Development Commands
 
@@ -132,6 +135,12 @@ The `/cma` client command is a temporary local adapter over the same API a futur
 /cma scenario actions
 /cma scenario validate <name>
 /cma scenario run <name>
+/cma bridge status
+/cma bridge start
+/cma bridge stop
+/cma bridge arm
+/cma bridge disarm
+/cma bridge token rotate
 ```
 
 Minecraft key mappings are addressed by translation key, for example `key.forward`, `key.jump`, or a mod's registered key name. The emergency-reset key binding is unbound by default and can be assigned under `Codex Minecraft Augment` in Minecraft controls.
@@ -151,6 +160,7 @@ config/cma/observations/history/
 config/cma/diagnostics/
 config/cma/scenarios/
 config/cma/session.json
+config/cma/bridge-token.txt
 screenshots/<requested-name>.png
 ```
 
@@ -183,10 +193,10 @@ Do not install a separate standalone Baritone JAR alongside CMA. Forge JarJar de
 The complete reobfuscated JAR is written to:
 
 ```text
-build/libs/CodexMinecraftAugment-0.5.0.jar
+build/libs/CodexMinecraftAugment-0.6.0.jar
 ```
 
-`CodexMinecraftAugment-0.5.0-slim.jar` is a development artifact without the embedded Baritone runtime and is not the JAR to install.
+`CodexMinecraftAugment-0.6.0-slim.jar` is a development artifact without the embedded Baritone runtime and is not the JAR to install.
 
 ## Design Documents
 
@@ -197,3 +207,4 @@ build/libs/CodexMinecraftAugment-0.5.0.jar
 - [World interaction](docs/WORLD_INTERACTION.md)
 - [Diagnostics](docs/DIAGNOSTICS.md)
 - [Scenarios](docs/SCENARIOS.md)
+- [Loopback bridge](docs/BRIDGE.md)

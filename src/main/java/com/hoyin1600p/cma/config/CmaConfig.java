@@ -44,6 +44,13 @@ public final class CmaConfig {
     public static final ForgeConfigSpec.IntValue SPARK_AUTO_PROFILE_HITCH_COUNT;
     public static final ForgeConfigSpec.IntValue SPARK_AUTO_PROFILE_DURATION_TICKS;
     public static final ForgeConfigSpec.IntValue SPARK_AUTO_PROFILE_COOLDOWN_TICKS;
+    public static final ForgeConfigSpec.BooleanValue BRIDGE_ENABLED;
+    public static final ForgeConfigSpec.IntValue BRIDGE_PORT;
+    public static final ForgeConfigSpec.IntValue BRIDGE_MAX_REQUEST_BYTES;
+    public static final ForgeConfigSpec.IntValue BRIDGE_MAX_QUEUE_DEPTH;
+    public static final ForgeConfigSpec.IntValue BRIDGE_REQUESTS_PER_MINUTE;
+    public static final ForgeConfigSpec.IntValue BRIDGE_MAX_TIMEOUT_TICKS;
+    public static final ForgeConfigSpec.BooleanValue BRIDGE_ALLOW_MULTIPLAYER_CONTROL;
 
     static {
         ForgeConfigSpec.Builder builder = new ForgeConfigSpec.Builder();
@@ -58,6 +65,30 @@ public final class CmaConfig {
         MAX_ACTION_TICKS = builder
                 .comment("Global safety timeout for one action. 144000 ticks is two hours at 20 TPS.")
                 .defineInRange("maxActionTicks", 144000, 20, 1_728_000);
+        builder.pop();
+
+        builder.push("bridge");
+        BRIDGE_ENABLED = builder
+                .comment("Start the authenticated loopback bridge during client setup. Disabled by default.")
+                .define("enabled", false);
+        BRIDGE_PORT = builder
+                .comment("IPv4 loopback TCP port used by the bridge.")
+                .defineInRange("port", 47653, 1024, 65535);
+        BRIDGE_MAX_REQUEST_BYTES = builder
+                .comment("Maximum HTTP request body size accepted by the bridge.")
+                .defineInRange("maxRequestBytes", 65536, 1024, 1_048_576);
+        BRIDGE_MAX_QUEUE_DEPTH = builder
+                .comment("Maximum CMA queue depth accepted from the bridge.")
+                .defineInRange("maxQueueDepth", 128, 1, 4096);
+        BRIDGE_REQUESTS_PER_MINUTE = builder
+                .comment("Authenticated and unauthenticated bridge requests allowed per minute.")
+                .defineInRange("requestsPerMinute", 240, 10, 10000);
+        BRIDGE_MAX_TIMEOUT_TICKS = builder
+                .comment("Maximum per-request timeout accepted from the bridge.")
+                .defineInRange("maxTimeoutTicks", 144000, 20, 1_728_000);
+        BRIDGE_ALLOW_MULTIPLAYER_CONTROL = builder
+                .comment("Allow armed bridge actions to mutate the client while connected to multiplayer.")
+                .define("allowMultiplayerControl", false);
         builder.pop();
 
         builder.push("spark");

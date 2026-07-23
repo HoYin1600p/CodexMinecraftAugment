@@ -72,6 +72,7 @@ public final class CmaCommands {
         root.then(distantHorizonsCommand());
         root.then(inputCommand());
         root.then(clientStateCommand());
+        root.then(bridgeCommand());
         root.then(scenarioCommand());
         root.then(WorldCommands.command(CmaCommands::enqueue));
         root.then(Commands.literal("wait")
@@ -338,6 +339,43 @@ public final class CmaCommands {
                                 IntegerArgumentType.getInteger(context, "chunks"))))));
         root.then(Commands.literal("reloadResources")
                 .executes(context -> enqueue(context, MinecraftActions.reloadResources())));
+        return root;
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> bridgeCommand() {
+        LiteralArgumentBuilder<CommandSourceStack> root = Commands.literal("bridge");
+        root.then(Commands.literal("status")
+                .executes(context -> send(context, "Bridge " + CodexMinecraftAugment.bridge().status())));
+        root.then(Commands.literal("start").executes(context -> {
+            try {
+                return send(context, "Bridge started " + CodexMinecraftAugment.bridge().start());
+            } catch (Exception exception) {
+                return send(context, "Unable to start bridge: " + exception.getMessage());
+            }
+        }));
+        root.then(Commands.literal("stop")
+                .executes(context -> send(context,
+                        "Bridge stopped; cancellation requested for " + CodexMinecraftAugment.bridge().stop()
+                                + " bridge action(s)")));
+        root.then(Commands.literal("arm").executes(context -> {
+            try {
+                return send(context, "Bridge armed " + CodexMinecraftAugment.bridge().arm());
+            } catch (Exception exception) {
+                return send(context, "Unable to arm bridge: " + exception.getMessage());
+            }
+        }));
+        root.then(Commands.literal("disarm")
+                .executes(context -> send(context,
+                        "Bridge disarmed; cancellation requested for " + CodexMinecraftAugment.bridge().disarm()
+                                + " bridge action(s)")));
+        root.then(Commands.literal("token")
+                .then(Commands.literal("rotate").executes(context -> {
+                    try {
+                        return send(context, "Bridge token rotated " + CodexMinecraftAugment.bridge().rotateToken());
+                    } catch (Exception exception) {
+                        return send(context, "Unable to rotate bridge token: " + exception.getMessage());
+                    }
+                })));
         return root;
     }
 
