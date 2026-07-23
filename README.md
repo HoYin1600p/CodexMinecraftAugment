@@ -7,6 +7,10 @@ reference, configuration defaults, output contracts, safety model, troubleshooti
 and agent handoff instructions, read the
 [CMA Agent Handbook](CMA_AGENT_HANDBOOK.md).
 
+All repository work is performed under the mandatory evidence-retention procedure
+in [AGENTS.md](AGENTS.md). Commands, findings, sources, changes, tests, and supporting
+dumps are retained in date-organized local ZIP archives under `agent-archives/`.
+
 This repository currently contains the Minecraft control, local observation, semantic world-interaction, embedded navigation, diagnostics, render-stack adapters, and local scenario layers. Version `0.5.0` does not open a socket, watch an inbox, or accept commands from another process.
 
 ## Platform

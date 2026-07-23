@@ -6,15 +6,135 @@ human and agent operating manual for the current CMA release.
 
 Important repository rules:
 
-1. Treat the source tree and Git history as authoritative. Never preserve a test
+1. **Start an evidence session before the first repository inspection, command,
+   lookup, edit, build, or test.** Follow the mandatory procedure below. This rule
+   applies to every human, coding agent, and future bridge agent.
+2. Treat the source tree and Git history as authoritative. Never preserve a test
    JAR without preserving and committing the source that produced it.
-2. Run `./gradlew.bat clean build` before declaring a change usable.
-3. Install the complete JAR without the `-slim` suffix. The slim JAR omits the
+3. Run `./gradlew.bat clean build` before declaring a change usable.
+4. Install the complete JAR without the `-slim` suffix. The slim JAR omits the
    embedded Baritone runtime.
-4. Keep a current copy of the complete JAR in `libs/` after an approved build.
-5. Do not modify a Prism instance unless the user explicitly requests it.
-6. Do not weaken the default non-destructive Baritone policy or expose arbitrary
+5. Keep a current copy of the complete JAR in `libs/` after an approved build.
+6. Do not modify a Prism instance unless the user explicitly requests it.
+7. Do not weaken the default non-destructive Baritone policy or expose arbitrary
    local filesystem/reflection access through scenarios.
-7. Update the handbook whenever commands, scenario actions, configuration,
+8. Update the handbook whenever commands, scenario actions, configuration,
    artifacts, output schemas, safety behavior, or operating procedures change.
+9. Append a fingerprint to the change record in this file for every change to the
+   mod, external link/bridge, scripts, build, configuration contract, or operating
+   documentation. The fingerprint must identify the agent, UTC time, purpose,
+   evidence session ID, and commit or planned commit.
 
+## Mandatory Agent Evidence Procedure
+
+No unlogged work is permitted. The goal is reconstruction: another agent must be
+able to determine what was run, what was read or looked up, what was concluded,
+what changed, and what evidence supported the change.
+
+### 1. Start before inspection
+
+From the repository root, before even running `git status`:
+
+```powershell
+.\scripts\agent\Start-CmaAgentSession.ps1 `
+  -Agent "<human-readable agent identity>" `
+  -Purpose "<specific task>"
+```
+
+The start script refuses to overwrite an active session and captures initial Git,
+branch, commit, machine, user, PowerShell, local time, UTC time, and time-zone state.
+Inspect the active session and retained command/event/artifact counts with:
+
+```powershell
+.\scripts\agent\Get-CmaAgentSession.ps1
+```
+
+### 2. Log every terminal command
+
+Run every repository, build, test, inspection, search, Git, deployment, and utility
+command through:
+
+```powershell
+.\scripts\agent\Invoke-CmaLoggedCommand.ps1 `
+  -Command '<exact PowerShell command>' `
+  -WorkingDirectory '<working directory>'
+```
+
+The wrapper retains command text, UTC/local timestamps, working directory, complete
+stdout and stderr, exit code, success state, and duration in a separate transcript.
+Do not bypass the wrapper for convenience. Start/close scripts are lifecycle
+exceptions and record their own internal commands and events.
+
+### 3. Log every non-command input and conclusion
+
+Shell transcripts cannot capture browser research, connector/API calls, visual
+inspection, user-provided evidence, code reasoning, or direct editing tools. Record
+each of those immediately:
+
+```powershell
+.\scripts\agent\Write-CmaAgentEvent.ps1 `
+  -Type finding `
+  -Message '<what was learned>' `
+  -Reference '<file, URL, issue, screenshot, log, or user statement>' `
+  -Details '<how it affected the work>'
+```
+
+Valid event types are `finding`, `source`, `decision`, `change`, `test`, `note`, and
+`handoff`. Record failed approaches and negative findings, not only successful work.
+Every file edit must have a `change` event listing files and purpose. Every external
+source or lookup must have a `source` event with its locator. Every test result must
+have a `test` event.
+
+### 4. Retain dumps and supporting artifacts
+
+Copy every log, crash report, diagnostic dump, screenshot, profile, generated
+report, comparison output, or other material used to make a decision into the
+session evidence:
+
+```powershell
+.\scripts\agent\Add-CmaAgentArtifact.ps1 `
+  -Path '<file-or-directory>' `
+  -Description '<why this evidence matters>'
+```
+
+The artifact script copies rather than moves data and records source path, archive
+path, size, and SHA-256. Do not rely on temporary paths remaining available.
+
+### 5. Update permanent instructions and fingerprint
+
+Before committing any CMA or bridge change:
+
+1. Update `CMA_AGENT_HANDBOOK.md` for all affected behavior, commands, schemas,
+   configuration, workflows, limitations, and tests.
+2. Append one row to the Change Fingerprints table below.
+3. Include the active evidence session ID and exact intended commit subject.
+4. Run the commit and any push through the logged-command wrapper.
+
+### 6. Close and archive after the final command
+
+After the commit, final status check, and any requested push:
+
+```powershell
+.\scripts\agent\Close-CmaAgentSession.ps1 `
+  -Outcome complete `
+  -Summary '<human-readable result, commit, tests, artifacts, deployment state>'
+```
+
+Outcomes are `complete`, `partial`, or `blocked`. Closing captures final Git state,
+creates and verifies a compressed archive under
+`agent-archives/YYYY-MM-DD/<session-id>.zip`, writes its SHA-256 to the local
+`agent-archives/index.jsonl`, and removes only the temporary working copy after ZIP
+verification. If any command is needed after closing, start a new session first.
+
+Generated ZIPs and the local index are Git-ignored because they may be large and
+contain private machine data. They must not be routinely deleted. The Git-tracked
+fingerprint below is the durable pointer to the local evidence.
+
+## Change Fingerprints
+
+Append newest entries at the top. Do not rewrite or remove old entries. If an
+archive must be removed, add a new row explaining why and identifying its SHA-256.
+
+| UTC time | Agent | Purpose/change | Evidence session | Commit |
+| --- | --- | --- | --- | --- |
+| 2026-07-23T01:34:05Z | OpenAI Codex | Add mandatory command, finding, source, artifact, dump, and change retention with date-organized verified ZIP archives. | `2026-07-23T01-34-05.116Z-openai-codex-add-mandatory-agent-evidence-retention-protocol` | `Add mandatory agent evidence retention workflow` |

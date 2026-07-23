@@ -4,3 +4,9 @@
 build/
 run/
 out/
+
+# Local agent evidence may contain large dumps, machine paths, logs, and private data.
+# Keep the policy and tooling in Git, but retain generated evidence only on this machine.
+.cma-agent-evidence/
+agent-archives/**/*.zip
+agent-archives/index.jsonl
