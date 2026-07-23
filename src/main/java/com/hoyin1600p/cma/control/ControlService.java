@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 
 public final class ControlService implements ControlGateway {
@@ -30,8 +31,7 @@ public final class ControlService implements ControlGateway {
     private final Map<UUID, MutableResult> results = new LinkedHashMap<>();
     private final InputController inputs = new InputController();
     private final AuditLog auditLog = new AuditLog();
-    private volatile Consumer<ControlResult> completionListener = result -> {
-    };
+    private final List<Consumer<ControlResult>> completionListeners = new CopyOnWriteArrayList<>();
 
     private ActiveRequest active;
 
@@ -160,11 +160,7 @@ public final class ControlService implements ControlGateway {
         if (CmaConfig.AUDIT_LOG_ENABLED.get()) {
             auditLog.append(snapshot);
         }
-        try {
-            completionListener.accept(snapshot);
-        } catch (RuntimeException exception) {
-            LOGGER.warn("CMA completion listener failed", exception);
-        }
+        notifyCompletion(snapshot);
     }
 
     @Override
@@ -201,6 +197,7 @@ public final class ControlService implements ControlGateway {
         if (CmaConfig.AUDIT_LOG_ENABLED.get()) {
             auditLog.append(state.snapshot());
         }
+        notifyCompletion(state.snapshot());
         return true;
     }
 
@@ -249,8 +246,24 @@ public final class ControlService implements ControlGateway {
     }
 
     public void setCompletionListener(Consumer<ControlResult> listener) {
-        completionListener = listener == null ? result -> {
-        } : listener;
+        completionListeners.clear();
+        addCompletionListener(listener);
+    }
+
+    public void addCompletionListener(Consumer<ControlResult> listener) {
+        if (listener != null) {
+            completionListeners.add(listener);
+        }
+    }
+
+    private void notifyCompletion(ControlResult result) {
+        for (Consumer<ControlResult> listener : completionListeners) {
+            try {
+                listener.accept(result);
+            } catch (RuntimeException exception) {
+                LOGGER.warn("CMA completion listener failed", exception);
+            }
+        }
     }
 
     private synchronized void trimHistory() {

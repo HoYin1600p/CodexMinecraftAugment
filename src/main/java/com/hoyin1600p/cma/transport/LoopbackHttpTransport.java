@@ -59,19 +59,6 @@ public final class LoopbackHttpTransport implements ControlTransport {
             .create();
     private static final int MAX_HEADER_BYTES = 16 * 1024;
     private static final int MAX_IDEMPOTENCY_RECORDS = 4096;
-    private static final Set<String> READ_ONLY_ACTIONS = Set.of(
-            "screenshot",
-            "observe.capture", "observe.status",
-            "profile.report",
-            "diagnostics.snapshot", "diagnostics.bundle", "diagnostics.marker", "diagnostics.threads",
-            "render.status",
-            "input.bindings", "input.recent", "input.conflicts",
-            "world.checkpoint.list",
-            "world.inspect.crosshair", "world.inspect.blocks", "world.inspect.entities",
-            "wait", "wait.world", "wait.screen", "wait.stable_frames",
-            "assert.mod", "assert.shader", "assert.dh", "assert.dimension", "assert.screen",
-            "assert.not_frozen"
-    );
     private static final Set<String> ACTION_REQUEST_FIELDS = Set.of(
             "protocolVersion", "requestId", "action", "arguments", "timeoutTicks"
     );
@@ -79,6 +66,10 @@ public final class LoopbackHttpTransport implements ControlTransport {
     private final BridgeSettings settings;
     private final String token;
     private final ActionCatalog catalog;
+    private final BridgeActionSchemas schemas;
+    private final BridgeEventLog events;
+    private final BridgeObservationAccess observations;
+    private final BridgeArtifactStore artifacts;
     private final BooleanSupplier armed;
     private final BooleanSupplier multiplayerConnected;
     private final Map<UUID, Submission> submissions = new LinkedHashMap<>();
@@ -98,9 +89,37 @@ public final class LoopbackHttpTransport implements ControlTransport {
             BooleanSupplier armed,
             BooleanSupplier multiplayerConnected
     ) {
+        this(
+                settings,
+                token,
+                catalog,
+                new BridgeActionSchemas(catalog),
+                new BridgeEventLog(settings.eventHistoryLimit()),
+                null,
+                null,
+                armed,
+                multiplayerConnected
+        );
+    }
+
+    public LoopbackHttpTransport(
+            BridgeSettings settings,
+            String token,
+            ActionCatalog catalog,
+            BridgeActionSchemas schemas,
+            BridgeEventLog events,
+            BridgeObservationAccess observations,
+            BridgeArtifactStore artifacts,
+            BooleanSupplier armed,
+            BooleanSupplier multiplayerConnected
+    ) {
         this.settings = Objects.requireNonNull(settings, "settings");
         this.token = Objects.requireNonNull(token, "token");
         this.catalog = Objects.requireNonNull(catalog, "catalog");
+        this.schemas = Objects.requireNonNull(schemas, "schemas");
+        this.events = Objects.requireNonNull(events, "events");
+        this.observations = observations;
+        this.artifacts = artifacts;
         this.armed = Objects.requireNonNull(armed, "armed");
         this.multiplayerConnected = Objects.requireNonNull(multiplayerConnected, "multiplayerConnected");
         this.rateLimiter = new FixedWindowRateLimiter(settings.requestsPerMinute());
@@ -181,8 +200,15 @@ public final class LoopbackHttpTransport implements ControlTransport {
         result.put("maxRequestBytes", settings.maxRequestBytes());
         result.put("requestsPerMinute", settings.requestsPerMinute());
         result.put("maxTimeoutTicks", settings.maxTimeoutTicks());
+        result.put("eventHistoryLimit", settings.eventHistoryLimit());
+        result.put("maxEventWaitMillis", settings.maxEventWaitMillis());
+        result.put("maxArtifactBytes", settings.maxArtifactBytes());
+        result.put("oldestEventSequence", events.oldestSequence());
+        result.put("latestEventSequence", events.latestSequence());
         result.put("tokenFingerprint", BridgeTokenStore.fingerprint(token));
-        result.put("readOnlyActions", READ_ONLY_ACTIONS.stream().sorted().toList());
+        result.put("readOnlyActions", schemas.readOnlyActions().stream().sorted().toList());
+        result.put("observationTransferAvailable", observations != null);
+        result.put("artifactTransferAvailable", artifacts != null);
         if (gateway != null) {
             gateway.active().ifPresent(active -> result.put("active", resultMap(active)));
         }
@@ -312,11 +338,35 @@ public final class LoopbackHttpTransport implements ControlTransport {
             Map<String, Object> result = new LinkedHashMap<>();
             result.put("protocolVersion", PROTOCOL_VERSION);
             result.put("actions", catalog.actionNames().stream().sorted().toList());
-            result.put("readOnlyActions", READ_ONLY_ACTIONS.stream().sorted().toList());
+            result.put("readOnlyActions", schemas.readOnlyActions().stream().sorted().toList());
+            result.put("schemas", schemas.all());
             return json(200, result);
+        }
+        if (request.method().equals("GET") && path.startsWith("/v1/actions/")) {
+            String actionName = path.substring("/v1/actions/".length()).toLowerCase(Locale.ROOT);
+            BridgeActionSchemas.ActionSchema schema = schemas.get(actionName);
+            if (schema == null) {
+                throw new HttpFailure(404, "Unknown action schema");
+            }
+            return json(200, Map.of("protocolVersion", PROTOCOL_VERSION, "schema", schema));
         }
         if (request.method().equals("POST") && path.equals("/v1/actions")) {
             return submit(request.body());
+        }
+        if (request.method().equals("GET") && path.equals("/v1/events")) {
+            return events(request.query());
+        }
+        if (request.method().equals("GET") && path.equals("/v1/observations/latest")) {
+            return latestObservation();
+        }
+        if (request.method().equals("GET") && path.equals("/v1/observations/latest/image")) {
+            return latestObservationImage();
+        }
+        if (request.method().equals("GET") && path.equals("/v1/artifacts")) {
+            return artifacts(request.query());
+        }
+        if (request.method().equals("GET") && path.startsWith("/v1/artifacts/")) {
+            return artifact(path.substring("/v1/artifacts/".length()));
         }
         if (request.method().equals("GET") && path.equals("/v1/results")) {
             int limit = integerQuery(request.query(), "limit", 64, 1, 256);
@@ -327,6 +377,7 @@ public final class LoopbackHttpTransport implements ControlTransport {
         }
         if (request.method().equals("POST") && path.equals("/v1/reset")) {
             int cancelled = gateway.cancelAll();
+            events.publish("control.reset", Map.of("cancelled", cancelled));
             return json(200, Map.of(
                     "protocolVersion", PROTOCOL_VERSION,
                     "cancelled", cancelled,
@@ -337,6 +388,114 @@ public final class LoopbackHttpTransport implements ControlTransport {
             return requestRoute(request);
         }
         throw new HttpFailure(404, "Unknown bridge endpoint");
+    }
+
+    private HttpResponse events(String query) throws HttpFailure {
+        Map<String, String> parameters = queryParameters(query, Set.of("after", "limit", "waitMillis"));
+        long after = longParameter(parameters, "after", 0L, 0L, Long.MAX_VALUE);
+        int limit = integerParameter(parameters, "limit", 64, 1, 512);
+        int waitMillis = integerParameter(
+                parameters,
+                "waitMillis",
+                0,
+                0,
+                settings.maxEventWaitMillis()
+        );
+        BridgeEventLog.EventBatch batch = events.awaitAfter(after, limit, waitMillis);
+        return json(200, Map.of(
+                "protocolVersion", PROTOCOL_VERSION,
+                "oldestSequence", batch.oldestSequence(),
+                "latestSequence", batch.latestSequence(),
+                "truncated", batch.truncated(),
+                "events", batch.events()
+        ));
+    }
+
+    private HttpResponse latestObservation() throws HttpFailure {
+        if (observations == null) {
+            throw new HttpFailure(503, "Observation transfer is unavailable");
+        }
+        return observations.latest()
+                .map(snapshot -> json(200, Map.of(
+                        "protocolVersion", PROTOCOL_VERSION,
+                        "observation", snapshot
+                )))
+                .orElseThrow(() -> new HttpFailure(404, "No completed observation is available"));
+    }
+
+    private HttpResponse latestObservationImage() throws HttpFailure {
+        if (observations == null) {
+            throw new HttpFailure(503, "Observation transfer is unavailable");
+        }
+        try {
+            BridgeObservationAccess.ObservationImage image = observations.readLatestImage()
+                    .orElseThrow(() -> new HttpFailure(404, "No completed observation image is available"));
+            return binary(
+                    200,
+                    "image/jpeg",
+                    image.bytes(),
+                    Map.of(
+                            "ETag", "\"" + image.sha256() + "\"",
+                            "X-CMA-Frame-ID", Long.toString(image.frameId()),
+                            "X-CMA-Image-SHA256", image.sha256()
+                    )
+            );
+        } catch (BridgeArtifactStore.ArtifactTooLargeException exception) {
+            throw new HttpFailure(413, exception.getMessage());
+        } catch (IOException exception) {
+            throw new HttpFailure(500, "Unable to read the latest observation image");
+        }
+    }
+
+    private HttpResponse artifacts(String query) throws HttpFailure {
+        if (artifacts == null) {
+            throw new HttpFailure(503, "Artifact transfer is unavailable");
+        }
+        Map<String, String> parameters = queryParameters(query, Set.of("category", "limit"));
+        String category = parameters.getOrDefault("category", "");
+        if (category.isBlank()) {
+            return json(200, Map.of(
+                    "protocolVersion", PROTOCOL_VERSION,
+                    "categories", artifacts.categories()
+            ));
+        }
+        int limit = integerParameter(parameters, "limit", 128, 1, 512);
+        try {
+            return json(200, Map.of(
+                    "protocolVersion", PROTOCOL_VERSION,
+                    "category", category,
+                    "artifacts", artifacts.list(category, limit)
+            ));
+        } catch (IllegalArgumentException exception) {
+            throw new HttpFailure(400, exception.getMessage());
+        } catch (IOException exception) {
+            throw new HttpFailure(500, "Unable to list approved artifacts");
+        }
+    }
+
+    private HttpResponse artifact(String id) throws HttpFailure {
+        if (artifacts == null) {
+            throw new HttpFailure(503, "Artifact transfer is unavailable");
+        }
+        try {
+            BridgeArtifactStore.ArtifactContent content = artifacts.read(id)
+                    .orElseThrow(() -> new HttpFailure(404, "Unknown or unavailable artifact ID"));
+            return binary(
+                    200,
+                    content.metadata().contentType(),
+                    content.bytes(),
+                    Map.of(
+                            "X-CMA-Artifact-ID", content.metadata().id(),
+                            "X-CMA-Artifact-Category", content.metadata().category()
+                    )
+            );
+        } catch (BridgeArtifactStore.ArtifactTooLargeException exception) {
+            throw new HttpFailure(413, exception.getMessage());
+        } catch (IllegalArgumentException exception) {
+            throw new HttpFailure(400, exception.getMessage());
+        } catch (IOException exception) {
+            throw new HttpFailure(500, "Unable to read approved artifact");
+        }
     }
 
     private HttpResponse submit(String body) throws HttpFailure {
@@ -358,7 +517,7 @@ public final class LoopbackHttpTransport implements ControlTransport {
             throw new HttpFailure(400, "timeoutTicks must be between 1 and " + settings.maxTimeoutTicks());
         }
 
-        boolean readOnly = READ_ONLY_ACTIONS.contains(actionName);
+        boolean readOnly = schemas.readOnlyActions().contains(actionName);
         if (!readOnly && !armed.getAsBoolean()) {
             throw new HttpFailure(423, "Bridge is disarmed; arm it locally with /cma bridge arm");
         }
@@ -396,6 +555,13 @@ public final class LoopbackHttpTransport implements ControlTransport {
             );
             submissions.put(requestId, submission);
             trimSubmissions();
+            events.publish("control.accepted", Map.of(
+                    "requestId", requestId.toString(),
+                    "cmaRequestId", cmaRequestId.toString(),
+                    "action", actionName,
+                    "timeoutTicks", timeoutTicks,
+                    "readOnly", readOnly
+            ));
             return submissionResponse(submission, false);
         }
     }
@@ -423,6 +589,11 @@ public final class LoopbackHttpTransport implements ControlTransport {
                 throw new HttpFailure(405, "Cancellation requires POST");
             }
             boolean accepted = gateway.cancel(submission.cmaRequestId());
+            events.publish("control.cancel_requested", Map.of(
+                    "requestId", requestId.toString(),
+                    "cmaRequestId", submission.cmaRequestId().toString(),
+                    "accepted", accepted
+            ));
             return json(200, Map.of(
                     "protocolVersion", PROTOCOL_VERSION,
                     "requestId", requestId.toString(),
@@ -605,15 +776,19 @@ public final class LoopbackHttpTransport implements ControlTransport {
     }
 
     private static void writeResponse(BufferedOutputStream output, HttpResponse response) throws IOException {
-        byte[] body = response.body().getBytes(StandardCharsets.UTF_8);
+        byte[] body = response.body();
         String headers = "HTTP/1.1 " + response.status() + " " + reason(response.status()) + "\r\n"
-                + "Content-Type: application/json; charset=utf-8\r\n"
+                + "Content-Type: " + response.contentType() + "\r\n"
                 + "Content-Length: " + body.length + "\r\n"
                 + "Connection: close\r\n"
                 + "Cache-Control: no-store\r\n"
-                + "X-Content-Type-Options: nosniff\r\n"
-                + "\r\n";
-        output.write(headers.getBytes(StandardCharsets.US_ASCII));
+                + "X-Content-Type-Options: nosniff\r\n";
+        StringBuilder headerBuilder = new StringBuilder(headers);
+        response.headers().forEach((name, value) ->
+                headerBuilder.append(name).append(": ").append(value).append("\r\n")
+        );
+        headerBuilder.append("\r\n");
+        output.write(headerBuilder.toString().getBytes(StandardCharsets.US_ASCII));
         output.write(body);
         output.flush();
     }
@@ -634,12 +809,32 @@ public final class LoopbackHttpTransport implements ControlTransport {
             case 423 -> "Locked";
             case 429 -> "Too Many Requests";
             case 431 -> "Request Header Fields Too Large";
+            case 503 -> "Service Unavailable";
             default -> "Internal Server Error";
         };
     }
 
     private static HttpResponse json(int status, Object value) {
-        return new HttpResponse(status, GSON.toJson(value));
+        return binary(
+                status,
+                "application/json; charset=utf-8",
+                GSON.toJson(value).getBytes(StandardCharsets.UTF_8),
+                Map.of()
+        );
+    }
+
+    private static HttpResponse binary(
+            int status,
+            String contentType,
+            byte[] body,
+            Map<String, String> headers
+    ) {
+        return new HttpResponse(
+                status,
+                contentType,
+                body.clone(),
+                Collections.unmodifiableMap(new LinkedHashMap<>(headers))
+        );
     }
 
     private static HttpResponse error(int status, String message) {
@@ -706,6 +901,72 @@ public final class LoopbackHttpTransport implements ControlTransport {
             return UUID.fromString(requiredString(object, name));
         } catch (IllegalArgumentException exception) {
             throw new HttpFailure(400, "Missing or invalid UUID field: " + name);
+        }
+    }
+
+    private static Map<String, String> queryParameters(String query, Set<String> accepted) throws HttpFailure {
+        Map<String, String> result = new LinkedHashMap<>();
+        if (query == null || query.isBlank()) {
+            return result;
+        }
+        for (String pair : query.split("&")) {
+            String[] parts = pair.split("=", 2);
+            String key = decodeQueryComponent(parts[0]);
+            if (!accepted.contains(key)) {
+                throw new HttpFailure(400, "Unknown query parameter: " + key);
+            }
+            if (parts.length != 2) {
+                throw new HttpFailure(400, "Missing query value: " + key);
+            }
+            String previous = result.putIfAbsent(key, decodeQueryComponent(parts[1]));
+            if (previous != null) {
+                throw new HttpFailure(400, "Duplicate query parameter: " + key);
+            }
+        }
+        return result;
+    }
+
+    private static int integerParameter(
+            Map<String, String> parameters,
+            String name,
+            int fallback,
+            int minimum,
+            int maximum
+    ) throws HttpFailure {
+        String value = parameters.get(name);
+        if (value == null) {
+            return fallback;
+        }
+        try {
+            int parsed = Integer.parseInt(value);
+            if (parsed < minimum || parsed > maximum) {
+                throw new NumberFormatException();
+            }
+            return parsed;
+        } catch (NumberFormatException exception) {
+            throw new HttpFailure(400, name + " must be between " + minimum + " and " + maximum);
+        }
+    }
+
+    private static long longParameter(
+            Map<String, String> parameters,
+            String name,
+            long fallback,
+            long minimum,
+            long maximum
+    ) throws HttpFailure {
+        String value = parameters.get(name);
+        if (value == null) {
+            return fallback;
+        }
+        try {
+            long parsed = Long.parseLong(value);
+            if (parsed < minimum || parsed > maximum) {
+                throw new NumberFormatException();
+            }
+            return parsed;
+        } catch (NumberFormatException exception) {
+            throw new HttpFailure(400, name + " must be between " + minimum + " and " + maximum);
         }
     }
 
@@ -787,7 +1048,20 @@ public final class LoopbackHttpTransport implements ControlTransport {
     ) {
     }
 
-    private record HttpResponse(int status, String body) {
+    private record HttpResponse(
+            int status,
+            String contentType,
+            byte[] body,
+            Map<String, String> headers
+    ) {
+        private HttpResponse {
+            body = body.clone();
+        }
+
+        @Override
+        public byte[] body() {
+            return body.clone();
+        }
     }
 
     private static final class HttpFailure extends Exception {

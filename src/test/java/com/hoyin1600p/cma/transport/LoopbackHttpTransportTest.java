@@ -6,10 +6,12 @@ import com.hoyin1600p.cma.api.ActionStatus;
 import com.hoyin1600p.cma.api.ControlAction;
 import com.hoyin1600p.cma.api.ControlGateway;
 import com.hoyin1600p.cma.api.ControlResult;
+import com.hoyin1600p.cma.observation.ObservationSnapshot;
 import com.hoyin1600p.cma.scenario.ActionCatalog;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.net.URI;
 import java.net.Socket;
@@ -17,6 +19,9 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -25,7 +30,10 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.HexFormat;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -37,6 +45,8 @@ class LoopbackHttpTransportTest {
     private final AtomicBoolean armed = new AtomicBoolean();
     private final AtomicBoolean multiplayer = new AtomicBoolean();
     private final HttpClient client = HttpClient.newHttpClient();
+    @TempDir
+    Path gameDirectory;
     private LoopbackHttpTransport transport;
     private String baseUrl;
 
@@ -208,6 +218,70 @@ class LoopbackHttpTransportTest {
         }
     }
 
+    @Test
+    void exposesMachineReadableSchemasAndAcceptedEvents() throws Exception {
+        JsonObject actions = json(send("GET", "/v1/actions", null, true));
+        assertEquals(
+                actions.getAsJsonArray("actions").size(),
+                actions.getAsJsonArray("schemas").size()
+        );
+
+        UUID requestId = UUID.randomUUID();
+        assertEquals(202, send(
+                "POST", "/v1/actions", actionBody(requestId, "diagnostics.snapshot", "{}"), true
+        ).statusCode());
+        JsonObject eventBatch = json(send("GET", "/v1/events?after=0&limit=64&waitMillis=0", null, true));
+
+        assertEquals(
+                "control.accepted",
+                eventBatch.getAsJsonArray("events").get(0).getAsJsonObject().get("type").getAsString()
+        );
+    }
+
+    @Test
+    void servesCorrelatedObservationAndApprovedArtifactBytes() throws Exception {
+        Path observationDirectory = Files.createDirectories(gameDirectory.resolve("config/cma/observations"));
+        byte[] imageBytes = {9, 8, 7, 6, 5};
+        String imageHash = sha256(imageBytes);
+        Files.write(observationDirectory.resolve("latest.jpg"), imageBytes);
+        AtomicReference<ObservationSnapshot> latest = new AtomicReference<>(new ObservationSnapshot(
+                3, 42, "2026-07-23T00:00:00Z", 1L, List.of("test"),
+                null, null, null, null, Map.of(), List.of(),
+                new ObservationSnapshot.ImageInfo("latest.jpg", imageHash, imageHash, imageBytes.length, 1, 1, "jpeg"),
+                null
+        ));
+        Path screenshots = Files.createDirectories(gameDirectory.resolve("screenshots"));
+        byte[] screenshotBytes = {1, 3, 3, 7};
+        Files.write(screenshots.resolve("test.png"), screenshotBytes);
+
+        transport.close();
+        ActionCatalog catalog = new ActionCatalog();
+        transport = new LoopbackHttpTransport(
+                new BridgeSettings(0, 65536, 16, 1000, 1200, false),
+                TOKEN,
+                catalog,
+                new BridgeActionSchemas(catalog),
+                new BridgeEventLog(64),
+                new BridgeObservationAccess(latest::get, observationDirectory, 1024),
+                new BridgeArtifactStore(gameDirectory, 1024),
+                armed::get,
+                multiplayer::get
+        );
+        transport.start(gateway);
+        baseUrl = "http://127.0.0.1:" + transport.boundPort();
+
+        JsonObject observation = json(send("GET", "/v1/observations/latest", null, true));
+        assertEquals(42, observation.getAsJsonObject("observation").get("frameId").getAsLong());
+        assertArrayEquals(imageBytes, sendBytes("/v1/observations/latest/image").body());
+
+        JsonObject artifactList = json(send(
+                "GET", "/v1/artifacts?category=screenshots&limit=10", null, true
+        ));
+        String id = artifactList.getAsJsonArray("artifacts")
+                .get(0).getAsJsonObject().get("id").getAsString();
+        assertArrayEquals(screenshotBytes, sendBytes("/v1/artifacts/" + id).body());
+    }
+
     private HttpResponse<String> send(String method, String path, String body, boolean authenticated)
             throws Exception {
         HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(baseUrl + path));
@@ -230,6 +304,14 @@ class LoopbackHttpTransportTest {
         baseUrl = "http://127.0.0.1:" + transport.boundPort();
     }
 
+    private HttpResponse<byte[]> sendBytes(String path) throws Exception {
+        HttpRequest request = HttpRequest.newBuilder(URI.create(baseUrl + path))
+                .header("Authorization", "Bearer " + TOKEN)
+                .GET()
+                .build();
+        return client.send(request, HttpResponse.BodyHandlers.ofByteArray());
+    }
+
     private static JsonObject json(HttpResponse<String> response) {
         return JsonParser.parseString(response.body()).getAsJsonObject();
     }
@@ -237,6 +319,16 @@ class LoopbackHttpTransportTest {
     private static String actionBody(UUID requestId, String action, String arguments) {
         return "{\"protocolVersion\":1,\"requestId\":\"" + requestId + "\",\"action\":\""
                 + action + "\",\"arguments\":" + arguments + ",\"timeoutTicks\":200}";
+    }
+
+    private static String sha256(byte[] bytes) {
+        try {
+            return HexFormat.of().withUpperCase().formatHex(
+                    MessageDigest.getInstance("SHA-256").digest(bytes)
+            );
+        } catch (java.security.NoSuchAlgorithmException exception) {
+            throw new IllegalStateException(exception);
+        }
     }
 
     private static final class FakeGateway implements ControlGateway {

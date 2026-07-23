@@ -11,7 +11,7 @@ All repository work is performed under the mandatory evidence-retention procedur
 in [AGENTS.md](AGENTS.md). Commands, findings, sources, changes, tests, and supporting
 dumps are retained in date-organized local ZIP archives under `agent-archives/`.
 
-This repository contains the Minecraft control, local observation, semantic world-interaction, embedded navigation, diagnostics, render-stack adapters, local scenario engine, and an authenticated loopback HTTP bridge. Version `0.6.0` accepts strict external requests through the repository-owned PowerShell CLI; WebSocket event streaming remains future work.
+This repository contains the Minecraft control, local observation, semantic world-interaction, embedded navigation, diagnostics, render-stack adapters, local scenario engine, and an authenticated loopback HTTP bridge. Version `0.7.0` adds reconnectable event delivery, complete action schemas, observation and approved-artifact transfer, and a persistent repository-owned controller.
 
 ## Platform
 
@@ -52,10 +52,13 @@ This repository contains the Minecraft control, local observation, semantic worl
 - Accept authenticated, idempotent protocol-v1 actions over bounded HTTP on IPv4 loopback.
 - Require local runtime arming for state-changing bridge actions and independently gate multiplayer control.
 - Operate the bridge through a short-lived repository CLI without exposing its token on the command line.
+- Resume a bounded event feed by sequence cursor and retain controller commands, responses, findings, and lifecycle events in JSONL.
+- Retrieve SHA-correlated observation metadata/JPEGs and opaque-ID artifacts from approved CMA output roots.
+- Discover every action's category, safety class, arguments, defaults, ranges, and enum values.
 
 ## Development Commands
 
-The `/cma` client command is a temporary local adapter over the same API a future transport will use.
+The `/cma` client command is a local adapter over the same API used by the authenticated bridge.
 
 ```text
 /cma status
@@ -161,8 +164,18 @@ config/cma/diagnostics/
 config/cma/scenarios/
 config/cma/session.json
 config/cma/bridge-token.txt
+controller-runtime/inbox/
+controller-runtime/processed/
+controller-runtime/failed/
+controller-runtime/observations/
+controller-runtime/logs/
+controller-runtime/state.json
 screenshots/<requested-name>.png
 ```
+
+The `controller-runtime/` paths are created in the external controller workspace,
+which defaults to the repository root when the controller is launched from there.
+They are not part of the Minecraft instance.
 
 The audit file contains completed request IDs, sources, action descriptions, statuses, timestamps, messages, and result data.
 
@@ -193,10 +206,10 @@ Do not install a separate standalone Baritone JAR alongside CMA. Forge JarJar de
 The complete reobfuscated JAR is written to:
 
 ```text
-build/libs/CodexMinecraftAugment-0.6.0.jar
+build/libs/CodexMinecraftAugment-0.7.0.jar
 ```
 
-`CodexMinecraftAugment-0.6.0-slim.jar` is a development artifact without the embedded Baritone runtime and is not the JAR to install.
+`CodexMinecraftAugment-0.7.0-slim.jar` is a development artifact without the embedded Baritone runtime and is not the JAR to install.
 
 ## Design Documents
 

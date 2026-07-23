@@ -2,10 +2,11 @@
 
 ## Current State
 
-Version `0.6.0` implements protocol-v1 authenticated HTTP on `127.0.0.1` and ships a
-repository-owned PowerShell CLI. Requests enter the existing Java `ControlGateway`
-through the strict shared `ActionCatalog`; transport workers never access Minecraft
-directly. See [Bridge protocol](BRIDGE.md) for the wire contract and operation.
+Version `0.7.0` implements protocol-v1 authenticated HTTP on `127.0.0.1`, a
+repository-owned CLI, and a persistent controller. Requests enter the existing Java
+`ControlGateway` through the strict shared `ActionCatalog`; transport workers never
+access Minecraft directly. See [Bridge protocol](BRIDGE.md) for the wire contract
+and operation.
 
 ## Implemented Direction
 
@@ -13,14 +14,16 @@ The likely long-term design is:
 
 1. A loopback-only HTTP server inside CMA.
 2. A random per-install authentication token stored under `config/cma` with restrictive file permissions where available.
-3. A small repository-owned `cma-cli` program that Codex invokes from a terminal command.
+3. A small repository-owned `cma-cli` program for one-shot operations.
 4. HTTP for request/response actions.
+5. Bounded cursor-based event long polling for reconnectable near-real-time state.
+6. A persistent controller that retains an inbox, responses, events, observations,
+   and its resume cursor.
 
-Codex does not need a permanently running companion program. The CLI is a
-short-lived client of the listener hosted by the mod. WebSocket events for progress,
-observation commits, profile completion, and lifecycle state are the next transport
-milestone. A file inbox/outbox transport remains a possible fallback but is not
-implemented.
+The controller is optional. Codex can continue using the short-lived CLI, or run
+`cma-controller.ps1` when continuous event and observation retention is useful. The
+controller's file inbox is implemented as a durable local handoff, but all Minecraft
+work still enters the normal Java action queue.
 
 ## Required Safety Properties
 
@@ -51,4 +54,6 @@ The implemented wire request is:
 }
 ```
 
-Responses and events should use the same request ID and the statuses already represented by `ControlResult`.
+Responses and events use the same request ID and statuses represented by
+`ControlResult`. Completed events contain bounded summaries and result keys; large
+result data remains available through the result endpoint.

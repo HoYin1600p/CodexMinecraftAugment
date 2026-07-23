@@ -48,6 +48,8 @@ public final class CodexMinecraftAugment {
         FMLJavaModLoadingContext.get().getModEventBus().addListener(this::onClientSetup);
         MinecraftForge.EVENT_BUS.register(this);
         CONTROL.setCompletionListener(OBSERVATIONS::actionCompleted);
+        CONTROL.addCompletionListener(BRIDGE::actionCompleted);
+        OBSERVATIONS.addCompletionListener(BRIDGE::observationCompleted);
     }
 
     public static ControlGateway gateway() {
@@ -98,7 +100,8 @@ public final class CodexMinecraftAugment {
             SCENARIOS.initialize(Minecraft.getInstance());
             BRIDGE.initialize(
                     CONTROL,
-                    Minecraft.getInstance().gameDirectory.toPath().resolve("config").resolve("cma")
+                    OBSERVATIONS,
+                    Minecraft.getInstance().gameDirectory.toPath()
             );
         });
     }

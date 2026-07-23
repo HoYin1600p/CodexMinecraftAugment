@@ -137,6 +137,7 @@ archive must be removed, add a new row explaining why and identifying its SHA-25
 
 | UTC time | Agent | Purpose/change | Evidence session | Commit |
 | --- | --- | --- | --- | --- |
+| 2026-07-23T03:23:03Z | OpenAI Codex | Add reconnectable lifecycle events, complete action schemas, race-safe observation and approved-artifact transfer, and a persistent external controller with retained command history. | `2026-07-23T03-23-03.058Z-openai-codex-implement-second-cma-bridge-milestone-with-event` | `Add persistent bridge controller and event feed` |
 | 2026-07-23T01:55:57Z | OpenAI Codex | Add the first authenticated, bounded, loopback-only external control bridge, CLI, lifecycle controls, protocol documentation, and integration tests. | `2026-07-23T01-55-57.944Z-openai-codex-implement-first-authenticated-loopback-cma-bridg` | `Add authenticated loopback control bridge` |
 | 2026-07-23T01:49:17Z | OpenAI Codex | Make archive closure fail fast and safely handle events without optional transcript fields. | `2026-07-23T01-49-17.139Z-openai-codex-fix-archive-timeline-optional-transcript-handlin` | `Fix archive timeline validation` |
 | 2026-07-23T01:34:05Z | OpenAI Codex | Add mandatory command, finding, source, artifact, dump, and change retention with date-organized verified ZIP archives. | `2026-07-23T01-34-05.116Z-openai-codex-add-mandatory-agent-evidence-retention-protocol` | `Add mandatory agent evidence retention workflow` |

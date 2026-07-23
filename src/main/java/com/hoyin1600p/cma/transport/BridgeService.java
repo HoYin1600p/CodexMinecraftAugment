@@ -1,7 +1,10 @@
 package com.hoyin1600p.cma.transport;
 
 import com.hoyin1600p.cma.api.ControlGateway;
+import com.hoyin1600p.cma.api.ControlResult;
 import com.hoyin1600p.cma.config.CmaConfig;
+import com.hoyin1600p.cma.observation.ObservationService;
+import com.hoyin1600p.cma.observation.ObservationSnapshot;
 import com.hoyin1600p.cma.scenario.ActionCatalog;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -10,6 +13,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
@@ -17,21 +21,43 @@ public final class BridgeService implements AutoCloseable {
     private static final Logger LOGGER = LogManager.getLogger("cma/bridge");
 
     private final ActionCatalog catalog = new ActionCatalog();
+    private final BridgeActionSchemas schemas = new BridgeActionSchemas(catalog);
+    private final BridgeEventLog events = new BridgeEventLog(2048);
 
     private volatile boolean armed;
     private volatile boolean multiplayerConnected;
     private volatile LoopbackHttpTransport transport;
     private volatile ControlGateway gateway;
     private volatile BridgeTokenStore tokenStore;
+    private volatile BridgeArtifactStore artifactStore;
+    private volatile BridgeObservationAccess observationAccess;
     private volatile boolean shutdownHookRegistered;
 
-    public synchronized void initialize(ControlGateway gateway, Path configDirectory) {
+    public synchronized void initialize(
+            ControlGateway gateway,
+            ObservationService observations,
+            Path gameDirectory
+    ) {
         this.gateway = Objects.requireNonNull(gateway, "gateway");
-        this.tokenStore = new BridgeTokenStore(Objects.requireNonNull(configDirectory, "configDirectory"));
+        Objects.requireNonNull(observations, "observations");
+        Path game = Objects.requireNonNull(gameDirectory, "gameDirectory").toAbsolutePath().normalize();
+        Path configDirectory = game.resolve("config").resolve("cma");
+        this.tokenStore = new BridgeTokenStore(configDirectory);
+        this.artifactStore = new BridgeArtifactStore(game, CmaConfig.BRIDGE_MAX_ARTIFACT_BYTES.get());
+        this.observationAccess = new BridgeObservationAccess(
+                observations::latestSnapshot,
+                observations.outputDirectory(),
+                CmaConfig.BRIDGE_MAX_ARTIFACT_BYTES.get()
+        );
+        events.setCapacity(CmaConfig.BRIDGE_EVENT_HISTORY_LIMIT.get());
         if (!shutdownHookRegistered) {
             Runtime.getRuntime().addShutdownHook(new Thread(this::close, "cma-bridge-shutdown"));
             shutdownHookRegistered = true;
         }
+        events.publish("bridge.initialized", Map.of(
+                "configuredEnabled", CmaConfig.BRIDGE_ENABLED.get(),
+                "protocolVersion", LoopbackHttpTransport.PROTOCOL_VERSION
+        ));
         if (CmaConfig.BRIDGE_ENABLED.get()) {
             try {
                 start();
@@ -48,16 +74,14 @@ public final class BridgeService implements AutoCloseable {
         }
         String token = tokenStore.loadOrCreate();
         BridgeSettings settings = configuredSettings();
-        LoopbackHttpTransport created = new LoopbackHttpTransport(
-                settings,
-                token,
-                catalog,
-                () -> armed,
-                () -> multiplayerConnected
-        );
+        LoopbackHttpTransport created = createTransport(settings, token);
         created.start(gateway);
         transport = created;
         armed = false;
+        events.publish("bridge.started", Map.of(
+                "address", "127.0.0.1:" + created.boundPort(),
+                "protocolVersion", LoopbackHttpTransport.PROTOCOL_VERSION
+        ));
         return status();
     }
 
@@ -70,6 +94,7 @@ public final class BridgeService implements AutoCloseable {
         }
         int cancelled = current.cancelOutstanding();
         current.close();
+        events.publish("bridge.stopped", Map.of("cancelled", cancelled));
         return cancelled;
     }
 
@@ -79,30 +104,26 @@ public final class BridgeService implements AutoCloseable {
             throw new IllegalStateException("Bridge multiplayer control is disabled by configuration");
         }
         armed = true;
+        events.publish("bridge.armed", Map.of("multiplayerConnected", multiplayerConnected));
         return status();
     }
 
     public synchronized int disarm() {
         armed = false;
         LoopbackHttpTransport current = transport;
-        return current == null ? 0 : current.cancelOutstanding();
+        int cancelled = current == null ? 0 : current.cancelOutstanding();
+        events.publish("bridge.disarmed", Map.of("cancelled", cancelled));
+        return cancelled;
     }
 
     public synchronized Map<String, Object> rotateToken() throws IOException {
         requireInitialized();
         boolean restart = transport != null && transport.isRunning();
         stop();
-        String token = tokenStore.rotate();
+        tokenStore.rotate();
+        events.publish("bridge.token_rotated", Map.of());
         if (restart) {
-            LoopbackHttpTransport created = new LoopbackHttpTransport(
-                    configuredSettings(),
-                    token,
-                    catalog,
-                    () -> armed,
-                    () -> multiplayerConnected
-            );
-            created.start(gateway);
-            transport = created;
+            start();
         }
         return status();
     }
@@ -122,6 +143,10 @@ public final class BridgeService implements AutoCloseable {
             result.put("allowMultiplayerControl", CmaConfig.BRIDGE_ALLOW_MULTIPLAYER_CONTROL.get());
             result.put("queueDepth", gateway == null ? 0 : gateway.queuedCount());
         }
+        result.put("oldestEventSequence", events.oldestSequence());
+        result.put("latestEventSequence", events.latestSequence());
+        BridgeArtifactStore artifacts = artifactStore;
+        result.put("artifactCategories", artifacts == null ? List.of() : artifacts.categories());
         BridgeTokenStore store = tokenStore;
         result.put("configuredEnabled", CmaConfig.BRIDGE_ENABLED.get());
         result.put("tokenPath", store == null ? "" : store.path().toString());
@@ -129,15 +154,55 @@ public final class BridgeService implements AutoCloseable {
     }
 
     public void setMultiplayerConnected(boolean multiplayerConnected) {
+        boolean changed = this.multiplayerConnected != multiplayerConnected;
         this.multiplayerConnected = multiplayerConnected;
         if (multiplayerConnected && !CmaConfig.BRIDGE_ALLOW_MULTIPLAYER_CONTROL.get()) {
             disarm();
+        }
+        if (changed) {
+            events.publish("client.connection", Map.of("multiplayer", multiplayerConnected));
         }
     }
 
     public void onLogout() {
         multiplayerConnected = false;
         disarm();
+        events.publish("client.disconnected", Map.of());
+    }
+
+    public void actionCompleted(ControlResult result) {
+        if (result == null) {
+            return;
+        }
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("cmaRequestId", result.id().toString());
+        data.put("source", result.source());
+        if (result.source().startsWith("bridge:")) {
+            data.put("requestId", result.source().substring("bridge:".length()));
+        }
+        data.put("actionType", result.actionType());
+        data.put("status", result.status().name());
+        data.put("submittedAt", instant(result.submittedAt()));
+        data.put("startedAt", instant(result.startedAt()));
+        data.put("finishedAt", instant(result.finishedAt()));
+        data.put("message", bounded(result.message(), 512));
+        data.put("resultDataKeys", result.data().keySet().stream().map(String::valueOf).sorted().toList());
+        data.put("resultAvailable", true);
+        events.publish("control.completed", data);
+    }
+
+    public void observationCompleted(ObservationSnapshot snapshot) {
+        if (snapshot == null) {
+            return;
+        }
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("frameId", snapshot.frameId());
+        data.put("capturedAt", snapshot.capturedAt());
+        data.put("reasons", snapshot.reasons());
+        data.put("screen", snapshot.screen());
+        data.put("player", snapshot.player());
+        data.put("image", snapshot.image());
+        events.publish("observation.completed", data);
     }
 
     public boolean isRunning() {
@@ -161,8 +226,36 @@ public final class BridgeService implements AutoCloseable {
                 CmaConfig.BRIDGE_MAX_QUEUE_DEPTH.get(),
                 CmaConfig.BRIDGE_REQUESTS_PER_MINUTE.get(),
                 CmaConfig.BRIDGE_MAX_TIMEOUT_TICKS.get(),
+                CmaConfig.BRIDGE_EVENT_HISTORY_LIMIT.get(),
+                CmaConfig.BRIDGE_MAX_EVENT_WAIT_MILLIS.get(),
+                CmaConfig.BRIDGE_MAX_ARTIFACT_BYTES.get(),
                 CmaConfig.BRIDGE_ALLOW_MULTIPLAYER_CONTROL.get()
         );
+    }
+
+    private LoopbackHttpTransport createTransport(BridgeSettings settings, String token) {
+        return new LoopbackHttpTransport(
+                settings,
+                token,
+                catalog,
+                schemas,
+                events,
+                observationAccess,
+                artifactStore,
+                () -> armed,
+                () -> multiplayerConnected
+        );
+    }
+
+    private static String instant(java.time.Instant value) {
+        return value == null ? "" : value.toString();
+    }
+
+    private static String bounded(String value, int maximumLength) {
+        if (value == null) {
+            return "";
+        }
+        return value.length() <= maximumLength ? value : value.substring(0, maximumLength);
     }
 
     private void requireInitialized() {

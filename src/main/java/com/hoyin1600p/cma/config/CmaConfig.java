@@ -50,6 +50,9 @@ public final class CmaConfig {
     public static final ForgeConfigSpec.IntValue BRIDGE_MAX_QUEUE_DEPTH;
     public static final ForgeConfigSpec.IntValue BRIDGE_REQUESTS_PER_MINUTE;
     public static final ForgeConfigSpec.IntValue BRIDGE_MAX_TIMEOUT_TICKS;
+    public static final ForgeConfigSpec.IntValue BRIDGE_EVENT_HISTORY_LIMIT;
+    public static final ForgeConfigSpec.IntValue BRIDGE_MAX_EVENT_WAIT_MILLIS;
+    public static final ForgeConfigSpec.IntValue BRIDGE_MAX_ARTIFACT_BYTES;
     public static final ForgeConfigSpec.BooleanValue BRIDGE_ALLOW_MULTIPLAYER_CONTROL;
 
     static {
@@ -86,6 +89,15 @@ public final class CmaConfig {
         BRIDGE_MAX_TIMEOUT_TICKS = builder
                 .comment("Maximum per-request timeout accepted from the bridge.")
                 .defineInRange("maxTimeoutTicks", 144000, 20, 1_728_000);
+        BRIDGE_EVENT_HISTORY_LIMIT = builder
+                .comment("Number of bridge lifecycle events retained for reconnecting controllers.")
+                .defineInRange("eventHistoryLimit", 2048, 64, 65536);
+        BRIDGE_MAX_EVENT_WAIT_MILLIS = builder
+                .comment("Maximum duration of one authenticated event long-poll request.")
+                .defineInRange("maxEventWaitMillis", 25000, 100, 60000);
+        BRIDGE_MAX_ARTIFACT_BYTES = builder
+                .comment("Maximum size of one observation image or approved artifact download.")
+                .defineInRange("maxArtifactBytes", 67_108_864, 1_048_576, 536_870_912);
         BRIDGE_ALLOW_MULTIPLAYER_CONTROL = builder
                 .comment("Allow armed bridge actions to mutate the client while connected to multiplayer.")
                 .define("allowMultiplayerControl", false);

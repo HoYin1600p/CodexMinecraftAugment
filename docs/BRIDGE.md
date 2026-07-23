@@ -2,12 +2,15 @@
 
 ## Status
 
-CMA 0.6.0 implements protocol version 1 over authenticated HTTP/1.1 on IPv4
+CMA 0.7.0 implements protocol version 1 over authenticated HTTP/1.1 on IPv4
 loopback. The bridge is disabled by default and starts disarmed every time it is
-started. WebSocket events and image streaming are not part of this milestone.
+started. Version 0.7.0 adds bounded cursor events, complete action schemas,
+SHA-correlated observation transfer, approved artifact downloads, and an optional
+persistent controller.
 
 The bridge exists inside the Minecraft client. `scripts/cma-cli.ps1` is a
-short-lived client; no permanently running companion process is required.
+short-lived client. `scripts/cma-controller.ps1` is an optional persistent client
+that retains commands, responses, events, observations, and its resume cursor.
 
 ## Security model
 
@@ -24,6 +27,11 @@ short-lived client; no permanently running companion process is required.
   bounded.
 - Only action names in `ActionCatalog` can execute. The protocol cannot request Java
   reflection, shell commands, or arbitrary file reads.
+- Artifact downloads require opaque IDs created by an authenticated listing and are
+  restricted to diagnostics, screenshots, observation history, and audit/session
+  files. The bridge token is never in an approved category.
+- Latest observation JPEGs are read only when their SHA-256 matches the current
+  immutable observation snapshot.
 - `POST /v1/reset` remains available while disarmed so an authenticated controller
   can stop bridge work.
 
@@ -74,11 +82,18 @@ The default base URL is `http://127.0.0.1:47653`. Override it with
 .\scripts\cma-cli.ps1 health
 .\scripts\cma-cli.ps1 status
 .\scripts\cma-cli.ps1 actions
+.\scripts\cma-cli.ps1 schema -Action world.walk.cardinal
 .\scripts\cma-cli.ps1 submit -Action observe.capture -ArgumentsJson '{"reason":"bridge-test"}'
 .\scripts\cma-cli.ps1 result -RequestId '<client-request-uuid>'
 .\scripts\cma-cli.ps1 results -Limit 20
 .\scripts\cma-cli.ps1 cancel -RequestId '<client-request-uuid>'
 .\scripts\cma-cli.ps1 reset
+.\scripts\cma-cli.ps1 events -AfterSequence 0 -WaitMillis 1000
+.\scripts\cma-cli.ps1 observation
+.\scripts\cma-cli.ps1 image -OutputPath '.\latest-observation.jpg'
+.\scripts\cma-cli.ps1 artifacts
+.\scripts\cma-cli.ps1 artifacts -Category diagnostics -Limit 20
+.\scripts\cma-cli.ps1 artifact -ArtifactId '<64-hex-id>' -OutputPath '.\artifact.json'
 ```
 
 For a mutating action, arm locally first:
@@ -98,6 +113,54 @@ The CLI generates `requestId` for submissions unless `-RequestId` is supplied. K
 that UUID to poll or cancel the request. Reusing the same ID and same request is an
 idempotent replay. Reusing it with different content returns HTTP 409.
 
+## Persistent controller
+
+Run the controller in a dedicated PowerShell process:
+
+```powershell
+.\scripts\cma-controller.ps1 `
+  -TokenFile 'C:\path\to\instance\.minecraft\config\cma\bridge-token.txt' `
+  -Workspace '.\controller-runtime'
+```
+
+The default workspace is the Git-ignored `controller-runtime/` directory:
+
+```text
+controller-runtime/
+  inbox/
+  processed/
+  failed/
+  observations/
+  logs/controller-YYYY-MM-DD.jsonl
+  state.json
+```
+
+Submit work by atomically placing a JSON file in `inbox/`. Producers should write a
+temporary suffix and rename it to `.json` only after the file is complete:
+
+```json
+{
+  "requestId": "optional-client-uuid",
+  "action": "world.turn",
+  "arguments": {
+    "yawDelta": 45,
+    "pitchDelta": 0
+  },
+  "timeoutTicks": 200
+}
+```
+
+Accepted request files and bridge responses move to `processed/`. Invalid or
+rejected requests move to `failed/` with a structured error. Every submission,
+response, event, reconnect, observation, state problem, and controller lifecycle
+change is retained in the daily JSONL log.
+
+The controller polls events by sequence and writes `state.json` atomically. It
+detects when its cursor fell behind the bounded bridge history. Token rotation is
+handled on the next retry because each request rereads the token file. By default,
+`observation.completed` events trigger metadata and JPEG download with a SHA-256
+verification. Create an empty `controller-runtime/stop` file for a clean shutdown.
+
 ## HTTP API
 
 All responses are JSON with `protocolVersion: 1`. Connections close after one
@@ -114,7 +177,14 @@ limits, current action, and read-only action list. It never returns the token.
 
 ### `GET /v1/actions`
 
-Returns all strict action names and identifies those accepted while disarmed.
+Returns all strict action names, the read-only subset, and complete machine-readable
+schemas. Each schema includes category, safety classification, summary, arguments,
+required/default state, numeric bounds, and enum values. The
+`additionalArgumentsIgnored` field documents current `ActionCatalog` behavior.
+
+### `GET /v1/actions/{action}`
+
+Returns one action schema.
 
 ### `POST /v1/actions`
 
@@ -166,6 +236,55 @@ Returns recent CMA results. Limit is 1 through 256.
 Calls gateway cancellation for all queued/active work and releases CMA-owned input
 through the existing control service. It is deliberately available while disarmed.
 
+### `GET /v1/events?after=0&limit=64&waitMillis=1000`
+
+Returns events with sequence numbers greater than `after`. `limit` is 1 through
+512. `waitMillis` is zero through configured `maxEventWaitMillis`; the request waits
+until an event arrives or the interval expires.
+
+The response includes `oldestSequence`, `latestSequence`, and `truncated`.
+`truncated=true` means the requested cursor predates retained history. Consumers
+must process returned events in order and persist the greatest processed sequence.
+
+Current event types include:
+
+- `bridge.initialized`, `bridge.started`, `bridge.stopped`, `bridge.armed`,
+  `bridge.disarmed`, and `bridge.token_rotated`.
+- `client.connection` and `client.disconnected`.
+- `control.accepted`, `control.cancel_requested`, `control.reset`, and
+  `control.completed`.
+- `observation.completed`.
+
+Completion events intentionally contain bounded summaries and result-data keys, not
+large thread dumps or diagnostic payloads. Retrieve full data through the request
+or recent-results endpoints.
+
+### `GET /v1/observations/latest`
+
+Returns the latest immutable semantic observation record.
+
+### `GET /v1/observations/latest/image`
+
+Returns the corresponding `image/jpeg` only after verifying its SHA-256 against the
+current snapshot. Response headers include `X-CMA-Frame-ID`,
+`X-CMA-Image-SHA256`, and `ETag`.
+
+### `GET /v1/artifacts`
+
+Lists approved categories: `diagnostics`, `screenshots`, `observations`, and
+`audit`.
+
+### `GET /v1/artifacts?category=diagnostics&limit=128`
+
+Indexes recent regular files under one approved root and returns metadata plus an
+opaque 64-hex artifact ID. Symbolic links are not followed. The audit category only
+permits `audit.jsonl` and `session.json`.
+
+### `GET /v1/artifacts/{artifactId}`
+
+Downloads a previously indexed artifact if it remains a regular approved file and
+does not exceed `maxArtifactBytes`. There is no path argument.
+
 ## Status codes
 
 | Code | Meaning |
@@ -185,24 +304,28 @@ through the existing control service. It is deliberately available while disarme
 | 429 | Rate or queue limit exceeded. |
 | 431 | HTTP headers exceed 16 KiB. |
 | 500 | Unexpected internal bridge failure. |
+| 503 | Observation or artifact transfer is unavailable during initialization. |
 
 ## Threading
 
 The accept thread and bounded HTTP workers only parse/authenticate requests, create
-typed actions, submit through the thread-safe `ControlGateway`, and read immutable
-results. They never read or mutate Minecraft directly. The normal CMA queue starts
-and ticks actions on the client thread.
+typed actions, submit through the thread-safe `ControlGateway`, read immutable
+results/observations, await the synchronized event ring, and read approved files.
+They never read or mutate Minecraft directly. The normal CMA queue starts and ticks
+actions on the client thread.
 
 ## Current limitations and next milestone
 
-- No WebSocket event stream yet. Poll request results.
-- No observation JPEG endpoint yet. On the same machine, consume CMA's correlated
-  observation files as documented in the handbook.
+- Event delivery is reconnectable long polling, not WebSocket full duplex.
 - No remote/LAN binding.
 - No browser CORS support.
 - No persisted idempotency records across Minecraft restarts or token rotation.
 - Runtime arming is local-command only by design.
+- Artifact IDs are process-local and must be obtained from an authenticated listing.
+- Diagnostic bundle directories are exposed as individual approved files, not
+  dynamically generated ZIP downloads.
 - In-game startup and third-party render-stack behavior still require manual testing.
 
-The next bridge milestone should add authenticated event delivery for request
-transitions and observation commits without weakening these limits.
+The next bridge milestone should focus on Prism launch/session orchestration,
+controlled world selection, crash-process detection, and runtime acceptance rather
+than adding a second Minecraft automation engine.

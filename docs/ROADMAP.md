@@ -49,8 +49,9 @@ Status: implemented in `0.5.0`; runtime validation remains pending.
 
 ## Milestone 5: External Control
 
-Status: HTTP request/response core implemented in `0.6.0`; event streaming and
-runtime in-game validation remain pending.
+Status: request/response core implemented in `0.6.0`; reconnectable events,
+machine-readable schemas, approved artifact transfer, and persistent controller
+implemented in `0.7.0`. Runtime in-game validation remains pending.
 
 - authenticated IPv4 loopback HTTP transport
 - `cma-cli` request client
@@ -58,7 +59,12 @@ runtime in-game validation remain pending.
 - bounded request, queue, rate, timeout, worker, and backlog handling
 - client request IDs, idempotent replay, result polling, cancellation, and reset
 - explicit local armed/disarmed controls and independent multiplayer mutation gate
-- progress, observation, and state-change WebSocket events remain future work
+- bounded sequence events with truncation detection and reconnect cursors
+- complete action argument/safety schemas
+- SHA-correlated latest observation metadata and JPEG transfer
+- opaque-ID downloads restricted to approved CMA output roots
+- persistent controller inbox, response retention, event log, and observation archive
+- full-duplex WebSocket transport remains unnecessary unless long polling proves inadequate
 
 ## Milestone 6: Diagnostics
 

@@ -64,15 +64,19 @@ Only one observation image may be in flight. Requests arriving during a capture 
 
 Observed element clicks require both a frame ID and element ID. The service rejects the click if the screen instance or semantic widget fingerprint changed after that frame.
 
-Observation schema version 3 includes Minecraft's semantic crosshair hit and a center-scene fingerprint. It gives a future transport block/entity state without image recognition and lets diagnostics distinguish a frozen world region from independently changing edge overlays.
+Observation schema version 3 includes Minecraft's semantic crosshair hit and a center-scene fingerprint. It gives the external controller block/entity state without image recognition and lets diagnostics distinguish a frozen world region from independently changing edge overlays.
 
 ## Boundaries
 
 CMA is client-only. It does not bypass server authority or permissions. Server commands and teleports remain subject to normal permissions, and direct local movement may be corrected by a multiplayer server.
 
-Version `0.6.0` adds an authenticated HTTP/1.1 transport bound only to
+Version `0.7.0` provides an authenticated HTTP/1.1 transport bound only to
 `127.0.0.1`. It submits through the same `ControlGateway` used by local commands,
 starts disabled and disarmed, independently gates multiplayer mutation, and applies
 bounded request, queue, rate, worker, and timeout limits. Transport threads never
-touch Minecraft state directly. WebSocket events and image streaming remain future
-transport layers over the existing observation and result models.
+touch Minecraft state directly. A bounded sequence event log supports reconnectable
+long polling. Observation images are hash-checked against immutable snapshots before
+transfer, and artifact access uses opaque IDs indexed only from approved CMA output
+roots. The persistent PowerShell controller retains its own cursor, commands,
+responses, observations, and JSONL activity log without becoming a second action
+engine.

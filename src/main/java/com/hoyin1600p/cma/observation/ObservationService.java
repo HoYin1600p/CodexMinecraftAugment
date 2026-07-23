@@ -3,6 +3,7 @@ package com.hoyin1600p.cma.observation;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonParser;
+import com.hoyin1600p.cma.api.ActionStatus;
 import com.hoyin1600p.cma.api.ControlResult;
 import com.hoyin1600p.cma.config.CmaConfig;
 import com.hoyin1600p.cma.observation.ObservationSnapshot.CaptureMetrics;
@@ -49,8 +50,10 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 
 public final class ObservationService {
     private static final Logger LOGGER = LogManager.getLogger("cma/observations");
@@ -77,6 +80,7 @@ public final class ObservationService {
         thread.setDaemon(true);
         return thread;
     });
+    private final List<Consumer<ObservationSnapshot>> completionListeners = new CopyOnWriteArrayList<>();
 
     private Screen lastPolledScreen;
     private String lastPolledFingerprint = "";
@@ -202,7 +206,8 @@ public final class ObservationService {
     }
 
     public void actionCompleted(ControlResult result) {
-        if (!CmaConfig.OBSERVE_AFTER_ACTIONS.get() || result == null) {
+        if (!CmaConfig.OBSERVE_AFTER_ACTIONS.get() || result == null
+                || result.status() == ActionStatus.CANCELLED) {
             return;
         }
         String type = result.actionType();
@@ -283,6 +288,12 @@ public final class ObservationService {
 
     public Path outputDirectory() {
         return outputDirectory;
+    }
+
+    public void addCompletionListener(Consumer<ObservationSnapshot> listener) {
+        if (listener != null) {
+            completionListeners.add(listener);
+        }
     }
 
     private void writeCapture(CaptureDraft draft) {
@@ -404,10 +415,21 @@ public final class ObservationService {
                     outputDirectory.resolve("latest.jpg").toString()
             );
             latestCompletedFrameId = draft.frameId();
+            notifyCompletion(latest);
         } catch (Exception exception) {
             recordFailure("Observation write failed", exception);
         } finally {
             captureInFlight.set(false);
+        }
+    }
+
+    private void notifyCompletion(ObservationSnapshot snapshot) {
+        for (Consumer<ObservationSnapshot> listener : completionListeners) {
+            try {
+                listener.accept(snapshot);
+            } catch (RuntimeException exception) {
+                LOGGER.warn("CMA observation completion listener failed", exception);
+            }
         }
     }
 

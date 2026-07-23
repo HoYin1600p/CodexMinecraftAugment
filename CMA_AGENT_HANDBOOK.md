@@ -35,14 +35,14 @@ must be corrected in the same commit as the implementation.
 | --- | --- |
 | Full name | Codex Minecraft Augment |
 | Short name | CMA |
-| Current version | `0.6.0` |
+| Current version | `0.7.0` |
 | Mod ID | `cma` |
 | Minecraft | `1.18.2` |
 | Forge | `40.3.11` or a compatible newer Forge 40 release |
 | Java target | Java 17 bytecode |
 | Logical side | Client only |
 | Repository | `E:\Git Repo's\CodexMinecraftAugment` |
-| Complete artifact | `libs/CodexMinecraftAugment-0.6.0.jar` |
+| Complete artifact | `libs/CodexMinecraftAugment-0.7.0.jar` |
 | Main command | `/cma` |
 
 CMA is a client-side automation, observation, diagnostics, profiling, and test
@@ -55,18 +55,20 @@ video streamer, or general-purpose scripting runtime.
 
 ## 2. Current scope and status
 
-Version 0.6.0 implements the Minecraft control system and first external bridge. It
+Version 0.7.0 implements the Minecraft control system and second external bridge. It
 accepts actions through:
 
 1. Local client commands under `/cma`.
 2. Trusted local JSON scenario files under `config/cma/scenarios/`.
 3. Authenticated protocol-v1 HTTP on IPv4 loopback through `scripts/cma-cli.ps1`.
+4. The durable inbox of the optional `scripts/cma-controller.ps1` process.
 
 The bridge is disabled by default, binds only to `127.0.0.1`, requires a random
 bearer token, and starts disarmed. State-changing actions require local arming and
-multiplayer mutation has an independent default-off gate. Version 0.6.0 does not
-yet provide WebSocket events, observation image transfer, LAN binding, or browser
-CORS access.
+multiplayer mutation has an independent default-off gate. Version 0.7.0 provides
+cursor-based event delivery, full action schemas, observation/image transfer,
+approved artifact downloads, and persistent controller retention. It does not
+provide LAN binding, browser CORS access, or live video.
 
 The implemented feature groups are:
 
@@ -82,6 +84,10 @@ The implemented feature groups are:
 - Deterministic JSON scenarios with waits, assertions, cleanup, and state restore.
 - Bounded authenticated HTTP submission, idempotency, polling, cancellation, reset,
   runtime arming, and a short-lived PowerShell CLI.
+- Bounded reconnectable lifecycle events, machine-readable action schemas,
+  SHA-correlated observation transfer, and opaque approved-artifact downloads.
+- Optional persistent PowerShell controller with durable inbox, responses,
+  observation archive, resume cursor, and JSONL activity log.
 
 ## 3. Safety and authority model
 
@@ -172,8 +178,8 @@ From the repository root:
 The build produces:
 
 ```text
-build/libs/CodexMinecraftAugment-0.6.0.jar
-build/libs/CodexMinecraftAugment-0.6.0-slim.jar
+build/libs/CodexMinecraftAugment-0.7.0.jar
+build/libs/CodexMinecraftAugment-0.7.0-slim.jar
 ```
 
 Install the first file. The `-slim` file is a development artifact and does not
@@ -182,7 +188,7 @@ contain Baritone.
 The repository also keeps a canonical complete copy in:
 
 ```text
-libs/CodexMinecraftAugment-0.6.0.jar
+libs/CodexMinecraftAugment-0.7.0.jar
 ```
 
 After a release-worthy change, copy the newly built complete JAR to `libs/`, verify
@@ -194,7 +200,7 @@ leave a custom installed JAR whose source is absent from Git.
 1. Close the Minecraft client for the target instance.
 2. Open the instance's `.minecraft/mods/` directory.
 3. Preserve or disable the previous CMA JAR.
-4. Copy `CodexMinecraftAugment-0.6.0.jar` into `mods/`.
+4. Copy `CodexMinecraftAugment-0.7.0.jar` into `mods/`.
 5. Confirm there is only one active CMA JAR.
 6. Confirm there is no separate Baritone JAR. CMA contains Baritone.
 7. Launch through Prism so the instance's Java executable and JVM arguments apply.
@@ -700,8 +706,8 @@ The bridge is disabled in configuration by default and always starts disarmed. S
 #### `/cma bridge status`
 
 Reports running and armed state, loopback address, token path/fingerprint, queue and
-request limits, multiplayer state/gate, and current action. It never prints the
-bearer token.
+request limits, event sequence range, transfer availability, artifact categories,
+multiplayer state/gate, and current action. It never prints the bearer token.
 
 #### `/cma bridge start`
 
@@ -728,6 +734,48 @@ bridge actions. Authenticated read-only queries and emergency reset remain usabl
 Generates a new random 256-bit token, invalidates the old token, and restarts a
 running listener in the disarmed state. The token is stored only in the token file.
 
+### 6.18 External controller
+
+`scripts/cma-cli.ps1` supports one-shot health, status, schema, action, result,
+event, observation, image, artifact-list, and artifact-download operations. Always
+pass the token file path; never put the bearer token itself in a command or log.
+
+For continuous operation, start:
+
+```powershell
+.\scripts\cma-controller.ps1 `
+  -TokenFile 'C:\path\to\instance\.minecraft\config\cma\bridge-token.txt' `
+  -Workspace '.\controller-runtime'
+```
+
+The controller creates:
+
+```text
+controller-runtime/
+  inbox/
+  processed/
+  failed/
+  observations/
+  logs/controller-YYYY-MM-DD.jsonl
+  state.json
+```
+
+An inbox request is a JSON object with `action`, optional `requestId`, optional
+`arguments`, and optional `timeoutTicks`. Producers must finish a temporary file and
+rename it to `.json`; the controller treats every visible `.json` as complete.
+Accepted inputs and responses move to `processed/`. Rejected inputs and structured
+errors move to `failed/`.
+
+The controller retains every submitted command and arguments, bridge response,
+event, connection failure, state recovery, observation download, and lifecycle
+change in daily JSONL. It saves the event cursor atomically in `state.json`, rereads
+the token file for every request, and resumes after Minecraft or controller
+restarts. Create an empty `controller-runtime/stop` file to request clean shutdown.
+
+By default, an `observation.completed` event downloads the current immutable
+observation JSON and JPEG. The controller verifies the JPEG SHA-256 before recording
+success.
+
 ## 7. Observation contract
 
 Observations are an external agent's primary way to understand Minecraft
@@ -751,6 +799,11 @@ config/cma/observations/history/
 
 Never assume two independently read `latest` files belong to the same frame without
 performing this check.
+
+Authenticated bridge consumers should prefer
+`GET /v1/observations/latest` followed by
+`GET /v1/observations/latest/image`. The bridge performs the same frame and hash
+correlation and returns frame/hash headers with the JPEG.
 
 ### 7.2 What an observation contains
 
@@ -1154,14 +1207,15 @@ OS or JVM can terminate before a final STOPPED write for many reasons.
 ### 10.7 Audit log
 
 `config/cma/audit.jsonl` contains one JSON object per completed request with request
-ID, source, action description, status, timestamps, message, and result data. The
-source is currently typically `local-command` or scenario-related. The future
-transport must assign an explicit authenticated source identity.
+ID, source, action description, status, timestamps, message, and result data.
+Bridge actions use `bridge:<client-request-uuid>` as their explicit source identity.
+The external controller separately retains submissions, responses, bridge events,
+and reconnect behavior in its own daily JSONL.
 
 ## 11. Configuration reference
 
 Configuration is generated at `config/cma/cma-client.toml`. Values below are the
-version 0.6.0 defaults and accepted ranges.
+version 0.7.0 defaults and accepted ranges.
 
 ### 11.1 Control
 
@@ -1242,6 +1296,9 @@ version 0.6.0 defaults and accepted ranges.
 | `maxQueueDepth` | `128` | Reject new bridge work at 1 through 4,096 queued actions. |
 | `requestsPerMinute` | `240` | Fixed-window limit, 10 through 10,000, including failed authentication. |
 | `maxTimeoutTicks` | `144000` | Maximum accepted per-request timeout, 20 through 1,728,000. |
+| `eventHistoryLimit` | `2048` | Retained reconnectable events, 64 through 65,536. |
+| `maxEventWaitMillis` | `25000` | Maximum long-poll wait, 100 through 60,000 milliseconds. |
+| `maxArtifactBytes` | `67108864` | Per-download limit, 1 MiB through 512 MiB. |
 | `allowMultiplayerControl` | `false` | Permit armed state-changing requests while connected to multiplayer. |
 
 Changing config limits can materially increase per-tick work, file volume, or the
@@ -1261,7 +1318,7 @@ blast radius of automation. Increase them only for a measured reason.
 | `baritone` | Embedded engine adapter and policy-bound actions. |
 | `diagnostic` | Telemetry, bundles, input tracing, Oculus/DH reflection adapters. |
 | `scenario` | Strict JSON model, action catalog, validation, execution, restore. |
-| `transport` | Authenticated loopback HTTP, token lifecycle, protocol bounds, and timeout wrapper. |
+| `transport` | Authenticated loopback HTTP, token lifecycle, schemas, events, approved transfers, protocol bounds, and timeout wrapper. |
 
 ### 12.2 Extension rules
 
@@ -1318,19 +1375,21 @@ Inspect artifacts:
 
 ```powershell
 Get-ChildItem build\libs
-Get-FileHash build\libs\CodexMinecraftAugment-0.6.0.jar -Algorithm SHA256
+Get-FileHash build\libs\CodexMinecraftAugment-0.7.0.jar -Algorithm SHA256
 ```
 
 The build verifies the pinned embedded Baritone artifact. Unit tests validate
-scenario parsing/catalog behavior and handbook catalog coverage.
+scenario parsing/catalog behavior, handbook coverage, authentication and safety
+gates, action-schema completeness, event cursor behavior, observation correlation,
+approved artifact boundaries, size limits, and binary HTTP transfer.
 
 ### 13.3 Preserve the canonical JAR
 
 After the build passes and the user wants an installable checkpoint:
 
 ```powershell
-Copy-Item build\libs\CodexMinecraftAugment-0.6.0.jar libs\CodexMinecraftAugment-0.6.0.jar -Force
-Get-FileHash build\libs\CodexMinecraftAugment-0.6.0.jar, libs\CodexMinecraftAugment-0.6.0.jar -Algorithm SHA256
+Copy-Item build\libs\CodexMinecraftAugment-0.7.0.jar libs\CodexMinecraftAugment-0.7.0.jar -Force
+Get-FileHash build\libs\CodexMinecraftAugment-0.7.0.jar, libs\CodexMinecraftAugment-0.7.0.jar -Algorithm SHA256
 ```
 
 Hashes must match. Use safe native PowerShell file operations and do not replace a
@@ -1416,11 +1475,13 @@ a world framebuffer or composite target is stale.
 
 ## 15. Known limitations
 
-- Protocol 1 provides HTTP polling but no WebSocket progress/event stream.
-- Observation JPEGs are not served over HTTP; local consumers use correlated files.
+- Protocol 1 uses reconnectable long polling rather than WebSocket full duplex.
 - Idempotency records are process-local and do not survive restart or token rotation.
 - The bridge supports IPv4 loopback only, with no LAN binding or browser CORS.
 - Runtime arming is intentionally local-command only.
+- Event history is bounded; consumers must detect `truncated=true`.
+- Artifact IDs are process-local and require an authenticated category listing.
+- Approved diagnostic bundle files download individually rather than as generated ZIPs.
 - No live video stream exists.
 - Visual understanding outside semantic UI/world records requires image analysis.
 - Server authority can reject or correct commands and local movement.
@@ -1435,9 +1496,10 @@ a world framebuffer or composite target is stale.
 
 ## 16. External bridge boundary
 
-CMA 0.6.0 hosts authenticated protocol-v1 HTTP on `127.0.0.1`. The short-lived
-`scripts/cma-cli.ps1` client submits strict actions and polls results. Implemented
-properties are:
+CMA 0.7.0 hosts authenticated protocol-v1 HTTP on `127.0.0.1`. The short-lived
+`scripts/cma-cli.ps1` handles one-shot operations and
+`scripts/cma-controller.ps1` provides optional durable continuous operation.
+Implemented properties are:
 
 - Random per-install 256-bit bearer token stored under `config/cma`.
 - Disabled-by-default listener and local-only runtime arm/disarm.
@@ -1446,15 +1508,22 @@ properties are:
 - Client request UUIDs, bounded process-local idempotency, and conflicting replay
   rejection.
 - Queue, body, header, rate, timeout, worker, and backlog bounds.
-- Status, capabilities, submission, result polling, cancellation, recent results,
-  and emergency reset endpoints.
+- Status, complete action schemas, submission, result polling, cancellation, recent
+  results, and emergency reset endpoints.
+- Monotonic bounded events for bridge/client lifecycle, accepted/cancelled/completed
+  control work, and observation commits.
+- SHA-correlated observation metadata/JPEG transfer.
+- Opaque-ID indexing and bounded download from diagnostics, screenshots,
+  observation history, audit JSONL, and session state only.
+- Persistent controller inbox, processed/failed retention, cursor state,
+  observation archive, reconnect handling, and daily JSONL activity log.
 - Network threads limited to `ControlGateway`; Minecraft work remains on client tick.
 - No arbitrary reflection, filesystem path, or shell execution protocol fields.
 
-The next bridge milestone is authenticated event delivery for request transitions,
-observation commits, profile completion, and lifecycle changes. It must retain the
-same loopback/authentication/arming limits and must not duplicate action logic in a
-second automation engine.
+The next milestone is runtime acceptance and launch/session orchestration: Prism
+startup handoff, world selection, controlled client exit, process/crash detection,
+and end-to-end testing against the real Forge/render stack. It must retain the same
+loopback/authentication/arming limits and must not embed launcher credentials.
 
 ## 17. Handoff checklist for a new agent
 

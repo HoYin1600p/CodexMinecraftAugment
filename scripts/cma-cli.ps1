@@ -1,13 +1,21 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true, Position = 0)]
-    [ValidateSet('health', 'status', 'actions', 'submit', 'result', 'results', 'cancel', 'reset')]
+    [ValidateSet(
+        'health', 'status', 'actions', 'schema', 'submit', 'result', 'results',
+        'cancel', 'reset', 'events', 'observation', 'image', 'artifacts', 'artifact'
+    )]
     [string]$Operation,
     [string]$BaseUrl = '',
     [string]$TokenFile = '',
     [string]$Action = '',
     [string]$ArgumentsJson = '{}',
     [string]$RequestId = '',
+    [long]$AfterSequence = 0,
+    [ValidateRange(0, 60000)][int]$WaitMillis = 0,
+    [string]$Category = '',
+    [string]$ArtifactId = '',
+    [string]$OutputPath = '',
     [ValidateRange(1, 1728000)][int]$TimeoutTicks = 1200,
     [ValidateRange(1, 256)][int]$Limit = 64
 )
@@ -65,6 +73,34 @@ function Invoke-CmaBridgeRequest {
     }
 }
 
+function Save-CmaBridgeFile {
+    param(
+        [Parameter(Mandatory = $true)][string]$Path,
+        [Parameter(Mandatory = $true)][string]$Destination
+    )
+
+    $resolvedDestination = [System.IO.Path]::GetFullPath($Destination)
+    $parent = Split-Path -Parent $resolvedDestination
+    if (-not [string]::IsNullOrWhiteSpace($parent)) {
+        New-Item -ItemType Directory -Path $parent -Force | Out-Null
+    }
+    try {
+        Invoke-WebRequest -Uri ($BaseUrl + $Path) -Headers $headers -OutFile $resolvedDestination -UseBasicParsing
+    } catch {
+        $details = if ($_.ErrorDetails -and $_.ErrorDetails.Message) {
+            $_.ErrorDetails.Message
+        } else {
+            $_.Exception.Message
+        }
+        throw "CMA bridge download failed: $details"
+    }
+    return [ordered]@{
+        path = $resolvedDestination
+        bytes = (Get-Item -LiteralPath $resolvedDestination).Length
+        sha256 = (Get-FileHash -LiteralPath $resolvedDestination -Algorithm SHA256).Hash
+    }
+}
+
 switch ($Operation) {
     'health' {
         $result = Invoke-CmaBridgeRequest -Method GET -Path '/v1/health'
@@ -74,6 +110,13 @@ switch ($Operation) {
     }
     'actions' {
         $result = Invoke-CmaBridgeRequest -Method GET -Path '/v1/actions'
+    }
+    'schema' {
+        if ([string]::IsNullOrWhiteSpace($Action)) {
+            throw 'The schema operation requires -Action.'
+        }
+        $encodedAction = [Uri]::EscapeDataString($Action)
+        $result = Invoke-CmaBridgeRequest -Method GET -Path "/v1/actions/$encodedAction"
     }
     'submit' {
         if ([string]::IsNullOrWhiteSpace($Action)) {
@@ -120,6 +163,41 @@ switch ($Operation) {
     }
     'reset' {
         $result = Invoke-CmaBridgeRequest -Method POST -Path '/v1/reset' -Body '{}'
+    }
+    'events' {
+        if ($AfterSequence -lt 0) {
+            throw '-AfterSequence must not be negative.'
+        }
+        $result = Invoke-CmaBridgeRequest -Method GET -Path (
+            "/v1/events?after=$AfterSequence&limit=$Limit&waitMillis=$WaitMillis"
+        )
+    }
+    'observation' {
+        $result = Invoke-CmaBridgeRequest -Method GET -Path '/v1/observations/latest'
+    }
+    'image' {
+        if ([string]::IsNullOrWhiteSpace($OutputPath)) {
+            throw 'The image operation requires -OutputPath.'
+        }
+        $result = Save-CmaBridgeFile -Path '/v1/observations/latest/image' -Destination $OutputPath
+    }
+    'artifacts' {
+        if ([string]::IsNullOrWhiteSpace($Category)) {
+            $result = Invoke-CmaBridgeRequest -Method GET -Path '/v1/artifacts'
+        } else {
+            $encodedCategory = [Uri]::EscapeDataString($Category)
+            $result = Invoke-CmaBridgeRequest -Method GET -Path "/v1/artifacts?category=$encodedCategory&limit=$Limit"
+        }
+    }
+    'artifact' {
+        if ($ArtifactId -notmatch '^[A-Fa-f0-9]{64}$') {
+            throw 'The artifact operation requires a 64-character -ArtifactId.'
+        }
+        if ([string]::IsNullOrWhiteSpace($OutputPath)) {
+            throw 'The artifact operation requires -OutputPath.'
+        }
+        $result = Save-CmaBridgeFile -Path "/v1/artifacts/$($ArtifactId.ToUpperInvariant())" `
+            -Destination $OutputPath
     }
 }
 
