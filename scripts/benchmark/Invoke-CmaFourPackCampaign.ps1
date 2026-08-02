@@ -356,10 +356,41 @@ function Enter-OnlyWorld {
 
 function Stop-Instance {
     param($Instance)
+    $disconnected = $false
     try {
         $null = Invoke-CmaAction $Instance 'client.disconnect' ([ordered]@{}) 1200 180
+        $disconnected = $true
     } catch {
-        throw "$($Instance.name) failed its mandatory clean world disconnect: $($_.Exception.Message)"
+        $disconnectError = $_.Exception.Message
+        $registryPath = Join-Path $Instance.gameRoot 'config/cma/runtime/bridge-instance.json'
+        $deadline = [DateTimeOffset]::UtcNow.AddSeconds(30)
+        do {
+            if ($null -eq (Get-MinecraftProcess)) {
+                $disconnected = $true
+                Write-CampaignEvent 'instance.disconnect-confirmed' `
+                    "$($Instance.name) logout stopped the bridge and the client exited cleanly." @{
+                        actionError = $disconnectError
+                    }
+                break
+            }
+            if (Test-Path -LiteralPath $registryPath -PathType Leaf) {
+                $registry = Get-Content -LiteralPath $registryPath -Raw | ConvertFrom-Json
+                if (-not [bool]$registry.playerPresent -and
+                        $registry.lifecyclePhase -in @('title_screen', 'stopped')) {
+                    $disconnected = $true
+                    Write-CampaignEvent 'instance.disconnect-confirmed' `
+                        "$($Instance.name) logout stopped the bridge before its action response; registry confirmed clean exit." @{
+                            lifecyclePhase = $registry.lifecyclePhase
+                            actionError = $disconnectError
+                        }
+                    break
+                }
+            }
+            Start-Sleep -Seconds 1
+        } while ([DateTimeOffset]::UtcNow -lt $deadline)
+        if (-not $disconnected) {
+            throw "$($Instance.name) failed its mandatory clean world disconnect: $disconnectError"
+        }
     }
     Start-Sleep -Seconds 3
     $process = Get-MinecraftProcess
