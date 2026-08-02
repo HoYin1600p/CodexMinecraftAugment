@@ -1,0 +1,81 @@
+{
+  "schemaVersion": 1,
+  "name": "vro-benchmark-matrix",
+  "description": "Autonomous baseline validation and three-cycle VRO ABBA comparison.",
+  "defaults": {
+    "timeoutTicks": 144000,
+    "completionTimeoutSeconds": 7200,
+    "maxAttempts": 1,
+    "observe": "none",
+    "onFailure": "stop"
+  },
+  "steps": [
+    {
+      "id": "world-ready",
+      "action": "wait.world",
+      "arguments": {"timeoutTicks": 1200}
+    },
+    {
+      "id": "benchmark-installed",
+      "action": "assert.mod",
+      "arguments": {"modId": "vhbenchmark", "loaded": true}
+    },
+    {
+      "id": "vro-installed",
+      "action": "assert.mod",
+      "arguments": {"modId": "vault_render_optimization", "loaded": true}
+    },
+    {
+      "id": "configure-benchmark",
+      "action": "benchmark.configure",
+      "arguments": {
+        "speed": 12.0,
+        "preloadRuns": 2,
+        "warmupTicks": 200,
+        "maxTrialTicks": 1200,
+        "compareCycles": 3,
+        "frameCsv": true,
+        "forceSpectator": true
+      }
+    },
+    {
+      "id": "stable-before-test",
+      "action": "wait.stable_frames",
+      "arguments": {
+        "maximumMilliseconds": 50.0,
+        "consecutiveFrames": 40,
+        "timeoutTicks": 2400
+      }
+    },
+    {
+      "id": "run-vro-comparison",
+      "action": "benchmark.run",
+      "arguments": {
+        "mode": "compare",
+        "profile": "vro_automated",
+        "count": 3,
+        "timeoutTicks": 144000,
+        "disableAfter": true
+      }
+    },
+    {
+      "id": "final-status",
+      "action": "benchmark.status",
+      "arguments": {}
+    }
+  ],
+  "cleanup": [
+    {
+      "id": "abort-benchmark",
+      "action": "benchmark.abort",
+      "arguments": {},
+      "retry": {"maxAttempts": 1, "allowMutating": false}
+    },
+    {
+      "id": "release-input",
+      "action": "key.release_all",
+      "arguments": {},
+      "retry": {"maxAttempts": 1, "allowMutating": false}
+    }
+  ]
+}

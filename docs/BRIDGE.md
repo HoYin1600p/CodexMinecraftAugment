@@ -2,13 +2,14 @@
 
 ## Status
 
-CMA 0.8.0 implements protocol version 1 over authenticated HTTP/1.1 on IPv4
+CMA 0.9.0 implements protocol version 1 over authenticated HTTP/1.1 on IPv4
 loopback. The bridge is disabled by default and starts disarmed every time it is
 started. Version 0.7.0 adds bounded cursor events, complete action schemas,
 SHA-correlated observation transfer, approved artifact downloads, and an optional
 persistent controller.
 
-Version 0.8.0 retains protocol version 1 and adds a repository-owned orchestration
+Version 0.9.0 retains protocol version 1 and adds optional autonomous VH Benchmark
+orchestration while preserving the repository-owned orchestration
 client. It does not broaden the bridge network or filesystem authority.
 
 The bridge exists inside the Minecraft client. `scripts/cma-cli.ps1` is a
@@ -291,14 +292,17 @@ current snapshot. Response headers include `X-CMA-Frame-ID`,
 
 ### `GET /v1/artifacts`
 
-Lists approved categories: `diagnostics`, `screenshots`, `observations`, and
-`audit`.
+Lists approved categories: `diagnostics`, `screenshots`, `observations`,
+`benchmarks`, and `audit`.
 
 ### `GET /v1/artifacts?category=diagnostics&limit=128`
 
 Indexes recent regular files under one approved root and returns metadata plus an
 opaque 64-hex artifact ID. Symbolic links are not followed. The audit category only
 permits `audit.jsonl` and `session.json`.
+
+The `benchmarks` category is restricted to JSON, CSV, gzip, and HTML files under
+`.minecraft/vhbm/results`. It does not expose route files or arbitrary game files.
 
 ### `GET /v1/artifacts/{artifactId}`
 

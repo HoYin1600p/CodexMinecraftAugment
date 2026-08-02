@@ -35,14 +35,14 @@ must be corrected in the same commit as the implementation.
 | --- | --- |
 | Full name | Codex Minecraft Augment |
 | Short name | CMA |
-| Current version | `0.8.0` |
+| Current version | `0.9.0` |
 | Mod ID | `cma` |
 | Minecraft | `1.18.2` |
 | Forge | `40.3.11` or a compatible newer Forge 40 release |
 | Java target | Java 17 bytecode |
 | Logical side | Client only |
 | Repository | `E:\Git Repo's\CodexMinecraftAugment` |
-| Complete artifact | `libs/CodexMinecraftAugment-0.8.0.jar` |
+| Complete artifact | `libs/CodexMinecraftAugment-0.9.0.jar` |
 | Main command | `/cma` |
 
 CMA is a client-side automation, observation, diagnostics, profiling, and test
@@ -55,8 +55,9 @@ video streamer, or general-purpose scripting runtime.
 
 ## 2. Current scope and status
 
-Version 0.8.0 implements the Minecraft control system, second external bridge, and
-durable external orchestration layer. It accepts actions through:
+Version 0.9.0 implements the Minecraft control system, second external bridge,
+durable external orchestration layer, and optional VH Benchmark automation. It
+accepts actions through:
 
 1. Local client commands under `/cma`.
 2. Trusted local JSON scenario files under `config/cma/scenarios/`.
@@ -65,7 +66,7 @@ durable external orchestration layer. It accepts actions through:
 
 The bridge is disabled by default, binds only to `127.0.0.1`, requires a random
 bearer token, and starts disarmed. State-changing actions require local arming and
-multiplayer mutation has an independent default-off gate. Version 0.8.0 provides
+multiplayer mutation has an independent default-off gate. Version 0.9.0 provides
 cursor-based event delivery, full action schemas, observation/image transfer,
 approved artifact downloads, and persistent controller retention. It does not
 provide LAN binding, browser CORS access, or live video.
@@ -81,6 +82,7 @@ The implemented feature groups are:
 - Frame, JVM, thread, mod, input, render-stack, and OpenGL diagnostics.
 - Spark client profile orchestration and report URL correlation.
 - Optional Oculus and Distant Horizons control/status adapters.
+- Optional VH Benchmark 0.2.1+ control, exact completion tracking, and result retrieval.
 - Deterministic JSON scenarios with waits, assertions, cleanup, and state restore.
 - Bounded authenticated HTTP submission, idempotency, polling, cancellation, reset,
   runtime arming, and a short-lived PowerShell CLI.
@@ -180,8 +182,8 @@ From the repository root:
 The build produces:
 
 ```text
-build/libs/CodexMinecraftAugment-0.8.0.jar
-build/libs/CodexMinecraftAugment-0.8.0-slim.jar
+build/libs/CodexMinecraftAugment-0.9.0.jar
+build/libs/CodexMinecraftAugment-0.9.0-slim.jar
 ```
 
 Install the first file. The `-slim` file is a development artifact and does not
@@ -190,7 +192,7 @@ contain Baritone.
 The repository also keeps a canonical complete copy in:
 
 ```text
-libs/CodexMinecraftAugment-0.8.0.jar
+libs/CodexMinecraftAugment-0.9.0.jar
 ```
 
 After a release-worthy change, copy the newly built complete JAR to `libs/`, verify
@@ -202,7 +204,7 @@ leave a custom installed JAR whose source is absent from Git.
 1. Close the Minecraft client for the target instance.
 2. Open the instance's `.minecraft/mods/` directory.
 3. Preserve or disable the previous CMA JAR.
-4. Copy `CodexMinecraftAugment-0.8.0.jar` into `mods/`.
+4. Copy `CodexMinecraftAugment-0.9.0.jar` into `mods/`.
 5. Confirm there is only one active CMA JAR.
 6. Confirm there is no separate Baritone JAR. CMA contains Baritone.
 7. Launch through Prism so the instance's Java executable and JVM arguments apply.
@@ -550,7 +552,48 @@ and allocation profiling depend on platform support. Spark is useful for CPU sta
 sampling. It does not explain framebuffer corruption, shader output, or GPU-only
 cost by itself.
 
-### 6.11 Diagnostics
+### 6.11 VH Benchmark automation
+
+These commands use an optional reflection adapter and require VH Benchmark 0.2.1
+or newer. CMA has no hard dependency on VH Benchmark.
+
+#### `/cma benchmark status`
+
+Returns API version, enabled/running state, completion sequence, session settings,
+last result path, and any result-write error.
+
+#### `/cma benchmark flight <profile> [runs]`
+
+Runs one or more deterministic flights and waits until the exact result is written.
+
+#### `/cma benchmark compare <profile> [cycles]`
+
+Runs the VRO enabled/disabled ABBA comparison. The local command defaults to one
+cycle when the count is omitted; external plans should normally request at least
+three cycles.
+
+#### `/cma benchmark diagnose <profile>`
+
+Runs VH Benchmark's separate Spark diagnostic mode. Do not compare its FPS directly
+with unprofiled runs because sampling overhead is intentional.
+
+#### `/cma benchmark route <profile> <file>`
+
+Runs a route under `.minecraft/config/vhbm/routes` and waits for completion.
+
+#### `/cma benchmark abort`
+
+Aborts active benchmark work and preserves valid results according to VH
+Benchmark's own stop rules.
+
+Scenarios and external plans also expose `benchmark.configure`, which accepts
+optional `speed`, `preloadRuns`, `warmupTicks`, `maxTrialTicks`, `compareCycles`,
+`frameCsv`, and `forceSpectator`. `benchmark.run` accepts `mode`, `profile`,
+optional `count`, `routeFile`, `timeoutTicks`, and `disableAfter`. It waits for a
+new completion sequence, returns the exact result path, and defaults to returning
+VH Benchmark to dormant mode afterward.
+
+### 6.12 Diagnostics
 
 #### `/cma debug`
 
@@ -581,7 +624,7 @@ and logs with the operator's observation.
 Writes a timestamped, checksummed diagnostic directory asynchronously under
 `config/cma/diagnostics/`. See section 10 for contents and privacy limits.
 
-### 6.12 Oculus shader control
+### 6.13 Oculus shader control
 
 These actions use an optional reflection adapter so CMA does not hard-depend on
 Oculus. They fail with structured data if Oculus is absent, incompatible, or not
@@ -616,7 +659,7 @@ Updates one shader option and reloads. Option names may contain letters, numbers
 underscore, dot, and hyphen. Values are bounded and cannot contain a newline. Quote
 values containing spaces.
 
-### 6.13 Distant Horizons control
+### 6.14 Distant Horizons control
 
 These actions also use an optional adapter and fail clearly when DH is unavailable.
 
@@ -635,7 +678,7 @@ Sends the client-side `/dhrefresh <radius>` command for radius 1 through 64. Thi
 nearby rebuild command exists in the project's custom DH build and is not guaranteed
 to exist in a public DH release.
 
-### 6.14 Input tracing and keybind diagnosis
+### 6.15 Input tracing and keybind diagnosis
 
 #### `/cma input trace <true|false>`
 
@@ -656,7 +699,7 @@ Reports keys with multiple active Minecraft key mappings.
 Returns recent traced events. Limit defaults at the action layer and is bounded to
 1 through 512 for the local command.
 
-### 6.15 Client state control
+### 6.16 Client state control
 
 #### `/cma client fullscreen <true|false>`
 
@@ -680,7 +723,7 @@ Sets vanilla render distance from 2 through 64 chunks.
 Starts a client resource reload and waits for completion. This can be expensive and
 can trigger other mods' resource lifecycle hooks.
 
-### 6.16 Scenarios
+### 6.17 Scenarios
 
 #### `/cma scenario list`
 
@@ -700,7 +743,7 @@ Runs a validated scenario as one parent request that serially submits nested CMA
 actions. The `.json` extension is optional. Valid names contain only letters,
 numbers, dot, underscore, and hyphen.
 
-### 6.17 External bridge lifecycle
+### 6.18 External bridge lifecycle
 
 The bridge is disabled in configuration by default and always starts disarmed. See
 [`docs/BRIDGE.md`](docs/BRIDGE.md) for the complete protocol and CLI contract.
@@ -736,7 +779,7 @@ bridge actions. Authenticated read-only queries and emergency reset remain usabl
 Generates a new random 256-bit token, invalidates the old token, and restarts a
 running listener in the disarmed state. The token is stored only in the token file.
 
-### 6.18 External controller
+### 6.19 External controller
 
 `scripts/cma-cli.ps1` supports one-shot health, status, schema, action, result,
 event, observation, image, artifact-list, and artifact-download operations. Always
@@ -784,7 +827,7 @@ By default, an `observation.completed` event downloads the current immutable
 observation JSON and JPEG. The controller verifies the JPEG SHA-256 before recording
 success.
 
-### 6.19 External orchestration
+### 6.20 External orchestration
 
 `scripts/cma-plan.ps1` coordinates strict multi-action plans above protocol 1. It
 validates every action and argument against the running client's live schema, then
@@ -1116,6 +1159,10 @@ The following names and argument keys are exact.
 | `baritone.goto` | integer `x`, `y`, `z`, optional `radius` | Conservative coordinate navigation. |
 | `baritone.stop` | none | Stop navigation. |
 | `baritone.policy` | none | Reapply/report policy. |
+| `benchmark.status` | none | Read VH Benchmark structured status. |
+| `benchmark.configure` | optional `speed`, `preloadRuns`, `warmupTicks`, `maxTrialTicks`, `compareCycles`, `frameCsv`, `forceSpectator` | Configure the current benchmark session. |
+| `benchmark.run` | `mode`, `profile`, optional `count`, `routeFile`, `timeoutTicks`, `disableAfter` | Start, await, and correlate an autonomous benchmark result. |
+| `benchmark.abort` | none | Abort active benchmark work. |
 | `world.checkpoint.save` | `name` | Save process-local pose. |
 | `world.checkpoint.list` | none | List checkpoints. |
 | `world.checkpoint.delete` | `name` | Delete checkpoint. |
@@ -1177,6 +1224,27 @@ Direction for `world.walk.cardinal` must be one of `north`, `east`, `south`, or
 
 The generated first-launch example `render-lifecycle-example.json` is another
 starting point. Validate before running.
+
+### 9.7 Autonomous benchmark workflow
+
+Use `examples/orchestration/vro-benchmark-matrix.json` as the starting point for
+repeatable mod-performance work. The plan verifies the world and required mods,
+applies explicit session-only VH Benchmark settings, waits for stable frames,
+runs three VRO ABBA cycles, records the exact result path in the CMA action result,
+and performs abort/input cleanup. The benchmark action defaults to
+`disableAfter=true`, so VH Benchmark returns to its no-sampling dormant state.
+
+After the plan completes, query `GET /v1/artifacts?category=benchmarks` or use:
+
+```powershell
+.\scripts\cma-cli.ps1 artifacts -Category benchmarks -Limit 20
+.\scripts\cma-cli.ps1 artifact -ArtifactId '<64-hex-id>' -OutputPath '.\result.json'
+```
+
+For a configuration matrix, duplicate `benchmark.run` steps with unique profile
+names and explicit shader/DH/render settings before each run. Do not run Spark in
+the same step as an FPS comparison. Use `mode=diagnose` as a separate follow-up
+when Java CPU attribution is needed.
 
 ## 10. Diagnostics and output contracts
 
@@ -1264,7 +1332,7 @@ and reconnect behavior in its own daily JSONL.
 ## 11. Configuration reference
 
 Configuration is generated at `config/cma/cma-client.toml`. Values below are the
-version 0.8.0 defaults and accepted ranges.
+version 0.9.0 defaults and accepted ranges.
 
 ### 11.1 Control
 
@@ -1424,7 +1492,7 @@ Inspect artifacts:
 
 ```powershell
 Get-ChildItem build\libs
-Get-FileHash build\libs\CodexMinecraftAugment-0.8.0.jar -Algorithm SHA256
+Get-FileHash build\libs\CodexMinecraftAugment-0.9.0.jar -Algorithm SHA256
 ```
 
 The build verifies the pinned embedded Baritone artifact. Unit tests validate
@@ -1437,8 +1505,8 @@ approved artifact boundaries, size limits, and binary HTTP transfer.
 After the build passes and the user wants an installable checkpoint:
 
 ```powershell
-Copy-Item build\libs\CodexMinecraftAugment-0.8.0.jar libs\CodexMinecraftAugment-0.8.0.jar -Force
-Get-FileHash build\libs\CodexMinecraftAugment-0.8.0.jar, libs\CodexMinecraftAugment-0.8.0.jar -Algorithm SHA256
+Copy-Item build\libs\CodexMinecraftAugment-0.9.0.jar libs\CodexMinecraftAugment-0.9.0.jar -Force
+Get-FileHash build\libs\CodexMinecraftAugment-0.9.0.jar, libs\CodexMinecraftAugment-0.9.0.jar -Algorithm SHA256
 ```
 
 Hashes must match. Use safe native PowerShell file operations and do not replace a
@@ -1542,6 +1610,8 @@ a world framebuffer or composite target is stale.
 - Checkpoints are not persisted across process restarts.
 - State restoration cannot undo arbitrary server/world mutations.
 - Optional Oculus/DH integration is sensitive to upstream API/version changes.
+- Optional VH Benchmark integration requires automation API version 1 from VH
+  Benchmark 0.2.1 or newer; older builds remain safely unavailable.
 - Spark CPU profiles do not diagnose GPU rendering output.
 - The still-image heartbeat may miss very short visual corruption.
 - Unit tests do not replace in-game Forge and render-stack tests.
@@ -1550,7 +1620,7 @@ a world framebuffer or composite target is stale.
 
 ## 16. External bridge boundary
 
-CMA 0.8.0 hosts authenticated protocol-v1 HTTP on `127.0.0.1`. The short-lived
+CMA 0.9.0 hosts authenticated protocol-v1 HTTP on `127.0.0.1`. The short-lived
 `scripts/cma-cli.ps1` handles one-shot operations and
 `scripts/cma-controller.ps1` provides optional durable continuous operation.
 Implemented properties are:
@@ -1568,7 +1638,8 @@ Implemented properties are:
   control work, and observation commits.
 - SHA-correlated observation metadata/JPEG transfer.
 - Opaque-ID indexing and bounded download from diagnostics, screenshots,
-  observation history, audit JSONL, and session state only.
+  observation history, approved VH Benchmark results, audit JSONL, and session
+  state only.
 - Persistent controller inbox, processed/failed retention, cursor state,
   observation archive, reconnect handling, and daily JSONL activity log.
 - Live-schema-validated external plans with immutable source hashes, atomic state,

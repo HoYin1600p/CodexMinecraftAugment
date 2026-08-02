@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.0
+
+- Add optional VH Benchmark 0.2.1 automation with structured status and session configuration.
+- Add autonomous flight, VRO ABBA comparison, Spark diagnostic, and custom-route actions that wait for exact completion and return the result path.
+- Abort benchmark work safely when a CMA request is cancelled or times out, and return VH Benchmark to dormant mode by default.
+- Expose approved VH Benchmark JSON, CSV, gzip, and HTML results through the authenticated `benchmarks` artifact category.
+- Add local benchmark commands and an external benchmark-matrix plan example.
+
 ## 0.5.0
 
 - Add retained frame-time telemetry with median, p95, p99, hitch counts, and correlated observation capture.

@@ -86,6 +86,34 @@ $schemas = @(
     New-Schema 'render.status' $true
     New-Schema 'assert.not_frozen' $true
     New-Schema 'diagnostics.snapshot' $true
+    New-Schema 'assert.mod' $true @(
+        New-Argument 'modId' 'string' $true
+        New-Argument 'loaded' 'boolean' $false $true
+    )
+    New-Schema 'wait.stable_frames' $true @(
+        New-Argument 'maximumMilliseconds' 'number' $false 50.0
+        New-Argument 'consecutiveFrames' 'integer' $false 20
+        New-Argument 'timeoutTicks' 'integer' $false 1200
+    )
+    New-Schema 'benchmark.status' $true
+    New-Schema 'benchmark.configure' $false @(
+        New-Argument 'speed' 'number' $false 12.0
+        New-Argument 'preloadRuns' 'integer' $false 2
+        New-Argument 'warmupTicks' 'integer' $false 200
+        New-Argument 'maxTrialTicks' 'integer' $false 1200
+        New-Argument 'compareCycles' 'integer' $false 3
+        New-Argument 'frameCsv' 'boolean' $false $true
+        New-Argument 'forceSpectator' 'boolean' $false $true
+    )
+    New-Schema 'benchmark.run' $false @(
+        New-Argument 'mode' 'string' $true
+        New-Argument 'profile' 'string' $true
+        New-Argument 'count' 'integer' $false 1
+        New-Argument 'routeFile' 'string' $false ''
+        New-Argument 'timeoutTicks' 'integer' $false 144000
+        New-Argument 'disableAfter' 'boolean' $false $true
+    )
+    New-Schema 'benchmark.abort' $false
     New-Schema 'key.release_all' $false
     New-Schema 'world.turn' $false @(
         New-Argument 'yawDelta' 'number' $true

@@ -146,6 +146,24 @@ public final class BridgeActionSchemas {
         add(values, "baritone.stop", "navigation", false, "Stop active Baritone navigation.");
         add(values, "baritone.policy", "navigation", false, "Reapply the configured Baritone safety policy.");
 
+        add(values, "benchmark.status", "benchmark", true, "Read VH Benchmark automation status.");
+        add(values, "benchmark.configure", "benchmark", false, "Configure session-only VH Benchmark settings.",
+                range(opt("speed", "number", null, "Flight speed in blocks per second."), 0.1, 256),
+                range(opt("preloadRuns", "integer", null, "Unmeasured preload flights."), 0, 20),
+                range(opt("warmupTicks", "integer", null, "Warmup ticks before each trial."), 0, 72000),
+                range(opt("maxTrialTicks", "integer", null, "Per-trial route timeout."), 20, 72000),
+                range(opt("compareCycles", "integer", null, "Default ABBA comparison cycles."), 1, 20),
+                opt("frameCsv", "boolean", null, "Write compressed raw frame data."),
+                opt("forceSpectator", "boolean", null, "Temporarily request spectator mode."));
+        add(values, "benchmark.run", "benchmark", false, "Run and await an autonomous VH Benchmark test.",
+                enumeration(req("mode", "string", "Benchmark mode."), "flight", "compare", "diagnose", "route"),
+                req("profile", "string", "Safe result profile name."),
+                range(opt("count", "integer", 1, "Flight runs or ABBA cycles."), 1, 100),
+                opt("routeFile", "string", "", "Route filename for route mode."),
+                range(opt("timeoutTicks", "integer", 144000, "Action-level benchmark timeout."), 20, 144000),
+                opt("disableAfter", "boolean", true, "Return VH Benchmark to dormant mode after completion."));
+        add(values, "benchmark.abort", "benchmark", false, "Abort the active VH Benchmark run.");
+
         add(values, "world.checkpoint.save", "world", false, "Save a process-local player checkpoint.",
                 req("name", "string", "Checkpoint name."));
         add(values, "world.checkpoint.list", "world", true, "List process-local checkpoints.");

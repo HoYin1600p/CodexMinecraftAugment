@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Version 0.8.0 adds a durable external plan runner above the authenticated CMA
+Version 0.9.0 provides a durable external plan runner above the authenticated CMA
 protocol-v1 bridge. It coordinates existing typed CMA actions; it does not execute
 Minecraft code, shell commands, arbitrary Java, reflection, or arbitrary filesystem
 requests inside the client.
@@ -11,6 +11,12 @@ Use orchestration when one operator or agent request requires multiple actions,
 terminal-result checks, retries, observations, cleanup, and a reconstructable run
 record. Continue using `cma-cli.ps1` for one action and Minecraft's local scenario
 engine when one in-client scenario file is sufficient.
+
+`examples/orchestration/vro-benchmark-matrix.json` demonstrates an autonomous
+VH Benchmark run. It checks the required mods, configures session-only measurement
+settings, waits for stable frame pacing, runs three VRO ABBA cycles, and leaves
+the benchmark recorder dormant. Result files can then be listed and downloaded
+from the bridge's `benchmarks` artifact category.
 
 ## Entry Points
 

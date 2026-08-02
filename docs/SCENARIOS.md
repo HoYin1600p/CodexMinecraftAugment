@@ -45,3 +45,9 @@ Each step has an action, optional label, argument object, and optional `continue
 ```
 
 The final control result contains every step status, message, elapsed time, returned data, cleanup status, restoration errors, and overall failure count. Scenario actions execute through the same `ControlAction` boundary used by local commands and the authenticated loopback transport.
+
+## Autonomous Benchmarks
+
+When VH Benchmark 0.2.1 or newer is installed, scenarios and external plans can use `benchmark.status`, `benchmark.configure`, `benchmark.run`, and `benchmark.abort`. `benchmark.run` waits for the exact run completion sequence and returns the written result path. Cancellation and timeout abort the benchmark, while `disableAfter` defaults to `true` so its recorder becomes dormant again.
+
+The complete external example is `examples/orchestration/vro-benchmark-matrix.json`. Benchmark result JSON, CSV, gzip, and HTML files are available through CMA's authenticated `benchmarks` artifact category.

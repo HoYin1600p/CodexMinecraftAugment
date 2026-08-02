@@ -5,6 +5,7 @@ import com.google.gson.JsonObject;
 import com.hoyin1600p.cma.CodexMinecraftAugment;
 import com.hoyin1600p.cma.api.ControlAction;
 import com.hoyin1600p.cma.baritone.BaritoneActions;
+import com.hoyin1600p.cma.benchmark.BenchmarkActions;
 import com.hoyin1600p.cma.control.MinecraftActions;
 import com.hoyin1600p.cma.diagnostic.DiagnosticActions;
 import com.hoyin1600p.cma.observation.ObservationActions;
@@ -14,6 +15,8 @@ import net.minecraft.core.BlockPos;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.Locale;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -34,6 +37,7 @@ public final class ActionCatalog {
                 "dh.set", "dh.rebuild",
                 "input.trace", "input.bindings", "input.recent", "input.conflicts",
                 "baritone.goto", "baritone.stop", "baritone.policy",
+                "benchmark.status", "benchmark.configure", "benchmark.run", "benchmark.abort",
                 "world.checkpoint.save", "world.checkpoint.list", "world.checkpoint.delete",
                 "world.checkpoint.clear", "world.checkpoint.return", "world.turn", "world.look",
                 "world.aim.block", "world.aim.entity", "world.walk.forward", "world.walk.cardinal",
@@ -112,6 +116,13 @@ public final class ActionCatalog {
                     CodexMinecraftAugment.baritone(), blockPos(values), integer(values, "radius", 0));
             case "baritone.stop" -> BaritoneActions.stop(CodexMinecraftAugment.baritone());
             case "baritone.policy" -> BaritoneActions.applyPolicy(CodexMinecraftAugment.baritone());
+            case "benchmark.status" -> BenchmarkActions.status();
+            case "benchmark.configure" -> BenchmarkActions.configure(benchmarkSettings(values));
+            case "benchmark.run" -> BenchmarkActions.run(
+                    string(values, "mode"), string(values, "profile"), integer(values, "count", 1),
+                    optionalString(values, "routeFile", ""), integer(values, "timeoutTicks", 144000),
+                    bool(values, "disableAfter", true));
+            case "benchmark.abort" -> BenchmarkActions.abort();
             case "world.checkpoint.save" -> WorldActions.saveCheckpoint(
                     CodexMinecraftAugment.checkpoints(), string(values, "name"));
             case "world.checkpoint.list" -> WorldActions.listCheckpoints(CodexMinecraftAugment.checkpoints());
@@ -161,6 +172,18 @@ public final class ActionCatalog {
 
     private static BlockPos blockPos(JsonObject args) {
         return new BlockPos(integer(args, "x"), integer(args, "y"), integer(args, "z"));
+    }
+
+    private static Map<String, Object> benchmarkSettings(JsonObject args) {
+        Map<String, Object> settings = new LinkedHashMap<>();
+        if (args.has("speed")) settings.put("speed", args.get("speed").getAsDouble());
+        if (args.has("preloadRuns")) settings.put("preloadRuns", args.get("preloadRuns").getAsInt());
+        if (args.has("warmupTicks")) settings.put("warmupTicks", args.get("warmupTicks").getAsInt());
+        if (args.has("maxTrialTicks")) settings.put("maxTrialTicks", args.get("maxTrialTicks").getAsInt());
+        if (args.has("compareCycles")) settings.put("compareCycles", args.get("compareCycles").getAsInt());
+        if (args.has("frameCsv")) settings.put("frameCsv", args.get("frameCsv").getAsBoolean());
+        if (args.has("forceSpectator")) settings.put("forceSpectator", args.get("forceSpectator").getAsBoolean());
+        return settings;
     }
 
     private static boolean hasCoordinates(JsonObject args) {

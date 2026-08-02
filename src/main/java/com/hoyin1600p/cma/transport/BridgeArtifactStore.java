@@ -42,6 +42,17 @@ public final class BridgeArtifactStore {
         values.put("observations", new CategoryRoot(
                 cma.resolve("observations").resolve("history"), path -> true
         ));
+        values.put("benchmarks", new CategoryRoot(
+                game.resolve("vhbm").resolve("results"),
+                path -> {
+                    String filename = path.getFileName().toString().toLowerCase(Locale.ROOT);
+                    return filename.endsWith(".json")
+                            || filename.endsWith(".csv")
+                            || filename.endsWith(".csv.gz")
+                            || filename.endsWith(".json.gz")
+                            || filename.endsWith(".html");
+                }
+        ));
         values.put("audit", new CategoryRoot(
                 cma,
                 path -> {
@@ -166,6 +177,12 @@ public final class BridgeArtifactStore {
         }
         if (name.endsWith(".zip")) {
             return "application/zip";
+        }
+        if (name.endsWith(".csv")) {
+            return "text/csv; charset=utf-8";
+        }
+        if (name.endsWith(".gz")) {
+            return "application/gzip";
         }
         if (name.endsWith(".txt") || name.endsWith(".log")) {
             return "text/plain; charset=utf-8";

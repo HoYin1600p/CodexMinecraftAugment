@@ -20,6 +20,7 @@ class OrchestrationDocumentationTest {
         Path mockPath = Path.of("scripts/tests/cma-plan-mock-server.ps1");
         Path documentationPath = Path.of("docs/ORCHESTRATION.md");
         Path examplePath = Path.of("examples/orchestration/observation-smoke-test.json");
+        Path benchmarkExamplePath = Path.of("examples/orchestration/vro-benchmark-matrix.json");
 
         assertTrue(Files.isRegularFile(runnerPath));
         assertTrue(Files.isRegularFile(controllerPath));
@@ -27,6 +28,7 @@ class OrchestrationDocumentationTest {
         assertTrue(Files.isRegularFile(mockPath));
         assertTrue(Files.isRegularFile(documentationPath));
         assertTrue(Files.isRegularFile(examplePath));
+        assertTrue(Files.isRegularFile(benchmarkExamplePath));
 
         String runner = Files.readString(runnerPath);
         String controller = Files.readString(controllerPath);
@@ -42,11 +44,15 @@ class OrchestrationDocumentationTest {
         assertTrue(documentation.contains("resumePolicy"));
         assertTrue(documentation.contains("retry.allowMutating"));
         assertTrue(documentation.contains("scripts\\tests\\Test-CmaPlan.ps1"));
-        assertTrue(handbook.contains("### 6.19 External orchestration"));
+        assertTrue(handbook.contains("### 6.20 External orchestration"));
 
         JsonObject example = JsonParser.parseString(Files.readString(examplePath)).getAsJsonObject();
         assertEquals(1, example.get("schemaVersion").getAsInt());
         assertTrue(example.getAsJsonArray("steps").size() > 0);
         assertTrue(example.getAsJsonArray("cleanup").size() > 0);
+
+        JsonObject benchmark = JsonParser.parseString(Files.readString(benchmarkExamplePath)).getAsJsonObject();
+        assertTrue(benchmark.getAsJsonArray("steps").toString().contains("benchmark.run"));
+        assertTrue(benchmark.getAsJsonArray("cleanup").toString().contains("benchmark.abort"));
     }
 }

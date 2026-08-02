@@ -2,7 +2,7 @@
 
 ## Current State
 
-Version `0.8.0` implements protocol-v1 authenticated HTTP on `127.0.0.1`, a
+Version `0.9.0` implements protocol-v1 authenticated HTTP on `127.0.0.1`, a
 repository-owned CLI, persistent controller, and durable external plan runner.
 Requests enter the existing Java
 `ControlGateway` through the strict shared `ActionCatalog`; transport workers never

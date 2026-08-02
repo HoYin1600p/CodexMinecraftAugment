@@ -79,7 +79,8 @@ Status: core implemented in `0.5.0`; deeper mod-specific queue/cache instrumenta
 
 ## Milestone 7: Test Automation
 
-Status: durable external plan orchestration implemented in `0.8.0`; Prism launch,
+Status: durable external plan orchestration implemented in `0.8.0` and optional
+VH Benchmark orchestration implemented in `0.9.0`; Prism launch,
 world selection, visual comparison, and real-client runtime acceptance remain.
 
 - strict live-schema-validated external plan files
@@ -89,6 +90,8 @@ world selection, visual comparison, and real-client runtime acceptance remain.
 - operator pause, continue, cancel, and uncertain-action resolution
 - conservative resume and always-run cleanup
 - persistent-controller plan inbox and interrupted-run resume
+- optional VH Benchmark configuration, exact-run completion tracking, cancellation, and result retrieval
+- reusable VRO A/B comparison matrix with dormant-after-run recorder cleanup
 - world selection and load orchestration
 - shader selection/reload/toggle adapters
 - time-of-day and weather sweeps

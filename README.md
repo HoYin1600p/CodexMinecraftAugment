@@ -11,7 +11,7 @@ All repository work is performed under the mandatory evidence-retention procedur
 in [AGENTS.md](AGENTS.md). Commands, findings, sources, changes, tests, and supporting
 dumps are retained in date-organized local ZIP archives under `agent-archives/`.
 
-This repository contains the Minecraft control, local observation, semantic world-interaction, embedded navigation, diagnostics, render-stack adapters, local scenario engine, and an authenticated loopback HTTP bridge. Version `0.8.0` adds durable external plan orchestration above the version 0.7 bridge.
+This repository contains the Minecraft control, local observation, semantic world-interaction, embedded navigation, diagnostics, render-stack adapters, local scenario engine, and an authenticated loopback HTTP bridge. Version `0.9.0` adds optional autonomous VH Benchmark orchestration and result retrieval.
 
 ## Platform
 
@@ -49,6 +49,7 @@ This repository contains the Minecraft control, local observation, semantic worl
 - Inspect Oculus shader and Distant Horizons state, toggle/reload/select shaders, update shader options, toggle DH, and invoke the custom nearby DH rebuild command.
 - Trace Forge key events at high and low priority and report conflicting Minecraft key mappings.
 - Run strict local JSON scenarios with waits, assertions, cleanup, and state restoration.
+- Configure, run, await, abort, and retrieve results from optional VH Benchmark 0.2.1+ installations.
 - Accept authenticated, idempotent protocol-v1 actions over bounded HTTP on IPv4 loopback.
 - Require local runtime arming for state-changing bridge actions and independently gate multiplayer control.
 - Operate the bridge through a short-lived repository CLI without exposing its token on the command line.
@@ -115,6 +116,12 @@ The `/cma` client command is a local adapter over the same API used by the authe
 /cma profile stop
 /cma profile last
 /cma profile timed <name> <ticks>
+/cma benchmark status
+/cma benchmark flight <profile> [runs]
+/cma benchmark compare <profile> [cycles]
+/cma benchmark diagnose <profile>
+/cma benchmark route <profile> <file>
+/cma benchmark abort
 /cma debug
 /cma diagnostics snapshot
 /cma diagnostics bundle [name]
@@ -173,6 +180,7 @@ controller-runtime/processed/
 controller-runtime/failed/
 controller-runtime/observations/
 controller-runtime/logs/
+vhbm/results/
 controller-runtime/state.json
 controller-runtime/plans/inbox/
 controller-runtime/plans/processed/
@@ -215,10 +223,10 @@ Do not install a separate standalone Baritone JAR alongside CMA. Forge JarJar de
 The complete reobfuscated JAR is written to:
 
 ```text
-build/libs/CodexMinecraftAugment-0.8.0.jar
+build/libs/CodexMinecraftAugment-0.9.0.jar
 ```
 
-`CodexMinecraftAugment-0.8.0-slim.jar` is a development artifact without the embedded Baritone runtime and is not the JAR to install.
+`CodexMinecraftAugment-0.9.0-slim.jar` is a development artifact without the embedded Baritone runtime and is not the JAR to install.
 
 ## Design Documents
 

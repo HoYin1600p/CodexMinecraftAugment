@@ -43,4 +43,19 @@ class BridgeArtifactStoreTest {
 
         assertThrows(BridgeArtifactStore.ArtifactTooLargeException.class, () -> store.read(id));
     }
+
+    @Test
+    void exposesOnlyApprovedBenchmarkResultTypes() throws Exception {
+        Path results = Files.createDirectories(gameDirectory.resolve("vhbm/results"));
+        Files.writeString(results.resolve("run.json"), "{}");
+        Files.writeString(results.resolve("summary.csv"), "header");
+        Files.write(results.resolve("frames.csv.gz"), new byte[]{1, 2});
+        Files.writeString(results.resolve("private.txt"), "not approved");
+
+        BridgeArtifactStore store = new BridgeArtifactStore(gameDirectory, 1024);
+        List<BridgeArtifactStore.ArtifactMetadata> listed = store.list("benchmarks", 10);
+
+        assertEquals(3, listed.size());
+        assertFalse(listed.stream().anyMatch(value -> value.relativePath().endsWith("private.txt")));
+    }
 }

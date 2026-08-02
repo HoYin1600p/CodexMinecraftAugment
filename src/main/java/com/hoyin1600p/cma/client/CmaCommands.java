@@ -4,6 +4,7 @@ import com.hoyin1600p.cma.CodexMinecraftAugment;
 import com.hoyin1600p.cma.api.ControlResult;
 import com.hoyin1600p.cma.baritone.BaritoneActions;
 import com.hoyin1600p.cma.baritone.BaritoneIntegration;
+import com.hoyin1600p.cma.benchmark.BenchmarkActions;
 import com.hoyin1600p.cma.control.ControlService;
 import com.hoyin1600p.cma.control.MinecraftActions;
 import com.hoyin1600p.cma.diagnostic.DiagnosticActions;
@@ -67,6 +68,7 @@ public final class CmaCommands {
         root.then(uiCommand());
         root.then(observeCommand());
         root.then(baritoneCommand());
+        root.then(benchmarkCommand());
         root.then(diagnosticsCommand());
         root.then(shaderCommand());
         root.then(distantHorizonsCommand());
@@ -233,6 +235,46 @@ public final class CmaCommands {
                         .then(Commands.argument("y", IntegerArgumentType.integer())
                                 .then(destination))));
         return baritone;
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> benchmarkCommand() {
+        LiteralArgumentBuilder<CommandSourceStack> benchmark = Commands.literal("benchmark");
+        benchmark.then(Commands.literal("status")
+                .executes(context -> enqueue(context, BenchmarkActions.status())));
+        benchmark.then(Commands.literal("abort")
+                .executes(context -> enqueue(context, BenchmarkActions.abort())));
+        benchmark.then(benchmarkRunCommand("flight", "runs", 100));
+        benchmark.then(benchmarkRunCommand("compare", "cycles", 20));
+        benchmark.then(Commands.literal("diagnose")
+                .then(Commands.argument("profile", StringArgumentType.word())
+                        .executes(context -> enqueue(context, BenchmarkActions.run(
+                                "diagnose", StringArgumentType.getString(context, "profile"),
+                                1, "", 144000, true)))));
+        benchmark.then(Commands.literal("route")
+                .then(Commands.argument("profile", StringArgumentType.word())
+                        .then(Commands.argument("file", StringArgumentType.string())
+                                .executes(context -> enqueue(context, BenchmarkActions.run(
+                                        "route", StringArgumentType.getString(context, "profile"),
+                                        1, StringArgumentType.getString(context, "file"),
+                                        144000, true))))));
+        return benchmark;
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> benchmarkRunCommand(
+            String mode,
+            String countName,
+            int maximum
+    ) {
+        return Commands.literal(mode)
+                .then(Commands.argument("profile", StringArgumentType.word())
+                        .executes(context -> enqueue(context, BenchmarkActions.run(
+                                mode, StringArgumentType.getString(context, "profile"),
+                                1, "", 144000, true)))
+                        .then(Commands.argument(countName, IntegerArgumentType.integer(1, maximum))
+                                .executes(context -> enqueue(context, BenchmarkActions.run(
+                                        mode, StringArgumentType.getString(context, "profile"),
+                                        IntegerArgumentType.getInteger(context, countName),
+                                        "", 144000, true)))));
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> diagnosticsCommand() {

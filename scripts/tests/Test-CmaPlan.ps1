@@ -104,6 +104,11 @@ try {
         'validate', '-PlanPath', $smokePlan, '-TokenFile', $tokenPath,
         '-BaseUrl', $baseUrl, '-Workspace', $workspace
     ) -ExpectedExitCodes @(0)
+    $benchmarkPlan = Join-Path $repository 'examples/orchestration/vro-benchmark-matrix.json'
+    $null = Invoke-PlanCommand -Arguments @(
+        'validate', '-PlanPath', $benchmarkPlan, '-TokenFile', $tokenPath,
+        '-BaseUrl', $baseUrl, '-Workspace', $workspace
+    ) -ExpectedExitCodes @(0)
     $unsafePlanPath = Join-Path $workspace 'unsafe-plan.json'
     [System.IO.File]::WriteAllText(
         $unsafePlanPath,

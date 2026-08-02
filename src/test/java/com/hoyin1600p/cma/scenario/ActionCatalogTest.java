@@ -1,5 +1,6 @@
 package com.hoyin1600p.cma.scenario;
 
+import com.google.gson.JsonObject;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -18,12 +19,40 @@ class ActionCatalogTest {
         assertTrue(catalog.actionNames().contains("shader.set"));
         assertTrue(catalog.actionNames().contains("dh.rebuild"));
         assertTrue(catalog.actionNames().contains("assert.not_frozen"));
+        assertTrue(catalog.actionNames().contains("benchmark.run"));
+        assertTrue(catalog.actionNames().contains("benchmark.status"));
     }
 
     @Test
     void rejectsUnknownActions() {
         ActionCatalog catalog = new ActionCatalog();
         assertThrows(IllegalArgumentException.class, () -> catalog.create("runtime.exec", null));
+    }
+
+    @Test
+    void validatesBenchmarkRunBeforeItTouchesTheOptionalMod() {
+        ActionCatalog catalog = new ActionCatalog();
+        JsonObject valid = new JsonObject();
+        valid.addProperty("mode", "compare");
+        valid.addProperty("profile", "vro-on-vs-off");
+        valid.addProperty("count", 3);
+        assertTrue(catalog.create("benchmark.run", valid).describe().contains("compare"));
+
+        JsonObject badMode = valid.deepCopy();
+        badMode.addProperty("mode", "unknown");
+        assertThrows(IllegalArgumentException.class, () -> catalog.create("benchmark.run", badMode));
+
+        JsonObject badProfile = valid.deepCopy();
+        badProfile.addProperty("profile", "contains spaces");
+        assertThrows(IllegalArgumentException.class, () -> catalog.create("benchmark.run", badProfile));
+
+        JsonObject tooManyCycles = valid.deepCopy();
+        tooManyCycles.addProperty("count", 21);
+        assertThrows(IllegalArgumentException.class, () -> catalog.create("benchmark.run", tooManyCycles));
+
+        JsonObject missingRoute = valid.deepCopy();
+        missingRoute.addProperty("mode", "route");
+        assertThrows(IllegalArgumentException.class, () -> catalog.create("benchmark.run", missingRoute));
     }
 
     @Test
