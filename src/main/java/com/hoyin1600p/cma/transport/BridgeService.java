@@ -82,6 +82,14 @@ public final class BridgeService implements AutoCloseable {
                 "address", "127.0.0.1:" + created.boundPort(),
                 "protocolVersion", LoopbackHttpTransport.PROTOCOL_VERSION
         ));
+        if (CmaConfig.BRIDGE_AUTO_ARM_ON_START.get()) {
+            if (multiplayerConnected && !CmaConfig.BRIDGE_ALLOW_MULTIPLAYER_CONTROL.get()) {
+                LOGGER.warn("CMA bridge autoArmOnStart was blocked by the multiplayer control gate");
+            } else {
+                LOGGER.warn("CMA bridge autoArmOnStart is enabled for this client instance");
+                arm();
+            }
+        }
         return status();
     }
 
@@ -149,6 +157,7 @@ public final class BridgeService implements AutoCloseable {
         result.put("artifactCategories", artifacts == null ? List.of() : artifacts.categories());
         BridgeTokenStore store = tokenStore;
         result.put("configuredEnabled", CmaConfig.BRIDGE_ENABLED.get());
+        result.put("configuredAutoArmOnStart", CmaConfig.BRIDGE_AUTO_ARM_ON_START.get());
         result.put("tokenPath", store == null ? "" : store.path().toString());
         return Collections.unmodifiableMap(result);
     }

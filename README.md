@@ -11,7 +11,7 @@ All repository work is performed under the mandatory evidence-retention procedur
 in [AGENTS.md](AGENTS.md). Commands, findings, sources, changes, tests, and supporting
 dumps are retained in date-organized local ZIP archives under `agent-archives/`.
 
-This repository contains the Minecraft control, local observation, semantic world-interaction, embedded navigation, diagnostics, render-stack adapters, local scenario engine, and an authenticated loopback HTTP bridge. Version `0.9.0` adds optional autonomous VH Benchmark orchestration and result retrieval.
+This repository contains the Minecraft control, local observation, semantic world-interaction, embedded navigation, diagnostics, render-stack adapters, local scenario engine, and an authenticated loopback HTTP bridge. Version `0.9.1` adds a default-off automatic bridge-arm option for isolated test instances; version `0.9.0` added optional autonomous VH Benchmark orchestration and result retrieval.
 
 ## Platform
 
@@ -223,10 +223,10 @@ Do not install a separate standalone Baritone JAR alongside CMA. Forge JarJar de
 The complete reobfuscated JAR is written to:
 
 ```text
-build/libs/CodexMinecraftAugment-0.9.0.jar
+build/libs/CodexMinecraftAugment-0.9.1.jar
 ```
 
-`CodexMinecraftAugment-0.9.0-slim.jar` is a development artifact without the embedded Baritone runtime and is not the JAR to install.
+`CodexMinecraftAugment-0.9.1-slim.jar` is a development artifact without the embedded Baritone runtime and is not the JAR to install.
 
 ## Design Documents
 

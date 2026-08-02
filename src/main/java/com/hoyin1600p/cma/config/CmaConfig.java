@@ -45,6 +45,7 @@ public final class CmaConfig {
     public static final ForgeConfigSpec.IntValue SPARK_AUTO_PROFILE_DURATION_TICKS;
     public static final ForgeConfigSpec.IntValue SPARK_AUTO_PROFILE_COOLDOWN_TICKS;
     public static final ForgeConfigSpec.BooleanValue BRIDGE_ENABLED;
+    public static final ForgeConfigSpec.BooleanValue BRIDGE_AUTO_ARM_ON_START;
     public static final ForgeConfigSpec.IntValue BRIDGE_PORT;
     public static final ForgeConfigSpec.IntValue BRIDGE_MAX_REQUEST_BYTES;
     public static final ForgeConfigSpec.IntValue BRIDGE_MAX_QUEUE_DEPTH;
@@ -74,6 +75,13 @@ public final class CmaConfig {
         BRIDGE_ENABLED = builder
                 .comment("Start the authenticated loopback bridge during client setup. Disabled by default.")
                 .define("enabled", false);
+        BRIDGE_AUTO_ARM_ON_START = builder
+                .comment(
+                        "Arm the bridge immediately when it starts. Disabled by default.",
+                        "Use only in isolated automation instances: this allows authenticated",
+                        "state-changing actions from the title screen without a local arm command."
+                )
+                .define("autoArmOnStart", false);
         BRIDGE_PORT = builder
                 .comment("IPv4 loopback TCP port used by the bridge.")
                 .defineInRange("port", 47653, 1024, 65535);

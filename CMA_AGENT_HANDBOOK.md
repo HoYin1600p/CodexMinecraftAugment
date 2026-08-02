@@ -35,14 +35,14 @@ must be corrected in the same commit as the implementation.
 | --- | --- |
 | Full name | Codex Minecraft Augment |
 | Short name | CMA |
-| Current version | `0.9.0` |
+| Current version | `0.9.1` |
 | Mod ID | `cma` |
 | Minecraft | `1.18.2` |
 | Forge | `40.3.11` or a compatible newer Forge 40 release |
 | Java target | Java 17 bytecode |
 | Logical side | Client only |
 | Repository | `E:\Git Repo's\CodexMinecraftAugment` |
-| Complete artifact | `libs/CodexMinecraftAugment-0.9.0.jar` |
+| Complete artifact | `libs/CodexMinecraftAugment-0.9.1.jar` |
 | Main command | `/cma` |
 
 CMA is a client-side automation, observation, diagnostics, profiling, and test
@@ -55,7 +55,7 @@ video streamer, or general-purpose scripting runtime.
 
 ## 2. Current scope and status
 
-Version 0.9.0 implements the Minecraft control system, second external bridge,
+Version 0.9.1 implements the Minecraft control system, second external bridge,
 durable external orchestration layer, and optional VH Benchmark automation. It
 accepts actions through:
 
@@ -182,8 +182,8 @@ From the repository root:
 The build produces:
 
 ```text
-build/libs/CodexMinecraftAugment-0.9.0.jar
-build/libs/CodexMinecraftAugment-0.9.0-slim.jar
+build/libs/CodexMinecraftAugment-0.9.1.jar
+build/libs/CodexMinecraftAugment-0.9.1-slim.jar
 ```
 
 Install the first file. The `-slim` file is a development artifact and does not
@@ -192,7 +192,7 @@ contain Baritone.
 The repository also keeps a canonical complete copy in:
 
 ```text
-libs/CodexMinecraftAugment-0.9.0.jar
+libs/CodexMinecraftAugment-0.9.1.jar
 ```
 
 After a release-worthy change, copy the newly built complete JAR to `libs/`, verify
@@ -204,7 +204,7 @@ leave a custom installed JAR whose source is absent from Git.
 1. Close the Minecraft client for the target instance.
 2. Open the instance's `.minecraft/mods/` directory.
 3. Preserve or disable the previous CMA JAR.
-4. Copy `CodexMinecraftAugment-0.9.0.jar` into `mods/`.
+4. Copy `CodexMinecraftAugment-0.9.1.jar` into `mods/`.
 5. Confirm there is only one active CMA JAR.
 6. Confirm there is no separate Baritone JAR. CMA contains Baritone.
 7. Launch through Prism so the instance's Java executable and JVM arguments apply.
@@ -1332,7 +1332,7 @@ and reconnect behavior in its own daily JSONL.
 ## 11. Configuration reference
 
 Configuration is generated at `config/cma/cma-client.toml`. Values below are the
-version 0.9.0 defaults and accepted ranges.
+version 0.9.1 defaults and accepted ranges.
 
 ### 11.1 Control
 
@@ -1408,6 +1408,7 @@ version 0.9.0 defaults and accepted ranges.
 | Setting | Default | Range/purpose |
 | --- | --- | --- |
 | `enabled` | `false` | Start listener during client setup. Runtime still starts disarmed. |
+| `autoArmOnStart` | `false` | Immediately arm an enabled bridge for an isolated automation instance. This permits authenticated title-screen mutation and logs a warning on every start. |
 | `port` | `47653` | IPv4 loopback port, 1,024 through 65,535. |
 | `maxRequestBytes` | `65536` | HTTP body limit, 1,024 through 1,048,576 bytes. |
 | `maxQueueDepth` | `128` | Reject new bridge work at 1 through 4,096 queued actions. |
@@ -1492,7 +1493,7 @@ Inspect artifacts:
 
 ```powershell
 Get-ChildItem build\libs
-Get-FileHash build\libs\CodexMinecraftAugment-0.9.0.jar -Algorithm SHA256
+Get-FileHash build\libs\CodexMinecraftAugment-0.9.1.jar -Algorithm SHA256
 ```
 
 The build verifies the pinned embedded Baritone artifact. Unit tests validate
@@ -1505,8 +1506,8 @@ approved artifact boundaries, size limits, and binary HTTP transfer.
 After the build passes and the user wants an installable checkpoint:
 
 ```powershell
-Copy-Item build\libs\CodexMinecraftAugment-0.9.0.jar libs\CodexMinecraftAugment-0.9.0.jar -Force
-Get-FileHash build\libs\CodexMinecraftAugment-0.9.0.jar, libs\CodexMinecraftAugment-0.9.0.jar -Algorithm SHA256
+Copy-Item build\libs\CodexMinecraftAugment-0.9.1.jar libs\CodexMinecraftAugment-0.9.1.jar -Force
+Get-FileHash build\libs\CodexMinecraftAugment-0.9.1.jar, libs\CodexMinecraftAugment-0.9.1.jar -Algorithm SHA256
 ```
 
 Hashes must match. Use safe native PowerShell file operations and do not replace a
@@ -1620,7 +1621,7 @@ a world framebuffer or composite target is stale.
 
 ## 16. External bridge boundary
 
-CMA 0.9.0 hosts authenticated protocol-v1 HTTP on `127.0.0.1`. The short-lived
+CMA 0.9.1 hosts authenticated protocol-v1 HTTP on `127.0.0.1`. The short-lived
 `scripts/cma-cli.ps1` handles one-shot operations and
 `scripts/cma-controller.ps1` provides optional durable continuous operation.
 Implemented properties are:

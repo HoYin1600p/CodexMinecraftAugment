@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.1
+
+- Add a default-off `bridge.autoArmOnStart` option for isolated automation instances that must accept authenticated title-screen control after launch.
+- Keep normal installations disarmed by default and emit an explicit warning whenever automatic arming is enabled.
+
 ## 0.9.0
 
 - Add optional VH Benchmark 0.2.1 automation with structured status and session configuration.
