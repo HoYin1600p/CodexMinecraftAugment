@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.1
+
+- Add a machine-readable Prism interface for exact instance discovery, resolution, status, and asynchronous launch without desktop control.
+- Keep Prism authoritative for account, Java, memory, environment, and JVM argument selection.
+- Let the fast-session runner derive an instance's game root automatically and launch by its exact folder ID.
+- Retain Prism interface requests and results in date-organized JSONL logs.
+
 ## 0.10.0
 
 - Add observation schema 4 with synchronized inventory/container menus, carried stacks, semantic slot roles, item metadata, and stale-state fingerprints.

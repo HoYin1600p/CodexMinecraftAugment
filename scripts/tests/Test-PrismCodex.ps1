@@ -1,0 +1,75 @@
+[CmdletBinding()]
+param()
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+$repository = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$script = Join-Path $repository 'scripts/prism-codex.ps1'
+$workspace = Join-Path ([System.IO.Path]::GetTempPath()) ("cma-prism-test-" + [Guid]::NewGuid().ToString('N'))
+$prismRoot = Join-Path $workspace 'PrismLauncher'
+$instances = Join-Path $prismRoot 'custom-instances'
+$runtime = Join-Path $workspace 'runtime'
+
+try {
+    New-Item -ItemType Directory -Path $instances -Force | Out-Null
+    [System.IO.File]::WriteAllText(
+        (Join-Path $prismRoot 'prismlauncher.cfg'),
+        "[General]`nInstanceDir=custom-instances`n",
+        [System.Text.UTF8Encoding]::new($false)
+    )
+
+    $instancePath = Join-Path $instances 'cma-remastered-id'
+    New-Item -ItemType Directory -Path (Join-Path $instancePath '.minecraft') -Force | Out-Null
+    [System.IO.File]::WriteAllText(
+        (Join-Path $instancePath 'instance.cfg'),
+        "[General]`nname=CMA Remastered`nOverrideJavaLocation=true`nOverrideJavaArgs=true`n",
+        [System.Text.UTF8Encoding]::new($false)
+    )
+    [System.IO.File]::WriteAllText(
+        (Join-Path $instancePath 'mmc-pack.json'),
+        (@{
+            components = @(
+                @{ uid = 'net.minecraft'; version = '1.18.2' }
+                @{ uid = 'net.minecraftforge'; version = '40.3.11' }
+            )
+        } | ConvertTo-Json -Depth 5),
+        [System.Text.UTF8Encoding]::new($false)
+    )
+
+    $list = (& $script list -PrismRoot $prismRoot -RuntimeDirectory $runtime) | ConvertFrom-Json
+    if ($list.count -ne 1 -or $list.instances[0].name -ne 'CMA Remastered') {
+        throw 'Prism interface did not enumerate the synthetic instance.'
+    }
+
+    $byName = (& $script resolve -Instance 'CMA Remastered' -PrismRoot $prismRoot -RuntimeDirectory $runtime) | ConvertFrom-Json
+    if ($byName.instance.instanceId -ne 'cma-remastered-id') {
+        throw 'Prism interface did not resolve the display name to its folder ID.'
+    }
+
+    $byId = (& $script resolve -Instance 'cma-remastered-id' -PrismRoot $prismRoot -RuntimeDirectory $runtime) | ConvertFrom-Json
+    if ($byId.instance.gameRoot -ne (Join-Path $instancePath '.minecraft')) {
+        throw 'Prism interface returned the wrong game root.'
+    }
+
+    $hostExecutable = (Get-Process -Id $PID).Path
+    $launch = (& $script launch `
+        -Instance 'CMA Remastered' `
+        -PrismRoot $prismRoot `
+        -PrismLauncher $hostExecutable `
+        -RuntimeDirectory $runtime `
+        -DryRun) | ConvertFrom-Json
+    if ($launch.requestSubmitted -or -not $launch.dryRun) {
+        throw 'Dry-run launch unexpectedly started a process.'
+    }
+    if ($launch.arguments[0] -ne '--launch' -or $launch.arguments[1] -ne 'cma-remastered-id') {
+        throw 'Launch did not use the exact Prism instance folder ID.'
+    }
+    if (-not (Test-Path -LiteralPath $launch.eventPath -PathType Leaf)) {
+        throw 'Prism interface did not retain its JSONL event log.'
+    }
+
+    Write-Output 'CMA Prism interface test passed.'
+} finally {
+    Remove-Item -LiteralPath $workspace -Recurse -Force -ErrorAction SilentlyContinue
+}

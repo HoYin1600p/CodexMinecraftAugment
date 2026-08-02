@@ -8,6 +8,9 @@ reuses an already-running client when possible, launches through Prism when need
 enters the instance's sole singleplayer test world, and executes an optional action
 sequence with 25-150 ms adaptive result polling.
 
+Instance display names are resolved through `scripts/prism-codex.ps1` to exact
+Prism folder IDs. `GameRoot` is normally discovered automatically.
+
 It does not bypass bridge arming, multiplayer mutation policy, Minecraft server
 authority, Prism's saved Java/JVM settings, or CMA's serialized action queue.
 
@@ -16,14 +19,14 @@ authority, Prism's saved Java/JVM settings, or CMA's serialized action queue.
 ```powershell
 .\scripts\cma-fast-session.ps1 ready `
   -InstanceName 'Buildscape 4 test' `
-  -GameRoot 'C:\Users\HoYin1600p\AppData\Roaming\PrismLauncher\instances\Buildscape 4 test\.minecraft' `
   -Port 47661
 ```
 
 If that instance's bridge already answers on the requested port, the runner reuses
-it. Otherwise, it calls Prism Launcher with `--launch <InstanceName>`, which keeps
-the instance's configured Java executable and JVM arguments. Bridge readiness uses
-adaptive polling rather than a fixed startup sleep.
+it. Otherwise, it resolves the name and asks Prism Launcher to execute
+`--launch <instance-folder-id>`, which keeps the instance's configured Java
+executable and JVM arguments. Bridge readiness uses adaptive polling rather than a
+fixed startup sleep.
 
 `EnterOnlyWorld` defaults to true. The runner clicks `Singleplayer`, selects the
 first/sole world when necessary, clicks `Play Selected World`, waits for a playable
@@ -43,7 +46,6 @@ do not need foreground input:
 ```powershell
 .\scripts\cma-fast-session.ps1 run `
   -InstanceName 'Buildscape 4 test' `
-  -GameRoot 'C:\Users\HoYin1600p\AppData\Roaming\PrismLauncher\instances\Buildscape 4 test\.minecraft' `
   -Port 47661 `
   -SequencePath '.\examples\orchestration\fast-sequence-example.json'
 ```
@@ -111,3 +113,11 @@ Run the isolated mock test without Minecraft or Prism:
 
 The test starts a local mock CMA bridge, verifies client reuse, observation capture,
 two ordered actions, structured output, and retained JSONL logging.
+
+Prism discovery and launch argument construction have a separate isolated test:
+
+```powershell
+.\scripts\tests\Test-PrismCodex.ps1
+```
+
+See `docs/PRISM_CONTROL.md` for the complete Prism interface contract.

@@ -5,12 +5,12 @@ param(
     [string]$Operation,
     [Parameter(Mandatory = $true)]
     [string]$InstanceName,
-    [Parameter(Mandatory = $true)]
-    [string]$GameRoot,
+    [string]$GameRoot = '',
     [ValidateRange(1, 65535)]
     [int]$Port = 47653,
     [string]$SequencePath = '',
-    [string]$PrismLauncher = 'C:\Users\HoYin1600p\AppData\Local\Programs\PrismLauncher\prismlauncher.exe',
+    [string]$PrismRoot = '',
+    [string]$PrismLauncher = '',
     [string]$RuntimeDirectory = '',
     [ValidateRange(30, 1800)]
     [int]$LaunchTimeoutSeconds = 900,
@@ -24,8 +24,22 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $repositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$prismControl = Join-Path $PSScriptRoot 'prism-codex.ps1'
+if ([string]::IsNullOrWhiteSpace($PrismRoot)) {
+    $PrismRoot = Join-Path $env:APPDATA 'PrismLauncher'
+}
+$PrismRoot = [System.IO.Path]::GetFullPath($PrismRoot)
+if ([string]::IsNullOrWhiteSpace($GameRoot)) {
+    $resolved = (& $prismControl resolve -Instance $InstanceName -PrismRoot $PrismRoot) | ConvertFrom-Json
+    $GameRoot = [string]$resolved.instance.gameRoot
+    $resolvedInstanceId = [string]$resolved.instance.instanceId
+} else {
+    $resolvedInstanceId = $InstanceName
+}
 $GameRoot = [System.IO.Path]::GetFullPath($GameRoot)
-$PrismLauncher = [System.IO.Path]::GetFullPath($PrismLauncher)
+if (-not [string]::IsNullOrWhiteSpace($PrismLauncher)) {
+    $PrismLauncher = [System.IO.Path]::GetFullPath($PrismLauncher)
+}
 if ([string]::IsNullOrWhiteSpace($RuntimeDirectory)) {
     $RuntimeDirectory = Join-Path $repositoryRoot 'fast-session-runtime'
 }
@@ -330,18 +344,24 @@ $launched = $false
 try {
     Write-SessionEvent 'session.start' "Preparing $InstanceName" @{
         operation = $Operation
+        instanceId = $resolvedInstanceId
         gameRoot = $GameRoot
         baseUrl = $baseUrl
         enterOnlyWorld = $EnterOnlyWorld
         keepForeground = $KeepForeground
     }
     if (-not (Test-BridgeReady)) {
-        if (-not (Test-Path -LiteralPath $PrismLauncher -PathType Leaf)) {
-            throw "Prism Launcher is not available: $PrismLauncher"
+        Write-SessionEvent 'instance.launch' "Launching $resolvedInstanceId through Prism" $null
+        $launchArguments = @{
+            Instance = $resolvedInstanceId
+            PrismRoot = $PrismRoot
         }
-        Write-SessionEvent 'instance.launch' "Launching $InstanceName through Prism" $null
-        Start-Process -FilePath $PrismLauncher -ArgumentList @('--launch', ('"{0}"' -f $InstanceName)) -WindowStyle Hidden
-        $launched = $true
+        if (-not [string]::IsNullOrWhiteSpace($PrismLauncher)) {
+            $launchArguments.PrismLauncher = $PrismLauncher
+        }
+        $launch = (& $prismControl launch @launchArguments) | ConvertFrom-Json
+        $launched = [bool]$launch.requestSubmitted
+        $resolvedInstanceId = [string]$launch.instance.instanceId
     }
 
     $status = Wait-Bridge $LaunchTimeoutSeconds
@@ -361,6 +381,8 @@ try {
         status = 'SUCCEEDED'
         operation = $Operation
         instanceName = $InstanceName
+        instanceId = $resolvedInstanceId
+        gameRoot = $GameRoot
         launched = $launched
         elapsedMilliseconds = $overall.Elapsed.TotalMilliseconds
         bridge = $status

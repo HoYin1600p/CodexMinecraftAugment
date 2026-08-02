@@ -1,0 +1,313 @@
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory = $true, Position = 0)]
+    [ValidateSet('list', 'resolve', 'status', 'launch')]
+    [string]$Operation,
+    [string]$Instance = '',
+    [string]$PrismRoot = '',
+    [string]$PrismLauncher = '',
+    [string]$Profile = '',
+    [string]$Server = '',
+    [ValidateRange(0, 1800)]
+    [int]$WaitForGameSeconds = 0,
+    [string]$RuntimeDirectory = '',
+    [switch]$ForceNew,
+    [switch]$DryRun
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+$repositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+if ([string]::IsNullOrWhiteSpace($PrismRoot)) {
+    $PrismRoot = Join-Path $env:APPDATA 'PrismLauncher'
+}
+$PrismRoot = [System.IO.Path]::GetFullPath($PrismRoot)
+if ([string]::IsNullOrWhiteSpace($RuntimeDirectory)) {
+    $RuntimeDirectory = Join-Path $repositoryRoot 'prism-runtime'
+}
+$RuntimeDirectory = [System.IO.Path]::GetFullPath($RuntimeDirectory)
+$dateDirectory = Join-Path $RuntimeDirectory ([DateTime]::UtcNow.ToString('yyyy-MM-dd'))
+$eventPath = Join-Path $dateDirectory 'events.jsonl'
+New-Item -ItemType Directory -Path $dateDirectory -Force | Out-Null
+
+function Write-PrismEvent {
+    param([string]$Type, [string]$Message, $Data = $null)
+    $record = [ordered]@{
+        timestamp = [DateTimeOffset]::UtcNow.ToString('o')
+        type = $Type
+        message = $Message
+        data = $Data
+    }
+    Add-Content -LiteralPath $eventPath -Value ($record | ConvertTo-Json -Depth 20 -Compress) -Encoding UTF8
+}
+
+function Read-KeyValueFile {
+    param([string]$Path)
+    $values = @{}
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+        return $values
+    }
+    foreach ($line in Get-Content -LiteralPath $Path) {
+        $trimmed = $line.Trim()
+        if ([string]::IsNullOrWhiteSpace($trimmed) -or $trimmed.StartsWith('[') -or
+            $trimmed.StartsWith('#') -or $trimmed.StartsWith(';')) {
+            continue
+        }
+        $separator = $line.IndexOf('=')
+        if ($separator -le 0) {
+            continue
+        }
+        $key = $line.Substring(0, $separator).Trim()
+        $value = $line.Substring($separator + 1).Trim()
+        $values[$key] = $value
+    }
+    return $values
+}
+
+function Resolve-PrismExecutable {
+    if (-not [string]::IsNullOrWhiteSpace($PrismLauncher)) {
+        $candidate = [System.IO.Path]::GetFullPath($PrismLauncher)
+        if (-not (Test-Path -LiteralPath $candidate -PathType Leaf)) {
+            throw "Prism Launcher is not available: $candidate"
+        }
+        return $candidate
+    }
+
+    $candidates = @(
+        (Join-Path $env:LOCALAPPDATA 'Programs\PrismLauncher\prismlauncher.exe'),
+        (Join-Path $env:ProgramFiles 'PrismLauncher\prismlauncher.exe')
+    )
+    if (-not [string]::IsNullOrWhiteSpace(${env:ProgramFiles(x86)})) {
+        $candidates += Join-Path ${env:ProgramFiles(x86)} 'PrismLauncher\prismlauncher.exe'
+    }
+    foreach ($candidate in $candidates) {
+        if (Test-Path -LiteralPath $candidate -PathType Leaf) {
+            return [System.IO.Path]::GetFullPath($candidate)
+        }
+    }
+    throw 'Unable to locate Prism Launcher. Supply -PrismLauncher explicitly.'
+}
+
+function Get-InstancesDirectory {
+    $configPath = Join-Path $PrismRoot 'prismlauncher.cfg'
+    if (-not (Test-Path -LiteralPath $configPath -PathType Leaf)) {
+        throw "Prism root does not contain prismlauncher.cfg: $PrismRoot"
+    }
+    $config = Read-KeyValueFile $configPath
+    $configured = if ($config.ContainsKey('InstanceDir') -and
+        -not [string]::IsNullOrWhiteSpace([string]$config['InstanceDir'])) {
+        [string]$config['InstanceDir']
+    } else {
+        'instances'
+    }
+    $directory = if ([System.IO.Path]::IsPathRooted($configured)) {
+        $configured
+    } else {
+        Join-Path $PrismRoot $configured
+    }
+    $directory = [System.IO.Path]::GetFullPath($directory)
+    if (-not (Test-Path -LiteralPath $directory -PathType Container)) {
+        throw "Prism instances directory is not available: $directory"
+    }
+    return $directory
+}
+
+function Get-RunningJavaProcesses {
+    return @(Get-CimInstance Win32_Process -Filter "Name='javaw.exe' OR Name='java.exe'" -ErrorAction SilentlyContinue |
+        Where-Object { -not [string]::IsNullOrWhiteSpace($_.CommandLine) })
+}
+
+function Get-InstanceVersion {
+    param([string]$InstancePath)
+    $packPath = Join-Path $InstancePath 'mmc-pack.json'
+    if (-not (Test-Path -LiteralPath $packPath -PathType Leaf)) {
+        return [ordered]@{ minecraft = ''; loader = ''; loaderVersion = '' }
+    }
+    try {
+        $pack = Get-Content -LiteralPath $packPath -Raw | ConvertFrom-Json
+        $components = @($pack.components)
+        $minecraft = $components | Where-Object uid -eq 'net.minecraft' | Select-Object -First 1
+        $loader = $components | Where-Object { $_.uid -in @('net.minecraftforge', 'net.neoforged', 'net.fabricmc.fabric-loader', 'org.quiltmc.quilt-loader') } | Select-Object -First 1
+        return [ordered]@{
+            minecraft = if ($null -eq $minecraft) { '' } else { [string]$minecraft.version }
+            loader = if ($null -eq $loader) { '' } else { [string]$loader.uid }
+            loaderVersion = if ($null -eq $loader) { '' } else { [string]$loader.version }
+        }
+    } catch {
+        return [ordered]@{ minecraft = ''; loader = ''; loaderVersion = '' }
+    }
+}
+
+function Test-InstanceRunning {
+    param([string]$InstancePath, [string]$GameRoot, $JavaProcesses)
+    foreach ($process in $JavaProcesses) {
+        if ($process.CommandLine.IndexOf($GameRoot, [StringComparison]::OrdinalIgnoreCase) -ge 0 -or
+            $process.CommandLine.IndexOf($InstancePath, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+            return [int]$process.ProcessId
+        }
+    }
+    return 0
+}
+
+function Get-PrismInstances {
+    $instancesDirectory = Get-InstancesDirectory
+    $javaProcesses = Get-RunningJavaProcesses
+    $records = [System.Collections.Generic.List[object]]::new()
+    foreach ($directory in Get-ChildItem -LiteralPath $instancesDirectory -Directory | Sort-Object Name) {
+        $instanceConfig = Read-KeyValueFile (Join-Path $directory.FullName 'instance.cfg')
+        if ($instanceConfig.Count -eq 0) {
+            continue
+        }
+        $displayName = if ($instanceConfig.ContainsKey('name') -and
+            -not [string]::IsNullOrWhiteSpace([string]$instanceConfig['name'])) {
+            [string]$instanceConfig['name']
+        } else {
+            $directory.Name
+        }
+        $gameRoot = Join-Path $directory.FullName '.minecraft'
+        $version = Get-InstanceVersion $directory.FullName
+        $processId = Test-InstanceRunning $directory.FullName $gameRoot $javaProcesses
+        $records.Add([ordered]@{
+            instanceId = $directory.Name
+            name = $displayName
+            instancePath = $directory.FullName
+            gameRoot = $gameRoot
+            minecraftVersion = $version.minecraft
+            loader = $version.loader
+            loaderVersion = $version.loaderVersion
+            overrideJava = $instanceConfig.ContainsKey('OverrideJavaLocation') -and $instanceConfig['OverrideJavaLocation'] -eq 'true'
+            overrideJavaArguments = $instanceConfig.ContainsKey('OverrideJavaArgs') -and $instanceConfig['OverrideJavaArgs'] -eq 'true'
+            running = $processId -ne 0
+            processId = $processId
+        })
+    }
+    return @($records)
+}
+
+function Resolve-InstanceRecord {
+    param([string]$Selector)
+    if ([string]::IsNullOrWhiteSpace($Selector)) {
+        throw "Operation '$Operation' requires -Instance."
+    }
+    $instances = @(Get-PrismInstances)
+    $idMatches = @($instances | Where-Object { $_.instanceId -ieq $Selector })
+    if ($idMatches.Count -eq 1) {
+        return $idMatches[0]
+    }
+    $nameMatches = @($instances | Where-Object { $_.name -ieq $Selector })
+    if ($nameMatches.Count -eq 1) {
+        return $nameMatches[0]
+    }
+    if ($nameMatches.Count -gt 1) {
+        $ids = ($nameMatches | ForEach-Object instanceId) -join ', '
+        throw "Display name '$Selector' is ambiguous. Use one of these instance IDs: $ids"
+    }
+    throw "No Prism instance has the exact ID or display name '$Selector'. Run the list operation first."
+}
+
+function Quote-Argument {
+    param([string]$Value)
+    return '"' + $Value.Replace('"', '\"') + '"'
+}
+
+try {
+    Write-PrismEvent 'request' $Operation @{ instance = $Instance; prismRoot = $PrismRoot }
+    switch ($Operation) {
+        'list' {
+            $instances = @(Get-PrismInstances)
+            $result = [ordered]@{
+                schemaVersion = 1
+                operation = 'list'
+                prismRoot = $PrismRoot
+                count = $instances.Count
+                instances = $instances
+                eventPath = $eventPath
+            }
+        }
+        'resolve' {
+            $record = Resolve-InstanceRecord $Instance
+            $result = [ordered]@{
+                schemaVersion = 1
+                operation = 'resolve'
+                prismRoot = $PrismRoot
+                instance = $record
+                eventPath = $eventPath
+            }
+        }
+        'status' {
+            $record = Resolve-InstanceRecord $Instance
+            $result = [ordered]@{
+                schemaVersion = 1
+                operation = 'status'
+                prismRoot = $PrismRoot
+                instance = $record
+                eventPath = $eventPath
+            }
+        }
+        'launch' {
+            $record = Resolve-InstanceRecord $Instance
+            $launcher = Resolve-PrismExecutable
+            $version = (Get-Item -LiteralPath $launcher).VersionInfo.ProductVersion
+            $arguments = [System.Collections.Generic.List[string]]::new()
+            $arguments.Add('--launch')
+            $arguments.Add([string]$record.instanceId)
+            if (-not [string]::IsNullOrWhiteSpace($Server)) {
+                $arguments.Add('--server')
+                $arguments.Add($Server)
+            }
+            if (-not [string]::IsNullOrWhiteSpace($Profile)) {
+                $arguments.Add('--profile')
+                $arguments.Add($Profile)
+            }
+
+            $alreadyRunning = [bool]$record.running
+            $requestProcessId = 0
+            $submitted = $false
+            if (-not $alreadyRunning -or $ForceNew) {
+                if (-not $DryRun) {
+                    $argumentLine = ($arguments | ForEach-Object { Quote-Argument $_ }) -join ' '
+                    $requestProcess = Start-Process -FilePath $launcher -ArgumentList $argumentLine -WindowStyle Hidden -PassThru
+                    $requestProcessId = $requestProcess.Id
+                    $submitted = $true
+                }
+            }
+
+            $gameProcessId = [int]$record.processId
+            if (-not $DryRun -and $WaitForGameSeconds -gt 0 -and ($submitted -or $alreadyRunning)) {
+                $deadline = [DateTimeOffset]::UtcNow.AddSeconds($WaitForGameSeconds)
+                $delay = 50
+                do {
+                    $refreshed = Resolve-InstanceRecord ([string]$record.instanceId)
+                    if ($refreshed.running) {
+                        $gameProcessId = [int]$refreshed.processId
+                        break
+                    }
+                    Start-Sleep -Milliseconds $delay
+                    $delay = [Math]::Min(1000, [Math]::Max(100, $delay * 2))
+                } while ([DateTimeOffset]::UtcNow -lt $deadline)
+            }
+
+            $result = [ordered]@{
+                schemaVersion = 1
+                operation = 'launch'
+                prismRoot = $PrismRoot
+                prismLauncher = $launcher
+                prismVersion = $version
+                instance = $record
+                arguments = @($arguments)
+                dryRun = [bool]$DryRun
+                alreadyRunning = $alreadyRunning
+                requestSubmitted = $submitted
+                requestProcessId = $requestProcessId
+                gameProcessId = $gameProcessId
+                eventPath = $eventPath
+            }
+        }
+    }
+    Write-PrismEvent 'result' "$Operation succeeded" $result
+    $result | ConvertTo-Json -Depth 20
+} catch {
+    Write-PrismEvent 'failure' $_.Exception.Message @{ operation = $Operation; instance = $Instance }
+    throw
+}

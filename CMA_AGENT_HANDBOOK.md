@@ -55,7 +55,7 @@ video streamer, or general-purpose scripting runtime.
 
 ## 2. Current scope and status
 
-Version 0.10.0 implements the Minecraft control system, second external bridge,
+Version 0.10.1 implements the Minecraft control system, second external bridge,
 durable external orchestration layer, optional VH Benchmark automation, semantic
 inventory/container control, and fast Prism session startup. It
 accepts actions through:
@@ -96,6 +96,7 @@ The implemented feature groups are:
 - Strict live-schema-validated external plans with durable progress, attempts,
   results, retry policy, observations, cleanup, operator controls, and resume.
 - Single-process Prism launch/reuse, sole-world entry, and compact action sequences.
+- Machine-readable Prism instance discovery, exact resolution, status, and launch without desktop control.
 
 ## 3. Safety and authority model
 
@@ -911,12 +912,10 @@ one process with 25-150 ms result polling.
 ```powershell
 .\scripts\cma-fast-session.ps1 ready `
   -InstanceName 'Buildscape 4 test' `
-  -GameRoot 'C:\Users\HoYin1600p\AppData\Roaming\PrismLauncher\instances\Buildscape 4 test\.minecraft' `
   -Port 47661
 
 .\scripts\cma-fast-session.ps1 run `
   -InstanceName 'Buildscape 4 test' `
-  -GameRoot 'C:\Users\HoYin1600p\AppData\Roaming\PrismLauncher\instances\Buildscape 4 test\.minecraft' `
   -Port 47661 `
   -SequencePath '.\examples\orchestration\fast-sequence-example.json'
 ```
@@ -926,6 +925,25 @@ The runner preserves every request/result and timing under
 logs. It does not bypass arming or multiplayer control policy. See
 `docs/FAST_SESSION.md` for the sequence schema, exact options, retained output, and
 mock acceptance test.
+
+### 6.22 Prism command interface
+
+Use `scripts/prism-codex.ps1` to list, resolve, inspect, or launch Prism instances
+without taking desktop control:
+
+```powershell
+.\scripts\prism-codex.ps1 list
+.\scripts\prism-codex.ps1 resolve -Instance 'CMA Remastered'
+.\scripts\prism-codex.ps1 status -Instance 'CMA Remastered'
+.\scripts\prism-codex.ps1 launch -Instance 'CMA Remastered'
+```
+
+Resolution is exact and prefers the instance folder ID before the display name.
+Ambiguous display names fail closed. Launch uses Prism's official `--launch`
+interface and returns immediately by default; Prism continues to select the saved
+account, Java executable, memory, environment, pre-launch commands, and JVM
+arguments. Every request and response is retained under
+`prism-runtime/<UTC-date>/events.jsonl`. See `docs/PRISM_CONTROL.md`.
 
 ## 7. Observation contract
 
@@ -1109,6 +1127,10 @@ For world discovery, scan blocks at radius 8, then 16, and only then 32. The rad
 Use a new sequence after each decision boundary. This preserves deterministic
 request/result logs while keeping ordinary action groups smooth and close to the
 client's tick rate.
+
+Do not open or navigate Prism with desktop automation. Use `prism-codex.ps1` to
+resolve and launch the instance, then let `cma-fast-session.ps1` wait for the CMA
+bridge. This removes cold visual discovery and retains the exact launch request.
 
 ## 9. Scenario system
 
@@ -1743,6 +1765,8 @@ Implemented properties are:
   cleanup, pause/cancel controls, uncertain-action resolution, and resume.
 - A single-process fast session runner that launches/reuses Prism, enters one test
   world, adaptively polls actions, and retains every action/result/timing record.
+- An exact, machine-readable Prism discovery/status/launch interface that requires
+  no desktop navigation and leaves Java/JVM selection to Prism.
 - Network threads limited to `ControlGateway`; Minecraft work remains on client tick.
 - No arbitrary reflection, filesystem path, or shell execution protocol fields.
 

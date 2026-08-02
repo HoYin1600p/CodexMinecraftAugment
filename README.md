@@ -11,7 +11,7 @@ All repository work is performed under the mandatory evidence-retention procedur
 in [AGENTS.md](AGENTS.md). Commands, findings, sources, changes, tests, and supporting
 dumps are retained in date-organized local ZIP archives under `agent-archives/`.
 
-This repository contains the Minecraft control, local observation, semantic world-interaction, embedded navigation, diagnostics, render-stack adapters, local scenario engine, and an authenticated loopback HTTP bridge. Version `0.10.0` adds semantic inventory/container control and a fast Prism-to-world sequence runner.
+This repository contains the Minecraft control, local observation, semantic world-interaction, embedded navigation, diagnostics, render-stack adapters, local scenario engine, and an authenticated loopback HTTP bridge. Version `0.10.1` adds machine-readable Prism discovery and launch without desktop control.
 
 ## Platform
 
@@ -64,6 +64,7 @@ This repository contains the Minecraft control, local observation, semantic worl
 - Pause, continue, cancel, resolve uncertain work, and resume interrupted runs conservatively.
 - Submit plans through the persistent controller without adding another Minecraft-side action engine.
 - Reuse or launch a Prism instance, enter its sole test world, and run a compact action sequence from one PowerShell process.
+- List, resolve, inspect, and asynchronously launch Prism instances by exact folder ID while preserving all saved Java and JVM settings.
 
 ## Development Commands
 
