@@ -596,7 +596,7 @@ function Invoke-Benchmark {
     if (-not (Test-Path -LiteralPath $sourceResult -PathType Leaf)) {
         throw "$($Instance.name) benchmark result does not exist: $sourceResult"
     }
-    $parsed = Get-Content -LiteralPath $sourceResult -Raw | ConvertFrom-Json
+    $parsed = Get-Content -LiteralPath $sourceResult -Raw | ConvertFrom-Json -AsHashtable
     if ([int]$parsed.comparison.enabledTrials -ne 5 -or [int]$parsed.comparison.disabledTrials -ne 5) {
         throw "$($Instance.name) did not produce exactly five trials per condition."
     }
