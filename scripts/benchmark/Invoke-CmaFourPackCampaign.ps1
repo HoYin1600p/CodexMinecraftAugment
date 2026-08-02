@@ -37,7 +37,7 @@ $instances = @(
     [ordered]@{
         key = 'remastered'
         name = 'Remastered'
-        launchName = 'CMA Remastered'
+        launchName = 'Buildscape 4 test'
         gameRoot = 'C:\Users\HoYin1600p\AppData\Roaming\PrismLauncher\instances\Buildscape 4 test\.minecraft'
         worldDirectory = 'CMA Test'
         port = 47661
@@ -46,7 +46,7 @@ $instances = @(
     [ordered]@{
         key = 'third-edition'
         name = 'Third Edition'
-        launchName = 'CMA Third'
+        launchName = 'Vault Hunters Third Edition'
         gameRoot = 'C:\Users\HoYin1600p\AppData\Roaming\PrismLauncher\instances\Vault Hunters Third Edition\minecraft'
         worldDirectory = 'New World'
         port = 47662
@@ -55,7 +55,7 @@ $instances = @(
     [ordered]@{
         key = 'wolds'
         name = 'Wolds'
-        launchName = 'CMA Wolds'
+        launchName = 'Wolds-Vaults-0.32.2'
         gameRoot = 'C:\Users\HoYin1600p\AppData\Roaming\PrismLauncher\instances\Wolds-Vaults-0.32.2\minecraft'
         worldDirectory = 'CMA Test'
         port = 47663
