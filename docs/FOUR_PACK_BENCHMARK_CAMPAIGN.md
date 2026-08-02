@@ -11,8 +11,10 @@ installer.
   remain authoritative.
 - Run one Minecraft client at a time.
 - Use the only local world in each instance.
-- Pre-generate exactly `160801` chunks, a 401-by-401 area centered on the recorded
-  world spawn and therefore a 200-chunk radius in every horizontal direction.
+- Pre-generate exactly `16641` chunks, a 129-by-129 area centered on the recorded
+  world spawn and therefore a 64-chunk radius in every horizontal direction. This
+  prepares twice the 32-chunk benchmark view distance without spending hours on
+  unused outer terrain.
 - Keep vanilla render distance at 32, VSync off, and the 1.18.2 unlimited FPS value
   of 260.
 - Require CMA's bridge to be armed and disconnected from multiplayer.

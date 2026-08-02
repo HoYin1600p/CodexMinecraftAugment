@@ -21,7 +21,7 @@ $cmaJar = Join-Path $repositoryRoot 'libs/CodexMinecraftAugment-0.9.3.jar'
 $benchmarkJar = "E:\Git Repo's\vh-benchmark\libs\vh-benchmark-0.2.2.jar"
 $expectedCmaHash = '8E1835631D1B8FE8B76AC5279AB0F505FEFE548376E33E2A4C228DCADA9E5BAF'
 $expectedBenchmarkHash = '692407CF44E8EEAE009FEACA5BCDE3F590F6DC2A05C8FBEBA5D0499588F2FB61'
-$generationChunks = 160801
+$generationChunks = 16641
 $terminalStatuses = @('SUCCEEDED', 'FAILED', 'CANCELLED', 'TIMED_OUT')
 
 $instances = @(
