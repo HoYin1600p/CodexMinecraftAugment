@@ -240,3 +240,4 @@ build/libs/CodexMinecraftAugment-0.9.3.jar
 - [Scenarios](docs/SCENARIOS.md)
 - [Loopback bridge](docs/BRIDGE.md)
 - [External orchestration](docs/ORCHESTRATION.md)
+- [Four-pack VRO benchmark campaign](docs/FOUR_PACK_BENCHMARK_CAMPAIGN.md)

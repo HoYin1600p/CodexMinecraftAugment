@@ -1238,9 +1238,16 @@ starting point. Validate before running.
 Use `examples/orchestration/vro-benchmark-matrix.json` as the starting point for
 repeatable mod-performance work. The plan verifies the world and required mods,
 applies explicit session-only VH Benchmark settings, waits for stable frames,
-runs three VRO ABBA cycles, records the exact result path in the CMA action result,
-and performs abort/input cleanup. The benchmark action defaults to
+runs exactly five VRO-enabled and five VRO-disabled trials in balanced order,
+records the exact result path in the CMA action result, and performs abort/input
+cleanup. The benchmark action defaults to
 `disableAfter=true`, so VH Benchmark returns to its no-sampling dormant state.
+
+For the retained four-instance Prism campaign, use
+`scripts/benchmark/Invoke-CmaFourPackCampaign.ps1` and follow
+`docs/FOUR_PACK_BENCHMARK_CAMPAIGN.md`. That runner pre-generates a 200-chunk
+radius, resumes from atomic state, pins artifact hashes, enforces foreground focus,
+temporarily isolates shaders/DH, and retains exact 5+5 results and supporting logs.
 
 After the plan completes, query `GET /v1/artifacts?category=benchmarks` or use:
 
