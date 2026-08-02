@@ -545,12 +545,12 @@ function Invoke-Benchmark {
     $renderStatus = Invoke-CmaAction $Instance 'render.status' ([ordered]@{}) 1200 180
     $restoreShaders = [bool]$renderStatus.data.shaders.available -and [bool]$renderStatus.data.shaders.enabled
     $restoreDistantHorizons = [bool]$renderStatus.data.distantHorizons.available -and
-        [bool]$renderStatus.data.distantHorizons.enabled
+        [bool]$renderStatus.data.distantHorizons.renderingEnabled
     if ([bool]$renderStatus.data.shaders.available -and [bool]$renderStatus.data.shaders.enabled) {
         $null = Invoke-CmaAction $Instance 'shader.set' ([ordered]@{ enabled = $false }) 1200 600
     }
     if ([bool]$renderStatus.data.distantHorizons.available -and
-            [bool]$renderStatus.data.distantHorizons.enabled) {
+            [bool]$renderStatus.data.distantHorizons.renderingEnabled) {
         $null = Invoke-CmaAction $Instance 'dh.set' ([ordered]@{ enabled = $false }) 1200 600
     }
     $x, $y, $z = $Instance.spawn
