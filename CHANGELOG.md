@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.2
+
+- Restore an explicitly configured automatic bridge arm after a safe singleplayer login, because Forge emits a disconnect safety transition while opening an integrated-server world.
+- Continue disarming on logout and refusing automatic or external mutation whenever the multiplayer control gate is closed.
+
 ## 0.9.1
 
 - Add a default-off `bridge.autoArmOnStart` option for isolated automation instances that must accept authenticated title-screen control after launch.

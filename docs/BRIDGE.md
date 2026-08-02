@@ -2,14 +2,15 @@
 
 ## Status
 
-CMA 0.9.1 implements protocol version 1 over authenticated HTTP/1.1 on IPv4
+CMA 0.9.2 implements protocol version 1 over authenticated HTTP/1.1 on IPv4
 loopback. The bridge is disabled by default and starts disarmed every time it is
 started. Version 0.7.0 adds bounded cursor events, complete action schemas,
 SHA-correlated observation transfer, approved artifact downloads, and an optional
 persistent controller.
 
-Version 0.9.1 retains protocol version 1 and adds a default-off automatic arm option
-for isolated test instances. Version 0.9.0 added optional autonomous VH Benchmark
+Version 0.9.2 restores an explicitly configured automatic arm after safe
+singleplayer login transitions. Version 0.9.1 added the default-off automatic arm
+option for isolated test instances. Version 0.9.0 added optional autonomous VH Benchmark
 orchestration while preserving the repository-owned orchestration
 client. It does not broaden the bridge network or filesystem authority.
 
@@ -63,7 +64,8 @@ autoArmOnStart = true
 
 `autoArmOnStart` is disabled by default and should not be enabled in ordinary or
 shared instances. When enabled, anyone able to read that instance's bridge token can
-submit state-changing actions immediately after the bridge starts. CMA logs a warning
+submit state-changing actions immediately after the bridge starts and after a safe
+singleplayer login transition. CMA logs a warning
 on every automatically armed start.
 
 Alternatively, start it for the current process:

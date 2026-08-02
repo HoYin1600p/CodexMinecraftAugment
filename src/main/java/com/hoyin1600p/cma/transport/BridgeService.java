@@ -82,14 +82,7 @@ public final class BridgeService implements AutoCloseable {
                 "address", "127.0.0.1:" + created.boundPort(),
                 "protocolVersion", LoopbackHttpTransport.PROTOCOL_VERSION
         ));
-        if (CmaConfig.BRIDGE_AUTO_ARM_ON_START.get()) {
-            if (multiplayerConnected && !CmaConfig.BRIDGE_ALLOW_MULTIPLAYER_CONTROL.get()) {
-                LOGGER.warn("CMA bridge autoArmOnStart was blocked by the multiplayer control gate");
-            } else {
-                LOGGER.warn("CMA bridge autoArmOnStart is enabled for this client instance");
-                arm();
-            }
-        }
+        autoArmIfConfigured("bridge startup");
         return status();
     }
 
@@ -167,6 +160,8 @@ public final class BridgeService implements AutoCloseable {
         this.multiplayerConnected = multiplayerConnected;
         if (multiplayerConnected && !CmaConfig.BRIDGE_ALLOW_MULTIPLAYER_CONTROL.get()) {
             disarm();
+        } else {
+            autoArmIfConfigured(multiplayerConnected ? "multiplayer login" : "singleplayer login");
         }
         if (changed) {
             events.publish("client.connection", Map.of("multiplayer", multiplayerConnected));
@@ -240,6 +235,18 @@ public final class BridgeService implements AutoCloseable {
                 CmaConfig.BRIDGE_MAX_ARTIFACT_BYTES.get(),
                 CmaConfig.BRIDGE_ALLOW_MULTIPLAYER_CONTROL.get()
         );
+    }
+
+    private synchronized void autoArmIfConfigured(String reason) {
+        if (!CmaConfig.BRIDGE_AUTO_ARM_ON_START.get() || armed || !isRunning()) {
+            return;
+        }
+        if (multiplayerConnected && !CmaConfig.BRIDGE_ALLOW_MULTIPLAYER_CONTROL.get()) {
+            LOGGER.warn("CMA bridge autoArmOnStart was blocked by the multiplayer control gate");
+            return;
+        }
+        LOGGER.warn("CMA bridge autoArmOnStart armed this client after {}", reason);
+        arm();
     }
 
     private LoopbackHttpTransport createTransport(BridgeSettings settings, String token) {

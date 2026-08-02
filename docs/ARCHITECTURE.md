@@ -72,7 +72,7 @@ Observation schema version 3 includes Minecraft's semantic crosshair hit and a c
 
 CMA is client-only. It does not bypass server authority or permissions. Server commands and teleports remain subject to normal permissions, and direct local movement may be corrected by a multiplayer server.
 
-Version `0.9.1` provides an authenticated HTTP/1.1 transport bound only to
+Version `0.9.2` provides an authenticated HTTP/1.1 transport bound only to
 `127.0.0.1`. It submits through the same `ControlGateway` used by local commands,
 starts disabled and disarmed, independently gates multiplayer mutation, and applies
 bounded request, queue, rate, worker, and timeout limits. Transport threads never

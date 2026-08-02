@@ -77,7 +77,7 @@ public final class CmaConfig {
                 .define("enabled", false);
         BRIDGE_AUTO_ARM_ON_START = builder
                 .comment(
-                        "Arm the bridge immediately when it starts. Disabled by default.",
+                        "Arm the bridge when it starts and after a safe singleplayer login. Disabled by default.",
                         "Use only in isolated automation instances: this allows authenticated",
                         "state-changing actions from the title screen without a local arm command."
                 )
