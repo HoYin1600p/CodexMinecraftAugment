@@ -245,6 +245,7 @@ public final class CmaCommands {
                 .executes(context -> enqueue(context, BenchmarkActions.abort())));
         benchmark.then(benchmarkRunCommand("flight", "runs", 100));
         benchmark.then(benchmarkRunCommand("compare", "cycles", 20));
+        benchmark.then(benchmarkRunCommand("compare-exact", "trialsPerCondition", 20));
         benchmark.then(Commands.literal("diagnose")
                 .then(Commands.argument("profile", StringArgumentType.word())
                         .executes(context -> enqueue(context, BenchmarkActions.run(

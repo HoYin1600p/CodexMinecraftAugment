@@ -35,14 +35,14 @@ must be corrected in the same commit as the implementation.
 | --- | --- |
 | Full name | Codex Minecraft Augment |
 | Short name | CMA |
-| Current version | `0.9.2` |
+| Current version | `0.9.3` |
 | Mod ID | `cma` |
 | Minecraft | `1.18.2` |
 | Forge | `40.3.11` or a compatible newer Forge 40 release |
 | Java target | Java 17 bytecode |
 | Logical side | Client only |
 | Repository | `E:\Git Repo's\CodexMinecraftAugment` |
-| Complete artifact | `libs/CodexMinecraftAugment-0.9.2.jar` |
+| Complete artifact | `libs/CodexMinecraftAugment-0.9.3.jar` |
 | Main command | `/cma` |
 
 CMA is a client-side automation, observation, diagnostics, profiling, and test
@@ -55,7 +55,7 @@ video streamer, or general-purpose scripting runtime.
 
 ## 2. Current scope and status
 
-Version 0.9.2 implements the Minecraft control system, second external bridge,
+Version 0.9.3 implements the Minecraft control system, second external bridge,
 durable external orchestration layer, and optional VH Benchmark automation. It
 accepts actions through:
 
@@ -82,7 +82,7 @@ The implemented feature groups are:
 - Frame, JVM, thread, mod, input, render-stack, and OpenGL diagnostics.
 - Spark client profile orchestration and report URL correlation.
 - Optional Oculus and Distant Horizons control/status adapters.
-- Optional VH Benchmark 0.2.1+ control, exact completion tracking, and result retrieval.
+- Optional VH Benchmark 0.2.1+ control, exact completion tracking, result retrieval, and 0.2.2+ exact-count comparisons.
 - Deterministic JSON scenarios with waits, assertions, cleanup, and state restore.
 - Bounded authenticated HTTP submission, idempotency, polling, cancellation, reset,
   runtime arming, and a short-lived PowerShell CLI.
@@ -182,8 +182,8 @@ From the repository root:
 The build produces:
 
 ```text
-build/libs/CodexMinecraftAugment-0.9.2.jar
-build/libs/CodexMinecraftAugment-0.9.2-slim.jar
+build/libs/CodexMinecraftAugment-0.9.3.jar
+build/libs/CodexMinecraftAugment-0.9.3-slim.jar
 ```
 
 Install the first file. The `-slim` file is a development artifact and does not
@@ -192,7 +192,7 @@ contain Baritone.
 The repository also keeps a canonical complete copy in:
 
 ```text
-libs/CodexMinecraftAugment-0.9.2.jar
+libs/CodexMinecraftAugment-0.9.3.jar
 ```
 
 After a release-worthy change, copy the newly built complete JAR to `libs/`, verify
@@ -204,7 +204,7 @@ leave a custom installed JAR whose source is absent from Git.
 1. Close the Minecraft client for the target instance.
 2. Open the instance's `.minecraft/mods/` directory.
 3. Preserve or disable the previous CMA JAR.
-4. Copy `CodexMinecraftAugment-0.9.2.jar` into `mods/`.
+4. Copy `CodexMinecraftAugment-0.9.3.jar` into `mods/`.
 5. Confirm there is only one active CMA JAR.
 6. Confirm there is no separate Baritone JAR. CMA contains Baritone.
 7. Launch through Prism so the instance's Java executable and JVM arguments apply.
@@ -572,6 +572,13 @@ Runs the VRO enabled/disabled ABBA comparison. The local command defaults to one
 cycle when the count is omitted; external plans should normally request at least
 three cycles.
 
+#### `/cma benchmark compare-exact <profile> [trialsPerCondition]`
+
+Requires VH Benchmark 0.2.2 or newer. Runs a balanced comparison with exactly the
+requested number of VRO-enabled and VRO-disabled trials. For five trials per
+condition, the order is `ABBA ABBA BA`; this retains local counterbalancing without
+silently doubling the requested sample count.
+
 #### `/cma benchmark diagnose <profile>`
 
 Runs VH Benchmark's separate Spark diagnostic mode. Do not compare its FPS directly
@@ -589,7 +596,8 @@ Benchmark's own stop rules.
 Scenarios and external plans also expose `benchmark.configure`, which accepts
 optional `speed`, `preloadRuns`, `warmupTicks`, `maxTrialTicks`, `compareCycles`,
 `frameCsv`, and `forceSpectator`. `benchmark.run` accepts `mode`, `profile`,
-optional `count`, `routeFile`, `timeoutTicks`, and `disableAfter`. It waits for a
+optional `count`, `routeFile`, `timeoutTicks`, and `disableAfter`. Supported modes
+are `flight`, `compare`, `compare-exact`, `diagnose`, and `route`. It waits for a
 new completion sequence, returns the exact result path, and defaults to returning
 VH Benchmark to dormant mode afterward.
 
@@ -1161,7 +1169,7 @@ The following names and argument keys are exact.
 | `baritone.policy` | none | Reapply/report policy. |
 | `benchmark.status` | none | Read VH Benchmark structured status. |
 | `benchmark.configure` | optional `speed`, `preloadRuns`, `warmupTicks`, `maxTrialTicks`, `compareCycles`, `frameCsv`, `forceSpectator` | Configure the current benchmark session. |
-| `benchmark.run` | `mode`, `profile`, optional `count`, `routeFile`, `timeoutTicks`, `disableAfter` | Start, await, and correlate an autonomous benchmark result. |
+| `benchmark.run` | `mode`, `profile`, optional `count`, `routeFile`, `timeoutTicks`, `disableAfter` | Start, await, and correlate an autonomous benchmark result; `compare-exact` requires VH Benchmark 0.2.2+. |
 | `benchmark.abort` | none | Abort active benchmark work. |
 | `world.checkpoint.save` | `name` | Save process-local pose. |
 | `world.checkpoint.list` | none | List checkpoints. |
@@ -1332,7 +1340,7 @@ and reconnect behavior in its own daily JSONL.
 ## 11. Configuration reference
 
 Configuration is generated at `config/cma/cma-client.toml`. Values below are the
-version 0.9.2 defaults and accepted ranges.
+version 0.9.3 defaults and accepted ranges.
 
 ### 11.1 Control
 
@@ -1493,7 +1501,7 @@ Inspect artifacts:
 
 ```powershell
 Get-ChildItem build\libs
-Get-FileHash build\libs\CodexMinecraftAugment-0.9.2.jar -Algorithm SHA256
+Get-FileHash build\libs\CodexMinecraftAugment-0.9.3.jar -Algorithm SHA256
 ```
 
 The build verifies the pinned embedded Baritone artifact. Unit tests validate
@@ -1506,8 +1514,8 @@ approved artifact boundaries, size limits, and binary HTTP transfer.
 After the build passes and the user wants an installable checkpoint:
 
 ```powershell
-Copy-Item build\libs\CodexMinecraftAugment-0.9.2.jar libs\CodexMinecraftAugment-0.9.2.jar -Force
-Get-FileHash build\libs\CodexMinecraftAugment-0.9.2.jar, libs\CodexMinecraftAugment-0.9.2.jar -Algorithm SHA256
+Copy-Item build\libs\CodexMinecraftAugment-0.9.3.jar libs\CodexMinecraftAugment-0.9.3.jar -Force
+Get-FileHash build\libs\CodexMinecraftAugment-0.9.3.jar, libs\CodexMinecraftAugment-0.9.3.jar -Algorithm SHA256
 ```
 
 Hashes must match. Use safe native PowerShell file operations and do not replace a
@@ -1612,7 +1620,8 @@ a world framebuffer or composite target is stale.
 - State restoration cannot undo arbitrary server/world mutations.
 - Optional Oculus/DH integration is sensitive to upstream API/version changes.
 - Optional VH Benchmark integration requires automation API version 1 from VH
-  Benchmark 0.2.1 or newer; older builds remain safely unavailable.
+  Benchmark 0.2.1 or newer; `compare-exact` additionally requires 0.2.2 or newer,
+  and older builds remain safely unavailable.
 - Spark CPU profiles do not diagnose GPU rendering output.
 - The still-image heartbeat may miss very short visual corruption.
 - Unit tests do not replace in-game Forge and render-stack tests.
@@ -1621,7 +1630,7 @@ a world framebuffer or composite target is stale.
 
 ## 16. External bridge boundary
 
-CMA 0.9.2 hosts authenticated protocol-v1 HTTP on `127.0.0.1`. The short-lived
+CMA 0.9.3 hosts authenticated protocol-v1 HTTP on `127.0.0.1`. The short-lived
 `scripts/cma-cli.ps1` handles one-shot operations and
 `scripts/cma-controller.ps1` provides optional durable continuous operation.
 Implemented properties are:

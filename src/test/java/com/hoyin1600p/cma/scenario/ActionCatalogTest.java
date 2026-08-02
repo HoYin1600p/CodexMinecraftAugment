@@ -50,6 +50,15 @@ class ActionCatalogTest {
         tooManyCycles.addProperty("count", 21);
         assertThrows(IllegalArgumentException.class, () -> catalog.create("benchmark.run", tooManyCycles));
 
+        JsonObject exact = valid.deepCopy();
+        exact.addProperty("mode", "compare-exact");
+        exact.addProperty("count", 5);
+        assertTrue(catalog.create("benchmark.run", exact).describe().contains("compare-exact"));
+
+        JsonObject tooManyExactTrials = exact.deepCopy();
+        tooManyExactTrials.addProperty("count", 21);
+        assertThrows(IllegalArgumentException.class, () -> catalog.create("benchmark.run", tooManyExactTrials));
+
         JsonObject missingRoute = valid.deepCopy();
         missingRoute.addProperty("mode", "route");
         assertThrows(IllegalArgumentException.class, () -> catalog.create("benchmark.run", missingRoute));

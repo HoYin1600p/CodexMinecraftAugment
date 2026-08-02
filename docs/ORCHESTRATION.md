@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Version 0.9.2 provides a durable external plan runner above the authenticated CMA
+Version 0.9.3 provides a durable external plan runner above the authenticated CMA
 protocol-v1 bridge. It coordinates existing typed CMA actions; it does not execute
 Minecraft code, shell commands, arbitrary Java, reflection, or arbitrary filesystem
 requests inside the client.

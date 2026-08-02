@@ -12,7 +12,7 @@ import java.util.Map;
 import java.util.Set;
 
 public final class BenchmarkActions {
-    private static final Set<String> MODES = Set.of("flight", "compare", "diagnose", "route");
+    private static final Set<String> MODES = Set.of("flight", "compare", "compare-exact", "diagnose", "route");
     private static final VHBenchmarkAdapter ADAPTER = new VHBenchmarkAdapter();
 
     private BenchmarkActions() {
@@ -71,6 +71,11 @@ public final class BenchmarkActions {
                     return ignored -> ActionOutcome.failure("VH Benchmark 0.2.1 or newer is not available");
                 }
                 Map<String, Object> before = ADAPTER.status();
+                if (mode.equals("compare-exact") && number(before, "apiVersion").intValue() < 2) {
+                    return ignored -> ActionOutcome.failure(
+                            "Exact-count comparisons require VH Benchmark 0.2.2 or newer"
+                    );
+                }
                 if (bool(before, "running")) {
                     return ignored -> ActionOutcome.failure("VH Benchmark is already running");
                 }
@@ -182,7 +187,9 @@ public final class BenchmarkActions {
     private static String normalizeMode(String value) {
         String mode = value == null ? "" : value.trim().toLowerCase(Locale.ROOT);
         if (!MODES.contains(mode)) {
-            throw new IllegalArgumentException("Benchmark mode must be flight, compare, diagnose, or route");
+            throw new IllegalArgumentException(
+                    "Benchmark mode must be flight, compare, compare-exact, diagnose, or route"
+            );
         }
         return mode;
     }
@@ -198,7 +205,7 @@ public final class BenchmarkActions {
     }
 
     private static int boundedCount(String mode, int count) {
-        int maximum = mode.equals("compare") ? 20 : 100;
+        int maximum = mode.equals("compare") || mode.equals("compare-exact") ? 20 : 100;
         if (count < 1 || count > maximum) {
             throw new IllegalArgumentException("Benchmark count must be between 1 and " + maximum + " for " + mode);
         }

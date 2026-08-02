@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.3
+
+- Add VH Benchmark 0.2.2 exact-count comparisons through local commands, scenarios, and external plans.
+- Reject exact-count requests against older VH Benchmark automation APIs instead of silently running an unsupported mode.
+- Update the VRO benchmark matrix to collect exactly five enabled and five disabled trials in balanced order.
+
 ## 0.9.2
 
 - Restore an explicitly configured automatic bridge arm after a safe singleplayer login, because Forge emits a disconnect safety transition while opening an integrated-server world.

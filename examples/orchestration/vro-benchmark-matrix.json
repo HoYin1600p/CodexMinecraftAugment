@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "name": "vro-benchmark-matrix",
-  "description": "Autonomous baseline validation and three-cycle VRO ABBA comparison.",
+  "description": "Autonomous baseline validation and exact five-trial-per-condition VRO comparison.",
   "defaults": {
     "timeoutTicks": 144000,
     "completionTimeoutSeconds": 7200,
@@ -33,7 +33,6 @@
         "preloadRuns": 2,
         "warmupTicks": 200,
         "maxTrialTicks": 1200,
-        "compareCycles": 3,
         "frameCsv": true,
         "forceSpectator": true
       }
@@ -51,9 +50,9 @@
       "id": "run-vro-comparison",
       "action": "benchmark.run",
       "arguments": {
-        "mode": "compare",
+        "mode": "compare-exact",
         "profile": "vro_automated",
-        "count": 3,
+        "count": 5,
         "timeoutTicks": 144000,
         "disableAfter": true
       }

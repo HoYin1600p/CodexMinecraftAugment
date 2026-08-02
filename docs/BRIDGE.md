@@ -2,7 +2,7 @@
 
 ## Status
 
-CMA 0.9.2 implements protocol version 1 over authenticated HTTP/1.1 on IPv4
+CMA 0.9.3 implements protocol version 1 over authenticated HTTP/1.1 on IPv4
 loopback. The bridge is disabled by default and starts disarmed every time it is
 started. Version 0.7.0 adds bounded cursor events, complete action schemas,
 SHA-correlated observation transfer, approved artifact downloads, and an optional

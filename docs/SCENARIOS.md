@@ -48,6 +48,6 @@ The final control result contains every step status, message, elapsed time, retu
 
 ## Autonomous Benchmarks
 
-When VH Benchmark 0.2.1 or newer is installed, scenarios and external plans can use `benchmark.status`, `benchmark.configure`, `benchmark.run`, and `benchmark.abort`. `benchmark.run` waits for the exact run completion sequence and returns the written result path. Cancellation and timeout abort the benchmark, while `disableAfter` defaults to `true` so its recorder becomes dormant again.
+When VH Benchmark 0.2.1 or newer is installed, scenarios and external plans can use `benchmark.status`, `benchmark.configure`, `benchmark.run`, and `benchmark.abort`. VH Benchmark 0.2.2 or newer additionally supports `compare-exact`, where `count` is the exact number of trials per condition. `benchmark.run` waits for the exact run completion sequence and returns the written result path. Cancellation and timeout abort the benchmark, while `disableAfter` defaults to `true` so its recorder becomes dormant again.
 
 The complete external example is `examples/orchestration/vro-benchmark-matrix.json`. Benchmark result JSON, CSV, gzip, and HTML files are available through CMA's authenticated `benchmarks` artifact category.

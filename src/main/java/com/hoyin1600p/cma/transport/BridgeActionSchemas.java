@@ -156,9 +156,11 @@ public final class BridgeActionSchemas {
                 opt("frameCsv", "boolean", null, "Write compressed raw frame data."),
                 opt("forceSpectator", "boolean", null, "Temporarily request spectator mode."));
         add(values, "benchmark.run", "benchmark", false, "Run and await an autonomous VH Benchmark test.",
-                enumeration(req("mode", "string", "Benchmark mode."), "flight", "compare", "diagnose", "route"),
+                enumeration(req("mode", "string", "Benchmark mode."),
+                        "flight", "compare", "compare-exact", "diagnose", "route"),
                 req("profile", "string", "Safe result profile name."),
-                range(opt("count", "integer", 1, "Flight runs or ABBA cycles."), 1, 100),
+                range(opt("count", "integer", 1,
+                        "Flight runs, ABBA cycles, or exact trials per condition."), 1, 100),
                 opt("routeFile", "string", "", "Route filename for route mode."),
                 range(opt("timeoutTicks", "integer", 144000, "Action-level benchmark timeout."), 20, 144000),
                 opt("disableAfter", "boolean", true, "Return VH Benchmark to dormant mode after completion."));

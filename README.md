@@ -11,7 +11,7 @@ All repository work is performed under the mandatory evidence-retention procedur
 in [AGENTS.md](AGENTS.md). Commands, findings, sources, changes, tests, and supporting
 dumps are retained in date-organized local ZIP archives under `agent-archives/`.
 
-This repository contains the Minecraft control, local observation, semantic world-interaction, embedded navigation, diagnostics, render-stack adapters, local scenario engine, and an authenticated loopback HTTP bridge. Version `0.9.2` keeps the default-off automatic bridge arm active across safe singleplayer login transitions; version `0.9.1` introduced that isolated-test option.
+This repository contains the Minecraft control, local observation, semantic world-interaction, embedded navigation, diagnostics, render-stack adapters, local scenario engine, and an authenticated loopback HTTP bridge. Version `0.9.3` adds exact-count VH Benchmark comparisons; version `0.9.2` keeps the default-off automatic bridge arm active across safe singleplayer login transitions.
 
 ## Platform
 
@@ -49,7 +49,7 @@ This repository contains the Minecraft control, local observation, semantic worl
 - Inspect Oculus shader and Distant Horizons state, toggle/reload/select shaders, update shader options, toggle DH, and invoke the custom nearby DH rebuild command.
 - Trace Forge key events at high and low priority and report conflicting Minecraft key mappings.
 - Run strict local JSON scenarios with waits, assertions, cleanup, and state restoration.
-- Configure, run, await, abort, and retrieve results from optional VH Benchmark 0.2.1+ installations.
+- Configure, run, await, abort, and retrieve results from optional VH Benchmark 0.2.1+ installations, including exact-count comparisons with 0.2.2+.
 - Accept authenticated, idempotent protocol-v1 actions over bounded HTTP on IPv4 loopback.
 - Require local runtime arming for state-changing bridge actions and independently gate multiplayer control.
 - Operate the bridge through a short-lived repository CLI without exposing its token on the command line.
@@ -119,6 +119,7 @@ The `/cma` client command is a local adapter over the same API used by the authe
 /cma benchmark status
 /cma benchmark flight <profile> [runs]
 /cma benchmark compare <profile> [cycles]
+/cma benchmark compare-exact <profile> [trialsPerCondition]
 /cma benchmark diagnose <profile>
 /cma benchmark route <profile> <file>
 /cma benchmark abort
@@ -223,10 +224,10 @@ Do not install a separate standalone Baritone JAR alongside CMA. Forge JarJar de
 The complete reobfuscated JAR is written to:
 
 ```text
-build/libs/CodexMinecraftAugment-0.9.2.jar
+build/libs/CodexMinecraftAugment-0.9.3.jar
 ```
 
-`CodexMinecraftAugment-0.9.2-slim.jar` is a development artifact without the embedded Baritone runtime and is not the JAR to install.
+`CodexMinecraftAugment-0.9.3-slim.jar` is a development artifact without the embedded Baritone runtime and is not the JAR to install.
 
 ## Design Documents
 
