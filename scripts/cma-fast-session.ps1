@@ -238,7 +238,7 @@ function Invoke-CmaAction {
     do {
         $remainingMillis = [Math]::Max(0, [int]([DateTimeOffset]::UtcNow.Subtract($deadline).Negate().TotalMilliseconds))
         $waitMillis = [Math]::Min(10000, $remainingMillis)
-        $response = Invoke-Bridge GET "/v1/requests/$requestId?waitMillis=$waitMillis" $null 15
+        $response = Invoke-Bridge GET "/v1/requests/${requestId}?waitMillis=$waitMillis" $null 15
         if ($null -ne $response.result -and $response.result.status -in $terminalStatuses) {
             $started.Stop()
             Write-SessionEvent 'action.complete' "$Action -> $($response.result.status)" @{

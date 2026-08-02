@@ -149,8 +149,24 @@ hard requirement.
 `world.harvest.tree` is intentionally narrow: it requires survival, finds one
 nearby connected log cluster, uses non-destructive Baritone goals only to move in
 reach, mines each log through the verified normal-input action, restores the
-configured Baritone policy afterward, and verifies removal plus collected log-item delta.
+configured Baritone policy afterward, verifies removal plus collected log-item delta,
+and aborts immediately if its selected tool breaks or changes while work remains.
 Use task contracts around it for stronger end-to-end guarantees.
+
+## Deterministic benchmark guard
+
+Run `benchmark.preflight` immediately before measurement. Its default contract
+requires the overworld, spectator mode, noon (6000 +/- 20 ticks), daylight cycle
+off, clear rain and thunder state, 32-chunk vanilla distance, VSync off, the
+1.18.2 unlimited frame limit of 260, a focused window, shaders and DH rendering
+off when present, and a live render heartbeat. `benchmark.run` enforces the same
+contract throughout measurement and after completion. It aborts after sustained
+focus loss, any other condition drift, or unchanged benchmark progress beyond the
+configured watchdog. Do not publish or compare a failed run.
+
+Use `client.disconnect` after retaining results. It leaves the world through
+Minecraft's normal local-server save path and reports success only after the title
+screen is reached; only then should an external controller close the process.
 
 ## Survival defense
 

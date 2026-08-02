@@ -175,7 +175,7 @@ switch ($Operation) {
         $deadline = [DateTimeOffset]::UtcNow.AddSeconds($WallTimeoutSeconds)
         $result = $null
         do {
-            $response = Invoke-CmaBridgeRequest -Method GET -Path "/v1/requests/$requestUuid?waitMillis=10000"
+            $response = Invoke-CmaBridgeRequest -Method GET -Path "/v1/requests/${requestUuid}?waitMillis=10000"
             if ($null -ne $response.result -and $response.result.status -notin @('QUEUED', 'RUNNING')) {
                 $result = if ($Compact) {
                     [ordered]@{

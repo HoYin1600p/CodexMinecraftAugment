@@ -11,10 +11,9 @@ installer.
   remain authoritative.
 - Run one Minecraft client at a time.
 - Use the only local world in each instance.
-- Pre-generate exactly `16641` chunks, a 129-by-129 area centered on the recorded
-  world spawn and therefore a 64-chunk radius in every horizontal direction. This
-  prepares twice the 32-chunk benchmark view distance without spending hours on
-  unused outer terrain.
+- Reuse the already-prepared disposable test worlds. The hardened rerun does not
+  repeat Forge generation; this avoids spending hours generating terrain that the
+  fixed route does not use.
 - Keep vanilla render distance at 32, VSync off, and the 1.18.2 unlimited FPS value
   of 260.
 - Require CMA's bridge to be armed and disconnected from multiplayer.
@@ -26,23 +25,21 @@ installer.
   original enabled states after the result is retained.
 - Fix spectator mode, noon, clear weather, daylight-cycle state, starting position,
   route, speed, warmup, preload count, and measurement limits.
+- Prove setup through `benchmark.preflight`, continuously enforce it inside CMA,
+  reject stalled progress or sustained focus loss, and perform a post-run
+  scene-change/frozen-frame check.
 - Run `compare-exact` with count 5, producing exactly five VRO-enabled and five
   VRO-disabled trials in balanced `ABBA ABBA BA` order.
 
 ## Pinned Test Stack
 
-The runner refuses to operate when either automation artifact differs from its
-recorded SHA-256:
-
-- `CodexMinecraftAugment-0.9.3.jar`:
-  `8E1835631D1B8FE8B76AC5279AB0F505FEFE548376E33E2A4C228DCADA9E5BAF`
-- `vh-benchmark-0.2.2.jar`:
-  `692407CF44E8EEAE009FEACA5BCDE3F590F6DC2A05C8FBEBA5D0499588F2FB61`
-
-It also requires exactly one active `vault_render_optimization.0.3-dev.jar` and
-`VH-Accelerator-1.0.8.jar` in every instance. Replaced CMA and VH Benchmark jars are
-renamed in place with a `.disabled-cma-campaign-20260802` suffix. No live or main
-Vaultcrafters instance is referenced or modified.
+The runner calculates SHA-256 from the built `CodexMinecraftAugment-0.12.0.jar`
+and retained `vh-benchmark-0.2.2.jar` at campaign start, then requires those exact
+bytes in every client. It requires exactly one active VRO and VHA jar per instance
+but does not require the four clients to have identical unrelated mod stacks.
+Every active mod JAR name and hash is retained with that instance's deployment
+event. Replaced automation jars are renamed in place. No live or main Vaultcrafters
+instance is referenced or modified.
 
 ## Running And Resuming
 
@@ -58,9 +55,9 @@ Run or resume the complete campaign:
 .\scripts\benchmark\Invoke-CmaFourPackCampaign.ps1 -Stage Full
 ```
 
-`PreGenerate` and `Benchmark` stages are available for recovery. The benchmark
-stage refuses to run until all four pre-generation states are complete. The script
-stores atomic state in `campaign-runtime/four-pack-vro-20260802/state.json`; a
+`PreGenerate` and `Benchmark` stages are available for recovery. The hardened
+benchmark stage uses the existing prepared worlds. The script stores atomic state
+in `campaign-runtime/four-pack-vro-20260802-hardened/state.json`; a
 second invocation skips completed work and continues pending instances.
 
 ## Retained Evidence
@@ -81,7 +78,9 @@ session is closed and archived.
 ## Failure Rules
 
 The runner stops on ambiguous Minecraft windows, a missing world, hash mismatch,
-unsafe bridge state, failed action, failed focus restoration, incomplete generation,
-wrong VH Benchmark API, non-exact sample counts, missing result files, or a client
-that will not close cleanly. It does not force-kill clients and does not silently
-reduce the generation radius or sample count.
+unsafe bridge state, failed action, failed focus restoration, failed deterministic
+preflight, condition drift, stalled progress, wrong VH Benchmark API, non-exact or
+incomplete samples, zero frame samples, wrong dimension, contaminated result
+metadata, failed post-run scene liveness, missing result files, or a client that
+will not disconnect and close cleanly. It does not force-kill clients or silently
+reduce the sample count.

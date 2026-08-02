@@ -14,6 +14,7 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
@@ -207,6 +208,7 @@ public final class WorldActions {
                         + blockId(original));
             }
             String originalId = blockId(original);
+            String requiredTool = itemId(player.getMainHandItem());
             Vec3 target = WorldInspector.targetPoint(level, pos, original);
             KeyMapping attack = minecraft.options.keyAttack;
 
@@ -238,6 +240,10 @@ public final class WorldActions {
                     if (elapsedTicks > maximumTicks) {
                         return finish(tickContext, false, "Verified block mining timed out");
                     }
+                    if (!requiredTool.isBlank()
+                            && !requiredTool.equals(itemId(currentPlayer.getMainHandItem()))) {
+                        return finish(tickContext, false, "Selected mining tool was lost or changed: " + requiredTool);
+                    }
                     if (currentPlayer.getEyePosition().distanceTo(target) > 5.0D) {
                         return finish(tickContext, false, "Target block is outside normal interaction reach");
                     }
@@ -265,6 +271,7 @@ public final class WorldActions {
                     data.put("z", pos.getZ());
                     data.put("expectedSelector", selector);
                     data.put("originalId", originalId);
+                    data.put("requiredTool", requiredTool);
                     data.put("currentId", finishContext.minecraft().level == null
                             ? "unavailable" : blockId(finishContext.minecraft().level.getBlockState(pos)));
                     data.put("elapsedTicks", elapsedTicks);
@@ -699,6 +706,12 @@ public final class WorldActions {
     private static String blockId(BlockState state) {
         ResourceLocation id = ForgeRegistries.BLOCKS.getKey(state.getBlock());
         return id == null ? "unknown" : id.toString();
+    }
+
+    private static String itemId(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return "";
+        ResourceLocation id = ForgeRegistries.ITEMS.getKey(stack.getItem());
+        return id == null ? "" : id.toString();
     }
 
     private static String movementSafetyFailure(

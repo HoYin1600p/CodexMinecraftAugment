@@ -7,6 +7,7 @@ import com.hoyin1600p.cma.agent.AgentActions;
 import com.hoyin1600p.cma.api.ControlAction;
 import com.hoyin1600p.cma.baritone.BaritoneActions;
 import com.hoyin1600p.cma.benchmark.BenchmarkActions;
+import com.hoyin1600p.cma.benchmark.BenchmarkGuard;
 import com.hoyin1600p.cma.control.MinecraftActions;
 import com.hoyin1600p.cma.diagnostic.DiagnosticActions;
 import com.hoyin1600p.cma.defense.DefenseActions;
@@ -38,7 +39,8 @@ public final class ActionCatalog {
         Set<String> actions = new LinkedHashSet<>();
         Collections.addAll(actions,
                 "agent.context", "message", "chat", "command", "look", "teleport", "move", "wait", "screenshot",
-                "client.fullscreen", "client.resize", "client.hud", "client.render_distance", "client.reload_resources",
+                "client.fullscreen", "client.resize", "client.hud", "client.render_distance", "client.video_settings", "client.reload_resources",
+                "client.disconnect",
                 "key.press", "key.release", "key.tap", "key.release_all",
                 "ui.click", "ui.scroll", "ui.key", "ui.type",
                 "observe.capture", "observe.click", "observe.click_current", "observe.status",
@@ -54,7 +56,7 @@ public final class ActionCatalog {
                 "recipe.search", "recipe.plan", "recipe.craft",
                 "defense.start", "defense.status", "defense.panic", "defense.stop",
                 "baritone.goto", "baritone.stop", "baritone.policy",
-                "benchmark.status", "benchmark.configure", "benchmark.run", "benchmark.abort",
+                "benchmark.status", "benchmark.configure", "benchmark.preflight", "benchmark.run", "benchmark.abort",
                 "world.checkpoint.save", "world.checkpoint.list", "world.checkpoint.delete",
                 "world.checkpoint.clear", "world.checkpoint.return", "world.turn", "world.look",
                 "world.aim.block", "world.aim.entity", "world.mine.block", "world.walk.forward", "world.walk.cardinal",
@@ -93,7 +95,10 @@ public final class ActionCatalog {
             case "client.resize" -> MinecraftActions.resizeWindow(integer(values, "width"), integer(values, "height"));
             case "client.hud" -> MinecraftActions.setHudHidden(bool(values, "hidden"));
             case "client.render_distance" -> MinecraftActions.setRenderDistance(integer(values, "chunks"));
+            case "client.video_settings" -> MinecraftActions.setVideoSettings(
+                    bool(values, "vsync"), integer(values, "frameLimit"));
             case "client.reload_resources" -> MinecraftActions.reloadResources();
+            case "client.disconnect" -> MinecraftActions.disconnect();
             case "key.press" -> MinecraftActions.setKey(string(values, "key"), true);
             case "key.release" -> MinecraftActions.setKey(string(values, "key"), false);
             case "key.tap" -> MinecraftActions.tapKey(string(values, "key"), integer(values, "ticks", 1));
@@ -174,10 +179,11 @@ public final class ActionCatalog {
             case "baritone.policy" -> BaritoneActions.applyPolicy(CodexMinecraftAugment.baritone());
             case "benchmark.status" -> BenchmarkActions.status();
             case "benchmark.configure" -> BenchmarkActions.configure(benchmarkSettings(values));
+            case "benchmark.preflight" -> BenchmarkActions.preflight(benchmarkRequirements(values));
             case "benchmark.run" -> BenchmarkActions.run(
                     string(values, "mode"), string(values, "profile"), integer(values, "count", 1),
                     optionalString(values, "routeFile", ""), integer(values, "timeoutTicks", 144000),
-                    bool(values, "disableAfter", true));
+                    bool(values, "disableAfter", true), benchmarkRequirements(values));
             case "benchmark.abort" -> BenchmarkActions.abort();
             case "world.checkpoint.save" -> WorldActions.saveCheckpoint(
                     CodexMinecraftAugment.checkpoints(), string(values, "name"));
@@ -256,6 +262,25 @@ public final class ActionCatalog {
         if (args.has("frameCsv")) settings.put("frameCsv", args.get("frameCsv").getAsBoolean());
         if (args.has("forceSpectator")) settings.put("forceSpectator", args.get("forceSpectator").getAsBoolean());
         return settings;
+    }
+
+    private static BenchmarkGuard.Requirements benchmarkRequirements(JsonObject args) {
+        return new BenchmarkGuard.Requirements(
+                optionalString(args, "expectedDimension", "minecraft:overworld"),
+                integer(args, "expectedRenderDistance", 32),
+                integer(args, "expectedTimeOfDay", 6000),
+                integer(args, "timeTolerance", 20),
+                bool(args, "requireDaylightCycleOff", true),
+                bool(args, "requireClearWeather", true),
+                bool(args, "requireVsyncOff", true),
+                integer(args, "minimumFrameLimit", 260),
+                bool(args, "requireFocused", true),
+                bool(args, "requireSpectator", true),
+                bool(args, "requireShadersDisabled", true),
+                bool(args, "requireDistantHorizonsDisabled", true),
+                integer(args, "focusGraceTicks", 40),
+                integer(args, "maximumStallTicks", 2400)
+        );
     }
 
     private static TaskContract taskContract(JsonObject args) {

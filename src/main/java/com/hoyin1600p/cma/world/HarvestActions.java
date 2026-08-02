@@ -13,10 +13,12 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.registries.ForgeRegistries;
 
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -26,6 +28,9 @@ import java.util.Set;
 
 public final class HarvestActions {
     private static final String LOG_SELECTOR = "#minecraft:logs";
+    private static final String LEAF_SELECTOR = "#minecraft:leaves";
+    private static final int MAX_TREE_BASE_VERTICAL_DELTA = 4;
+    private static final int MAX_OBSTRUCTING_LEAVES = 64;
 
     private HarvestActions() {
     }
@@ -103,11 +108,20 @@ public final class HarvestActions {
                     throw new IllegalStateException("Tree harvesting requires survival mode so broken logs create drops");
                 }
                 LocalPlayer player = minecraft.player;
+                String requiredTool = itemId(player.getMainHandItem());
+                if (requiredTool.isBlank()) {
+                    throw new IllegalStateException("Tree harvesting requires a selected tool");
+                }
                 ClientLevel level = minecraft.level;
                 BlockPos origin = player.blockPosition();
-                BlockPos start = WorldInspector.nearestBlock(minecraft, LOG_SELECTOR, searchRadius)
-                        .orElseThrow(() -> new IllegalStateException("No loaded tree log was found within "
-                                + searchRadius + " blocks"));
+                BlockPos start = WorldInspector.nearestSupportedBlock(
+                                minecraft,
+                                LOG_SELECTOR,
+                                searchRadius,
+                                MAX_TREE_BASE_VERTICAL_DELTA)
+                        .orElseThrow(() -> new IllegalStateException("No loaded supported tree trunk was found within "
+                                + searchRadius + " blocks and " + MAX_TREE_BASE_VERTICAL_DELTA
+                                + " vertical blocks"));
                 List<BlockPos> targets = WorldInspector.connectedBlocks(level, start, LOG_SELECTOR, maximumLogs, 16);
                 if (targets.isEmpty()) {
                     throw new IllegalStateException("The selected log is no longer part of a loaded tree");
@@ -119,9 +133,18 @@ public final class HarvestActions {
 
                 return new ActionExecution() {
                     private int elapsedTicks;
-                    private int settleTicks;
                     private BlockPos navigationTarget;
+                    private int navigationRadius = 2;
+                    private int navigationIdleTicks;
+                    private boolean collectingDrops;
+                    private int collectionTicks;
+                    private int unchangedCollectionTicks;
+                    private int collectionIdleTicks;
+                    private int lastCollectedLogs;
+                    private int clearedLeaves;
+                    private BlockPos collectionTarget;
                     private ActionExecution mining;
+                    private int miningRetries;
                     private boolean cleanedUp;
 
                     @Override
@@ -141,24 +164,6 @@ public final class HarvestActions {
                             return finish(false, "Tree harvest timed out", current);
                         }
 
-                        List<BlockPos> remaining = targets.stream()
-                                .filter(pos -> current.level.getChunkSource().hasChunk(pos.getX() >> 4, pos.getZ() >> 4))
-                                .filter(pos -> WorldInspector.matchesSelector(current.level.getBlockState(pos), LOG_SELECTOR))
-                                .sorted(java.util.Comparator.comparingDouble(
-                                        pos -> current.player.getEyePosition().distanceToSqr(Vec3.atCenterOf(pos))))
-                                .toList();
-                        if (remaining.isEmpty()) {
-                            settleTicks++;
-                            if (settleTicks < 20) {
-                                return null;
-                            }
-                            int collected = countLogs(current.player) - beforeLogs;
-                            if (collected < minimumDrops) {
-                                return finish(false, "Tree was removed but expected drops were not collected", current);
-                            }
-                            return finish(true, "Harvested connected tree", current);
-                        }
-
                         if (mining != null) {
                             try {
                                 ActionOutcome outcome = mining.tick(tickContext);
@@ -167,17 +172,112 @@ public final class HarvestActions {
                                 }
                                 mining = null;
                                 if (!outcome.success()) {
+                                    if (outcome.message().contains("Crosshair could not acquire")
+                                            && miningRetries++ < 3) {
+                                        navigationTarget = null;
+                                        collectionTarget = null;
+                                        return null;
+                                    }
                                     return finish(false, "Tree mining failed: " + outcome.message(), current);
                                 }
+                                miningRetries = 0;
                             } catch (Exception exception) {
                                 return finish(false, "Tree mining failed: " + exception, current);
                             }
                             return null;
                         }
 
+                        List<BlockPos> remaining = targets.stream()
+                                .filter(pos -> current.level.getChunkSource().hasChunk(pos.getX() >> 4, pos.getZ() >> 4))
+                                .filter(pos -> WorldInspector.matchesSelector(current.level.getBlockState(pos), LOG_SELECTOR))
+                                .sorted(java.util.Comparator.comparingDouble(
+                                        pos -> current.player.getEyePosition().distanceToSqr(Vec3.atCenterOf(pos))))
+                                .toList();
+                        if (!remaining.isEmpty() && !requiredTool.equals(itemId(current.player.getMainHandItem()))) {
+                            return finish(false, "Required harvesting tool was lost or changed: "
+                                    + requiredTool, current);
+                        }
+                        if (remaining.isEmpty()) {
+                            if (!collectingDrops) {
+                                collectingDrops = true;
+                                collectionTicks = 0;
+                                unchangedCollectionTicks = 0;
+                                lastCollectedLogs = countLogs(current.player) - beforeLogs;
+                                return null;
+                            }
+
+                            collectionTicks++;
+                            int collected = countLogs(current.player) - beforeLogs;
+                            if (collected != lastCollectedLogs) {
+                                lastCollectedLogs = collected;
+                                unchangedCollectionTicks = 0;
+                            } else {
+                                unchangedCollectionTicks++;
+                            }
+                            if (collected >= minimumDrops) {
+                                baritone.getPathingBehavior().cancelEverything();
+                                if (unchangedCollectionTicks >= 10) {
+                                    return finish(true, "Harvested connected tree", current);
+                                }
+                                return null;
+                            }
+
+                            BlockPos dropTarget = nearestLogDrop(current.level, current.player, start);
+                            if (dropTarget == null) {
+                                dropTarget = start;
+                            }
+                            if (!dropTarget.equals(collectionTarget)) {
+                                collectionTarget = dropTarget;
+                                collectionIdleTicks = 0;
+                                baritone.getCustomGoalProcess().setGoalAndPath(
+                                        new GoalNear(collectionTarget, 0));
+                                return null;
+                            }
+                            boolean collectionNavigationActive = baritone.getCustomGoalProcess().isActive()
+                                    || baritone.getPathingBehavior().getInProgress().isPresent()
+                                    || baritone.getPathingBehavior().hasPath();
+                            if (collectionNavigationActive) {
+                                collectionIdleTicks = 0;
+                                return null;
+                            }
+                            if (++collectionIdleTicks >= 10) {
+                                collectionIdleTicks = 0;
+                                BlockPos blockingLeaf = visibleLeafInCorridor(
+                                        current.level, current.player, dropTarget);
+                                if (blockingLeaf != null && clearedLeaves < MAX_OBSTRUCTING_LEAVES) {
+                                    baritone.getPathingBehavior().cancelEverything();
+                                    collectionTarget = null;
+                                    try {
+                                        mining = WorldActions.mineBlock(
+                                                blockingLeaf, LEAF_SELECTOR, 300).start(tickContext);
+                                        clearedLeaves++;
+                                    } catch (Exception exception) {
+                                        return finish(false,
+                                                "Unable to clear a leaf blocking drop collection: " + exception,
+                                                current);
+                                    }
+                                    return null;
+                                }
+                                collectionTarget = null;
+                            }
+                            if (collectionTicks < 1200) {
+                                return null;
+                            }
+                            if (collected < minimumDrops) {
+                                return finish(false, "Tree was removed but expected drops were not collected", current);
+                            }
+                            return finish(true, "Harvested connected tree", current);
+                        }
+
                         BlockPos reachable = remaining.stream()
                                 .filter(pos -> current.player.getEyePosition().distanceTo(
                                         WorldInspector.targetPoint(current.level, pos, current.level.getBlockState(pos))) <= 4.75D)
+                                .filter(pos -> WorldInspector.isBlockVisible(
+                                        current.level,
+                                        current.player,
+                                        pos,
+                                        WorldInspector.targetPoint(
+                                                current.level, pos, current.level.getBlockState(pos))))
                                 .findFirst()
                                 .orElse(null);
                         if (reachable != null) {
@@ -191,16 +291,61 @@ public final class HarvestActions {
                             return null;
                         }
 
+                        BlockPos obstructed = remaining.stream()
+                                .filter(pos -> current.player.getEyePosition().distanceTo(
+                                        WorldInspector.targetPoint(
+                                                current.level, pos, current.level.getBlockState(pos))) <= 4.75D)
+                                .findFirst()
+                                .orElse(null);
+                        if (obstructed != null && clearedLeaves < MAX_OBSTRUCTING_LEAVES) {
+                            Vec3 target = WorldInspector.targetPoint(
+                                    current.level, obstructed, current.level.getBlockState(obstructed));
+                            BlockPos blocker = WorldInspector.firstBlockingBlock(
+                                            current.level, current.player, target)
+                                    .orElse(null);
+                            if (blocker != null && current.level.getBlockState(blocker).is(BlockTags.LEAVES)) {
+                                baritone.getPathingBehavior().cancelEverything();
+                                navigationTarget = null;
+                                try {
+                                    mining = WorldActions.mineBlock(blocker, LEAF_SELECTOR, 300).start(tickContext);
+                                    clearedLeaves++;
+                                } catch (Exception exception) {
+                                    return finish(false,
+                                            "Unable to clear an obstructing tree leaf: " + exception, current);
+                                }
+                                return null;
+                            }
+                        }
+
                         BlockPos next = remaining.get(0);
                         if (!next.equals(navigationTarget)) {
                             navigationTarget = next;
-                            baritone.getCustomGoalProcess().setGoalAndPath(new GoalNear(next, 2));
+                            navigationRadius = 2;
+                            navigationIdleTicks = 0;
+                            BlockPos groundLevelTarget = new BlockPos(
+                                    next.getX(), current.player.blockPosition().getY(), next.getZ());
+                            baritone.getCustomGoalProcess().setGoalAndPath(
+                                    new GoalNear(groundLevelTarget, navigationRadius));
                         } else {
                             boolean active = baritone.getCustomGoalProcess().isActive();
                             boolean calculating = baritone.getPathingBehavior().getInProgress().isPresent();
                             boolean hasPath = baritone.getPathingBehavior().hasPath();
                             if (!active && !calculating && !hasPath) {
-                                return finish(false, "No safe path reached the next tree log", current);
+                                navigationIdleTicks++;
+                                if (navigationIdleTicks >= 20) {
+                                    if (navigationRadius < 6) {
+                                        navigationRadius += 2;
+                                        navigationIdleTicks = 0;
+                                        BlockPos groundLevelTarget = new BlockPos(
+                                                next.getX(), current.player.blockPosition().getY(), next.getZ());
+                                        baritone.getCustomGoalProcess().setGoalAndPath(
+                                                new GoalNear(groundLevelTarget, navigationRadius));
+                                    } else {
+                                        return finish(false, "No safe path reached the next tree log", current);
+                                    }
+                                }
+                            } else {
+                                navigationIdleTicks = 0;
                             }
                         }
                         return null;
@@ -227,6 +372,7 @@ public final class HarvestActions {
                         data.put("logItemsBefore", beforeLogs);
                         data.put("logItemsAfter", after);
                         data.put("collectedDelta", after - beforeLogs);
+                        data.put("clearedLeaves", clearedLeaves);
                         data.put("elapsedTicks", elapsedTicks);
                         cleanup();
                         return new ActionOutcome(success, message, data);
@@ -254,6 +400,74 @@ public final class HarvestActions {
             }
         }
         return count;
+    }
+
+    private static String itemId(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return "";
+        var id = ForgeRegistries.ITEMS.getKey(stack.getItem());
+        return id == null ? "" : id.toString();
+    }
+
+    private static BlockPos nearestLogDrop(ClientLevel level, LocalPlayer player, BlockPos treeBase) {
+        ItemEntity nearest = null;
+        double nearestDistance = Double.MAX_VALUE;
+        for (var entity : level.entitiesForRendering()) {
+            if (!(entity instanceof ItemEntity itemEntity)
+                    || !itemEntity.isAlive()
+                    || !isLogStack(itemEntity.getItem())
+                    || itemEntity.distanceToSqr(Vec3.atCenterOf(treeBase)) > 64.0D) {
+                continue;
+            }
+            double distance = player.distanceToSqr(itemEntity);
+            if (distance < nearestDistance) {
+                nearest = itemEntity;
+                nearestDistance = distance;
+            }
+        }
+        return nearest == null ? null : nearest.blockPosition();
+    }
+
+    private static BlockPos visibleLeafInCorridor(
+            ClientLevel level,
+            LocalPlayer player,
+            BlockPos target
+    ) {
+        BlockPos playerPos = player.blockPosition();
+        int minX = Math.min(playerPos.getX(), target.getX()) - 1;
+        int maxX = Math.max(playerPos.getX(), target.getX()) + 1;
+        int minY = Math.min(playerPos.getY(), target.getY()) + 1;
+        int maxY = Math.max(playerPos.getY(), target.getY()) + 2;
+        int minZ = Math.min(playerPos.getZ(), target.getZ()) - 1;
+        int maxZ = Math.max(playerPos.getZ(), target.getZ()) + 1;
+        BlockPos nearest = null;
+        double nearestDistance = Double.MAX_VALUE;
+        for (int x = minX; x <= maxX; x++) {
+            for (int y = minY; y <= maxY; y++) {
+                for (int z = minZ; z <= maxZ; z++) {
+                    BlockPos pos = new BlockPos(x, y, z);
+                    var state = level.getBlockState(pos);
+                    if (!state.is(BlockTags.LEAVES)) {
+                        continue;
+                    }
+                    Vec3 point = WorldInspector.targetPoint(level, pos, state);
+                    double distance = player.getEyePosition().distanceToSqr(point);
+                    if (distance > 4.75D * 4.75D
+                            || distance >= nearestDistance
+                            || !WorldInspector.isBlockVisible(level, player, pos, point)) {
+                        continue;
+                    }
+                    nearest = pos;
+                    nearestDistance = distance;
+                }
+            }
+        }
+        return nearest;
+    }
+
+    private static boolean isLogStack(ItemStack stack) {
+        return !stack.isEmpty()
+                && stack.getItem() instanceof BlockItem blockItem
+                && blockItem.getBlock().defaultBlockState().is(BlockTags.LOGS);
     }
 
     private static Map<String, Integer> position(BlockPos pos) {

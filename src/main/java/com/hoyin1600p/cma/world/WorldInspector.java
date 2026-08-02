@@ -196,6 +196,44 @@ public final class WorldInspector {
         return Optional.ofNullable(nearest);
     }
 
+    public static Optional<BlockPos> nearestSupportedBlock(
+            Minecraft minecraft,
+            String selector,
+            int radius,
+            int maximumVerticalDelta
+    ) {
+        LocalPlayer player = requirePlayer(minecraft);
+        ClientLevel level = requireLevel(minecraft);
+        BlockPos origin = player.blockPosition();
+        BlockPos nearest = null;
+        double nearestDistance = Double.MAX_VALUE;
+        int verticalRadius = Math.min(radius, Math.max(0, maximumVerticalDelta));
+        for (int dy = -verticalRadius; dy <= verticalRadius; dy++) {
+            for (int dz = -radius; dz <= radius; dz++) {
+                for (int dx = -radius; dx <= radius; dx++) {
+                    if ((long) dx * dx + (long) dy * dy + (long) dz * dz > (long) radius * radius) {
+                        continue;
+                    }
+                    BlockPos pos = origin.offset(dx, dy, dz);
+                    BlockPos supportPos = pos.below();
+                    if (level.isOutsideBuildHeight(pos)
+                            || !level.getChunkSource().hasChunk(pos.getX() >> 4, pos.getZ() >> 4)
+                            || !matchesSelector(level.getBlockState(pos), selector)
+                            || matchesSelector(level.getBlockState(supportPos), selector)
+                            || !level.getBlockState(supportPos).isFaceSturdy(level, supportPos, Direction.UP)) {
+                        continue;
+                    }
+                    double distance = player.position().distanceToSqr(Vec3.atCenterOf(pos));
+                    if (distance < nearestDistance) {
+                        nearestDistance = distance;
+                        nearest = pos.immutable();
+                    }
+                }
+            }
+        }
+        return Optional.ofNullable(nearest);
+    }
+
     public static List<BlockPos> connectedBlocks(
             ClientLevel level,
             BlockPos start,
@@ -279,7 +317,11 @@ public final class WorldInspector {
         return property.getName(value);
     }
 
-    private static boolean isBlockVisible(ClientLevel level, LocalPlayer player, BlockPos pos, Vec3 target) {
+    public static boolean isBlockVisible(ClientLevel level, LocalPlayer player, BlockPos pos, Vec3 target) {
+        return firstBlockingBlock(level, player, target).filter(pos::equals).isPresent();
+    }
+
+    public static Optional<BlockPos> firstBlockingBlock(ClientLevel level, LocalPlayer player, Vec3 target) {
         HitResult hit = level.clip(new net.minecraft.world.level.ClipContext(
                 player.getEyePosition(),
                 target,
@@ -287,7 +329,10 @@ public final class WorldInspector {
                 net.minecraft.world.level.ClipContext.Fluid.NONE,
                 player
         ));
-        return hit instanceof BlockHitResult blockHit && blockHit.getBlockPos().equals(pos);
+        if (hit instanceof BlockHitResult blockHit) {
+            return Optional.of(blockHit.getBlockPos());
+        }
+        return Optional.empty();
     }
 
     private static Map<String, Object> vectorData(Vec3 vector) {

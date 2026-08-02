@@ -78,7 +78,13 @@ public final class BridgeActionSchemas {
                 req("hidden", "boolean", "Whether the HUD is hidden."));
         add(values, "client.render_distance", "client", false, "Set vanilla render distance.",
                 range(req("chunks", "integer", "Render-distance chunks."), 2, 64));
+        add(values, "client.video_settings", "client", false,
+                "Set and persist VSync and the 1.18.2 frame limiter.",
+                req("vsync", "boolean", "Requested VSync state."),
+                range(req("frameLimit", "integer", "Requested FPS limit; 260 is unlimited."), 10, 260));
         add(values, "client.reload_resources", "client", false, "Reload client resources.");
+        add(values, "client.disconnect", "client", false,
+                "Gracefully leave the current world and wait for the title screen.");
 
         add(values, "key.press", "input", false, "Press and hold a Minecraft key mapping.",
                 req("key", "string", "Key mapping translation key."));
@@ -242,6 +248,22 @@ public final class BridgeActionSchemas {
                 range(opt("compareCycles", "integer", null, "Default ABBA comparison cycles."), 1, 20),
                 opt("frameCsv", "boolean", null, "Write compressed raw frame data."),
                 opt("forceSpectator", "boolean", null, "Temporarily request spectator mode."));
+        add(values, "benchmark.preflight", "benchmark", true,
+                "Validate deterministic benchmark conditions without starting a run.",
+                opt("expectedDimension", "string", "minecraft:overworld", "Required dimension registry ID."),
+                range(opt("expectedRenderDistance", "integer", 32, "Required vanilla render distance."), 0, 64),
+                range(opt("expectedTimeOfDay", "integer", 6000, "Required world time; 6000 is noon."), -1, 23999),
+                range(opt("timeTolerance", "integer", 20, "Allowed circular time drift in ticks."), 0, 1200),
+                opt("requireDaylightCycleOff", "boolean", true, "Require disabled daylight cycle."),
+                opt("requireClearWeather", "boolean", true, "Require fully clear rain and thunder state."),
+                opt("requireVsyncOff", "boolean", true, "Require VSync off."),
+                range(opt("minimumFrameLimit", "integer", 260, "Minimum FPS limit; 260 is unlimited in 1.18.2."), 0, 1000),
+                opt("requireFocused", "boolean", true, "Require the Minecraft window to remain focused."),
+                opt("requireSpectator", "boolean", true, "Require spectator game mode."),
+                opt("requireShadersDisabled", "boolean", true, "Require shaders disabled when Oculus is available."),
+                opt("requireDistantHorizonsDisabled", "boolean", true, "Require DH rendering disabled when available."),
+                range(opt("focusGraceTicks", "integer", 40, "Sustained focus-loss grace period."), 0, 200),
+                range(opt("maximumStallTicks", "integer", 2400, "Maximum unchanged benchmark progress."), 200, 72000));
         add(values, "benchmark.run", "benchmark", false, "Run and await an autonomous VH Benchmark test.",
                 enumeration(req("mode", "string", "Benchmark mode."),
                         "flight", "compare", "compare-exact", "diagnose", "route"),
@@ -250,7 +272,21 @@ public final class BridgeActionSchemas {
                         "Flight runs, ABBA cycles, or exact trials per condition."), 1, 100),
                 opt("routeFile", "string", "", "Route filename for route mode."),
                 range(opt("timeoutTicks", "integer", 144000, "Action-level benchmark timeout."), 20, 144000),
-                opt("disableAfter", "boolean", true, "Return VH Benchmark to dormant mode after completion."));
+                opt("disableAfter", "boolean", true, "Return VH Benchmark to dormant mode after completion."),
+                opt("expectedDimension", "string", "minecraft:overworld", "Required dimension registry ID."),
+                range(opt("expectedRenderDistance", "integer", 32, "Required vanilla render distance."), 0, 64),
+                range(opt("expectedTimeOfDay", "integer", 6000, "Required world time; 6000 is noon."), -1, 23999),
+                range(opt("timeTolerance", "integer", 20, "Allowed circular time drift in ticks."), 0, 1200),
+                opt("requireDaylightCycleOff", "boolean", true, "Require disabled daylight cycle."),
+                opt("requireClearWeather", "boolean", true, "Require fully clear rain and thunder state."),
+                opt("requireVsyncOff", "boolean", true, "Require VSync off."),
+                range(opt("minimumFrameLimit", "integer", 260, "Minimum FPS limit; 260 is unlimited in 1.18.2."), 0, 1000),
+                opt("requireFocused", "boolean", true, "Require the Minecraft window to remain focused."),
+                opt("requireSpectator", "boolean", true, "Require spectator game mode."),
+                opt("requireShadersDisabled", "boolean", true, "Require shaders disabled when Oculus is available."),
+                opt("requireDistantHorizonsDisabled", "boolean", true, "Require DH rendering disabled when available."),
+                range(opt("focusGraceTicks", "integer", 40, "Sustained focus-loss grace period."), 0, 200),
+                range(opt("maximumStallTicks", "integer", 2400, "Maximum unchanged benchmark progress."), 200, 72000));
         add(values, "benchmark.abort", "benchmark", false, "Abort the active VH Benchmark run.");
 
         add(values, "world.checkpoint.save", "world", false, "Save a process-local player checkpoint.",

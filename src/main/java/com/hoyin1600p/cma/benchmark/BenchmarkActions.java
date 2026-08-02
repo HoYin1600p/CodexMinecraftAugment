@@ -47,6 +47,18 @@ public final class BenchmarkActions {
         });
     }
 
+    public static ControlAction preflight(BenchmarkGuard.Requirements requirements) {
+        return immediate("benchmark_preflight", "Validate deterministic benchmark conditions", context -> {
+            if (!ADAPTER.available()) {
+                return ActionOutcome.failure("VH Benchmark 0.2.1 or newer is not available");
+            }
+            BenchmarkGuard.Report report = BenchmarkGuard.inspect(context.minecraft(), requirements);
+            return new ActionOutcome(report.valid(), report.valid()
+                    ? "Benchmark preflight passed"
+                    : "Benchmark preflight failed: " + String.join("; ", report.failures()), report.data());
+        });
+    }
+
     public static ControlAction run(
             String requestedMode,
             String requestedProfile,
@@ -54,6 +66,19 @@ public final class BenchmarkActions {
             String routeFile,
             int requestedTimeoutTicks,
             boolean disableAfter
+    ) {
+        return run(requestedMode, requestedProfile, requestedCount, routeFile,
+                requestedTimeoutTicks, disableAfter, BenchmarkGuard.Requirements.deterministic());
+    }
+
+    public static ControlAction run(
+            String requestedMode,
+            String requestedProfile,
+            int requestedCount,
+            String routeFile,
+            int requestedTimeoutTicks,
+            boolean disableAfter,
+            BenchmarkGuard.Requirements requirements
     ) {
         String mode = normalizeMode(requestedMode);
         String profile = normalizeProfile(requestedProfile);
@@ -79,6 +104,12 @@ public final class BenchmarkActions {
                 if (bool(before, "running")) {
                     return ignored -> ActionOutcome.failure("VH Benchmark is already running");
                 }
+                BenchmarkGuard.Report preflight = BenchmarkGuard.inspect(context.minecraft(), requirements);
+                if (!preflight.valid()) {
+                    return ignored -> new ActionOutcome(false,
+                            "Benchmark refused invalid preconditions: " + String.join("; ", preflight.failures()),
+                            preflight.data());
+                }
                 long initialSequence = number(before, "completionSequence").longValue();
                 String startMessage = ADAPTER.start(mode, profile, count, route);
                 Map<String, Object> started = ADAPTER.status();
@@ -91,7 +122,7 @@ public final class BenchmarkActions {
                 }
                 return new BenchmarkExecution(
                         mode, profile, count, route, timeoutTicks, disableAfter,
-                        initialSequence, startMessage, Instant.now().toString()
+                        initialSequence, startMessage, Instant.now().toString(), requirements, preflight.data()
                 );
             }
         };
@@ -107,7 +138,13 @@ public final class BenchmarkActions {
         private final long initialSequence;
         private final String startMessage;
         private final String startedAt;
+        private final BenchmarkGuard.Requirements requirements;
+        private final Map<String, Object> preflight;
         private int elapsedTicks;
+        private int focusFailureTicks;
+        private int stalledTicks;
+        private String progressFingerprint = "";
+        private Map<String, Object> lastGuard = Map.of();
         private boolean stopped;
 
         private BenchmarkExecution(
@@ -119,7 +156,9 @@ public final class BenchmarkActions {
                 boolean disableAfter,
                 long initialSequence,
                 String startMessage,
-                String startedAt
+                String startedAt,
+                BenchmarkGuard.Requirements requirements,
+                Map<String, Object> preflight
         ) {
             this.mode = mode;
             this.profile = profile;
@@ -130,6 +169,8 @@ public final class BenchmarkActions {
             this.initialSequence = initialSequence;
             this.startMessage = startMessage;
             this.startedAt = startedAt;
+            this.requirements = requirements;
+            this.preflight = preflight;
         }
 
         @Override
@@ -137,13 +178,30 @@ public final class BenchmarkActions {
             elapsedTicks++;
             Map<String, Object> status = ADAPTER.status();
             if (bool(status, "running")) {
+                BenchmarkGuard.Report guard = BenchmarkGuard.inspect(context.minecraft(), requirements);
+                lastGuard = guard.data();
+                if (!guard.valid()) {
+                    boolean focusOnly = guard.failures().stream()
+                            .allMatch(failure -> failure.equals("Minecraft is not the focused window"));
+                    if (focusOnly && focusFailureTicks++ < requirements.focusGraceTicks()) {
+                        return null;
+                    }
+                    return abortFailure("Benchmark conditions changed: "
+                            + String.join("; ", guard.failures()), status);
+                }
+                focusFailureTicks = 0;
+                String fingerprint = progressFingerprint(status);
+                if (fingerprint.equals(progressFingerprint)) {
+                    stalledTicks++;
+                } else {
+                    progressFingerprint = fingerprint;
+                    stalledTicks = 0;
+                }
+                if (stalledTicks >= requirements.maximumStallTicks()) {
+                    return abortFailure("VH Benchmark progress stalled for " + stalledTicks + " ticks", status);
+                }
                 if (elapsedTicks < timeoutTicks) return null;
-                stopped = true;
-                String abortMessage = ADAPTER.abort();
-                if (disableAfter) ADAPTER.disable();
-                Map<String, Object> data = resultData(ADAPTER.status());
-                data.put("abortMessage", abortMessage);
-                return new ActionOutcome(false, "VH Benchmark exceeded its action timeout", data);
+                return abortFailure("VH Benchmark exceeded its action timeout", status);
             }
 
             long completionSequence = number(status, "completionSequence").longValue();
@@ -158,6 +216,12 @@ public final class BenchmarkActions {
             data.put("disableMessage", disableMessage);
             if (!error.isBlank() || resultPath.isBlank()) {
                 return new ActionOutcome(false, "VH Benchmark completed but result writing failed: " + error, data);
+            }
+            BenchmarkGuard.Report postflight = BenchmarkGuard.inspect(context.minecraft(), requirements);
+            data.put("postflight", postflight.data());
+            if (!postflight.valid()) {
+                return new ActionOutcome(false, "Benchmark completed under invalid final conditions: "
+                        + String.join("; ", postflight.failures()), data);
             }
             return ActionOutcome.success("VH Benchmark completed", data);
         }
@@ -180,7 +244,27 @@ public final class BenchmarkActions {
             data.put("timeoutTicks", timeoutTicks);
             data.put("startedAt", startedAt);
             data.put("startMessage", startMessage);
+            data.put("preflight", preflight);
+            data.put("lastGuard", lastGuard);
+            data.put("stalledTicks", stalledTicks);
             return data;
+        }
+
+        private ActionOutcome abortFailure(String message, Map<String, Object> status) {
+            stopped = true;
+            String abortMessage = ADAPTER.abort();
+            String disableMessage = disableAfter ? ADAPTER.disable() : "";
+            Map<String, Object> data = resultData(status);
+            data.put("abortMessage", abortMessage);
+            data.put("disableMessage", disableMessage);
+            return new ActionOutcome(false, message, data);
+        }
+
+        private static String progressFingerprint(Map<String, Object> status) {
+            return String.valueOf(status.getOrDefault("status", status.getOrDefault("state", ""))) + '|'
+                    + status.getOrDefault("trial", status.getOrDefault("currentTrial", "")) + '|'
+                    + status.getOrDefault("completedTrials", "") + '|'
+                    + status.getOrDefault("completionSequence", "");
         }
     }
 

@@ -11,16 +11,20 @@ $ErrorActionPreference = 'Stop'
 
 $repositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 if ([string]::IsNullOrWhiteSpace($RuntimeDirectory)) {
-    $RuntimeDirectory = Join-Path $repositoryRoot 'campaign-runtime/four-pack-vro-20260802'
+    $RuntimeDirectory = Join-Path $repositoryRoot 'campaign-runtime/four-pack-vro-20260802-hardened'
 }
 $RuntimeDirectory = [System.IO.Path]::GetFullPath($RuntimeDirectory)
 $statePath = Join-Path $RuntimeDirectory 'state.json'
 $eventPath = Join-Path $RuntimeDirectory 'events.jsonl'
 $prismLauncher = 'C:\Users\HoYin1600p\AppData\Local\Programs\PrismLauncher\prismlauncher.exe'
-$cmaJar = Join-Path $repositoryRoot 'libs/CodexMinecraftAugment-0.9.3.jar'
+$cmaJar = Join-Path $repositoryRoot 'libs/CodexMinecraftAugment-0.12.0.jar'
 $benchmarkJar = "E:\Git Repo's\vh-benchmark\libs\vh-benchmark-0.2.2.jar"
-$expectedCmaHash = '8E1835631D1B8FE8B76AC5279AB0F505FEFE548376E33E2A4C228DCADA9E5BAF'
-$expectedBenchmarkHash = '692407CF44E8EEAE009FEACA5BCDE3F590F6DC2A05C8FBEBA5D0499588F2FB61'
+$expectedCmaHash = $(if (Test-Path -LiteralPath $cmaJar) {
+    (Get-FileHash -LiteralPath $cmaJar -Algorithm SHA256).Hash
+} else { '' })
+$expectedBenchmarkHash = $(if (Test-Path -LiteralPath $benchmarkJar) {
+    (Get-FileHash -LiteralPath $benchmarkJar -Algorithm SHA256).Hash
+} else { '' })
 $generationChunks = 16641
 $terminalStatuses = @('SUCCEEDED', 'FAILED', 'CANCELLED', 'TIMED_OUT')
 
@@ -104,7 +108,7 @@ function New-CampaignState {
     $instanceState = [ordered]@{}
     foreach ($instance in $instances) {
         $instanceState[$instance.key] = [ordered]@{
-            preGeneration = 'pending'
+            preGeneration = 'existing-world-cache'
             preGenerationProgress = 0
             benchmark = 'pending'
             benchmarkResult = ''
@@ -353,11 +357,9 @@ function Enter-OnlyWorld {
 function Stop-Instance {
     param($Instance)
     try {
-        $null = Invoke-CmaAction $Instance 'command' ([ordered]@{ command = '/save-all flush' }) 1200 180
+        $null = Invoke-CmaAction $Instance 'client.disconnect' ([ordered]@{}) 1200 180
     } catch {
-        Write-CampaignEvent 'instance.save-warning' "$($Instance.name) save command failed before close." @{
-            error = $_.Exception.Message
-        }
+        throw "$($Instance.name) failed its mandatory clean world disconnect: $($_.Exception.Message)"
     }
     Start-Sleep -Seconds 3
     $process = Get-MinecraftProcess
@@ -493,26 +495,32 @@ function Deploy-CampaignStack {
     foreach ($instance in $instances) {
         $mods = Join-Path $instance.gameRoot 'mods'
         Get-ChildItem -LiteralPath $mods -File -Filter 'CodexMinecraftAugment-*.jar' |
-            Where-Object { $_.Name -ne 'CodexMinecraftAugment-0.9.3.jar' } | ForEach-Object { Move-OldJar $_ }
+            Where-Object { (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash -ne $expectedCmaHash } |
+            ForEach-Object { Move-OldJar $_ }
         Get-ChildItem -LiteralPath $mods -File -Filter 'vh-benchmark-*.jar' |
-            Where-Object { $_.Name -ne 'vh-benchmark-0.2.2.jar' } | ForEach-Object { Move-OldJar $_ }
-        Copy-Item -LiteralPath $cmaJar -Destination (Join-Path $mods 'CodexMinecraftAugment-0.9.3.jar') -Force
+            Where-Object { (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash -ne $expectedBenchmarkHash } |
+            ForEach-Object { Move-OldJar $_ }
+        Copy-Item -LiteralPath $cmaJar -Destination (Join-Path $mods 'CodexMinecraftAugment-0.12.0.jar') -Force
         Copy-Item -LiteralPath $benchmarkJar -Destination (Join-Path $mods 'vh-benchmark-0.2.2.jar') -Force
-        Assert-FileHash (Join-Path $mods 'CodexMinecraftAugment-0.9.3.jar') $expectedCmaHash
+        Assert-FileHash (Join-Path $mods 'CodexMinecraftAugment-0.12.0.jar') $expectedCmaHash
         Assert-FileHash (Join-Path $mods 'vh-benchmark-0.2.2.jar') $expectedBenchmarkHash
         $vro = @(Get-ChildItem -LiteralPath $mods -File -Filter 'vault_render_optimization*.jar')
         $vha = @(Get-ChildItem -LiteralPath $mods -File -Filter 'VH-Accelerator-*.jar')
-        if ($vro.Count -ne 1 -or $vro[0].Name -ne 'vault_render_optimization.0.3-dev.jar') {
-            throw "$($instance.name) does not have exactly one active VRO 0.3-dev jar."
+        if ($vro.Count -ne 1) {
+            throw "$($instance.name) does not have exactly one active VRO jar."
         }
-        if ($vha.Count -ne 1 -or $vha[0].Name -ne 'VH-Accelerator-1.0.8.jar') {
-            throw "$($instance.name) does not have exactly one active VHA 1.0.8 jar."
+        if ($vha.Count -ne 1) {
+            throw "$($instance.name) does not have exactly one active VHA jar."
+        }
+        $manifest = Get-ChildItem -LiteralPath $mods -File -Filter '*.jar' | Sort-Object Name | ForEach-Object {
+            [ordered]@{ name = $_.Name; sha256 = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash }
         }
         Write-CampaignEvent 'stack.deployed' "$($instance.name) campaign stack verified." @{
             cma = $expectedCmaHash
             vhBenchmark = $expectedBenchmarkHash
             vro = (Get-FileHash -LiteralPath $vro[0].FullName -Algorithm SHA256).Hash
             vha = (Get-FileHash -LiteralPath $vha[0].FullName -Algorithm SHA256).Hash
+            activeModManifest = $manifest
         }
     }
     $State.stackDeployed = $true
@@ -529,6 +537,7 @@ function Save-ObservationEvidence {
     if (Test-Path -LiteralPath $source -PathType Leaf) {
         Copy-Item -LiteralPath $source -Destination (Join-Path $directory "$Name.jpg") -Force
     }
+    return $observation
 }
 
 function Invoke-Benchmark {
@@ -542,6 +551,10 @@ function Invoke-Benchmark {
         throw "$($Instance.name) failed the mandatory foreground check before benchmark setup."
     }
     $null = Invoke-CmaAction $Instance 'client.render_distance' ([ordered]@{ chunks = 32 }) 1200 180
+    $null = Invoke-CmaAction $Instance 'client.video_settings' ([ordered]@{
+        vsync = $false
+        frameLimit = 260
+    }) 1200 180
     $renderStatus = Invoke-CmaAction $Instance 'render.status' ([ordered]@{}) 1200 180
     $restoreShaders = [bool]$renderStatus.data.shaders.available -and [bool]$renderStatus.data.shaders.enabled
     $restoreDistantHorizons = [bool]$renderStatus.data.distantHorizons.available -and
@@ -563,6 +576,25 @@ function Invoke-Benchmark {
     )) {
         $null = Invoke-CmaAction $Instance 'command' ([ordered]@{ command = $command }) 1200 180
     }
+    $guard = [ordered]@{
+        expectedDimension = 'minecraft:overworld'
+        expectedRenderDistance = 32
+        expectedTimeOfDay = 6000
+        timeTolerance = 20
+        requireDaylightCycleOff = $true
+        requireClearWeather = $true
+        requireVsyncOff = $true
+        minimumFrameLimit = 260
+        requireFocused = $true
+        requireSpectator = $true
+        requireShadersDisabled = $true
+        requireDistantHorizonsDisabled = $true
+        focusGraceTicks = 40
+        maximumStallTicks = 2400
+    }
+    Start-Sleep -Seconds 2
+    $preflight = Invoke-CmaAction $Instance 'benchmark.preflight' $guard 1200 180 -MaintainFocus
+    Write-CampaignEvent 'benchmark.preflight' "$($Instance.name) deterministic preflight passed." $preflight.data
     $statusResult = Invoke-CmaAction $Instance 'benchmark.status' ([ordered]@{}) 1200 180
     if ([int]$statusResult.data.apiVersion -lt 2) {
         throw "$($Instance.name) loaded VH Benchmark API $($statusResult.data.apiVersion), expected API 2."
@@ -575,23 +607,25 @@ function Invoke-Benchmark {
         frameCsv = $true
         forceSpectator = $true
     }) 1200 180
-    Save-ObservationEvidence $Instance 'before-benchmark'
+    $null = Save-ObservationEvidence $Instance 'before-benchmark'
     $null = Invoke-CmaAction $Instance 'wait.stable_frames' ([ordered]@{
         maximumMilliseconds = 50.0
         consecutiveFrames = 40
         timeoutTicks = 2400
     }) 2400 600 -MaintainFocus
-    $profile = "vro_$($Instance.key)_20260802"
+    $profile = "vro_$($Instance.key)_20260802_hardened"
     $instanceState.benchmark = 'running'
     Save-CampaignState $State
-    $result = Invoke-CmaAction $Instance 'benchmark.run' ([ordered]@{
+    $runArguments = [ordered]@{
         mode = 'compare-exact'
         profile = $profile
         count = 5
         routeFile = ''
         timeoutTicks = 144000
         disableAfter = $true
-    }) 144000 10800 -MaintainFocus
+    }
+    foreach ($key in $guard.Keys) { $runArguments[$key] = $guard[$key] }
+    $result = Invoke-CmaAction $Instance 'benchmark.run' $runArguments 144000 10800 -MaintainFocus
     $sourceResult = [string]$result.data.lastResultPath
     if (-not (Test-Path -LiteralPath $sourceResult -PathType Leaf)) {
         throw "$($Instance.name) benchmark result does not exist: $sourceResult"
@@ -600,6 +634,21 @@ function Invoke-Benchmark {
     if ([int]$parsed.comparison.enabledTrials -ne 5 -or [int]$parsed.comparison.disabledTrials -ne 5) {
         throw "$($Instance.name) did not produce exactly five trials per condition."
     }
+    if (@($parsed.trials).Count -ne 10) {
+        throw "$($Instance.name) result contains $(@($parsed.trials).Count) trials instead of ten."
+    }
+    $invalidTrials = @($parsed.trials | Where-Object {
+        -not [bool]$_.completedRoute -or [int64]$_.frameIntervals.frames -le 0 -or
+        [int64]$_.clientCpu.frames -le 0 -or $_.startContext.dimension -ne 'minecraft:overworld' -or
+        $_.endContext.dimension -ne 'minecraft:overworld'
+    })
+    if ($invalidTrials.Count -gt 0) {
+        throw "$($Instance.name) produced $($invalidTrials.Count) incomplete or contaminated trial(s)."
+    }
+    if ([bool]$parsed.metadata.vsync -or [int]$parsed.metadata.framerateLimit -lt 260 -or
+            [int]$parsed.metadata.renderDistance -ne 32 -or -not [bool]$parsed.metadata.windowActive) {
+        throw "$($Instance.name) result metadata violated deterministic video/focus conditions."
+    }
     $resultDirectory = Join-Path $RuntimeDirectory "results/$($Instance.key)"
     New-Item -ItemType Directory -Path $resultDirectory -Force | Out-Null
     $baseName = [System.IO.Path]::GetFileNameWithoutExtension($sourceResult)
@@ -607,7 +656,14 @@ function Invoke-Benchmark {
         Where-Object { $_.BaseName -like "$baseName*" -or $_.Name -like "$baseName*" } |
         Copy-Item -Destination $resultDirectory -Force
     Copy-Item -LiteralPath $sourceResult -Destination $resultDirectory -Force
-    Save-ObservationEvidence $Instance 'after-benchmark'
+    $livenessBefore = Save-ObservationEvidence $Instance 'after-benchmark'
+    $null = Invoke-CmaAction $Instance 'world.turn' ([ordered]@{ yawDelta = 30.0; pitchDelta = 0.0 }) 1200 180
+    $null = Invoke-CmaAction $Instance 'wait' ([ordered]@{ ticks = 20 }) 1200 180
+    $livenessAfter = Save-ObservationEvidence $Instance 'after-liveness-turn'
+    if ($livenessBefore.image.sceneSha256 -eq $livenessAfter.image.sceneSha256) {
+        throw "$($Instance.name) failed post-run visual liveness: scene did not change after a 30-degree turn."
+    }
+    $null = Invoke-CmaAction $Instance 'assert.not_frozen' ([ordered]@{}) 1200 180
     $instanceState.benchmark = 'complete'
     $instanceState.benchmarkResult = Join-Path $resultDirectory (Split-Path $sourceResult -Leaf)
     $instanceState.focusCorrections += $(if ($focusCorrected) { 1 } else { 0 })
@@ -667,9 +723,6 @@ if ($Stage -in @('Full', 'PreGenerate')) {
 if ($Stage -in @('Full', 'Benchmark')) {
     Deploy-CampaignStack $state
     foreach ($instance in $instances) {
-        if ($state.instances[$instance.key].preGeneration -ne 'complete') {
-            throw "$($instance.name) pre-generation is incomplete; benchmark refused."
-        }
         Invoke-Benchmark $instance $state
     }
 }

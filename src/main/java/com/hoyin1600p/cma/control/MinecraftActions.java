@@ -11,6 +11,9 @@ import net.minecraft.client.Screenshot;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.GenericDirtMessageScreen;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.network.chat.TranslatableComponent;
 import net.minecraft.network.chat.TextComponent;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
@@ -320,6 +323,25 @@ public final class MinecraftActions {
         });
     }
 
+    public static ControlAction setVideoSettings(boolean vsync, int frameLimit) {
+        int boundedLimit = Math.max(10, Math.min(frameLimit, 260));
+        return immediate("set_video_settings", "Set deterministic video limits", context -> {
+            Minecraft minecraft = context.minecraft();
+            boolean beforeVsync = minecraft.options.enableVsync;
+            int beforeLimit = minecraft.options.framerateLimit;
+            minecraft.options.enableVsync = vsync;
+            minecraft.options.framerateLimit = boundedLimit;
+            minecraft.getWindow().updateVsync(vsync);
+            minecraft.options.save();
+            return ActionOutcome.success("Updated deterministic video settings", Map.of(
+                    "beforeVsync", beforeVsync,
+                    "beforeFrameLimit", beforeLimit,
+                    "vsync", vsync,
+                    "frameLimit", boundedLimit
+            ));
+        });
+    }
+
     public static ControlAction reloadResources() {
         return new DescribedAction("reload_resources", "Reload resource packs") {
             @Override
@@ -333,6 +355,46 @@ public final class MinecraftActions {
                         return ActionOutcome.failure("Resource reload failed");
                     }
                     return ActionOutcome.success("Resource reload completed");
+                };
+            }
+        };
+    }
+
+    public static ControlAction disconnect() {
+        return new DescribedAction("client_disconnect", "Gracefully leave the current world") {
+            @Override
+            public ActionExecution start(ControlContext context) {
+                Minecraft minecraft = context.minecraft();
+                if (minecraft.level == null) {
+                    return ignored -> ActionOutcome.success("No client world is loaded");
+                }
+                boolean localWorld = minecraft.hasSingleplayerServer();
+                minecraft.level.disconnect();
+                if (localWorld) {
+                    minecraft.clearLevel(new GenericDirtMessageScreen(new TranslatableComponent("menu.savingLevel")));
+                } else {
+                    minecraft.clearLevel();
+                }
+                minecraft.setScreen(new TitleScreen());
+                return new ActionExecution() {
+                    private int elapsedTicks;
+
+                    @Override
+                    public ActionOutcome tick(ControlContext tickContext) {
+                        elapsedTicks++;
+                        Minecraft current = tickContext.minecraft();
+                        if (current.level == null && current.player == null
+                                && current.screen instanceof TitleScreen) {
+                            return ActionOutcome.success("Disconnected cleanly", Map.of(
+                                    "localWorld", localWorld,
+                                    "elapsedTicks", elapsedTicks
+                            ));
+                        }
+                        if (elapsedTicks >= 1200) {
+                            return ActionOutcome.failure("Timed out waiting for a clean disconnect");
+                        }
+                        return null;
+                    }
                 };
             }
         };

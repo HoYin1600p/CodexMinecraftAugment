@@ -626,10 +626,16 @@ Benchmark's own stop rules.
 Scenarios and external plans also expose `benchmark.configure`, which accepts
 optional `speed`, `preloadRuns`, `warmupTicks`, `maxTrialTicks`, `compareCycles`,
 `frameCsv`, and `forceSpectator`. `benchmark.run` accepts `mode`, `profile`,
-optional `count`, `routeFile`, `timeoutTicks`, and `disableAfter`. Supported modes
+optional `count`, `routeFile`, `timeoutTicks`, `disableAfter`, and the deterministic
+guard fields documented in the command table. `benchmark.preflight` validates the
+same guard without starting a run. Supported modes
 are `flight`, `compare`, `compare-exact`, `diagnose`, and `route`. It waits for a
 new completion sequence, returns the exact result path, and defaults to returning
-VH Benchmark to dormant mode afterward.
+VH Benchmark to dormant mode afterward. A run is rejected unless its player,
+dimension, game mode, noon time, daylight rule, weather, render distance, VSync,
+frame limit, focus, shader/DH isolation, and render heartbeat match the requested
+contract. Sustained focus loss, changed conditions, or stalled progress aborts the
+run instead of producing a usable result.
 
 ### 6.12 Diagnostics
 
@@ -1246,7 +1252,9 @@ The following names and argument keys are exact.
 | `client.resize` | `width`, `height` | Resize windowed client. |
 | `client.hud` | `hidden` | Hide/show HUD. |
 | `client.render_distance` | `chunks` | Set vanilla render distance. |
+| `client.video_settings` | `vsync`, `frameLimit` | Set and persist VSync and the 1.18.2 frame limiter; 260 is unlimited. |
 | `client.reload_resources` | none | Reload client resources. |
+| `client.disconnect` | none | Save and leave the loaded world, then wait for the title screen. |
 | `key.press` | `key` | Hold translation-key mapping. |
 | `key.release` | `key` | Release mapping. |
 | `key.tap` | `key`, optional `ticks` | Tap mapping; default one tick. |
@@ -1303,7 +1311,8 @@ The following names and argument keys are exact.
 | `baritone.policy` | none | Reapply/report policy. |
 | `benchmark.status` | none | Read VH Benchmark structured status. |
 | `benchmark.configure` | optional `speed`, `preloadRuns`, `warmupTicks`, `maxTrialTicks`, `compareCycles`, `frameCsv`, `forceSpectator` | Configure the current benchmark session. |
-| `benchmark.run` | `mode`, `profile`, optional `count`, `routeFile`, `timeoutTicks`, `disableAfter` | Start, await, and correlate an autonomous benchmark result; `compare-exact` requires VH Benchmark 0.2.2+. |
+| `benchmark.preflight` | optional deterministic guard fields | Validate benchmark conditions without starting measurement. Defaults require overworld spectator mode, noon +/- 20 ticks, daylight cycle off, clear weather, 32 chunks, VSync off, frame limit 260+, focused Minecraft, shaders/DH off, and a live render heartbeat. |
+| `benchmark.run` | `mode`, `profile`, optional `count`, `routeFile`, `timeoutTicks`, `disableAfter`, deterministic guard fields | Start, guard, await, and correlate an autonomous benchmark result; `compare-exact` requires VH Benchmark 0.2.2+. |
 | `benchmark.abort` | none | Abort active benchmark work. |
 | `world.checkpoint.save` | `name` | Save process-local pose. |
 | `world.checkpoint.list` | none | List checkpoints. |
@@ -1322,7 +1331,7 @@ The following names and argument keys are exact.
 | `world.inspect.entities` | optional `selector`, `radius`, optional `limit` | Bounded loaded-entity scan. |
 | `world.find.nearest` | optional `selector`, `radius` | Find nearest loaded block by ID/tag. |
 | `world.find.connected` | start coordinates and optional selector/bounds | Find a bounded connected block cluster. |
-| `world.harvest.tree` | optional search/log/drop bounds | Navigate non-destructively and mine one connected tree with verified input. |
+| `world.harvest.tree` | optional search/log/drop bounds | Navigate non-destructively and mine one connected tree with verified input; abort if the selected tool is lost or changed while logs remain. |
 | `world.use.block` | `expectedId`, optional `x`, `y`, `z` | Verified block use. |
 | `world.use.entity` | `expectedId`, optional `uuid` | Verified entity use. |
 | `world.attack.entity` | `expectedId`, optional `uuid` | Verified entity attack. |
