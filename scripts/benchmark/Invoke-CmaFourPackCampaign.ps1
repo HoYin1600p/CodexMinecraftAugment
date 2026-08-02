@@ -374,6 +374,12 @@ function Stop-Instance {
 
 function Get-GenerationSnapshot {
     param($Instance)
+    $generationChunksText = [string]::Format(
+        [Globalization.CultureInfo]::InvariantCulture,
+        '{0:N0}',
+        $generationChunks
+    )
+    $generationChunksPattern = [regex]::Escape($generationChunksText)
     $logPath = Join-Path $Instance.gameRoot 'logs/latest.log'
     if (-not (Test-Path -LiteralPath $logPath -PathType Leaf)) {
         return [ordered]@{ started = $false; finished = $false; progress = 0; logPath = $logPath }
@@ -383,17 +389,19 @@ function Get-GenerationSnapshot {
         return [ordered]@{ started = $false; finished = $false; progress = 0; logPath = $logPath }
     }
     $startIndices = for ($index = 0; $index -lt $lines.Count; $index++) {
-        if ($lines[$index] -match 'Starting to generate 160,801 chunks') { $index }
+        if ($lines[$index] -match "Starting to generate\s+$generationChunksPattern\s+chunks") { $index }
     }
     $lastStart = if (@($startIndices).Count -gt 0) { @($startIndices)[-1] } else { 0 }
     $afterStart = @($lines[$lastStart..($lines.Count - 1)])
     $progress = 0
     foreach ($line in $afterStart) {
-        if ($line -match 'Generation Progress:\s*([0-9,]+)/160,801') {
+        if ($line -match "Generation Progress:\s*([0-9,]+)/$generationChunksPattern") {
             $progress = [int](($Matches[1]) -replace ',', '')
         }
     }
-    $finished = @($afterStart | Where-Object { $_ -match 'Finished generating .*160,801' }).Count -gt 0
+    $finished = @($afterStart | Where-Object {
+        $_ -match "Finished generating .*\(out of $generationChunksPattern\)"
+    }).Count -gt 0
     $started = @($startIndices).Count -gt 0 -or $progress -gt 0 -or $finished
     return [ordered]@{
         started = $started
