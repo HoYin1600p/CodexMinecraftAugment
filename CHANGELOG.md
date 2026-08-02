@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.12.0
+
+- Replace the crashing Baritone mine-process tree path with conservative navigation plus CMA-owned, crosshair-verified normal mining input.
+- Make block aiming settle for a client tick and fail when the requested block is not actually under the crosshair.
+- Add exact `world.mine.block`, semantic `inventory.select`, verified `screen.close`, and compact `agent.context` actions.
+- Let coordinate navigation expand an unreachable exact goal through a caller-bounded near-goal radius and report the fallback used.
+- Resolve replaced modpack recipes automatically by scoring loaded, known, grid-compatible, inventory-craftable candidates.
+- Preserve bounded exception stack traces in failed action results.
+- Exempt authenticated read-only lookups from the mutation rate budget and add bounded request long polling.
+- Add one-command `cma-cli.ps1 invoke` and instance-aware `cma-agent.ps1` context/guide/action workflows.
+
 ## 0.11.0
 
 - Add atomic per-instance bridge/lifecycle discovery and focus requirements to every bridge action schema.

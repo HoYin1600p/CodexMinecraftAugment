@@ -8,6 +8,7 @@ import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeType;
+import net.minecraft.world.inventory.RecipeBookMenu;
 import net.minecraftforge.registries.ForgeRegistries;
 
 import java.util.ArrayList;
@@ -16,6 +17,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 
 public final class RecipeService {
     private RecipeService() {
@@ -40,18 +42,28 @@ public final class RecipeService {
                 : ResourceLocation.parse(recipeId);
         List<CraftingRecipe> matches = minecraft.level.getRecipeManager()
                 .getAllRecipesFor(RecipeType.CRAFTING).stream()
-                .filter(recipe -> requestedRecipe == null || recipe.getId().equals(requestedRecipe))
                 .filter(recipe -> requestedItem.equals(ForgeRegistries.ITEMS.getKey(recipe.getResultItem().getItem())))
-                .sorted(Comparator.comparing(recipe -> recipe.getId().toString()))
                 .toList();
         if (matches.isEmpty()) {
             throw new IllegalArgumentException("No loaded crafting recipe produces " + itemId);
         }
-        if (requestedRecipe == null && matches.size() > 1) {
-            List<String> ids = matches.stream().map(recipe -> recipe.getId().toString()).toList();
-            throw new IllegalArgumentException("Multiple recipes produce " + itemId + "; choose recipeId from " + ids);
+        if (requestedRecipe != null) {
+            Optional<CraftingRecipe> exact = matches.stream()
+                    .filter(recipe -> recipe.getId().equals(requestedRecipe))
+                    .findFirst();
+            if (exact.isPresent()) {
+                return exact.get();
+            }
         }
-        return matches.get(0);
+        int gridWidth = minecraft.player.containerMenu instanceof RecipeBookMenu<?> menu ? menu.getGridWidth() : 0;
+        int gridHeight = minecraft.player.containerMenu instanceof RecipeBookMenu<?> menu ? menu.getGridHeight() : 0;
+        return matches.stream()
+                .sorted(Comparator
+                        .comparingInt((CraftingRecipe recipe) -> recipeScore(minecraft, recipe, gridWidth, gridHeight))
+                        .reversed()
+                        .thenComparing(recipe -> recipe.getId().toString()))
+                .findFirst()
+                .orElseThrow();
     }
 
     public static Map<String, Object> plan(Minecraft minecraft, String itemId, int count, String recipeId) {
@@ -91,7 +103,46 @@ public final class RecipeService {
         result.put("requirements", requirements);
         result.put("craftableFromInventory", craftable);
         result.put("recipeKnown", minecraft.player.getRecipeBook().contains(recipe));
+        if (recipeId != null && !recipeId.isBlank() && !recipe.getId().toString().equals(recipeId)) {
+            result.put("requestedRecipeId", recipeId);
+            result.put("replacementRecipeSelected", true);
+        }
         return result;
+    }
+
+    private static int recipeScore(Minecraft minecraft, CraftingRecipe recipe, int gridWidth, int gridHeight) {
+        int score = 0;
+        if (minecraft.player.getRecipeBook().contains(recipe)) {
+            score += 100;
+        }
+        if (gridWidth > 0 && recipe.canCraftInDimensions(gridWidth, gridHeight)) {
+            score += 50;
+        }
+        if (craftableFromInventory(minecraft, recipe)) {
+            score += 25;
+        }
+        if (recipe.getId().getNamespace().equals("minecraft")) {
+            score += 1;
+        }
+        return score;
+    }
+
+    private static boolean craftableFromInventory(Minecraft minecraft, CraftingRecipe recipe) {
+        Map<String, Integer> available = new LinkedHashMap<>(InventoryService.playerItemCounts(minecraft));
+        for (Ingredient ingredient : recipe.getIngredients()) {
+            if (ingredient.isEmpty()) {
+                continue;
+            }
+            String selected = itemIds(ingredient).stream()
+                    .max(Comparator.comparingInt(value -> available.getOrDefault(value, 0)))
+                    .orElse("");
+            int count = available.getOrDefault(selected, 0);
+            if (count < 1) {
+                return false;
+            }
+            available.put(selected, count - 1);
+        }
+        return true;
     }
 
     public static Map<String, Object> describe(Minecraft minecraft, Recipe<?> recipe, int crafts) {

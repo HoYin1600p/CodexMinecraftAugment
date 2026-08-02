@@ -235,9 +235,10 @@ function Invoke-CmaAction {
     }
 
     $deadline = [DateTimeOffset]::UtcNow.AddSeconds($WallTimeoutSeconds)
-    $delay = 25
     do {
-        $response = Invoke-Bridge GET "/v1/requests/$requestId"
+        $remainingMillis = [Math]::Max(0, [int]([DateTimeOffset]::UtcNow.Subtract($deadline).Negate().TotalMilliseconds))
+        $waitMillis = [Math]::Min(10000, $remainingMillis)
+        $response = Invoke-Bridge GET "/v1/requests/$requestId?waitMillis=$waitMillis" $null 15
         if ($null -ne $response.result -and $response.result.status -in $terminalStatuses) {
             $started.Stop()
             Write-SessionEvent 'action.complete' "$Action -> $($response.result.status)" @{
@@ -247,8 +248,6 @@ function Invoke-CmaAction {
             }
             return $response.result
         }
-        Start-Sleep -Milliseconds $delay
-        $delay = [Math]::Min(150, $delay + 25)
     } while ([DateTimeOffset]::UtcNow -lt $deadline)
 
     try { $null = Invoke-Bridge POST "/v1/requests/$requestId/cancel" ([ordered]@{}) } catch {}

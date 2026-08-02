@@ -21,8 +21,20 @@ public final class BaritoneActions {
     }
 
     public static ControlAction navigateTo(BaritoneIntegration integration, BlockPos target, int radius) {
+        return navigateTo(integration, target, radius, radius);
+    }
+
+    public static ControlAction navigateTo(
+            BaritoneIntegration integration,
+            BlockPos target,
+            int radius,
+            int maximumFallbackRadius
+    ) {
         if (radius < 0) {
             throw new IllegalArgumentException("Radius must not be negative");
+        }
+        if (maximumFallbackRadius < radius || maximumFallbackRadius > 128) {
+            throw new IllegalArgumentException("maximumFallbackRadius must be between radius and 128");
         }
         return new DescribedAction(
                 "baritone.navigate",
@@ -36,9 +48,10 @@ public final class BaritoneActions {
                     integration.applyPolicy();
                     IBaritone baritone = integration.requirePrimary();
                     baritone.getPathingBehavior().cancelEverything();
-                    Goal goal = radius == 0 ? new GoalBlock(target) : new GoalNear(target, radius);
+                    Goal[] goal = {radius == 0 ? new GoalBlock(target) : new GoalNear(target, radius)};
+                    int[] activeRadius = {radius};
                     ResourceKey<Level> startingDimension = minecraft.level.dimension();
-                    baritone.getCustomGoalProcess().setGoalAndPath(goal);
+                    baritone.getCustomGoalProcess().setGoalAndPath(goal[0]);
 
                     return new ActionExecution() {
                         private int elapsedTicks;
@@ -71,9 +84,11 @@ public final class BaritoneActions {
                             }
 
                             BlockPos position = current.player.blockPosition();
-                            if (goal.isInGoal(position.getX(), position.getY(), position.getZ())) {
+                            if (goal[0].isInGoal(position.getX(), position.getY(), position.getZ())) {
                                 integration.stop();
-                                Map<String, Object> data = integration.navigationData(current, target, radius);
+                                Map<String, Object> data = integration.navigationData(current, target, activeRadius[0]);
+                                data.put("requestedRadius", radius);
+                                data.put("fallbackUsed", activeRadius[0] != radius);
                                 data.put("elapsedTicks", elapsedTicks);
                                 return ActionOutcome.success("Baritone reached the navigation goal", data);
                             }
@@ -82,7 +97,15 @@ public final class BaritoneActions {
                             boolean calculating = baritone.getPathingBehavior().getInProgress().isPresent();
                             boolean hasPath = baritone.getPathingBehavior().hasPath();
                             if (elapsedTicks > 2 && !active && !calculating && !hasPath) {
-                                Map<String, Object> data = integration.navigationData(current, target, radius);
+                                if (activeRadius[0] < maximumFallbackRadius) {
+                                    activeRadius[0]++;
+                                    goal[0] = new GoalNear(target, activeRadius[0]);
+                                    baritone.getCustomGoalProcess().setGoalAndPath(goal[0]);
+                                    return null;
+                                }
+                                Map<String, Object> data = integration.navigationData(current, target, activeRadius[0]);
+                                data.put("requestedRadius", radius);
+                                data.put("maximumFallbackRadius", maximumFallbackRadius);
                                 data.put("elapsedTicks", elapsedTicks);
                                 return new ActionOutcome(false, "Baritone could not reach the navigation goal", data);
                             }

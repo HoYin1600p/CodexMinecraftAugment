@@ -111,13 +111,20 @@ Example contract for collecting at least four logs in survival:
 display name. It provides the same authoritative recipe data that JEI presents,
 without making JEI a hard dependency. An agent can still use JEI's search UI for
 human-visible confirmation. `recipe.plan` resolves ingredients, output count,
-craft count, and current inventory availability. Supply `recipeId` when several
-recipes produce the same output.
+craft count, and current inventory availability. When a requested recipe ID was
+replaced by a modpack, CMA selects the best loaded output-equivalent candidate by
+known-recipe, grid-fit, and inventory availability before deterministic ID order.
 
 `recipe.craft` requires an open player or crafting-table `RecipeBookMenu`, an
 unlocked recipe, a grid large enough for that recipe, and sufficient ingredients.
 It uses Minecraft's normal recipe placement and server-authoritative menu packets,
 then quick-moves the result. It never fabricates items or edits inventory memory.
+
+Begin freeform work with `agent.context`. It returns compact player pose, game
+mode, screen, selected item, inventory totals, fresh crosshair data, and relevant
+next actions in one request. Use `inventory.select` instead of translating a slot
+to a number key, and `screen.close` instead of guessing whether a key mapping will
+close a GUI.
 
 ## Semantic selection and world detection
 
@@ -130,10 +137,19 @@ present. It no longer guesses a row by screen coordinates.
 `#minecraft:logs`. `world.find.connected` performs a bounded loaded-block flood
 fill. Neither action loads chunks.
 
+`world.aim.block` succeeds only when the settled crosshair identifies the exact
+requested position. `world.mine.block` holds normal attack input only after that
+same verification and succeeds only when the original block changes.
+
+`baritone.goto` defaults to an exact goal with `maximumFallbackRadius=2`. If the
+exact block is unreachable, it retries radius one and two before failing, and its
+result reports the actual radius. Set both radii equal when exact placement is a
+hard requirement.
+
 `world.harvest.tree` is intentionally narrow: it requires survival, finds one
-nearby connected log cluster, temporarily allows Baritone to break only the
-specific log block types in that cluster, disables placement, restores all prior
-Baritone policy afterward, and verifies removal plus collected log-item delta.
+nearby connected log cluster, uses non-destructive Baritone goals only to move in
+reach, mines each log through the verified normal-input action, restores the
+configured Baritone policy afterward, and verifies removal plus collected log-item delta.
 Use task contracts around it for stronger end-to-end guarantees.
 
 ## Survival defense

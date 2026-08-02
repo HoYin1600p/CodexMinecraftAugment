@@ -304,7 +304,7 @@ public final class LoopbackHttpTransport implements ControlTransport {
             HttpResponse response;
             try {
                 HttpRequest request = readRequest(input);
-                if (!rateLimiter.tryAcquire()) {
+                if (request.method().equals("POST") && !rateLimiter.tryAcquire()) {
                     throw new HttpFailure(429, "Bridge rate limit exceeded");
                 }
                 authenticate(request);
@@ -604,13 +604,37 @@ public final class LoopbackHttpTransport implements ControlTransport {
         if (!request.method().equals("GET")) {
             throw new HttpFailure(405, "Request lookup requires GET");
         }
-        Optional<ControlResult> result = gateway.result(submission.cmaRequestId());
+        Map<String, String> parameters = queryParameters(request.query(), Set.of("waitMillis"));
+        int waitMillis = integerParameter(
+                parameters, "waitMillis", 0, 0, settings.maxEventWaitMillis());
+        Optional<ControlResult> result = awaitResult(submission.cmaRequestId(), waitMillis);
         if (result.isEmpty()) {
             throw new HttpFailure(410, "CMA result was evicted from retained history");
         }
         Map<String, Object> response = submissionMap(submission, false);
         response.put("result", resultMap(result.get()));
         return json(200, response);
+    }
+
+    private Optional<ControlResult> awaitResult(UUID cmaRequestId, int waitMillis) throws HttpFailure {
+        Optional<ControlResult> result = gateway.result(cmaRequestId);
+        if (waitMillis <= 0 || result.isEmpty() || isTerminal(result.get().status())) {
+            return result;
+        }
+        long deadline = System.nanoTime() + waitMillis * 1_000_000L;
+        while (System.nanoTime() < deadline) {
+            try {
+                Thread.sleep(Math.min(25L, Math.max(1L, waitMillis)));
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+                throw new HttpFailure(503, "Request wait was interrupted");
+            }
+            result = gateway.result(cmaRequestId);
+            if (result.isEmpty() || isTerminal(result.get().status())) {
+                return result;
+            }
+        }
+        return result;
     }
 
     private HttpResponse submissionResponse(Submission submission, boolean replay) {

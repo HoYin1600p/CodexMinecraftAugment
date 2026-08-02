@@ -193,7 +193,32 @@ class LoopbackHttpTransportTest {
         restart(new BridgeSettings(0, 65536, 16, 1, 1200, false));
 
         assertEquals(200, send("GET", "/v1/health", null, true).statusCode());
-        assertEquals(429, send("GET", "/v1/health", null, true).statusCode());
+        assertEquals(200, send("GET", "/v1/health", null, true).statusCode());
+        assertEquals(200, send("POST", "/v1/reset", "{}", true).statusCode());
+        assertEquals(429, send("POST", "/v1/reset", "{}", true).statusCode());
+    }
+
+    @Test
+    void longPollWaitsForTerminalResultWithoutSubmissionPollingPressure() throws Exception {
+        UUID requestId = UUID.randomUUID();
+        JsonObject accepted = json(send(
+                "POST", "/v1/actions", actionBody(requestId, "diagnostics.snapshot", "{}"), true));
+        UUID cmaRequestId = UUID.fromString(accepted.get("cmaRequestId").getAsString());
+
+        Thread completion = new Thread(() -> {
+            try {
+                Thread.sleep(100L);
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+            }
+            gateway.complete(cmaRequestId);
+        });
+        completion.start();
+        JsonObject response = json(send(
+                "GET", "/v1/requests/" + requestId + "?waitMillis=1000", null, true));
+        completion.join();
+
+        assertEquals("SUCCEEDED", response.getAsJsonObject("result").get("status").getAsString());
     }
 
     @Test
@@ -405,6 +430,16 @@ class LoopbackHttpTransportTest {
 
         private synchronized int submissionCount() {
             return submissions.size();
+        }
+
+        private synchronized void complete(UUID id) {
+            ControlResult result = results.get(id);
+            if (result != null) {
+                results.put(id, new ControlResult(
+                        result.id(), result.source(), result.actionType(), result.description(), ActionStatus.SUCCEEDED,
+                        result.submittedAt(), Instant.now(), Instant.now(), "Complete", Map.of("verified", true)
+                ));
+            }
         }
     }
 }

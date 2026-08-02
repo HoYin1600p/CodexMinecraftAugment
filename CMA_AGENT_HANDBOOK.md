@@ -35,14 +35,14 @@ must be corrected in the same commit as the implementation.
 | --- | --- |
 | Full name | Codex Minecraft Augment |
 | Short name | CMA |
-| Current version | `0.11.0` |
+| Current version | `0.12.0` |
 | Mod ID | `cma` |
 | Minecraft | `1.18.2` |
 | Forge | `40.3.11` or a compatible newer Forge 40 release |
 | Java target | Java 17 bytecode |
 | Logical side | Client only |
 | Repository | `E:\Git Repo's\CodexMinecraftAugment` |
-| Complete artifact | `libs/CodexMinecraftAugment-0.11.0.jar` |
+| Complete artifact | `libs/CodexMinecraftAugment-0.12.0.jar` |
 | Main command | `/cma` |
 
 CMA is a client-side automation, observation, diagnostics, profiling, and test
@@ -55,7 +55,7 @@ video streamer, or general-purpose scripting runtime.
 
 ## 2. Current scope and status
 
-Version 0.11.0 implements the Minecraft control system, second external bridge,
+Version 0.12.0 implements the Minecraft control system, second external bridge,
 durable external orchestration layer, optional VH Benchmark automation, semantic
 inventory/container control, and fast Prism session startup. It
 accepts actions through:
@@ -192,8 +192,8 @@ From the repository root:
 The build produces:
 
 ```text
-build/libs/CodexMinecraftAugment-0.11.0.jar
-build/libs/CodexMinecraftAugment-0.11.0-slim.jar
+build/libs/CodexMinecraftAugment-0.12.0.jar
+build/libs/CodexMinecraftAugment-0.12.0-slim.jar
 ```
 
 Install the first file. The `-slim` file is a development artifact and does not
@@ -202,7 +202,7 @@ contain Baritone.
 The repository also keeps a canonical complete copy in:
 
 ```text
-libs/CodexMinecraftAugment-0.11.0.jar
+libs/CodexMinecraftAugment-0.12.0.jar
 ```
 
 After a release-worthy change, copy the newly built complete JAR to `libs/`, verify
@@ -214,7 +214,7 @@ leave a custom installed JAR whose source is absent from Git.
 1. Close the Minecraft client for the target instance.
 2. Open the instance's `.minecraft/mods/` directory.
 3. Preserve or disable the previous CMA JAR.
-4. Copy `CodexMinecraftAugment-0.11.0.jar` into `mods/`.
+4. Copy `CodexMinecraftAugment-0.12.0.jar` into `mods/`.
 5. Confirm there is only one active CMA JAR.
 6. Confirm there is no separate Baritone JAR. CMA contains Baritone.
 7. Launch through Prism so the instance's Java executable and JVM arguments apply.
@@ -931,7 +931,7 @@ logs. It does not bypass arming or multiplayer control policy. See
 `docs/FAST_SESSION.md` for the sequence schema, exact options, retained output, and
 mock acceptance test.
 
-Version 0.11.0 additionally discovers the port from the selected instance,
+Version 0.12.0 additionally discovers the port from the selected instance,
 captures `input.catalog` before work, selects a sole world semantically, foregrounds
 only actions whose schema says `focused`, and supports conditions and explicit
 retries. The complete workflow and safety rules are in
@@ -1129,10 +1129,11 @@ proves the rendered image is correct; inspect observations too.
 
 ### 8.5 Start and execute freeform work quickly
 
-Run `cma-fast-session.ps1 ready` once and leave the test client open. Convert the
-next static movement/input group into one fast-sequence JSON document instead of
-starting `cma-cli.ps1` for every action. Pause only when new semantic state is
-actually required.
+Run `cma-fast-session.ps1 ready` once and leave the test client open. For freeform
+work, call `cma-agent.ps1 context` once, then use `cma-agent.ps1 do` for semantic
+actions. Each call submits and long-polls to completion without model-managed
+100 ms result polling. Convert known static groups into one fast-sequence JSON
+document. Pause only when new semantic state is actually required.
 
 For gathering/crafting work, request `inventory.inspect` before opening or changing
 a menu, then use guarded `inventory.click` actions. Do not infer slots from a JPEG.
@@ -1238,6 +1239,7 @@ The following names and argument keys are exact.
 | `look` | `yaw`, `pitch` | Set absolute camera view. |
 | `teleport` | `x`, `y`, `z`, `yaw`, `pitch` | Send permission-controlled teleport command. |
 | `move` | `x`, `y`, `z`, `yaw`, `pitch`, `blocksPerSecond` | Direct local spectator-style movement. |
+| `agent.context` | none | Compact player, screen, inventory, crosshair, and next-action planning context. |
 | `wait` | `ticks` | Wait client ticks. |
 | `screenshot` | optional `name` | Save framebuffer screenshot. |
 | `client.fullscreen` | `enabled` | Set fullscreen state. |
@@ -1258,6 +1260,7 @@ The following names and argument keys are exact.
 | `observe.click_current` | `elementId`, optional `button` | Resolve and click a stable ID on the live screen without an exact-frame dependency. |
 | `observe.status` | none | Observation state. |
 | `inventory.inspect` | none | Read synchronized menu, carried stack, slots, roles, item metadata, and fingerprint. |
+| `inventory.select` | `item`, optional `preferredHotbarSlot` | Select an item by registry ID and safely swap it into the hotbar when needed. |
 | `inventory.click` | `menuId`, `slotIndex`, `clickType`, optional `button`, `expectedFingerprint`, `expectedItem`, `expectedCount`, `expectedCarriedItem` | Guarded server-authoritative menu click. |
 | `profile.start` | none | Start configured Spark client profile. |
 | `profile.stop` | none | Stop profile and await URL. |
@@ -1279,6 +1282,7 @@ The following names and argument keys are exact.
 | `input.recent` | optional `limit` | Read recent traced input. |
 | `input.conflicts` | none | List mapping conflicts. |
 | `input.catalog` | none | List every live key mapping, modifier, context, state, default, and conflict for this instance. |
+| `screen.close` | none | Close the current screen and verify world control returns. |
 | `screen.worlds` | none | List semantic singleplayer world entries. |
 | `screen.open_world` | optional exact `name` or `index` | Open one exact world. |
 | `screen.servers` | none | List semantic saved/LAN server entries. |
@@ -1294,7 +1298,7 @@ The following names and argument keys are exact.
 | `defense.status` | none | Read current threat and defense state. |
 | `defense.panic` | none | Trigger configured emergency bindings and shield. |
 | `defense.stop` | optional `reason` | Disarm and release defense input. |
-| `baritone.goto` | integer `x`, `y`, `z`, optional `radius` | Conservative coordinate navigation. |
+| `baritone.goto` | integer `x`, `y`, `z`, optional `radius`, `maximumFallbackRadius` | Conservative navigation with a reported bounded near-goal fallback. |
 | `baritone.stop` | none | Stop navigation. |
 | `baritone.policy` | none | Reapply/report policy. |
 | `benchmark.status` | none | Read VH Benchmark structured status. |
@@ -1308,7 +1312,8 @@ The following names and argument keys are exact.
 | `world.checkpoint.return` | `name`, optional `radius` | Navigate to saved pose. |
 | `world.turn` | `yawDelta`, optional `pitchDelta` | Relative camera turn. |
 | `world.look` | `x`, `y`, `z` | Look at world point. |
-| `world.aim.block` | integer `x`, `y`, `z` | Aim at visible block shape. |
+| `world.aim.block` | integer `x`, `y`, `z` | Aim at a block and verify the settled crosshair position. |
+| `world.mine.block` | integer `x`, `y`, `z`, optional `expectedSelector`, `maximumTicks` | Mine one exact verified block through normal attack input. |
 | `world.aim.entity` | `uuid` | Aim at loaded entity. |
 | `world.walk.forward` | `distance` | Normal-input forward walk. |
 | `world.walk.cardinal` | `distance`, `direction` | Walk north/east/south/west. |
@@ -1317,7 +1322,7 @@ The following names and argument keys are exact.
 | `world.inspect.entities` | optional `selector`, `radius`, optional `limit` | Bounded loaded-entity scan. |
 | `world.find.nearest` | optional `selector`, `radius` | Find nearest loaded block by ID/tag. |
 | `world.find.connected` | start coordinates and optional selector/bounds | Find a bounded connected block cluster. |
-| `world.harvest.tree` | optional search/log/drop bounds | Harvest one connected tree in survival and restore Baritone policy. |
+| `world.harvest.tree` | optional search/log/drop bounds | Navigate non-destructively and mine one connected tree with verified input. |
 | `world.use.block` | `expectedId`, optional `x`, `y`, `z` | Verified block use. |
 | `world.use.entity` | `expectedId`, optional `uuid` | Verified entity use. |
 | `world.attack.entity` | `expectedId`, optional `uuid` | Verified entity attack. |
@@ -1480,7 +1485,7 @@ and reconnect behavior in its own daily JSONL.
 ## 11. Configuration reference
 
 Configuration is generated at `config/cma/cma-client.toml`. Values below are the
-version 0.11.0 defaults and accepted ranges.
+version 0.12.0 defaults and accepted ranges.
 
 ### 11.1 Control
 
@@ -1562,7 +1567,7 @@ version 0.11.0 defaults and accepted ranges.
 | `port` | `47653` | IPv4 loopback port, 1,024 through 65,535. |
 | `maxRequestBytes` | `65536` | HTTP body limit, 1,024 through 1,048,576 bytes. |
 | `maxQueueDepth` | `128` | Reject new bridge work at 1 through 4,096 queued actions. |
-| `requestsPerMinute` | `240` | Fixed-window limit, 10 through 10,000, including failed authentication. |
+| `requestsPerMinute` | `240` | Fixed-window POST limit, 10 through 10,000; authenticated GET result/status polling is outside this mutation budget. |
 | `maxTimeoutTicks` | `144000` | Maximum accepted per-request timeout, 20 through 1,728,000. |
 | `eventHistoryLimit` | `2048` | Retained reconnectable events, 64 through 65,536. |
 | `maxEventWaitMillis` | `25000` | Maximum long-poll wait, 100 through 60,000 milliseconds. |
@@ -1644,7 +1649,7 @@ Inspect artifacts:
 
 ```powershell
 Get-ChildItem build\libs
-Get-FileHash build\libs\CodexMinecraftAugment-0.11.0.jar -Algorithm SHA256
+Get-FileHash build\libs\CodexMinecraftAugment-0.12.0.jar -Algorithm SHA256
 ```
 
 The build verifies the pinned embedded Baritone artifact. Unit tests validate
@@ -1657,8 +1662,8 @@ approved artifact boundaries, size limits, and binary HTTP transfer.
 After the build passes and the user wants an installable checkpoint:
 
 ```powershell
-Copy-Item build\libs\CodexMinecraftAugment-0.11.0.jar libs\CodexMinecraftAugment-0.11.0.jar -Force
-Get-FileHash build\libs\CodexMinecraftAugment-0.11.0.jar, libs\CodexMinecraftAugment-0.11.0.jar -Algorithm SHA256
+Copy-Item build\libs\CodexMinecraftAugment-0.12.0.jar libs\CodexMinecraftAugment-0.12.0.jar -Force
+Get-FileHash build\libs\CodexMinecraftAugment-0.12.0.jar, libs\CodexMinecraftAugment-0.12.0.jar -Algorithm SHA256
 ```
 
 Hashes must match. Use safe native PowerShell file operations and do not replace a
@@ -1777,7 +1782,7 @@ a world framebuffer or composite target is stale.
 
 ## 16. External bridge boundary
 
-CMA 0.11.0 hosts authenticated protocol-v1 HTTP on `127.0.0.1`. The short-lived
+CMA 0.12.0 hosts authenticated protocol-v1 HTTP on `127.0.0.1`. The short-lived
 `scripts/cma-cli.ps1` handles one-shot operations and
 `scripts/cma-controller.ps1` provides optional durable continuous operation.
 Implemented properties are:

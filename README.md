@@ -11,7 +11,7 @@ All repository work is performed under the mandatory evidence-retention procedur
 in [AGENTS.md](AGENTS.md). Commands, findings, sources, changes, tests, and supporting
 dumps are retained in date-organized local ZIP archives under `agent-archives/`.
 
-This repository contains the Minecraft control, local observation, semantic world-interaction, embedded navigation, diagnostics, render-stack adapters, local scenario engine, and an authenticated loopback HTTP bridge. Version `0.11.0` adds streamlined autonomous task, recipe, hotkey, survival-defense, and instance lifecycle control. See [Autonomous Control Workflow](docs/AUTONOMOUS_CONTROL.md).
+This repository contains the Minecraft control, local observation, semantic world-interaction, embedded navigation, diagnostics, render-stack adapters, local scenario engine, and an authenticated loopback HTTP bridge. Version `0.12.0` adds verified survival primitives, compact agent context, and low-overhead long-polled execution. See [Autonomous Control Workflow](docs/AUTONOMOUS_CONTROL.md).
 
 ## Platform
 
@@ -31,6 +31,7 @@ This repository contains the Minecraft control, local observation, semantic worl
 - Start and stop Spark client profiles and capture the resulting report URL.
 - Capture client, world, player, memory, chunk, entity, window, and frame diagnostics.
 - Queue multi-tick actions, cancel requests, retain structured results, and write a JSONL audit trail.
+- Execute a semantic action to completion with one long-polled CLI call and request compact agent context before planning.
 - Inspect open screens and publish semantic widget text, bounds, state, focus, values, and stable element IDs.
 - Publish event-driven, on-demand, and heartbeat framebuffer observations as correlated JSON and JPEG files.
 - Click observed elements by frame ID and element ID, rejecting stale screen or widget state.
@@ -40,6 +41,7 @@ This repository contains the Minecraft control, local observation, semantic worl
 - Retain a bounded timestamped observation history with capture performance metrics.
 - Navigate to block coordinates with the complete embedded Baritone 1.8.6 Forge engine.
 - Apply a non-destructive Baritone policy and cancel navigation safely through the normal CMA request lifecycle.
+- Aim and mine exact blocks with settled crosshair verification, select inventory items by registry ID, and close screens semantically.
 - Save named player pose checkpoints and return through normal Baritone navigation.
 - Walk measured distances relative to the view or in cardinal directions using normal player input.
 - Inspect the current crosshair target plus bounded nearby loaded blocks and entities.
@@ -240,10 +242,10 @@ Do not install a separate standalone Baritone JAR alongside CMA. Forge JarJar de
 The complete reobfuscated JAR is written to:
 
 ```text
-build/libs/CodexMinecraftAugment-0.11.0.jar
+build/libs/CodexMinecraftAugment-0.12.0.jar
 ```
 
-`CodexMinecraftAugment-0.11.0-slim.jar` is a development artifact without the embedded Baritone runtime and is not the JAR to install.
+`CodexMinecraftAugment-0.12.0-slim.jar` is a development artifact without the embedded Baritone runtime and is not the JAR to install.
 
 ## Design Documents
 

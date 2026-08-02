@@ -3,6 +3,7 @@ package com.hoyin1600p.cma.scenario;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.hoyin1600p.cma.CodexMinecraftAugment;
+import com.hoyin1600p.cma.agent.AgentActions;
 import com.hoyin1600p.cma.api.ControlAction;
 import com.hoyin1600p.cma.baritone.BaritoneActions;
 import com.hoyin1600p.cma.benchmark.BenchmarkActions;
@@ -36,19 +37,19 @@ public final class ActionCatalog {
     static {
         Set<String> actions = new LinkedHashSet<>();
         Collections.addAll(actions,
-                "message", "chat", "command", "look", "teleport", "move", "wait", "screenshot",
+                "agent.context", "message", "chat", "command", "look", "teleport", "move", "wait", "screenshot",
                 "client.fullscreen", "client.resize", "client.hud", "client.render_distance", "client.reload_resources",
                 "key.press", "key.release", "key.tap", "key.release_all",
                 "ui.click", "ui.scroll", "ui.key", "ui.type",
                 "observe.capture", "observe.click", "observe.click_current", "observe.status",
-                "inventory.inspect", "inventory.click",
+                "inventory.inspect", "inventory.select", "inventory.click",
                 "profile.start", "profile.stop", "profile.report", "profile.timed",
                 "diagnostics.snapshot", "diagnostics.bundle", "diagnostics.marker", "diagnostics.threads",
                 "render.status", "shader.set", "shader.reload", "shader.select", "shader.option",
                 "dh.set", "dh.rebuild",
                 "input.trace", "input.bindings", "input.recent", "input.conflicts",
                 "input.catalog",
-                "screen.worlds", "screen.open_world", "screen.servers", "screen.join_server",
+                "screen.close", "screen.worlds", "screen.open_world", "screen.servers", "screen.join_server",
                 "task.begin", "task.status", "task.complete", "task.abort",
                 "recipe.search", "recipe.plan", "recipe.craft",
                 "defense.start", "defense.status", "defense.panic", "defense.stop",
@@ -56,7 +57,7 @@ public final class ActionCatalog {
                 "benchmark.status", "benchmark.configure", "benchmark.run", "benchmark.abort",
                 "world.checkpoint.save", "world.checkpoint.list", "world.checkpoint.delete",
                 "world.checkpoint.clear", "world.checkpoint.return", "world.turn", "world.look",
-                "world.aim.block", "world.aim.entity", "world.walk.forward", "world.walk.cardinal",
+                "world.aim.block", "world.aim.entity", "world.mine.block", "world.walk.forward", "world.walk.cardinal",
                 "world.inspect.crosshair", "world.inspect.blocks", "world.inspect.entities",
                 "world.find.nearest", "world.find.connected", "world.harvest.tree",
                 "world.use.block", "world.use.entity", "world.attack.entity",
@@ -75,6 +76,7 @@ public final class ActionCatalog {
         String action = requestedAction == null ? "" : requestedAction.toLowerCase(Locale.ROOT);
         JsonObject values = args == null ? new JsonObject() : args;
         return switch (action) {
+            case "agent.context" -> AgentActions.context();
             case "message" -> MinecraftActions.displayMessage(string(values, "text"));
             case "chat" -> MinecraftActions.sendChat(string(values, "text"));
             case "command" -> MinecraftActions.runCommand(string(values, "command"));
@@ -110,6 +112,8 @@ public final class ActionCatalog {
                     string(values, "elementId"), integer(values, "button", 0));
             case "observe.status" -> ObservationActions.status();
             case "inventory.inspect" -> InventoryActions.inspect();
+            case "inventory.select" -> InventoryActions.select(
+                    string(values, "item"), integer(values, "preferredHotbarSlot", 0));
             case "inventory.click" -> InventoryActions.click(
                     integer(values, "menuId"),
                     integer(values, "slotIndex"),
@@ -142,6 +146,7 @@ public final class ActionCatalog {
             case "input.recent" -> DiagnosticActions.inputRecent(integer(values, "limit", 64));
             case "input.conflicts" -> DiagnosticActions.inputConflicts();
             case "input.catalog" -> DiagnosticActions.inputCatalog();
+            case "screen.close" -> ScreenActions.close();
             case "screen.worlds" -> ScreenActions.worlds();
             case "screen.open_world" -> ScreenActions.openWorld(
                     optionalString(values, "name", ""), optionalInteger(values, "index"));
@@ -163,7 +168,8 @@ public final class ActionCatalog {
             case "defense.panic" -> DefenseActions.panic();
             case "defense.stop" -> DefenseActions.stop(optionalString(values, "reason", "requested"));
             case "baritone.goto" -> BaritoneActions.navigateTo(
-                    CodexMinecraftAugment.baritone(), blockPos(values), integer(values, "radius", 0));
+                    CodexMinecraftAugment.baritone(), blockPos(values), integer(values, "radius", 0),
+                    baritoneFallbackRadius(values));
             case "baritone.stop" -> BaritoneActions.stop(CodexMinecraftAugment.baritone());
             case "baritone.policy" -> BaritoneActions.applyPolicy(CodexMinecraftAugment.baritone());
             case "benchmark.status" -> BenchmarkActions.status();
@@ -188,6 +194,9 @@ public final class ActionCatalog {
                     decimal(values, "x"), decimal(values, "y"), decimal(values, "z"));
             case "world.aim.block" -> WorldActions.aimAtBlock(blockPos(values));
             case "world.aim.entity" -> WorldActions.aimAtEntity(uuid(values, "uuid"));
+            case "world.mine.block" -> WorldActions.mineBlock(
+                    blockPos(values), optionalString(values, "expectedSelector", "*"),
+                    integer(values, "maximumTicks", 300));
             case "world.walk.forward" -> WorldActions.walkForward(decimal(values, "distance"));
             case "world.walk.cardinal" -> WorldActions.walkCardinal(
                     decimal(values, "distance"),
@@ -230,6 +239,11 @@ public final class ActionCatalog {
 
     private static BlockPos blockPos(JsonObject args) {
         return new BlockPos(integer(args, "x"), integer(args, "y"), integer(args, "z"));
+    }
+
+    private static int baritoneFallbackRadius(JsonObject args) {
+        int radius = integer(args, "radius", 0);
+        return Math.max(radius, integer(args, "maximumFallbackRadius", 2));
     }
 
     private static Map<String, Object> benchmarkSettings(JsonObject args) {

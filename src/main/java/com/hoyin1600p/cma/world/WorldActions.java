@@ -149,18 +149,129 @@ public final class WorldActions {
     }
 
     public static ControlAction aimAtBlock(BlockPos pos) {
-        return immediate("world.aim_block", "Aim at block " + pos.toShortString(), context -> {
+        return new DescribedAction("world.aim_block", "Aim and verify block " + pos.toShortString(), context -> {
             Minecraft minecraft = context.minecraft();
             ClientLevel level = requireLevel(minecraft);
             if (!level.getChunkSource().hasChunk(pos.getX() >> 4, pos.getZ() >> 4)) {
-                return ActionOutcome.failure("Target block is not loaded: " + pos.toShortString());
+                throw new IllegalStateException("Target block is not loaded: " + pos.toShortString());
             }
             BlockState state = level.getBlockState(pos);
             Vec3 target = WorldInspector.targetPoint(level, pos, state);
-            ActionOutcome outcome = aimAt(minecraft, target, "Aimed at block");
-            Map<String, Object> data = new LinkedHashMap<>(outcome.data());
-            data.put("target", WorldInspector.blockData(level, pos, state, requirePlayer(minecraft)));
-            return ActionOutcome.success(outcome.message(), data);
+            aimAt(minecraft, target, "Aimed at block");
+            return new ActionExecution() {
+                private int elapsedTicks;
+
+                @Override
+                public ActionOutcome tick(ControlContext tickContext) {
+                    elapsedTicks++;
+                    Minecraft current = tickContext.minecraft();
+                    if (elapsedTicks < 2) {
+                        return null;
+                    }
+                    current.gameRenderer.pick(1.0F);
+                    HitResult hit = current.hitResult;
+                    Map<String, Object> data = new LinkedHashMap<>();
+                    data.put("target", WorldInspector.blockData(
+                            requireLevel(current), pos, requireLevel(current).getBlockState(pos), requirePlayer(current)));
+                    data.put("crosshair", WorldInspector.crosshair(current, false));
+                    data.put("elapsedTicks", elapsedTicks);
+                    if (!(hit instanceof BlockHitResult blockHit) || !blockHit.getBlockPos().equals(pos)) {
+                        return new ActionOutcome(false,
+                                "Aiming did not acquire requested block " + pos.toShortString(), data);
+                    }
+                    data.put("verified", true);
+                    return ActionOutcome.success("Aimed at and verified block", data);
+                }
+            };
+        });
+    }
+
+    public static ControlAction mineBlock(BlockPos pos, String expectedSelector, int maximumTicks) {
+        if (maximumTicks < 1 || maximumTicks > 1200) {
+            throw new IllegalArgumentException("maximumTicks must be between 1 and 1200");
+        }
+        String selector = expectedSelector == null || expectedSelector.isBlank() ? "*" : expectedSelector;
+        return new DescribedAction("world.mine_block", "Mine verified block " + pos.toShortString(), context -> {
+            Minecraft minecraft = context.minecraft();
+            LocalPlayer player = requirePlayer(minecraft);
+            ClientLevel level = requireLevel(minecraft);
+            if (minecraft.screen != null) {
+                throw new IllegalStateException("Close the current screen before mining");
+            }
+            if (!level.getChunkSource().hasChunk(pos.getX() >> 4, pos.getZ() >> 4)) {
+                throw new IllegalStateException("Target block is not loaded: " + pos.toShortString());
+            }
+            BlockState original = level.getBlockState(pos);
+            if (!WorldInspector.matchesSelector(original, selector)) {
+                throw new IllegalStateException("Target block does not match " + selector + ": "
+                        + blockId(original));
+            }
+            String originalId = blockId(original);
+            Vec3 target = WorldInspector.targetPoint(level, pos, original);
+            KeyMapping attack = minecraft.options.keyAttack;
+
+            return new ActionExecution() {
+                private int elapsedTicks;
+                private int settleTicks;
+
+                @Override
+                public ActionOutcome tick(ControlContext tickContext) {
+                    elapsedTicks++;
+                    Minecraft current = tickContext.minecraft();
+                    LocalPlayer currentPlayer = current.player;
+                    ClientLevel currentLevel = current.level;
+                    if (currentPlayer == null || currentLevel == null || !currentPlayer.isAlive()) {
+                        return finish(tickContext, false, "Player or world became unavailable while mining");
+                    }
+                    if (current.screen != null) {
+                        return finish(tickContext, false, "A screen opened while mining");
+                    }
+                    BlockState state = currentLevel.getBlockState(pos);
+                    if (!WorldInspector.matchesSelector(state, selector) || !blockId(state).equals(originalId)) {
+                        tickContext.inputs().set(attack, false);
+                        settleTicks++;
+                        if (settleTicks >= 3) {
+                            return finish(tickContext, true, "Mined verified block");
+                        }
+                        return null;
+                    }
+                    if (elapsedTicks > maximumTicks) {
+                        return finish(tickContext, false, "Verified block mining timed out");
+                    }
+                    if (currentPlayer.getEyePosition().distanceTo(target) > 5.0D) {
+                        return finish(tickContext, false, "Target block is outside normal interaction reach");
+                    }
+
+                    aimAt(current, target, "Tracking mining target");
+                    current.gameRenderer.pick(1.0F);
+                    if (!(current.hitResult instanceof BlockHitResult blockHit)
+                            || !blockHit.getBlockPos().equals(pos)) {
+                        return finish(tickContext, false, "Crosshair could not acquire requested mining target");
+                    }
+                    tickContext.inputs().set(attack, true);
+                    return null;
+                }
+
+                @Override
+                public void cancel(ControlContext cancelContext) {
+                    cancelContext.inputs().set(attack, false);
+                }
+
+                private ActionOutcome finish(ControlContext finishContext, boolean success, String message) {
+                    finishContext.inputs().set(attack, false);
+                    Map<String, Object> data = new LinkedHashMap<>();
+                    data.put("x", pos.getX());
+                    data.put("y", pos.getY());
+                    data.put("z", pos.getZ());
+                    data.put("expectedSelector", selector);
+                    data.put("originalId", originalId);
+                    data.put("currentId", finishContext.minecraft().level == null
+                            ? "unavailable" : blockId(finishContext.minecraft().level.getBlockState(pos)));
+                    data.put("elapsedTicks", elapsedTicks);
+                    data.put("verified", success);
+                    return new ActionOutcome(success, message, data);
+                }
+            };
         });
     }
 
@@ -583,6 +694,11 @@ public final class WorldActions {
         data.put("pitch", pitch);
         data.put("crosshair", WorldInspector.crosshair(minecraft, false));
         return ActionOutcome.success(message, data);
+    }
+
+    private static String blockId(BlockState state) {
+        ResourceLocation id = ForgeRegistries.BLOCKS.getKey(state.getBlock());
+        return id == null ? "unknown" : id.toString();
     }
 
     private static String movementSafetyFailure(

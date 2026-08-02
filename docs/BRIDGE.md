@@ -105,6 +105,7 @@ The default base URL is `http://127.0.0.1:47653`. Override it with
 .\scripts\cma-cli.ps1 actions
 .\scripts\cma-cli.ps1 schema -Action world.walk.cardinal
 .\scripts\cma-cli.ps1 submit -Action observe.capture -ArgumentsJson '{"reason":"bridge-test"}'
+.\scripts\cma-cli.ps1 invoke -Action agent.context -ArgumentsJson '{}' -Compact
 .\scripts\cma-cli.ps1 result -RequestId '<client-request-uuid>'
 .\scripts\cma-cli.ps1 results -Limit 20
 .\scripts\cma-cli.ps1 cancel -RequestId '<client-request-uuid>'
@@ -133,6 +134,19 @@ For a mutating action, arm locally first:
 The CLI generates `requestId` for submissions unless `-RequestId` is supplied. Keep
 that UUID to poll or cancel the request. Reusing the same ID and same request is an
 idempotent replay. Reusing it with different content returns HTTP 409.
+
+Use `invoke` for normal agent work. It submits once, waits through bounded
+`waitMillis` request lookups, and returns the terminal result. Read-only GET
+lookups do not consume the state-changing request rate budget; POST requests still
+do. `scripts/cma-agent.ps1` additionally resolves a named Prism instance and its
+live bridge registry:
+
+```powershell
+.\scripts\cma-agent.ps1 context -InstanceName 'CMA Remastered'
+.\scripts\cma-agent.ps1 guide -InstanceName 'CMA Remastered' -Goal 'mine coal'
+.\scripts\cma-agent.ps1 do -InstanceName 'CMA Remastered' -Action world.mine.block `
+  -ArgumentsJson '{"x":10,"y":64,"z":10,"expectedSelector":"#forge:ores/coal"}'
+```
 
 ## Persistent controller
 
@@ -256,6 +270,10 @@ Read-only actions accepted while disarmed are:
 Everything else requires local arming.
 
 ### `GET /v1/requests/{requestId}`
+
+Optional `waitMillis` from zero through configured `maxEventWaitMillis` waits for
+a terminal result before returning. A timeout returns the current queued/running
+result and does not cancel it.
 
 Returns submission metadata and current immutable CMA result. HTTP 410 means the
 bounded CMA result history evicted the internal result.

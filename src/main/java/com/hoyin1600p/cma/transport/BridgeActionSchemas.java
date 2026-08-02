@@ -44,6 +44,9 @@ public final class BridgeActionSchemas {
     private static Map<String, ActionSchema> definitions() {
         Map<String, ActionSchema> values = new LinkedHashMap<>();
 
+        add(values, "agent.context", "agent", true,
+                "Return compact player, screen, inventory, crosshair, and recommended-action context.");
+
         add(values, "message", "communication", false, "Display a client-only message.",
                 req("text", "string", "Message text."));
         add(values, "chat", "communication", false, "Send ordinary server-visible chat.",
@@ -111,6 +114,10 @@ public final class BridgeActionSchemas {
 
         add(values, "inventory.inspect", "inventory", true,
                 "Read the synchronized player inventory or open container menu, carried stack, and slot roles.");
+        add(values, "inventory.select", "inventory", false,
+                "Select an item by registry ID, moving it into a requested hotbar slot when necessary.",
+                req("item", "string", "Item registry ID."),
+                range(opt("preferredHotbarSlot", "integer", 0, "Hotbar destination when the item is in main inventory."), 0, 8));
         add(values, "inventory.click", "inventory", false,
                 "Click a synchronized menu slot through Minecraft's normal server-authoritative menu protocol.",
                 min(req("menuId", "integer", "Expected synchronized menu ID."), 0),
@@ -165,6 +172,7 @@ public final class BridgeActionSchemas {
                 opt("name", "string", "", "Exact world display name."),
                 min(opt("index", "integer", null, "Optional current list index."), 0));
         add(values, "screen.servers", "screen", true, "List visible multiplayer server entries semantically.");
+        add(values, "screen.close", "screen", false, "Close the current screen and verify world control returns.");
         add(values, "screen.join_server", "screen", false, "Join one exact multiplayer server entry.",
                 opt("name", "string", "", "Exact saved server name."),
                 opt("address", "string", "", "Exact server address."),
@@ -219,7 +227,9 @@ public final class BridgeActionSchemas {
 
         add(values, "baritone.goto", "navigation", false, "Navigate with the embedded conservative Baritone.",
                 req("x", "integer", "Block X."), req("y", "integer", "Block Y."),
-                req("z", "integer", "Block Z."), range(opt("radius", "integer", 0, "Goal radius."), 0, 128));
+                req("z", "integer", "Block Z."), range(opt("radius", "integer", 0, "Goal radius."), 0, 128),
+                range(opt("maximumFallbackRadius", "integer", 2,
+                        "Maximum near-goal radius if the exact goal is unreachable."), 0, 128));
         add(values, "baritone.stop", "navigation", false, "Stop active Baritone navigation.");
         add(values, "baritone.policy", "navigation", false, "Reapply the configured Baritone safety policy.");
 
@@ -258,9 +268,15 @@ public final class BridgeActionSchemas {
         add(values, "world.look", "world", false, "Look at a world-space point.",
                 req("x", "number", "World X."), req("y", "number", "World Y."),
                 req("z", "number", "World Z."));
-        add(values, "world.aim.block", "world", false, "Aim at a shape-aware point on a loaded block.",
+        add(values, "world.aim.block", "world", false, "Aim at a loaded block and verify the settled crosshair target.",
                 req("x", "integer", "Block X."), req("y", "integer", "Block Y."),
                 req("z", "integer", "Block Z."));
+        add(values, "world.mine.block", "world", false,
+                "Mine one exact loaded block with normal attack input and verify that it changed.",
+                req("x", "integer", "Block X."), req("y", "integer", "Block Y."),
+                req("z", "integer", "Block Z."),
+                opt("expectedSelector", "string", "*", "Expected block ID, tag prefixed with #, or wildcard."),
+                range(opt("maximumTicks", "integer", 300, "Maximum mining ticks."), 1, 1200));
         add(values, "world.aim.entity", "world", false, "Aim at a loaded entity.",
                 req("uuid", "uuid", "Entity UUID."));
         add(values, "world.walk.forward", "world", false, "Walk using normal forward input.",
@@ -287,7 +303,7 @@ public final class BridgeActionSchemas {
                 range(opt("maximumBlocks", "integer", 256, "Maximum returned blocks."), 1, 4096),
                 range(opt("maximumDistance", "integer", 16, "Maximum distance from start."), 1, 128));
         add(values, "world.harvest.tree", "world", false,
-                "Harvest one bounded connected tree in survival with temporary scoped Baritone permissions.",
+                "Navigate to and harvest one bounded connected tree with verified normal attack input.",
                 range(opt("searchRadius", "integer", 16, "Nearest-tree search radius."), 1, 128),
                 range(opt("maximumLogs", "integer", 64, "Maximum connected logs."), 1, 256),
                 range(opt("minimumDrops", "integer", 1, "Minimum collected log-item delta."), 0, 256));
@@ -354,11 +370,14 @@ public final class BridgeActionSchemas {
         if (name.startsWith("key.")
                 || name.startsWith("ui.")
                 || name.startsWith("world.walk")
+                || name.startsWith("world.mine")
                 || name.startsWith("world.use")
                 || name.startsWith("world.attack")
                 || name.startsWith("world.harvest")
                 || name.startsWith("defense.")
                 || name.startsWith("benchmark.")
+                || name.equals("inventory.select")
+                || name.equals("screen.close")
                 || name.equals("screen.open_world")
                 || name.equals("screen.join_server")) {
             return "focused";

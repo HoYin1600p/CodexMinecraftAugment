@@ -24,6 +24,10 @@ class ActionCatalogTest {
         assertTrue(catalog.actionNames().contains("inventory.inspect"));
         assertTrue(catalog.actionNames().contains("inventory.click"));
         assertTrue(catalog.actionNames().contains("observe.click_current"));
+        assertTrue(catalog.actionNames().contains("agent.context"));
+        assertTrue(catalog.actionNames().contains("inventory.select"));
+        assertTrue(catalog.actionNames().contains("screen.close"));
+        assertTrue(catalog.actionNames().contains("world.mine.block"));
     }
 
     @Test

@@ -99,6 +99,51 @@ public final class ScreenActions {
         });
     }
 
+    public static ControlAction close() {
+        return new ControlAction() {
+            @Override
+            public String type() {
+                return "screen_close";
+            }
+
+            @Override
+            public String describe() {
+                return "Close the current Minecraft screen and verify world control";
+            }
+
+            @Override
+            public ActionExecution start(ControlContext context) {
+                Screen before = context.minecraft().screen;
+                if (before == null) {
+                    return tickContext -> ActionOutcome.success("No screen was open", Map.of("closed", false));
+                }
+                before.onClose();
+                if (context.minecraft().screen == before) {
+                    context.minecraft().setScreen(null);
+                }
+                return new ActionExecution() {
+                    private int elapsedTicks;
+
+                    @Override
+                    public ActionOutcome tick(ControlContext tickContext) {
+                        elapsedTicks++;
+                        if (tickContext.minecraft().screen == null) {
+                            return ActionOutcome.success("Closed current screen", Map.of(
+                                    "closed", true,
+                                    "previousScreen", before.getClass().getName(),
+                                    "elapsedTicks", elapsedTicks
+                            ));
+                        }
+                        if (elapsedTicks >= 10) {
+                            return ActionOutcome.failure("Current screen did not close");
+                        }
+                        return null;
+                    }
+                };
+            }
+        };
+    }
+
     private static WorldSelectionList.WorldListEntry selectWorld(
             WorldSelectionList list,
             String name,

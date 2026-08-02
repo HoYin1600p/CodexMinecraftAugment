@@ -9,6 +9,8 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.inventory.Slot;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraftforge.registries.ForgeRegistries;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -22,6 +24,60 @@ public final class InventoryActions {
                 ActionOutcome.success("Inspected inventory and container slots", Map.of(
                         "inventory", InventoryService.inspect(context.minecraft())
                 )));
+    }
+
+    public static ControlAction select(String itemId, int preferredHotbarSlot) {
+        if (preferredHotbarSlot < 0 || preferredHotbarSlot > 8) {
+            throw new IllegalArgumentException("preferredHotbarSlot must be between 0 and 8");
+        }
+        ResourceLocation requested = ResourceLocation.parse(itemId);
+        return immediate("inventory_select", "Select " + itemId + " in the hotbar", context -> {
+            Minecraft minecraft = context.minecraft();
+            LocalPlayer player = minecraft.player;
+            if (player == null || minecraft.gameMode == null) {
+                return ActionOutcome.failure("No playable client world is loaded");
+            }
+            if (minecraft.screen != null) {
+                return ActionOutcome.failure("Close the current screen before selecting a hotbar item");
+            }
+
+            int inventoryIndex = -1;
+            for (int index = 0; index < player.getInventory().items.size(); index++) {
+                ResourceLocation actual = ForgeRegistries.ITEMS.getKey(player.getInventory().items.get(index).getItem());
+                if (requested.equals(actual)) {
+                    inventoryIndex = index;
+                    break;
+                }
+            }
+            if (inventoryIndex < 0) {
+                return ActionOutcome.failure("Player inventory does not contain " + itemId);
+            }
+
+            int selectedSlot = inventoryIndex;
+            if (inventoryIndex > 8) {
+                AbstractContainerMenu menu = player.inventoryMenu;
+                int menuSlot = -1;
+                for (int index = 0; index < menu.slots.size(); index++) {
+                    Slot slot = menu.slots.get(index);
+                    if (slot.container == player.getInventory() && slot.getContainerSlot() == inventoryIndex) {
+                        menuSlot = index;
+                        break;
+                    }
+                }
+                if (menuSlot < 0) {
+                    return ActionOutcome.failure("Unable to resolve the inventory menu slot for " + itemId);
+                }
+                minecraft.gameMode.handleInventoryMouseClick(
+                        menu.containerId, menuSlot, preferredHotbarSlot, ClickType.SWAP, player);
+                selectedSlot = preferredHotbarSlot;
+            }
+            player.getInventory().selected = selectedSlot;
+            return ActionOutcome.success("Selected inventory item", Map.of(
+                    "item", itemId,
+                    "sourceInventorySlot", inventoryIndex,
+                    "selectedHotbarSlot", selectedSlot
+            ));
+        });
     }
 
     public static ControlAction click(

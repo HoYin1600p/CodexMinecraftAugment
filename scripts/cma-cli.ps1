@@ -2,7 +2,7 @@
 param(
     [Parameter(Mandatory = $true, Position = 0)]
     [ValidateSet(
-        'health', 'status', 'actions', 'schema', 'submit', 'result', 'results',
+        'health', 'status', 'actions', 'schema', 'submit', 'invoke', 'result', 'results',
         'cancel', 'reset', 'events', 'observation', 'image', 'artifacts', 'artifact'
     )]
     [string]$Operation,
@@ -17,6 +17,8 @@ param(
     [string]$ArtifactId = '',
     [string]$OutputPath = '',
     [ValidateRange(1, 1728000)][int]$TimeoutTicks = 1200,
+    [ValidateRange(1, 3600)][int]$WallTimeoutSeconds = 180,
+    [switch]$Compact,
     [ValidateRange(1, 256)][int]$Limit = 64
 )
 
@@ -143,6 +145,57 @@ switch ($Operation) {
             timeoutTicks = $TimeoutTicks
         } | ConvertTo-Json -Depth 30 -Compress
         $result = Invoke-CmaBridgeRequest -Method POST -Path '/v1/actions' -Body $body
+    }
+    'invoke' {
+        if ([string]::IsNullOrWhiteSpace($Action)) {
+            throw 'The invoke operation requires -Action.'
+        }
+        try {
+            $arguments = $ArgumentsJson | ConvertFrom-Json
+        } catch {
+            throw '-ArgumentsJson must contain one valid JSON object.'
+        }
+        if ($null -eq $arguments -or $arguments -is [Array] -or $arguments -is [ValueType] -or $arguments -is [string]) {
+            throw '-ArgumentsJson must contain one JSON object.'
+        }
+        $requestUuid = if ([string]::IsNullOrWhiteSpace($RequestId)) {
+            [Guid]::NewGuid().ToString()
+        } else {
+            ([Guid]$RequestId).ToString()
+        }
+        $body = [ordered]@{
+            protocolVersion = 1
+            requestId = $requestUuid
+            action = $Action
+            arguments = $arguments
+            timeoutTicks = $TimeoutTicks
+        } | ConvertTo-Json -Depth 30 -Compress
+        $null = Invoke-CmaBridgeRequest -Method POST -Path '/v1/actions' -Body $body
+
+        $deadline = [DateTimeOffset]::UtcNow.AddSeconds($WallTimeoutSeconds)
+        $result = $null
+        do {
+            $response = Invoke-CmaBridgeRequest -Method GET -Path "/v1/requests/$requestUuid?waitMillis=10000"
+            if ($null -ne $response.result -and $response.result.status -notin @('QUEUED', 'RUNNING')) {
+                $result = if ($Compact) {
+                    [ordered]@{
+                        requestId = $requestUuid
+                        action = $Action
+                        status = $response.result.status
+                        message = $response.result.message
+                        data = $response.result.data
+                    }
+                } else {
+                    $response.result
+                }
+                break
+            }
+        } while ([DateTimeOffset]::UtcNow -lt $deadline)
+
+        if ($null -eq $result) {
+            try { $null = Invoke-CmaBridgeRequest -Method POST -Path "/v1/requests/$requestUuid/cancel" -Body '{}' } catch {}
+            throw "CMA action $Action exceeded its $WallTimeoutSeconds second wall-clock timeout."
+        }
     }
     'result' {
         if ([string]::IsNullOrWhiteSpace($RequestId)) {

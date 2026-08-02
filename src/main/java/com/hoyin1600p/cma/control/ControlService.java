@@ -13,6 +13,8 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import java.time.Instant;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -118,7 +120,7 @@ public final class ControlService implements ControlGateway {
             }
         } catch (Exception exception) {
             LOGGER.warn("CMA action {} failed", active.request.action().type(), exception);
-            finish(active.request.id(), ActionStatus.FAILED, exception.toString(), Collections.emptyMap());
+            finish(active.request.id(), ActionStatus.FAILED, exception.toString(), exceptionData(exception));
             active = null;
         }
     }
@@ -141,9 +143,22 @@ public final class ControlService implements ControlGateway {
                 return;
             } catch (Exception exception) {
                 LOGGER.warn("Unable to start CMA action {}", request.action().type(), exception);
-                finish(request.id(), ActionStatus.FAILED, exception.toString(), Collections.emptyMap());
+                finish(request.id(), ActionStatus.FAILED, exception.toString(), exceptionData(exception));
             }
         }
+    }
+
+    private static Map<String, Object> exceptionData(Exception exception) {
+        StringWriter stack = new StringWriter();
+        exception.printStackTrace(new PrintWriter(stack));
+        String value = stack.toString();
+        if (value.length() > 16_384) {
+            value = value.substring(0, 16_384) + "\n... stack trace truncated";
+        }
+        return Map.of(
+                "exceptionType", exception.getClass().getName(),
+                "stackTrace", value
+        );
     }
 
     private void finish(UUID id, ActionStatus status, String message, Map<String, Object> data) {

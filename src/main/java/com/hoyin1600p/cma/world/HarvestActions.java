@@ -1,6 +1,7 @@
 package com.hoyin1600p.cma.world;
 
 import baritone.api.IBaritone;
+import baritone.api.pathing.goals.GoalNear;
 import com.hoyin1600p.cma.api.ActionExecution;
 import com.hoyin1600p.cma.api.ActionOutcome;
 import com.hoyin1600p.cma.api.ControlAction;
@@ -111,24 +112,17 @@ public final class HarvestActions {
                 if (targets.isEmpty()) {
                     throw new IllegalStateException("The selected log is no longer part of a loaded tree");
                 }
-                Set<Block> allowed = new LinkedHashSet<>();
-                for (BlockPos target : targets) {
-                    allowed.add(level.getBlockState(target).getBlock());
-                }
                 int beforeLogs = countLogs(player);
-                BaritoneIntegration.ScopedPolicy policy = integration.beginScopedHarvest(allowed);
+                integration.applyPolicy();
                 IBaritone baritone = integration.requirePrimary();
-                try {
-                    baritone.getMineProcess().mine(targets.size(), allowed.toArray(Block[]::new));
-                } catch (RuntimeException exception) {
-                    integration.restorePolicy(policy);
-                    throw exception;
-                }
+                baritone.getPathingBehavior().cancelEverything();
 
                 return new ActionExecution() {
                     private int elapsedTicks;
                     private int settleTicks;
-                    private boolean restored;
+                    private BlockPos navigationTarget;
+                    private ActionExecution mining;
+                    private boolean cleanedUp;
 
                     @Override
                     public ActionOutcome tick(ControlContext tickContext) {
@@ -147,11 +141,13 @@ public final class HarvestActions {
                             return finish(false, "Tree harvest timed out", current);
                         }
 
-                        long remaining = targets.stream()
+                        List<BlockPos> remaining = targets.stream()
                                 .filter(pos -> current.level.getChunkSource().hasChunk(pos.getX() >> 4, pos.getZ() >> 4))
                                 .filter(pos -> WorldInspector.matchesSelector(current.level.getBlockState(pos), LOG_SELECTOR))
-                                .count();
-                        if (remaining == 0L) {
+                                .sorted(java.util.Comparator.comparingDouble(
+                                        pos -> current.player.getEyePosition().distanceToSqr(Vec3.atCenterOf(pos))))
+                                .toList();
+                        if (remaining.isEmpty()) {
                             settleTicks++;
                             if (settleTicks < 20) {
                                 return null;
@@ -162,19 +158,64 @@ public final class HarvestActions {
                             }
                             return finish(true, "Harvested connected tree", current);
                         }
-                        if (!baritone.getMineProcess().isActive() && elapsedTicks > 5) {
-                            return finish(false, "Baritone stopped before the connected tree was removed", current);
+
+                        if (mining != null) {
+                            try {
+                                ActionOutcome outcome = mining.tick(tickContext);
+                                if (outcome == null) {
+                                    return null;
+                                }
+                                mining = null;
+                                if (!outcome.success()) {
+                                    return finish(false, "Tree mining failed: " + outcome.message(), current);
+                                }
+                            } catch (Exception exception) {
+                                return finish(false, "Tree mining failed: " + exception, current);
+                            }
+                            return null;
+                        }
+
+                        BlockPos reachable = remaining.stream()
+                                .filter(pos -> current.player.getEyePosition().distanceTo(
+                                        WorldInspector.targetPoint(current.level, pos, current.level.getBlockState(pos))) <= 4.75D)
+                                .findFirst()
+                                .orElse(null);
+                        if (reachable != null) {
+                            baritone.getPathingBehavior().cancelEverything();
+                            navigationTarget = null;
+                            try {
+                                mining = WorldActions.mineBlock(reachable, LOG_SELECTOR, 300).start(tickContext);
+                            } catch (Exception exception) {
+                                return finish(false, "Unable to start verified tree mining: " + exception, current);
+                            }
+                            return null;
+                        }
+
+                        BlockPos next = remaining.get(0);
+                        if (!next.equals(navigationTarget)) {
+                            navigationTarget = next;
+                            baritone.getCustomGoalProcess().setGoalAndPath(new GoalNear(next, 2));
+                        } else {
+                            boolean active = baritone.getCustomGoalProcess().isActive();
+                            boolean calculating = baritone.getPathingBehavior().getInProgress().isPresent();
+                            boolean hasPath = baritone.getPathingBehavior().hasPath();
+                            if (!active && !calculating && !hasPath) {
+                                return finish(false, "No safe path reached the next tree log", current);
+                            }
                         }
                         return null;
                     }
 
                     @Override
                     public void cancel(ControlContext cancelContext) {
+                        if (mining != null) {
+                            mining.cancel(cancelContext);
+                        }
                         cleanup();
                     }
 
                     private ActionOutcome finish(boolean success, String message, Minecraft current) {
-                        long remaining = current.level == null ? targets.size() : targets.stream()
+                        long remainingCount = current.level == null ? targets.size() : targets.stream()
                                 .filter(pos -> WorldInspector.matchesSelector(current.level.getBlockState(pos), LOG_SELECTOR))
                                 .count();
                         int after = current.player == null ? beforeLogs : countLogs(current.player);
@@ -182,7 +223,7 @@ public final class HarvestActions {
                         data.put("start", position(start));
                         data.put("origin", position(origin));
                         data.put("targetLogs", targets.size());
-                        data.put("remainingLogs", remaining);
+                        data.put("remainingLogs", remainingCount);
                         data.put("logItemsBefore", beforeLogs);
                         data.put("logItemsAfter", after);
                         data.put("collectedDelta", after - beforeLogs);
@@ -192,13 +233,12 @@ public final class HarvestActions {
                     }
 
                     private void cleanup() {
-                        if (restored) {
+                        if (cleanedUp) {
                             return;
                         }
-                        restored = true;
-                        baritone.getMineProcess().cancel();
+                        cleanedUp = true;
                         integration.stop();
-                        integration.restorePolicy(policy);
+                        integration.applyPolicy();
                     }
                 };
             }
