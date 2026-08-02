@@ -7,11 +7,13 @@ import baritone.api.pathing.goals.Goal;
 import com.hoyin1600p.cma.config.CmaConfig;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.block.Block;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import java.net.URL;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Enumeration;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -70,6 +72,35 @@ public final class BaritoneIntegration {
             throw new IllegalStateException("Baritone is unavailable: " + initializationError);
         }
         return primary;
+    }
+
+    public ScopedPolicy beginScopedHarvest(Collection<Block> allowedBlocks) {
+        IBaritone baritone = requirePrimary();
+        Settings settings = BaritoneAPI.getSettings();
+        ScopedPolicy snapshot = new ScopedPolicy(
+                settings.allowBreak.value,
+                settings.allowPlace.value,
+                settings.allowInventory.value,
+                new ArrayList<>(settings.allowBreakAnyway.value)
+        );
+        baritone.getPathingBehavior().cancelEverything();
+        settings.allowBreak.value = false;
+        settings.allowPlace.value = false;
+        settings.allowInventory.value = true;
+        settings.allowBreakAnyway.value = new ArrayList<>(allowedBlocks);
+        return snapshot;
+    }
+
+    public void restorePolicy(ScopedPolicy snapshot) {
+        if (snapshot == null) {
+            applyPolicy();
+            return;
+        }
+        Settings settings = BaritoneAPI.getSettings();
+        settings.allowBreak.value = snapshot.allowBreak();
+        settings.allowPlace.value = snapshot.allowPlace();
+        settings.allowInventory.value = snapshot.allowInventory();
+        settings.allowBreakAnyway.value = new ArrayList<>(snapshot.allowBreakAnyway());
     }
 
     public boolean stop() {
@@ -149,6 +180,14 @@ public final class BaritoneIntegration {
             String error,
             String runtimeSource,
             Map<String, Object> policy
+    ) {
+    }
+
+    public record ScopedPolicy(
+            boolean allowBreak,
+            boolean allowPlace,
+            boolean allowInventory,
+            List<Block> allowBreakAnyway
     ) {
     }
 }

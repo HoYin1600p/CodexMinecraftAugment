@@ -35,14 +35,14 @@ must be corrected in the same commit as the implementation.
 | --- | --- |
 | Full name | Codex Minecraft Augment |
 | Short name | CMA |
-| Current version | `0.10.0` |
+| Current version | `0.11.0` |
 | Mod ID | `cma` |
 | Minecraft | `1.18.2` |
 | Forge | `40.3.11` or a compatible newer Forge 40 release |
 | Java target | Java 17 bytecode |
 | Logical side | Client only |
 | Repository | `E:\Git Repo's\CodexMinecraftAugment` |
-| Complete artifact | `libs/CodexMinecraftAugment-0.10.0.jar` |
+| Complete artifact | `libs/CodexMinecraftAugment-0.11.0.jar` |
 | Main command | `/cma` |
 
 CMA is a client-side automation, observation, diagnostics, profiling, and test
@@ -55,7 +55,7 @@ video streamer, or general-purpose scripting runtime.
 
 ## 2. Current scope and status
 
-Version 0.10.1 implements the Minecraft control system, second external bridge,
+Version 0.11.0 implements the Minecraft control system, second external bridge,
 durable external orchestration layer, optional VH Benchmark automation, semantic
 inventory/container control, and fast Prism session startup. It
 accepts actions through:
@@ -97,6 +97,9 @@ The implemented feature groups are:
   results, retry policy, observations, cleanup, operator controls, and resume.
 - Single-process Prism launch/reuse, sole-world entry, and compact action sequences.
 - Machine-readable Prism instance discovery, exact resolution, status, and launch without desktop control.
+- Per-instance runtime discovery, live hotkey inventories, focus-aware execution,
+  semantic world/server selection, task contracts, recipe planning/crafting,
+  scoped tree harvesting, bounded opt-in survival defense, and active-control HUD.
 
 ## 3. Safety and authority model
 
@@ -129,6 +132,8 @@ Use `/cma reset` if CMA leaves input held or an action behaves unexpectedly. Res
 - Cancels queued and active CMA requests.
 - Releases input owned by CMA.
 - Cancels active Baritone navigation.
+- Disarms survival defense.
+- Aborts the active task contract.
 
 CMA also registers an emergency reset key binding under the `Codex Minecraft
 Augment` controls category. It is unbound by default and should be assigned before
@@ -187,8 +192,8 @@ From the repository root:
 The build produces:
 
 ```text
-build/libs/CodexMinecraftAugment-0.10.0.jar
-build/libs/CodexMinecraftAugment-0.10.0-slim.jar
+build/libs/CodexMinecraftAugment-0.11.0.jar
+build/libs/CodexMinecraftAugment-0.11.0-slim.jar
 ```
 
 Install the first file. The `-slim` file is a development artifact and does not
@@ -197,7 +202,7 @@ contain Baritone.
 The repository also keeps a canonical complete copy in:
 
 ```text
-libs/CodexMinecraftAugment-0.10.0.jar
+libs/CodexMinecraftAugment-0.11.0.jar
 ```
 
 After a release-worthy change, copy the newly built complete JAR to `libs/`, verify
@@ -209,7 +214,7 @@ leave a custom installed JAR whose source is absent from Git.
 1. Close the Minecraft client for the target instance.
 2. Open the instance's `.minecraft/mods/` directory.
 3. Preserve or disable the previous CMA JAR.
-4. Copy `CodexMinecraftAugment-0.10.0.jar` into `mods/`.
+4. Copy `CodexMinecraftAugment-0.11.0.jar` into `mods/`.
 5. Confirm there is only one active CMA JAR.
 6. Confirm there is no separate Baritone JAR. CMA contains Baritone.
 7. Launch through Prism so the instance's Java executable and JVM arguments apply.
@@ -926,6 +931,12 @@ logs. It does not bypass arming or multiplayer control policy. See
 `docs/FAST_SESSION.md` for the sequence schema, exact options, retained output, and
 mock acceptance test.
 
+Version 0.11.0 additionally discovers the port from the selected instance,
+captures `input.catalog` before work, selects a sole world semantically, foregrounds
+only actions whose schema says `focused`, and supports conditions and explicit
+retries. The complete workflow and safety rules are in
+`docs/AUTONOMOUS_CONTROL.md`.
+
 ### 6.22 Prism command interface
 
 Use `scripts/prism-codex.ps1` to list, resolve, inspect, or launch Prism instances
@@ -944,6 +955,10 @@ interface and returns immediately by default; Prism continues to select the save
 account, Java executable, memory, environment, pre-launch commands, and JVM
 arguments. Every request and response is retained under
 `prism-runtime/<UTC-date>/events.jsonl`. See `docs/PRISM_CONTROL.md`.
+
+Use `scripts/cma-instance.ps1` for a retained `status`, `build`, `deploy`, `launch`,
+or `ready` workflow. Deployment refuses running clients, backs up prior CMA jars,
+verifies the copied hash, and requires exactly one enabled CMA jar.
 
 ## 7. Observation contract
 
@@ -1263,6 +1278,22 @@ The following names and argument keys are exact.
 | `input.bindings` | `key`, optional `scanCode` | Find mappings for GLFW key. |
 | `input.recent` | optional `limit` | Read recent traced input. |
 | `input.conflicts` | none | List mapping conflicts. |
+| `input.catalog` | none | List every live key mapping, modifier, context, state, default, and conflict for this instance. |
+| `screen.worlds` | none | List semantic singleplayer world entries. |
+| `screen.open_world` | optional exact `name` or `index` | Open one exact world. |
+| `screen.servers` | none | List semantic saved/LAN server entries. |
+| `screen.join_server` | optional exact `name`, `address`, or `index` | Join one exact server. |
+| `task.begin` | optional task preconditions and item contracts | Validate and begin bounded work. |
+| `task.status` | none | Read task baseline and progress. |
+| `task.complete` | none | Verify completion and close the task. |
+| `task.abort` | optional `reason` | Abort and record the reason. |
+| `recipe.search` | `query`, optional `limit` | Search all loaded recipe outputs by ID/name. |
+| `recipe.plan` | `item`, optional `count`, `recipeId` | Resolve ingredients and inventory availability. |
+| `recipe.craft` | `item`, optional `count`, `recipeId` | Craft through the open synchronized recipe-book menu. |
+| `defense.start` | bounded radius/attack/shield/health/cooldown/ability options | Explicitly arm survival defense. |
+| `defense.status` | none | Read current threat and defense state. |
+| `defense.panic` | none | Trigger configured emergency bindings and shield. |
+| `defense.stop` | optional `reason` | Disarm and release defense input. |
 | `baritone.goto` | integer `x`, `y`, `z`, optional `radius` | Conservative coordinate navigation. |
 | `baritone.stop` | none | Stop navigation. |
 | `baritone.policy` | none | Reapply/report policy. |
@@ -1284,6 +1315,9 @@ The following names and argument keys are exact.
 | `world.inspect.crosshair` | none | Inspect current hit. |
 | `world.inspect.blocks` | optional `selector`, `radius`, optional `limit` | Bounded loaded-block scan; selector defaults to `*`. |
 | `world.inspect.entities` | optional `selector`, `radius`, optional `limit` | Bounded loaded-entity scan. |
+| `world.find.nearest` | optional `selector`, `radius` | Find nearest loaded block by ID/tag. |
+| `world.find.connected` | start coordinates and optional selector/bounds | Find a bounded connected block cluster. |
+| `world.harvest.tree` | optional search/log/drop bounds | Harvest one connected tree in survival and restore Baritone policy. |
 | `world.use.block` | `expectedId`, optional `x`, `y`, `z` | Verified block use. |
 | `world.use.entity` | `expectedId`, optional `uuid` | Verified entity use. |
 | `world.attack.entity` | `expectedId`, optional `uuid` | Verified entity attack. |
@@ -1446,7 +1480,7 @@ and reconnect behavior in its own daily JSONL.
 ## 11. Configuration reference
 
 Configuration is generated at `config/cma/cma-client.toml`. Values below are the
-version 0.10.0 defaults and accepted ranges.
+version 0.11.0 defaults and accepted ranges.
 
 ### 11.1 Control
 
@@ -1455,6 +1489,8 @@ version 0.10.0 defaults and accepted ranges.
 | `auditLogEnabled` | `true` | Append completed actions to JSONL audit. |
 | `resultHistoryLimit` | `256` | 16 through 4,096 retained results. |
 | `maxActionTicks` | `144000` | 20 through 1,728,000 global action limit. |
+| `hudIndicator` | `true` | Show green top-right status while CMA controls the client. |
+| `defenseEnabled` | `true` | Permit explicit defense arming; defense remains inactive by default. |
 
 ### 11.2 Spark
 
@@ -1608,7 +1644,7 @@ Inspect artifacts:
 
 ```powershell
 Get-ChildItem build\libs
-Get-FileHash build\libs\CodexMinecraftAugment-0.10.0.jar -Algorithm SHA256
+Get-FileHash build\libs\CodexMinecraftAugment-0.11.0.jar -Algorithm SHA256
 ```
 
 The build verifies the pinned embedded Baritone artifact. Unit tests validate
@@ -1621,8 +1657,8 @@ approved artifact boundaries, size limits, and binary HTTP transfer.
 After the build passes and the user wants an installable checkpoint:
 
 ```powershell
-Copy-Item build\libs\CodexMinecraftAugment-0.10.0.jar libs\CodexMinecraftAugment-0.10.0.jar -Force
-Get-FileHash build\libs\CodexMinecraftAugment-0.10.0.jar, libs\CodexMinecraftAugment-0.10.0.jar -Algorithm SHA256
+Copy-Item build\libs\CodexMinecraftAugment-0.11.0.jar libs\CodexMinecraftAugment-0.11.0.jar -Force
+Get-FileHash build\libs\CodexMinecraftAugment-0.11.0.jar, libs\CodexMinecraftAugment-0.11.0.jar -Algorithm SHA256
 ```
 
 Hashes must match. Use safe native PowerShell file operations and do not replace a
@@ -1732,13 +1768,16 @@ a world framebuffer or composite target is stale.
 - Spark CPU profiles do not diagnose GPU rendering output.
 - The still-image heartbeat may miss very short visual corruption.
 - Unit tests do not replace in-game Forge and render-stack tests.
-- Fast session startup supports Prism launch/reuse and the sole singleplayer test
-  world workflow; multi-world semantic selection, crash-process classification,
-  and image comparison remain future work.
+- Fast session startup can select an exact semantic world/server entry, but automatic
+  startup intentionally enters a world only when exactly one world exists.
+- Recipe crafting requires an unlocked recipe and an already open 2x2 or 3x3
+  synchronized crafting menu. It does not automatically acquire ingredients.
+- Survival defense is a bounded guard, not general combat AI; it does not select
+  gear, flee, heal, or infer the meaning of modded ability bindings.
 
 ## 16. External bridge boundary
 
-CMA 0.10.0 hosts authenticated protocol-v1 HTTP on `127.0.0.1`. The short-lived
+CMA 0.11.0 hosts authenticated protocol-v1 HTTP on `127.0.0.1`. The short-lived
 `scripts/cma-cli.ps1` handles one-shot operations and
 `scripts/cma-controller.ps1` provides optional durable continuous operation.
 Implemented properties are:

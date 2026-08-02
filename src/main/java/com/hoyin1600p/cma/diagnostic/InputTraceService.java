@@ -89,6 +89,34 @@ public final class InputTraceService {
         return Collections.unmodifiableMap(grouped);
     }
 
+    public List<Map<String, Object>> catalog() {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft == null || minecraft.options == null) {
+            return Collections.emptyList();
+        }
+        Map<String, List<String>> conflicts = conflicts();
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (KeyMapping mapping : minecraft.options.keyMappings) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            String displayKey = mapping.getTranslatedKeyMessage().getString();
+            item.put("translationKey", mapping.getName());
+            item.put("category", mapping.getCategory());
+            item.put("bound", !mapping.isUnbound());
+            item.put("displayKey", displayKey);
+            item.put("keyName", mapping.getKey().getName());
+            item.put("keyType", mapping.getKey().getType().name().toLowerCase(java.util.Locale.ROOT));
+            item.put("keyCode", mapping.getKey().getValue());
+            item.put("modifier", mapping.getKeyModifier().name().toLowerCase(java.util.Locale.ROOT));
+            item.put("conflictContext", mapping.getKeyConflictContext().getClass().getName());
+            item.put("default", mapping.isDefault());
+            item.put("down", mapping.isDown());
+            item.put("conflicts", conflicts.getOrDefault(displayKey, List.of()));
+            result.add(Collections.unmodifiableMap(item));
+        }
+        result.sort(java.util.Comparator.comparing(value -> String.valueOf(value.get("translationKey"))));
+        return Collections.unmodifiableList(result);
+    }
+
     private static List<String> matchingBindings(Minecraft minecraft, int key, int scanCode) {
         if (minecraft == null || minecraft.options == null) {
             return Collections.emptyList();

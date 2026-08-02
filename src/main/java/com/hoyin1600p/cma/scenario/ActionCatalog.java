@@ -8,8 +8,15 @@ import com.hoyin1600p.cma.baritone.BaritoneActions;
 import com.hoyin1600p.cma.benchmark.BenchmarkActions;
 import com.hoyin1600p.cma.control.MinecraftActions;
 import com.hoyin1600p.cma.diagnostic.DiagnosticActions;
+import com.hoyin1600p.cma.defense.DefenseActions;
+import com.hoyin1600p.cma.defense.DefenseService;
 import com.hoyin1600p.cma.inventory.InventoryActions;
 import com.hoyin1600p.cma.observation.ObservationActions;
+import com.hoyin1600p.cma.recipe.RecipeActions;
+import com.hoyin1600p.cma.screen.ScreenActions;
+import com.hoyin1600p.cma.task.TaskActions;
+import com.hoyin1600p.cma.task.TaskContract;
+import com.hoyin1600p.cma.world.HarvestActions;
 import com.hoyin1600p.cma.world.WorldActions;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.inventory.ClickType;
@@ -19,6 +26,7 @@ import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -39,12 +47,18 @@ public final class ActionCatalog {
                 "render.status", "shader.set", "shader.reload", "shader.select", "shader.option",
                 "dh.set", "dh.rebuild",
                 "input.trace", "input.bindings", "input.recent", "input.conflicts",
+                "input.catalog",
+                "screen.worlds", "screen.open_world", "screen.servers", "screen.join_server",
+                "task.begin", "task.status", "task.complete", "task.abort",
+                "recipe.search", "recipe.plan", "recipe.craft",
+                "defense.start", "defense.status", "defense.panic", "defense.stop",
                 "baritone.goto", "baritone.stop", "baritone.policy",
                 "benchmark.status", "benchmark.configure", "benchmark.run", "benchmark.abort",
                 "world.checkpoint.save", "world.checkpoint.list", "world.checkpoint.delete",
                 "world.checkpoint.clear", "world.checkpoint.return", "world.turn", "world.look",
                 "world.aim.block", "world.aim.entity", "world.walk.forward", "world.walk.cardinal",
                 "world.inspect.crosshair", "world.inspect.blocks", "world.inspect.entities",
+                "world.find.nearest", "world.find.connected", "world.harvest.tree",
                 "world.use.block", "world.use.entity", "world.attack.entity",
                 "wait.world", "wait.screen", "wait.stable_frames",
                 "assert.mod", "assert.shader", "assert.dh", "assert.dimension", "assert.screen",
@@ -127,6 +141,27 @@ public final class ActionCatalog {
                     integer(values, "key"), integer(values, "scanCode", 0));
             case "input.recent" -> DiagnosticActions.inputRecent(integer(values, "limit", 64));
             case "input.conflicts" -> DiagnosticActions.inputConflicts();
+            case "input.catalog" -> DiagnosticActions.inputCatalog();
+            case "screen.worlds" -> ScreenActions.worlds();
+            case "screen.open_world" -> ScreenActions.openWorld(
+                    optionalString(values, "name", ""), optionalInteger(values, "index"));
+            case "screen.servers" -> ScreenActions.servers();
+            case "screen.join_server" -> ScreenActions.joinServer(
+                    optionalString(values, "name", ""), optionalString(values, "address", ""),
+                    optionalInteger(values, "index"));
+            case "task.begin" -> TaskActions.begin(taskContract(values));
+            case "task.status" -> TaskActions.status();
+            case "task.complete" -> TaskActions.complete();
+            case "task.abort" -> TaskActions.abort(optionalString(values, "reason", "requested"));
+            case "recipe.search" -> RecipeActions.search(string(values, "query"), integer(values, "limit", 64));
+            case "recipe.plan" -> RecipeActions.plan(
+                    string(values, "item"), integer(values, "count", 1), optionalString(values, "recipeId", ""));
+            case "recipe.craft" -> RecipeActions.craft(
+                    string(values, "item"), integer(values, "count", 1), optionalString(values, "recipeId", ""));
+            case "defense.start" -> DefenseActions.start(defenseConfig(values));
+            case "defense.status" -> DefenseActions.status();
+            case "defense.panic" -> DefenseActions.panic();
+            case "defense.stop" -> DefenseActions.stop(optionalString(values, "reason", "requested"));
             case "baritone.goto" -> BaritoneActions.navigateTo(
                     CodexMinecraftAugment.baritone(), blockPos(values), integer(values, "radius", 0));
             case "baritone.stop" -> BaritoneActions.stop(CodexMinecraftAugment.baritone());
@@ -162,6 +197,14 @@ public final class ActionCatalog {
                     optionalString(values, "selector", "*"), integer(values, "radius"), integer(values, "limit", 256));
             case "world.inspect.entities" -> WorldActions.inspectEntities(
                     optionalString(values, "selector", "*"), decimal(values, "radius"), integer(values, "limit", 256));
+            case "world.find.nearest" -> HarvestActions.findNearest(
+                    optionalString(values, "selector", "#minecraft:logs"), integer(values, "radius", 16));
+            case "world.find.connected" -> HarvestActions.findConnected(
+                    blockPos(values), optionalString(values, "selector", "#minecraft:logs"),
+                    integer(values, "maximumBlocks", 256), integer(values, "maximumDistance", 16));
+            case "world.harvest.tree" -> HarvestActions.harvestTree(
+                    CodexMinecraftAugment.baritone(), integer(values, "searchRadius", 16),
+                    integer(values, "maximumLogs", 64), integer(values, "minimumDrops", 1));
             case "world.use.block" -> WorldActions.verifiedUseBlock(
                     string(values, "expectedId"), hasCoordinates(values) ? blockPos(values) : null);
             case "world.use.entity" -> WorldActions.verifiedUseEntity(
@@ -199,6 +242,60 @@ public final class ActionCatalog {
         if (args.has("frameCsv")) settings.put("frameCsv", args.get("frameCsv").getAsBoolean());
         if (args.has("forceSpectator")) settings.put("forceSpectator", args.get("forceSpectator").getAsBoolean());
         return settings;
+    }
+
+    private static TaskContract taskContract(JsonObject args) {
+        return new TaskContract(
+                optionalString(args, "name", "unnamed"),
+                optionalString(args, "expectedGameMode", ""),
+                optionalString(args, "expectedDimension", ""),
+                bool(args, "requireAlive", true),
+                bool(args, "requireNoScreen", true),
+                bool(args, "requireSurvivalDrops", false),
+                decimal(args, "minimumHealth", 0.0D),
+                integer(args, "minimumFood", 0),
+                decimal(args, "maximumDistanceFromStart", 0.0D),
+                integerMap(args, "requiredItems"),
+                integerMap(args, "completionItems"),
+                integerMap(args, "completionDeltas")
+        );
+    }
+
+    private static DefenseService.Config defenseConfig(JsonObject args) {
+        return new DefenseService.Config(
+                decimal(args, "radius", 8.0D),
+                bool(args, "attack", true),
+                bool(args, "useShield", true),
+                decimal(args, "attackReach", 3.0D),
+                integer(args, "attackCooldownTicks", 12),
+                decimal(args, "abilityHealthThreshold", 8.0D),
+                integer(args, "abilityCooldownTicks", 200),
+                stringList(args, "abilityKeys")
+        );
+    }
+
+    private static Map<String, Integer> integerMap(JsonObject args, String key) {
+        if (!args.has(key) || !args.get(key).isJsonObject()) {
+            return Map.of();
+        }
+        Map<String, Integer> result = new LinkedHashMap<>();
+        args.getAsJsonObject(key).entrySet().forEach(entry -> {
+            int value = entry.getValue().getAsInt();
+            if (value < 0) {
+                throw new IllegalArgumentException(key + " counts cannot be negative");
+            }
+            result.put(entry.getKey(), value);
+        });
+        return result;
+    }
+
+    private static List<String> stringList(JsonObject args, String key) {
+        if (!args.has(key) || !args.get(key).isJsonArray()) {
+            return List.of();
+        }
+        List<String> result = new java.util.ArrayList<>();
+        args.getAsJsonArray(key).forEach(value -> result.add(value.getAsString()));
+        return result;
     }
 
     private static boolean hasCoordinates(JsonObject args) {

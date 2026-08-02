@@ -26,6 +26,9 @@ try {
             steps = @(
                 @{ id = 'wait'; action = 'wait.world'; arguments = @{ timeoutTicks = 20 } }
                 @{ id = 'inventory'; action = 'inventory.inspect'; arguments = @{} }
+                @{ id = 'retry'; action = 'diagnostics.snapshot'; arguments = @{}; retryCount = 1; retryDelayMilliseconds = 1 }
+                @{ id = 'conditional'; action = 'render.status'; arguments = @{}; when = @{ path = 'steps.retry.result.status'; equals = 'SUCCEEDED' } }
+                @{ id = 'skipped'; action = 'render.status'; arguments = @{}; when = @{ path = 'steps.retry.result.status'; equals = 'FAILED' } }
             )
         } | ConvertTo-Json -Depth 10),
         [System.Text.UTF8Encoding]::new($false)
@@ -70,8 +73,18 @@ try {
     if ($report.launched) {
         throw 'Fast session unexpectedly attempted to launch Prism.'
     }
-    if ($report.sequenceResults.Count -ne 2) {
-        throw "Expected two sequence results, found $($report.sequenceResults.Count)."
+    if ($report.sequenceResults.Count -ne 5) {
+        throw "Expected five sequence results, found $($report.sequenceResults.Count)."
+    }
+    if ($report.sequenceResults[2].attempts -ne 2 -or $report.sequenceResults[2].result.status -ne 'SUCCEEDED') {
+        throw 'Fast sequence retry did not recover the intentional first failure.'
+    }
+    if ($report.sequenceResults[3].result.status -ne 'SUCCEEDED' -or
+            $report.sequenceResults[4].result.status -ne 'SKIPPED') {
+        throw 'Fast sequence conditions did not select the expected steps.'
+    }
+    if ($null -eq $report.hotkeys) {
+        throw 'Fast session did not retain the per-instance hotkey inventory.'
     }
     if (-not (Test-Path -LiteralPath $report.logPath -PathType Leaf)) {
         throw "Fast session did not retain its JSONL event log: $($report.logPath)"

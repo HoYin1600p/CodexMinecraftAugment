@@ -3,6 +3,7 @@ package com.hoyin1600p.cma.transport;
 import com.hoyin1600p.cma.api.ControlGateway;
 import com.hoyin1600p.cma.api.ControlResult;
 import com.hoyin1600p.cma.config.CmaConfig;
+import com.hoyin1600p.cma.control.ControlService;
 import com.hoyin1600p.cma.observation.ObservationService;
 import com.hoyin1600p.cma.observation.ObservationSnapshot;
 import com.hoyin1600p.cma.scenario.ActionCatalog;
@@ -16,6 +17,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import net.minecraft.client.Minecraft;
 
 public final class BridgeService implements AutoCloseable {
     private static final Logger LOGGER = LogManager.getLogger("cma/bridge");
@@ -31,6 +33,7 @@ public final class BridgeService implements AutoCloseable {
     private volatile BridgeTokenStore tokenStore;
     private volatile BridgeArtifactStore artifactStore;
     private volatile BridgeObservationAccess observationAccess;
+    private volatile BridgeRuntimeRegistry runtimeRegistry;
     private volatile boolean shutdownHookRegistered;
 
     public synchronized void initialize(
@@ -49,6 +52,7 @@ public final class BridgeService implements AutoCloseable {
                 observations.outputDirectory(),
                 CmaConfig.BRIDGE_MAX_ARTIFACT_BYTES.get()
         );
+        this.runtimeRegistry = new BridgeRuntimeRegistry(game);
         events.setCapacity(CmaConfig.BRIDGE_EVENT_HISTORY_LIMIT.get());
         if (!shutdownHookRegistered) {
             Runtime.getRuntime().addShutdownHook(new Thread(this::close, "cma-bridge-shutdown"));
@@ -152,7 +156,17 @@ public final class BridgeService implements AutoCloseable {
         result.put("configuredEnabled", CmaConfig.BRIDGE_ENABLED.get());
         result.put("configuredAutoArmOnStart", CmaConfig.BRIDGE_AUTO_ARM_ON_START.get());
         result.put("tokenPath", store == null ? "" : store.path().toString());
+        BridgeRuntimeRegistry registry = runtimeRegistry;
+        result.put("runtimeRegistryPath", registry == null ? "" : registry.path().toString());
+        result.put("lifecyclePhase", registry == null ? "starting" : registry.lastPhase());
         return Collections.unmodifiableMap(result);
+    }
+
+    public void clientTick(Minecraft minecraft, ControlService control) {
+        BridgeRuntimeRegistry registry = runtimeRegistry;
+        if (registry != null) {
+            registry.tick(minecraft, control, status());
+        }
     }
 
     public void setMultiplayerConnected(boolean multiplayerConnected) {
@@ -221,6 +235,10 @@ public final class BridgeService implements AutoCloseable {
     @Override
     public synchronized void close() {
         stop();
+        BridgeRuntimeRegistry registry = runtimeRegistry;
+        if (registry != null) {
+            registry.close(Minecraft.getInstance(), gateway instanceof ControlService service ? service : null, status());
+        }
     }
 
     private static BridgeSettings configuredSettings() {

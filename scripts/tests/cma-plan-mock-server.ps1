@@ -65,7 +65,7 @@ function New-Argument {
 }
 
 function New-Schema {
-    param([string]$Name, [bool]$ReadOnly, [array]$Arguments = @())
+    param([string]$Name, [bool]$ReadOnly, [array]$Arguments = @(), [string]$FocusRequirement = 'none')
     return [ordered]@{
         name = $Name
         category = 'mock'
@@ -73,6 +73,7 @@ function New-Schema {
         summary = 'Mock schema.'
         arguments = $Arguments
         additionalArgumentsIgnored = $true
+        focusRequirement = $FocusRequirement
     }
 }
 
@@ -80,6 +81,8 @@ $schemas = @(
     New-Schema 'wait.world' $true @(
         New-Argument 'timeoutTicks' 'integer' $false 1200
     )
+    New-Schema 'inventory.inspect' $true
+    New-Schema 'input.catalog' $true
     New-Schema 'observe.capture' $true @(
         New-Argument 'reason' 'string' $false 'scenario'
     )

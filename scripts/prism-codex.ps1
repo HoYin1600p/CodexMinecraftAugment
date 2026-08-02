@@ -150,6 +150,32 @@ function Test-InstanceRunning {
     return 0
 }
 
+function Get-CmaRuntimeRegistry {
+    param([string]$GameRoot)
+    $path = Join-Path $GameRoot 'config/cma/runtime/bridge-instance.json'
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+        return $null
+    }
+    try {
+        $registry = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
+        $processId = [int]$registry.processId
+        $processActive = $processId -gt 0 -and $null -ne (Get-Process -Id $processId -ErrorAction SilentlyContinue)
+        return [ordered]@{
+            path = $path
+            processActive = $processActive
+            processId = $processId
+            lifecyclePhase = [string]$registry.lifecyclePhase
+            windowFocused = [bool]$registry.windowFocused
+            controlling = [bool]$registry.control.controlling
+            activeAction = [string]$registry.control.activeAction
+            bridge = $registry.bridge
+            updatedAt = [string]$registry.updatedAt
+        }
+    } catch {
+        return [ordered]@{ path = $path; processActive = $false; error = $_.Exception.Message }
+    }
+}
+
 function Get-PrismInstances {
     $instancesDirectory = Get-InstancesDirectory
     $javaProcesses = Get-RunningJavaProcesses
@@ -168,6 +194,10 @@ function Get-PrismInstances {
         $gameRoot = Join-Path $directory.FullName '.minecraft'
         $version = Get-InstanceVersion $directory.FullName
         $processId = Test-InstanceRunning $directory.FullName $gameRoot $javaProcesses
+        $cmaRuntime = Get-CmaRuntimeRegistry $gameRoot
+        if ($processId -eq 0 -and $null -ne $cmaRuntime -and $cmaRuntime.processActive) {
+            $processId = [int]$cmaRuntime.processId
+        }
         $records.Add([ordered]@{
             instanceId = $directory.Name
             name = $displayName
@@ -180,6 +210,7 @@ function Get-PrismInstances {
             overrideJavaArguments = $instanceConfig.ContainsKey('OverrideJavaArgs') -and $instanceConfig['OverrideJavaArgs'] -eq 'true'
             running = $processId -ne 0
             processId = $processId
+            cmaRuntime = $cmaRuntime
         })
     }
     return @($records)

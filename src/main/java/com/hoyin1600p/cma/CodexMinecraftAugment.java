@@ -4,14 +4,17 @@ import com.hoyin1600p.cma.api.ControlGateway;
 import com.hoyin1600p.cma.baritone.BaritoneIntegration;
 import com.hoyin1600p.cma.client.CmaCommands;
 import com.hoyin1600p.cma.client.CmaKeys;
+import com.hoyin1600p.cma.client.ControlHud;
 import com.hoyin1600p.cma.config.CmaConfig;
 import com.hoyin1600p.cma.control.ControlService;
 import com.hoyin1600p.cma.control.FrameMonitor;
 import com.hoyin1600p.cma.control.SparkMonitor;
 import com.hoyin1600p.cma.diagnostic.DiagnosticsService;
+import com.hoyin1600p.cma.defense.DefenseService;
 import com.hoyin1600p.cma.observation.ObservationService;
 import com.hoyin1600p.cma.scenario.ScenarioService;
 import com.hoyin1600p.cma.transport.BridgeService;
+import com.hoyin1600p.cma.task.TaskService;
 import com.hoyin1600p.cma.world.CheckpointStore;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.TextComponent;
@@ -19,6 +22,7 @@ import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
 import net.minecraftforge.client.event.ClientChatReceivedEvent;
 import net.minecraftforge.client.event.RegisterClientCommandsEvent;
 import net.minecraftforge.client.event.InputEvent;
+import net.minecraftforge.client.event.RenderGameOverlayEvent;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -42,6 +46,9 @@ public final class CodexMinecraftAugment {
     private static final DiagnosticsService DIAGNOSTICS = new DiagnosticsService();
     private static final ScenarioService SCENARIOS = new ScenarioService();
     private static final BridgeService BRIDGE = new BridgeService();
+    private static final TaskService TASKS = new TaskService();
+    private static final DefenseService DEFENSE = new DefenseService();
+    private static final ControlHud CONTROL_HUD = new ControlHud();
 
     public CodexMinecraftAugment() {
         ModLoadingContext.get().registerConfig(ModConfig.Type.CLIENT, CmaConfig.SPEC, "cma/cma-client.toml");
@@ -49,6 +56,7 @@ public final class CodexMinecraftAugment {
         MinecraftForge.EVENT_BUS.register(this);
         CONTROL.setCompletionListener(OBSERVATIONS::actionCompleted);
         CONTROL.addCompletionListener(BRIDGE::actionCompleted);
+        CONTROL.setEmergencyHook(CodexMinecraftAugment::resetAuxiliaryControl);
         OBSERVATIONS.addCompletionListener(BRIDGE::observationCompleted);
     }
 
@@ -92,6 +100,14 @@ public final class CodexMinecraftAugment {
         return BRIDGE;
     }
 
+    public static TaskService tasks() {
+        return TASKS;
+    }
+
+    public static DefenseService defense() {
+        return DEFENSE;
+    }
+
     private void onClientSetup(FMLClientSetupEvent event) {
         event.enqueueWork(() -> {
             CmaKeys.register();
@@ -118,17 +134,30 @@ public final class CodexMinecraftAugment {
         }
         while (CmaKeys.EMERGENCY_RESET.consumeClick()) {
             int affected = CONTROL.emergencyReset();
-            if (BARITONE.stop()) {
-                affected++;
-            }
             Minecraft minecraft = Minecraft.getInstance();
             if (minecraft.player != null) {
                 minecraft.player.displayClientMessage(new TextComponent("CMA: emergency reset affected " + affected + " item(s)"), false);
             }
         }
         CONTROL.clientTick();
+        DEFENSE.clientTick(Minecraft.getInstance(), CONTROL.inputs());
         OBSERVATIONS.clientTick(Minecraft.getInstance());
         DIAGNOSTICS.clientTick(Minecraft.getInstance());
+        BRIDGE.clientTick(Minecraft.getInstance(), CONTROL);
+    }
+
+    private static int resetAuxiliaryControl() {
+        int affected = BARITONE.stop() ? 1 : 0;
+        Minecraft minecraft = Minecraft.getInstance();
+        if (DEFENSE.isActive()) {
+            DEFENSE.stop(minecraft, CONTROL.inputs(), "emergency reset");
+            affected++;
+        }
+        if (TASKS.isActive()) {
+            TASKS.abort(minecraft, "emergency reset");
+            affected++;
+        }
+        return affected;
     }
 
     @SubscribeEvent
@@ -138,6 +167,11 @@ public final class CodexMinecraftAugment {
             DIAGNOSTICS.renderTickEnd();
             OBSERVATIONS.renderTickEnd(Minecraft.getInstance());
         }
+    }
+
+    @SubscribeEvent
+    public void onRenderOverlay(RenderGameOverlayEvent.Post event) {
+        CONTROL_HUD.render(event);
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
@@ -165,6 +199,12 @@ public final class CodexMinecraftAugment {
     public void onLogout(ClientPlayerNetworkEvent.LoggedOutEvent event) {
         CONTROL.emergencyReset();
         BARITONE.stop();
+        if (DEFENSE.isActive()) {
+            DEFENSE.stop(Minecraft.getInstance(), CONTROL.inputs(), "client logout");
+        }
+        if (TASKS.isActive()) {
+            TASKS.abort(Minecraft.getInstance(), "client logout");
+        }
         BRIDGE.onLogout();
     }
 

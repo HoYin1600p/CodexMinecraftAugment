@@ -21,6 +21,20 @@ try {
 
     $instancePath = Join-Path $instances 'cma-remastered-id'
     New-Item -ItemType Directory -Path (Join-Path $instancePath '.minecraft') -Force | Out-Null
+    $registryDirectory = Join-Path $instancePath '.minecraft/config/cma/runtime'
+    New-Item -ItemType Directory -Path $registryDirectory -Force | Out-Null
+    [System.IO.File]::WriteAllText(
+        (Join-Path $registryDirectory 'bridge-instance.json'),
+        (@{
+            processId = $PID
+            lifecyclePhase = 'world_ready'
+            windowFocused = $false
+            updatedAt = [DateTimeOffset]::UtcNow.ToString('o')
+            bridge = @{ address = '127.0.0.1:47777'; running = $true }
+            control = @{ controlling = $false; activeAction = '' }
+        } | ConvertTo-Json -Depth 5),
+        [System.Text.UTF8Encoding]::new($false)
+    )
     [System.IO.File]::WriteAllText(
         (Join-Path $instancePath 'instance.cfg'),
         "[General]`nname=CMA Remastered`nOverrideJavaLocation=true`nOverrideJavaArgs=true`n",
@@ -40,6 +54,10 @@ try {
     $list = (& $script list -PrismRoot $prismRoot -RuntimeDirectory $runtime) | ConvertFrom-Json
     if ($list.count -ne 1 -or $list.instances[0].name -ne 'CMA Remastered') {
         throw 'Prism interface did not enumerate the synthetic instance.'
+    }
+    if (-not $list.instances[0].cmaRuntime.processActive -or
+            $list.instances[0].cmaRuntime.lifecyclePhase -ne 'world_ready') {
+        throw 'Prism interface did not expose the live CMA runtime registry.'
     }
 
     $byName = (& $script resolve -Instance 'CMA Remastered' -PrismRoot $prismRoot -RuntimeDirectory $runtime) | ConvertFrom-Json

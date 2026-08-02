@@ -376,7 +376,7 @@ public final class LoopbackHttpTransport implements ControlTransport {
             return json(200, Map.of("protocolVersion", PROTOCOL_VERSION, "results", results));
         }
         if (request.method().equals("POST") && path.equals("/v1/reset")) {
-            int cancelled = gateway.cancelAll();
+            int cancelled = gateway.emergencyReset();
             events.publish("control.reset", Map.of("cancelled", cancelled));
             return json(200, Map.of(
                     "protocolVersion", PROTOCOL_VERSION,

@@ -18,6 +18,10 @@ public interface ControlGateway {
 
     int cancelAll();
 
+    default int emergencyReset() {
+        return cancelAll();
+    }
+
     int queuedCount();
 
     Optional<ControlResult> active();

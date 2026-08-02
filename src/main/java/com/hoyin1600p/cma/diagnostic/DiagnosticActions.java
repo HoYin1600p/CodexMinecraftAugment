@@ -154,6 +154,16 @@ public final class DiagnosticActions {
                 )));
     }
 
+    public static ControlAction inputCatalog() {
+        return immediate("input_catalog", "Inspect every current key mapping", context -> {
+            var bindings = CodexMinecraftAugment.diagnostics().inputTrace().catalog();
+            return ActionOutcome.success("Captured current key mapping catalog", Map.of(
+                    "count", bindings.size(),
+                    "bindings", bindings
+            ));
+        });
+    }
+
     private static ControlAction immediate(String type, String description, Operation operation) {
         return new ControlAction() {
             @Override

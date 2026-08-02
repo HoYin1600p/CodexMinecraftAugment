@@ -20,6 +20,8 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.function.BooleanSupplier;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 public final class InventoryService {
     private InventoryService() {
@@ -126,6 +128,33 @@ public final class InventoryService {
                 stack.isEnchanted(),
                 stack.hasTag()
         );
+    }
+
+    public static Map<String, Integer> playerItemCounts(Minecraft minecraft) {
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        if (minecraft.player == null) {
+            return counts;
+        }
+        for (ItemStack stack : minecraft.player.getInventory().items) {
+            addCount(counts, stack);
+        }
+        for (ItemStack stack : minecraft.player.getInventory().armor) {
+            addCount(counts, stack);
+        }
+        for (ItemStack stack : minecraft.player.getInventory().offhand) {
+            addCount(counts, stack);
+        }
+        return Map.copyOf(counts);
+    }
+
+    private static void addCount(Map<String, Integer> counts, ItemStack stack) {
+        if (stack == null || stack.isEmpty()) {
+            return;
+        }
+        ResourceLocation key = ForgeRegistries.ITEMS.getKey(stack.getItem());
+        if (key != null) {
+            counts.merge(key.toString(), stack.getCount(), Integer::sum);
+        }
     }
 
     private static String fingerprint(

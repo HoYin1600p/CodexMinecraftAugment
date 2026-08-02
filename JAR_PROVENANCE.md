@@ -2,17 +2,17 @@
 
 ## Current Recoverable Artifact
 
-The canonical complete CMA 0.5.0 artifact is tracked at:
+The canonical complete CMA 0.11.0 artifact is tracked at:
 
 ```text
-libs/CodexMinecraftAugment-0.5.0.jar
-SHA256 491F0CAE66E9966F05982F8097050C61CC1E4426515A1679A9ECF888723F40DA
+libs/CodexMinecraftAugment-0.11.0.jar
+SHA256 2171F054F45045E475039702C59120413AE1ED4992C08BAEEFF2DBD0362CF69B
 ```
 
 It is an exact copy of the reobfuscated Forge JarJar output:
 
 ```text
-build/libs/CodexMinecraftAugment-0.5.0.jar
+build/libs/CodexMinecraftAugment-0.11.0.jar
 ```
 
 The complete artifact contains the pinned Baritone 1.8.6 nested runtime. The

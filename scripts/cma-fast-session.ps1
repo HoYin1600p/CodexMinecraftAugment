@@ -6,8 +6,8 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$InstanceName,
     [string]$GameRoot = '',
-    [ValidateRange(1, 65535)]
-    [int]$Port = 47653,
+    [ValidateRange(0, 65535)]
+    [int]$Port = 0,
     [string]$SequencePath = '',
     [string]$PrismRoot = '',
     [string]$PrismLauncher = '',
@@ -17,7 +17,7 @@ param(
     [ValidateRange(30, 1800)]
     [int]$WorldTimeoutSeconds = 900,
     [bool]$EnterOnlyWorld = $true,
-    [bool]$KeepForeground = $true
+    [bool]$KeepForeground = $false
 )
 
 Set-StrictMode -Version Latest
@@ -37,6 +37,31 @@ if ([string]::IsNullOrWhiteSpace($GameRoot)) {
     $resolvedInstanceId = $InstanceName
 }
 $GameRoot = [System.IO.Path]::GetFullPath($GameRoot)
+if ($Port -eq 0) {
+    $registryPath = Join-Path $GameRoot 'config/cma/runtime/bridge-instance.json'
+    if (Test-Path -LiteralPath $registryPath -PathType Leaf) {
+        try {
+            $registry = Get-Content -LiteralPath $registryPath -Raw | ConvertFrom-Json
+            $registryPid = [int]$registry.processId
+            if ($registryPid -gt 0 -and $null -ne (Get-Process -Id $registryPid -ErrorAction SilentlyContinue)) {
+                $address = [string]$registry.bridge.address
+                if ($address -match ':(\d+)$') {
+                    $Port = [int]$Matches[1]
+                }
+            }
+        } catch {}
+    }
+    if ($Port -eq 0) {
+        $configPath = Join-Path $GameRoot 'config/cma/cma-client.toml'
+        if (Test-Path -LiteralPath $configPath -PathType Leaf) {
+            $match = Select-String -LiteralPath $configPath -Pattern '^\s*port\s*=\s*(\d+)\s*$' | Select-Object -First 1
+            if ($null -ne $match) {
+                $Port = [int]$match.Matches[0].Groups[1].Value
+            }
+        }
+    }
+    if ($Port -eq 0) { $Port = 47653 }
+}
 if (-not [string]::IsNullOrWhiteSpace($PrismLauncher)) {
     $PrismLauncher = [System.IO.Path]::GetFullPath($PrismLauncher)
 }
@@ -52,6 +77,7 @@ $tokenPath = Join-Path $GameRoot 'config/cma/bridge-token.txt'
 $baseUrl = "http://127.0.0.1:$Port"
 $terminalStatuses = @('SUCCEEDED', 'FAILED', 'CANCELLED', 'TIMED_OUT')
 $script:bridgeToken = ''
+$script:focusRequirements = @{}
 
 New-Item -ItemType Directory -Path $sessionDirectory -Force | Out-Null
 
@@ -156,7 +182,8 @@ function Get-MinecraftProcess {
 }
 
 function Set-MinecraftForeground {
-    if (-not $KeepForeground) {
+    param([switch]$Required)
+    if (-not $KeepForeground -and -not $Required) {
         return
     }
     $process = Get-MinecraftProcess
@@ -165,6 +192,23 @@ function Set-MinecraftForeground {
     }
     [void][CmaFastSessionWindow]::ShowWindowAsync($process.MainWindowHandle, 9)
     [void][CmaFastSessionWindow]::SetForegroundWindow($process.MainWindowHandle)
+}
+
+function Initialize-ActionMetadata {
+    $metadata = Invoke-Bridge GET '/v1/actions'
+    foreach ($schema in @($metadata.schemas)) {
+        $script:focusRequirements[[string]$schema.name] = [string]$schema.focusRequirement
+    }
+}
+
+function Assert-ActionFocus {
+    param([string]$Action)
+    $requirement = if ($script:focusRequirements.ContainsKey($Action)) {
+        [string]$script:focusRequirements[$Action]
+    } else { 'focused' }
+    if ($requirement -eq 'focused') {
+        Set-MinecraftForeground -Required
+    }
 }
 
 function Invoke-CmaAction {
@@ -262,19 +306,15 @@ function Enter-OnlyWorld {
         throw "Expected the singleplayer world list, found $($observation.screen.className)"
     }
 
-    $play = Find-Widget $observation 'Play Selected World'
-    if ($null -eq $play -or -not $play.active) {
-        $select = Invoke-CmaAction 'ui.click' ([ordered]@{
-            x = [double]$observation.screen.width / 2.0
-            y = 70.0
-            button = 0
-        }) 1200 180
-        if ($select.status -ne 'SUCCEEDED') {
-            throw "Unable to select the sole world: $($select.message)"
-        }
-        $observation = Get-FreshObservation 'fast-session-world-selected'
+    $worlds = Invoke-CmaAction 'screen.worlds' ([ordered]@{}) 1200 180
+    if ($worlds.status -ne 'SUCCEEDED' -or [int]$worlds.data.count -ne 1) {
+        throw "Automatic entry requires exactly one world; found $($worlds.data.count)"
     }
-    Click-CurrentWidget $observation 'Play Selected World'
+    Assert-ActionFocus 'screen.open_world'
+    $open = Invoke-CmaAction 'screen.open_world' ([ordered]@{ index = 0 }) 1200 180
+    if ($open.status -ne 'SUCCEEDED') {
+        throw "Unable to open the sole world: $($open.message)"
+    }
 
     $world = Invoke-CmaAction 'wait.world' ([ordered]@{
         timeoutTicks = [Math]::Min(144000, $WorldTimeoutSeconds * 20)
@@ -283,6 +323,37 @@ function Enter-OnlyWorld {
         throw "World load failed: $($world.message)"
     }
     return Get-FreshObservation 'fast-session-world-ready'
+}
+
+function Get-PathValue {
+    param($Root, [string]$Path)
+    $current = $Root
+    foreach ($segment in $Path.Split('.', [System.StringSplitOptions]::RemoveEmptyEntries)) {
+        if ($null -eq $current) { return $null }
+        if ($current -is [System.Collections.IDictionary]) {
+            if (-not $current.Contains($segment)) { return $null }
+            $current = $current[$segment]
+        } else {
+            $property = $current.PSObject.Properties[$segment]
+            if ($null -eq $property) { return $null }
+            $current = $property.Value
+        }
+    }
+    return $current
+}
+
+function Test-StepCondition {
+    param($Condition, $Context)
+    if ($null -eq $Condition) { return $true }
+    $actual = Get-PathValue $Context ([string]$Condition.path)
+    if ($null -ne $Condition.PSObject.Properties['exists']) {
+        return (($null -ne $actual) -eq [bool]$Condition.exists)
+    }
+    if ($null -ne $Condition.PSObject.Properties['equals']) { return $actual -eq $Condition.equals }
+    if ($null -ne $Condition.PSObject.Properties['notEquals']) { return $actual -ne $Condition.notEquals }
+    if ($null -ne $Condition.PSObject.Properties['greaterThan']) { return [double]$actual -gt [double]$Condition.greaterThan }
+    if ($null -ne $Condition.PSObject.Properties['lessThan']) { return [double]$actual -lt [double]$Condition.lessThan }
+    throw 'A step condition requires exists, equals, notEquals, greaterThan, or lessThan.'
 }
 
 function Read-Sequence {
@@ -306,8 +377,9 @@ function Read-Sequence {
 }
 
 function Invoke-Sequence {
-    param($Steps)
+    param($Steps, $Ready)
     $results = [System.Collections.Generic.List[object]]::new()
+    $context = [ordered]@{ ready = $Ready; steps = [ordered]@{}; last = $null }
     foreach ($step in $Steps) {
         $actionProperty = $step.PSObject.Properties['action']
         if ($null -eq $actionProperty -or [string]::IsNullOrWhiteSpace([string]$actionProperty.Value)) {
@@ -318,6 +390,21 @@ function Invoke-Sequence {
         $wallTimeoutProperty = $step.PSObject.Properties['wallTimeoutSeconds']
         $idProperty = $step.PSObject.Properties['id']
         $continueProperty = $step.PSObject.Properties['continueOnFailure']
+        $whenProperty = $step.PSObject.Properties['when']
+        $retryProperty = $step.PSObject.Properties['retryCount']
+        $retryDelayProperty = $step.PSObject.Properties['retryDelayMilliseconds']
+        $stepId = if ($null -eq $idProperty -or [string]::IsNullOrWhiteSpace([string]$idProperty.Value)) {
+            "step-$($results.Count + 1)"
+        } else { [string]$idProperty.Value }
+        if ($null -ne $whenProperty -and -not (Test-StepCondition $whenProperty.Value $context)) {
+            $skipped = [ordered]@{ status = 'SKIPPED'; message = 'Condition did not match'; data = @{} }
+            $entry = [ordered]@{ id = $stepId; action = [string]$actionProperty.Value; result = $skipped }
+            $results.Add($entry)
+            $context.steps[$stepId] = $entry
+            $context.last = $entry
+            Write-SessionEvent 'action.skipped' ([string]$actionProperty.Value) @{ id = $stepId }
+            continue
+        }
         $arguments = if ($null -eq $argumentsProperty -or $null -eq $argumentsProperty.Value) {
             [ordered]@{}
         } else {
@@ -325,12 +412,26 @@ function Invoke-Sequence {
         }
         $timeoutTicks = if ($null -eq $timeoutProperty) { 1200 } else { [int]$timeoutProperty.Value }
         $wallTimeout = if ($null -eq $wallTimeoutProperty) { 180 } else { [int]$wallTimeoutProperty.Value }
-        $result = Invoke-CmaAction ([string]$actionProperty.Value) $arguments $timeoutTicks $wallTimeout
-        $results.Add([ordered]@{
-            id = if ($null -eq $idProperty) { '' } else { [string]$idProperty.Value }
+        $actionName = [string]$actionProperty.Value
+        Assert-ActionFocus $actionName
+        $retryCount = if ($null -eq $retryProperty) { 0 } else { [int]$retryProperty.Value }
+        $retryDelay = if ($null -eq $retryDelayProperty) { 250 } else { [int]$retryDelayProperty.Value }
+        $attempt = 0
+        do {
+            $attempt++
+            $result = Invoke-CmaAction $actionName $arguments $timeoutTicks $wallTimeout
+            if ($result.status -eq 'SUCCEEDED' -or $attempt -gt $retryCount) { break }
+            Start-Sleep -Milliseconds $retryDelay
+        } while ($true)
+        $entry = [ordered]@{
+            id = $stepId
             action = [string]$actionProperty.Value
+            attempts = $attempt
             result = $result
-        })
+        }
+        $results.Add($entry)
+        $context.steps[$stepId] = $entry
+        $context.last = $entry
         $continue = $null -ne $continueProperty -and [bool]$continueProperty.Value
         if ($result.status -ne 'SUCCEEDED' -and -not $continue) {
             break
@@ -365,13 +466,15 @@ try {
     }
 
     $status = Wait-Bridge $LaunchTimeoutSeconds
+    Initialize-ActionMetadata
     Set-MinecraftForeground
     $observation = if ($EnterOnlyWorld) { Enter-OnlyWorld } else { Get-FreshObservation 'fast-session-ready' }
     Set-MinecraftForeground
+    $hotkeyResult = Invoke-CmaAction 'input.catalog' ([ordered]@{}) 1200 180
 
     $sequenceResults = @()
     if ($Operation -eq 'run') {
-        $sequenceResults = Invoke-Sequence (Read-Sequence)
+        $sequenceResults = Invoke-Sequence (Read-Sequence) $observation
     }
 
     $overall.Stop()
@@ -386,6 +489,7 @@ try {
         launched = $launched
         elapsedMilliseconds = $overall.Elapsed.TotalMilliseconds
         bridge = $status
+        hotkeys = if ($hotkeyResult.status -eq 'SUCCEEDED') { $hotkeyResult.data } else { @{} }
         ready = [ordered]@{
             playerPresent = [bool]$observation.player.present
             dimension = [string]$observation.player.dimension

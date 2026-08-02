@@ -8,6 +8,8 @@ public final class CmaConfig {
     public static final ForgeConfigSpec.BooleanValue AUDIT_LOG_ENABLED;
     public static final ForgeConfigSpec.IntValue RESULT_HISTORY_LIMIT;
     public static final ForgeConfigSpec.IntValue MAX_ACTION_TICKS;
+    public static final ForgeConfigSpec.BooleanValue CONTROL_HUD_ENABLED;
+    public static final ForgeConfigSpec.BooleanValue DEFENSE_ENABLED;
     public static final ForgeConfigSpec.ConfigValue<String> SPARK_START_COMMAND;
     public static final ForgeConfigSpec.ConfigValue<String> SPARK_STOP_COMMAND;
     public static final ForgeConfigSpec.BooleanValue OBSERVATIONS_ENABLED;
@@ -69,6 +71,12 @@ public final class CmaConfig {
         MAX_ACTION_TICKS = builder
                 .comment("Global safety timeout for one action. 144000 ticks is two hours at 20 TPS.")
                 .defineInRange("maxActionTicks", 144000, 20, 1_728_000);
+        CONTROL_HUD_ENABLED = builder
+                .comment("Show a small green CMA CONTROL indicator while CMA is actively controlling the client.")
+                .define("hudIndicator", true);
+        DEFENSE_ENABLED = builder
+                .comment("Permit explicitly armed bounded survival defense. Defense is never armed automatically.")
+                .define("defenseEnabled", true);
         builder.pop();
 
         builder.push("bridge");

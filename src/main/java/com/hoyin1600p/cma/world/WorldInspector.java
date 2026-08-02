@@ -4,11 +4,14 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.Registry;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.level.block.state.properties.Property;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
@@ -18,12 +21,15 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 import net.minecraftforge.registries.ForgeRegistries;
 
 import java.util.ArrayList;
+import java.util.ArrayDeque;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.Set;
 
 public final class WorldInspector {
     private WorldInspector() {
@@ -159,6 +165,85 @@ public final class WorldInspector {
             }
         }
         return Optional.empty();
+    }
+
+    public static Optional<BlockPos> nearestBlock(Minecraft minecraft, String selector, int radius) {
+        LocalPlayer player = requirePlayer(minecraft);
+        ClientLevel level = requireLevel(minecraft);
+        BlockPos origin = player.blockPosition();
+        BlockPos nearest = null;
+        double nearestDistance = Double.MAX_VALUE;
+        for (int dy = -radius; dy <= radius; dy++) {
+            for (int dz = -radius; dz <= radius; dz++) {
+                for (int dx = -radius; dx <= radius; dx++) {
+                    if ((long) dx * dx + (long) dy * dy + (long) dz * dz > (long) radius * radius) {
+                        continue;
+                    }
+                    BlockPos pos = origin.offset(dx, dy, dz);
+                    if (level.isOutsideBuildHeight(pos)
+                            || !level.getChunkSource().hasChunk(pos.getX() >> 4, pos.getZ() >> 4)
+                            || !matchesSelector(level.getBlockState(pos), selector)) {
+                        continue;
+                    }
+                    double distance = player.position().distanceToSqr(Vec3.atCenterOf(pos));
+                    if (distance < nearestDistance) {
+                        nearestDistance = distance;
+                        nearest = pos.immutable();
+                    }
+                }
+            }
+        }
+        return Optional.ofNullable(nearest);
+    }
+
+    public static List<BlockPos> connectedBlocks(
+            ClientLevel level,
+            BlockPos start,
+            String selector,
+            int maximumBlocks,
+            int maximumDistance
+    ) {
+        if (!matchesSelector(level.getBlockState(start), selector)) {
+            return List.of();
+        }
+        ArrayDeque<BlockPos> queue = new ArrayDeque<>();
+        Set<BlockPos> visited = new HashSet<>();
+        List<BlockPos> result = new ArrayList<>();
+        queue.add(start.immutable());
+        visited.add(start.immutable());
+        while (!queue.isEmpty() && result.size() < maximumBlocks) {
+            BlockPos current = queue.removeFirst();
+            if (!matchesSelector(level.getBlockState(current), selector)) {
+                continue;
+            }
+            result.add(current);
+            for (Direction direction : Direction.values()) {
+                BlockPos next = current.relative(direction).immutable();
+                if (Math.abs(next.getX() - start.getX()) > maximumDistance
+                        || Math.abs(next.getY() - start.getY()) > maximumDistance
+                        || Math.abs(next.getZ() - start.getZ()) > maximumDistance
+                        || !visited.add(next)) {
+                    continue;
+                }
+                queue.addLast(next);
+            }
+        }
+        result.sort(Comparator.comparingInt((BlockPos pos) -> pos.getY())
+                .thenComparingInt(BlockPos::getX)
+                .thenComparingInt(BlockPos::getZ));
+        return List.copyOf(result);
+    }
+
+    public static boolean matchesSelector(BlockState state, String selector) {
+        if (selector == null || selector.isBlank() || selector.equals("*")) {
+            return !state.isAir();
+        }
+        if (selector.startsWith("#")) {
+            ResourceLocation id = ResourceLocation.parse(selector.substring(1));
+            return state.is(TagKey.create(Registry.BLOCK_REGISTRY, id));
+        }
+        ResourceLocation id = ResourceLocation.parse(selector);
+        return id.equals(ForgeRegistries.BLOCKS.getKey(state.getBlock()));
     }
 
     public static Vec3 targetPoint(ClientLevel level, BlockPos pos, BlockState state) {

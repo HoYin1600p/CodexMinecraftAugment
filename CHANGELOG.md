@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.11.0
+
+- Add atomic per-instance bridge/lifecycle discovery and focus requirements to every bridge action schema.
+- Add semantic world/server selection, complete live keybind catalogs, task preflight/completion contracts, loaded-recipe search/planning/crafting, and bounded tag-aware block discovery.
+- Add survival-only scoped tree harvesting with temporary Baritone permissions and verified drops.
+- Add explicitly armed hostile detection, shield, melee, and configured low-health ability defense with logout cleanup.
+- Add a configurable green top-right active-control indicator.
+- Add conditional/retry fast sequences, automatic bridge-port discovery, per-run hotkey retention, and a build/backup/hash/deploy/launch/ready instance workflow.
+- Let the persistent controller resolve its token and bridge endpoint from a named Prism instance.
+
 ## 0.10.1
 
 - Add a machine-readable Prism interface for exact instance discovery, resolution, status, and asynchronous launch without desktop control.

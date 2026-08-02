@@ -23,6 +23,8 @@ under `prism-runtime/<UTC-date>/events.jsonl`. No account tokens are included.
 
 Each record includes the exact `instanceId`, display `name`, instance path, game
 root, Minecraft/loader versions, Java override flags, and running process state.
+When available it also includes CMA's validated runtime-registry path, process,
+lifecycle phase, focus, active control action, bridge address, and update time.
 
 ## Resolve a Name
 
@@ -82,10 +84,9 @@ install locations.
 ```powershell
 .\scripts\cma-fast-session.ps1 ready `
   -InstanceName 'CMA Remastered' `
-  -Port 47653
 ```
 
-The fast session resolves the game root, asks Prism to launch only when the CMA
+The fast session resolves the game root and bridge port, asks Prism to launch only when the CMA
 bridge is not already available, polls bridge readiness adaptively, and then uses
 one process for the complete action sequence. It never needs to find or click the
 Prism window.

@@ -1,8 +1,10 @@
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory = $true)]
-    [string]$TokenFile,
-    [string]$BaseUrl = 'http://127.0.0.1:47653',
+    [string]$TokenFile = '',
+    [string]$BaseUrl = '',
+    [string]$InstanceName = '',
+    [string]$GameRoot = '',
+    [string]$PrismRoot = '',
     [string]$Workspace = '',
     [ValidateRange(100, 25000)][int]$EventWaitMillis = 1000,
     [ValidateRange(1, 60)][int]$ReconnectDelaySeconds = 2,
@@ -11,6 +13,37 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+
+if (-not [string]::IsNullOrWhiteSpace($InstanceName)) {
+    $prismScript = Join-Path $PSScriptRoot 'prism-codex.ps1'
+    $resolveArguments = @{ Instance = $InstanceName }
+    if (-not [string]::IsNullOrWhiteSpace($PrismRoot)) { $resolveArguments.PrismRoot = $PrismRoot }
+    $resolved = (& $prismScript resolve @resolveArguments) | ConvertFrom-Json
+    $GameRoot = [string]$resolved.instance.gameRoot
+}
+if (-not [string]::IsNullOrWhiteSpace($GameRoot)) {
+    $GameRoot = [System.IO.Path]::GetFullPath($GameRoot)
+    if ([string]::IsNullOrWhiteSpace($TokenFile)) {
+        $TokenFile = Join-Path $GameRoot 'config/cma/bridge-token.txt'
+    }
+    if ([string]::IsNullOrWhiteSpace($BaseUrl)) {
+        $registryPath = Join-Path $GameRoot 'config/cma/runtime/bridge-instance.json'
+        if (Test-Path -LiteralPath $registryPath -PathType Leaf) {
+            $registry = Get-Content -LiteralPath $registryPath -Raw | ConvertFrom-Json
+            $registryProcess = Get-Process -Id ([int]$registry.processId) -ErrorAction SilentlyContinue
+            $address = [string]$registry.bridge.address
+            if ($null -ne $registryProcess -and $address -match '^127\.0\.0\.1:\d+$') {
+                $BaseUrl = 'http://' + $address
+            }
+        }
+    }
+}
+if ([string]::IsNullOrWhiteSpace($TokenFile)) {
+    throw 'Supply -InstanceName, -GameRoot, or -TokenFile.'
+}
+if ([string]::IsNullOrWhiteSpace($BaseUrl)) {
+    $BaseUrl = 'http://127.0.0.1:47653'
+}
 
 if ([string]::IsNullOrWhiteSpace($Workspace)) {
     $Workspace = Join-Path (Split-Path -Parent $PSScriptRoot) 'controller-runtime'

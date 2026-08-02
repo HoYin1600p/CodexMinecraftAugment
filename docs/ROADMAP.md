@@ -80,9 +80,9 @@ Status: core implemented in `0.5.0`; deeper mod-specific queue/cache instrumenta
 ## Milestone 7: Test Automation
 
 Status: durable external plan orchestration implemented in `0.8.0`, optional
-VH Benchmark orchestration in `0.9.0`, and fast Prism launch/reuse plus sole-world
-entry in `0.10.0`; multi-world selection, visual comparison, and broader real-client
-runtime acceptance remain.
+VH Benchmark orchestration in `0.9.0`, fast Prism launch/reuse in `0.10.0`, and
+semantic world/server selection plus task, hotkey, recipe, harvest, and defense
+control in `0.11.0`; visual comparison and broader real-client runtime acceptance remain.
 
 - strict live-schema-validated external plan files
 - durable run state, immutable plan hashes, step/cleanup cursors, and attempt results

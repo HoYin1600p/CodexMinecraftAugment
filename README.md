@@ -11,7 +11,7 @@ All repository work is performed under the mandatory evidence-retention procedur
 in [AGENTS.md](AGENTS.md). Commands, findings, sources, changes, tests, and supporting
 dumps are retained in date-organized local ZIP archives under `agent-archives/`.
 
-This repository contains the Minecraft control, local observation, semantic world-interaction, embedded navigation, diagnostics, render-stack adapters, local scenario engine, and an authenticated loopback HTTP bridge. Version `0.10.1` adds machine-readable Prism discovery and launch without desktop control.
+This repository contains the Minecraft control, local observation, semantic world-interaction, embedded navigation, diagnostics, render-stack adapters, local scenario engine, and an authenticated loopback HTTP bridge. Version `0.11.0` adds streamlined autonomous task, recipe, hotkey, survival-defense, and instance lifecycle control. See [Autonomous Control Workflow](docs/AUTONOMOUS_CONTROL.md).
 
 ## Platform
 
@@ -65,6 +65,15 @@ This repository contains the Minecraft control, local observation, semantic worl
 - Submit plans through the persistent controller without adding another Minecraft-side action engine.
 - Reuse or launch a Prism instance, enter its sole test world, and run a compact action sequence from one PowerShell process.
 - List, resolve, inspect, and asynchronously launch Prism instances by exact folder ID while preserving all saved Java and JVM settings.
+- Publish per-instance bridge/lifecycle state and automatically discover the correct bridge port.
+- Capture every live key mapping, modifier, conflict context, and Vault Hunters ability binding before fast control runs.
+- Validate bounded task preconditions and completion item/distance contracts.
+- Search and plan loaded recipes and craft through normal server-authoritative crafting menus without requiring JEI.
+- Select worlds and saved servers semantically instead of guessing screen coordinates.
+- Find tagged/connected blocks and harvest one tree with temporary, narrowly scoped Baritone break permissions.
+- Explicitly arm bounded hostile detection, shield, melee, and configured low-health ability defense.
+- Show a small green top-right `CMA CONTROL` label while automation owns the client.
+- Build, back up, hash-verify, deploy, launch, and ready a named Prism instance through one retained command workflow.
 
 ## Development Commands
 
@@ -181,6 +190,7 @@ config/cma/diagnostics/
 config/cma/scenarios/
 config/cma/session.json
 config/cma/bridge-token.txt
+config/cma/runtime/bridge-instance.json
 controller-runtime/inbox/
 controller-runtime/processed/
 controller-runtime/failed/
@@ -207,7 +217,7 @@ The audit file contains completed request IDs, sources, action descriptions, sta
 
 Observation schema version `4` includes the semantic crosshair and center-scene fingerprint from earlier schemas plus synchronized inventory/container menu, carried-stack, and slot records. Block, entity, and item records use registry IDs.
 
-`cma-client.toml` controls the retained result count, action timeout, Spark commands and optional automatic hitch profiling, semantic polling, heartbeat captures, observation history, JPEG width, diagnostic bundle limits, and JPEG quality.
+`cma-client.toml` controls the retained result count, action timeout, active-control HUD, survival-defense availability, Spark commands and optional automatic hitch profiling, semantic polling, heartbeat captures, observation history, JPEG width, diagnostic bundle limits, and JPEG quality.
 
 It also controls Baritone navigation, destructive capabilities, inventory access, water-bucket falls, portals, chat commands, path/goal rendering, and the navigation timeout. Breaking, placing, inventory manipulation, bucket falls, portals, and Baritone's own chat commands are disabled by default. CMA coordinate navigation does not require Baritone chat commands.
 
@@ -230,10 +240,10 @@ Do not install a separate standalone Baritone JAR alongside CMA. Forge JarJar de
 The complete reobfuscated JAR is written to:
 
 ```text
-build/libs/CodexMinecraftAugment-0.10.0.jar
+build/libs/CodexMinecraftAugment-0.11.0.jar
 ```
 
-`CodexMinecraftAugment-0.10.0-slim.jar` is a development artifact without the embedded Baritone runtime and is not the JAR to install.
+`CodexMinecraftAugment-0.11.0-slim.jar` is a development artifact without the embedded Baritone runtime and is not the JAR to install.
 
 ## Design Documents
 

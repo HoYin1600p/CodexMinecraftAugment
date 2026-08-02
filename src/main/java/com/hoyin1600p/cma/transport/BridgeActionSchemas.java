@@ -157,6 +157,65 @@ public final class BridgeActionSchemas {
         add(values, "input.recent", "diagnostics", true, "Read recent traced key events.",
                 range(opt("limit", "integer", 64, "Maximum records."), 1, 4096));
         add(values, "input.conflicts", "diagnostics", true, "Report conflicting Minecraft key mappings.");
+        add(values, "input.catalog", "diagnostics", true,
+                "Read every assigned key mapping, category, modifier, context, state, and conflict.");
+
+        add(values, "screen.worlds", "screen", true, "List visible singleplayer world entries semantically.");
+        add(values, "screen.open_world", "screen", false, "Open one exact singleplayer world entry.",
+                opt("name", "string", "", "Exact world display name."),
+                min(opt("index", "integer", null, "Optional current list index."), 0));
+        add(values, "screen.servers", "screen", true, "List visible multiplayer server entries semantically.");
+        add(values, "screen.join_server", "screen", false, "Join one exact multiplayer server entry.",
+                opt("name", "string", "", "Exact saved server name."),
+                opt("address", "string", "", "Exact server address."),
+                min(opt("index", "integer", null, "Optional current list index."), 0));
+
+        add(values, "task.begin", "task", false, "Validate and begin a bounded task contract.",
+                opt("name", "string", "unnamed", "Task name."),
+                opt("expectedGameMode", "string", "", "Required game mode when non-empty."),
+                opt("expectedDimension", "string", "", "Required dimension when non-empty."),
+                opt("requireAlive", "boolean", true, "Require a live player."),
+                opt("requireNoScreen", "boolean", true, "Require no GUI screen."),
+                opt("requireSurvivalDrops", "boolean", false, "Reject creative mode for item-producing work."),
+                min(opt("minimumHealth", "number", 0.0, "Minimum starting health."), 0),
+                min(opt("minimumFood", "integer", 0, "Minimum starting food."), 0),
+                min(opt("maximumDistanceFromStart", "number", 0.0, "Maximum allowed displacement; zero disables."), 0),
+                opt("requiredItems", "object", Map.of(), "Required starting item counts by registry ID."),
+                opt("completionItems", "object", Map.of(), "Required final item counts by registry ID."),
+                opt("completionDeltas", "object", Map.of(), "Required positive item deltas by registry ID."));
+        add(values, "task.status", "task", true, "Read the active task contract and progress.");
+        add(values, "task.complete", "task", false, "Validate all completion conditions and close the task.");
+        add(values, "task.abort", "task", false, "Abort the active task contract.",
+                opt("reason", "string", "requested", "Abort reason."));
+
+        add(values, "recipe.search", "recipe", true,
+                "Search all loaded recipes by item ID or display name, equivalent to an exact JEI lookup.",
+                req("query", "string", "Item ID or name fragment."),
+                range(opt("limit", "integer", 64, "Maximum recipes."), 1, 512));
+        add(values, "recipe.plan", "recipe", true, "Resolve ingredients and inventory availability for a recipe.",
+                req("item", "string", "Output item registry ID."),
+                min(opt("count", "integer", 1, "Requested output count."), 1),
+                opt("recipeId", "string", "", "Exact recipe ID when output is ambiguous."));
+        add(values, "recipe.craft", "recipe", false,
+                "Place an unlocked recipe into the current crafting grid and quick-move its output through normal menu packets.",
+                req("item", "string", "Output item registry ID."),
+                min(opt("count", "integer", 1, "Requested output count."), 1),
+                opt("recipeId", "string", "", "Exact recipe ID when output is ambiguous."));
+
+        add(values, "defense.start", "defense", false,
+                "Explicitly arm bounded survival defense using current per-instance key mappings.",
+                range(opt("radius", "number", 8.0, "Hostile detection radius."), 1, 32),
+                opt("attack", "boolean", true, "Attack in-reach visible hostiles."),
+                opt("useShield", "boolean", true, "Hold a carried shield while threatened."),
+                range(opt("attackReach", "number", 3.0, "Maximum attack reach."), 1, 6),
+                range(opt("attackCooldownTicks", "integer", 12, "Attack cooldown."), 1, 200),
+                range(opt("abilityHealthThreshold", "number", 8.0, "Trigger abilities at or below this health."), 0, 40),
+                range(opt("abilityCooldownTicks", "integer", 200, "Ability cooldown."), 1, 72000),
+                opt("abilityKeys", "array", List.of(), "Translation keys to trigger during low health."));
+        add(values, "defense.status", "defense", true, "Read defense state and nearest threat.");
+        add(values, "defense.panic", "defense", false, "Immediately trigger configured emergency abilities and shield.");
+        add(values, "defense.stop", "defense", false, "Disarm defense and release owned inputs.",
+                opt("reason", "string", "requested", "Stop reason."));
 
         add(values, "baritone.goto", "navigation", false, "Navigate with the embedded conservative Baritone.",
                 req("x", "integer", "Block X."), req("y", "integer", "Block Y."),
@@ -218,6 +277,20 @@ public final class BridgeActionSchemas {
                 opt("selector", "string", "*", "Registry ID or wildcard."),
                 min(req("radius", "number", "Loaded-entity radius."), 0),
                 range(opt("limit", "integer", 256, "Maximum records."), 1, 4096));
+        add(values, "world.find.nearest", "world", true, "Find the nearest loaded block matching an ID or tag.",
+                opt("selector", "string", "#minecraft:logs", "Block ID, tag prefixed with #, or wildcard."),
+                range(opt("radius", "integer", 16, "Loaded search radius."), 1, 128));
+        add(values, "world.find.connected", "world", true, "Find one bounded connected block cluster.",
+                req("x", "integer", "Starting block X."), req("y", "integer", "Starting block Y."),
+                req("z", "integer", "Starting block Z."),
+                opt("selector", "string", "#minecraft:logs", "Block ID or tag prefixed with #."),
+                range(opt("maximumBlocks", "integer", 256, "Maximum returned blocks."), 1, 4096),
+                range(opt("maximumDistance", "integer", 16, "Maximum distance from start."), 1, 128));
+        add(values, "world.harvest.tree", "world", false,
+                "Harvest one bounded connected tree in survival with temporary scoped Baritone permissions.",
+                range(opt("searchRadius", "integer", 16, "Nearest-tree search radius."), 1, 128),
+                range(opt("maximumLogs", "integer", 64, "Maximum connected logs."), 1, 256),
+                range(opt("minimumDrops", "integer", 1, "Minimum collected log-item delta."), 0, 256));
         add(values, "world.use.block", "world", false, "Use a freshly verified crosshair block.",
                 req("expectedId", "string", "Expected block registry ID."),
                 opt("x", "integer", null, "Optional exact block X."),
@@ -269,11 +342,32 @@ public final class BridgeActionSchemas {
                 readOnly,
                 summary,
                 List.of(arguments),
-                true
+                true,
+                focusRequirement(name)
         ));
         if (previous != null) {
             throw new IllegalStateException("Duplicate bridge action schema: " + name);
         }
+    }
+
+    private static String focusRequirement(String name) {
+        if (name.startsWith("key.")
+                || name.startsWith("ui.")
+                || name.startsWith("world.walk")
+                || name.startsWith("world.use")
+                || name.startsWith("world.attack")
+                || name.startsWith("world.harvest")
+                || name.startsWith("defense.")
+                || name.startsWith("benchmark.")
+                || name.equals("screen.open_world")
+                || name.equals("screen.join_server")) {
+            return "focused";
+        }
+        if (name.equals("screenshot") || name.equals("observe.capture")
+                || name.startsWith("shader.") || name.startsWith("dh.")) {
+            return "visible";
+        }
+        return "none";
     }
 
     private static ArgumentSchema req(String name, String type, String description) {
@@ -302,7 +396,8 @@ public final class BridgeActionSchemas {
             boolean readOnly,
             String summary,
             List<ArgumentSchema> arguments,
-            boolean additionalArgumentsIgnored
+            boolean additionalArgumentsIgnored,
+            String focusRequirement
     ) {
     }
 

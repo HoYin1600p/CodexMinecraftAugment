@@ -1,0 +1,187 @@
+# CMA Autonomous Control Workflow
+
+## Purpose
+
+This document is the operational reference for fast, focus-aware Minecraft control.
+It supplements `CMA_AGENT_HANDBOOK.md`; the handbook remains authoritative for the
+complete bridge, safety, evidence, and maintenance contracts.
+
+## One-command lifecycle
+
+Use `scripts/cma-instance.ps1` to build, deploy, launch, or reach a ready world:
+
+```powershell
+.\scripts\cma-instance.ps1 status -InstanceName 'CMA Remastered'
+.\scripts\cma-instance.ps1 build -InstanceName 'CMA Remastered'
+.\scripts\cma-instance.ps1 deploy -InstanceName 'CMA Remastered'
+.\scripts\cma-instance.ps1 launch -InstanceName 'CMA Remastered'
+.\scripts\cma-instance.ps1 ready -InstanceName 'CMA Remastered'
+```
+
+`deploy` and `ready` run a clean build, select the complete JarJar artifact, refuse
+to alter a running instance, move old CMA jars into a timestamped `.cma-backups`
+directory, copy the new jar, verify SHA-256 equality, and require exactly one
+enabled CMA jar. `ready` then launches through Prism so saved Java/JVM settings
+remain authoritative. No operation changes an instance unless `deploy` or `ready`
+is explicitly selected. Every operation writes JSONL under `instance-runtime/`.
+
+## Runtime discovery and lifecycle
+
+Each running CMA client atomically publishes:
+
+```text
+<game-root>/config/cma/runtime/bridge-instance.json
+```
+
+The registry includes process ID, game root, lifecycle phase, focus, screen,
+dimension, player presence, bridge address, queue depth, and active control action.
+`prism-codex.ps1`, `cma-fast-session.ps1`, and `cma-controller.ps1` use this file to
+find the exact client and port. A process ID must still be alive before the record
+is trusted. Registry phases distinguish startup, title screen, loading, ready
+world, disconnected state, and stopped state.
+
+The persistent controller can now start with only an instance selector:
+
+```powershell
+.\scripts\cma-controller.ps1 -InstanceName 'CMA Remastered'
+```
+
+## Focus behavior
+
+Every `/v1/actions` schema contains `focusRequirement`:
+
+- `none`: diagnostics and semantic reads can run in the background.
+- `visible`: framebuffer/render actions need a visible client but do not require
+  keyboard focus.
+- `focused`: gameplay keys, GUI input, combat, harvesting, world interaction, and
+  benchmarks foreground the exact Minecraft process before submission.
+
+`cma-fast-session.ps1` defaults to focus-free operation and foregrounds only
+`focused` actions. `-KeepForeground $true` keeps the client foregrounded for an
+entire run when repeatable visual benchmarking requires it.
+
+## Per-instance hotkey awareness
+
+Before executing a fast sequence, CMA requests `input.catalog`. The session report
+retains every live `KeyMapping`, including translation key, category, current key,
+display key, GLFW type/code, modifier, conflict context, default assignment,
+pressed state, and conflicts. This includes Vault Hunters abilities and mappings
+registered by any other loaded mod. Never assume one instance uses another
+instance's keys.
+
+Use these actions directly when investigating bindings:
+
+```json
+{"action":"input.catalog","arguments":{}}
+{"action":"input.conflicts","arguments":{}}
+{"action":"input.bindings","arguments":{"key":77,"scanCode":0}}
+```
+
+Automation should use translation keys from the current catalog. If an ability is
+unbound, defense arming rejects it instead of silently pressing another key.
+
+## Task contracts
+
+Start meaningful work with `task.begin`. It snapshots position and inventory and
+validates optional preconditions: game mode, dimension, alive state, closed GUI,
+minimum health/food, required items, survival-drop semantics, and maximum travel
+distance. `task.complete` verifies final item totals/deltas and travel bounds.
+`task.abort` records the reason. The green HUD remains visible while a task is
+active.
+
+Example contract for collecting at least four logs in survival:
+
+```json
+{
+  "action": "task.begin",
+  "arguments": {
+    "name": "collect-logs",
+    "expectedGameMode": "survival",
+    "requireSurvivalDrops": true,
+    "minimumHealth": 10,
+    "maximumDistanceFromStart": 48,
+    "completionDeltas": {"minecraft:oak_log": 4}
+  }
+}
+```
+
+## Recipe knowledge and crafting
+
+`recipe.search` searches all recipes loaded by Minecraft by output registry ID and
+display name. It provides the same authoritative recipe data that JEI presents,
+without making JEI a hard dependency. An agent can still use JEI's search UI for
+human-visible confirmation. `recipe.plan` resolves ingredients, output count,
+craft count, and current inventory availability. Supply `recipeId` when several
+recipes produce the same output.
+
+`recipe.craft` requires an open player or crafting-table `RecipeBookMenu`, an
+unlocked recipe, a grid large enough for that recipe, and sufficient ingredients.
+It uses Minecraft's normal recipe placement and server-authoritative menu packets,
+then quick-moves the result. It never fabricates items or edits inventory memory.
+
+## Semantic selection and world detection
+
+`screen.worlds` and `screen.servers` read actual screen list entries. Use
+`screen.open_world` or `screen.join_server` with an exact name/address or a current
+index. Fast startup enters a world automatically only when exactly one world is
+present. It no longer guesses a row by screen coordinates.
+
+`world.find.nearest` accepts a block ID, `*`, or a tag such as
+`#minecraft:logs`. `world.find.connected` performs a bounded loaded-block flood
+fill. Neither action loads chunks.
+
+`world.harvest.tree` is intentionally narrow: it requires survival, finds one
+nearby connected log cluster, temporarily allows Baritone to break only the
+specific log block types in that cluster, disables placement, restores all prior
+Baritone policy afterward, and verifies removal plus collected log-item delta.
+Use task contracts around it for stronger end-to-end guarantees.
+
+## Survival defense
+
+Defense is inactive until `defense.start`, is independently configurable with
+`control.defenseEnabled`, and stops on logout. It can detect loaded hostile mobs in
+a bounded radius, hold an equipped shield, aim and attack only within configured
+reach and line of sight, and trigger explicitly listed ability translation keys at
+a health threshold with a cooldown. `defense.panic` triggers the configured
+abilities immediately; `defense.stop` releases owned use input.
+
+Defense is a last-resort guard, not autonomous combat AI. It does not choose gear,
+consume arbitrary items, flee, navigate through hazards, or infer which Vault
+Hunters ability is appropriate. The requesting agent must inspect hotkeys and
+inventory, choose bindings deliberately, and keep task scope bounded.
+The emergency key, `/cma reset`, and bridge `/v1/reset` all cancel queued work,
+release owned input, stop Baritone, disarm defense, and abort the active task.
+
+## Active-control HUD
+
+While CMA owns an action, task, defense session, or Baritone path, a small green
+`CMA CONTROL` label appears at the top right. The active action is appended when
+available. It is controlled by `control.hudIndicator` and is hidden with the normal
+Minecraft HUD. This is the human-visible signal that automation is currently
+driving the client.
+
+## Fast sequence conditions and retries
+
+Fast steps may include `id`, `when`, `retryCount`, and
+`retryDelayMilliseconds`. Condition paths address `ready`, `steps.<id>`, or `last`.
+Supported comparisons are `exists`, `equals`, `notEquals`, `greaterThan`, and
+`lessThan`. A false condition produces a retained `SKIPPED` result. Retries are
+explicit; do not retry a mutating action unless its result makes repetition safe.
+
+Every run retains `events.jsonl`, `result.json`, ready state, bridge status,
+per-instance hotkeys, action attempts, results, and skipped conditions under
+`fast-session-runtime/<session-id>/`.
+
+## Acceptance checklist
+
+1. Run the Java test suite and PowerShell mock tests.
+2. Confirm `/v1/actions` schemas exactly match `ActionCatalog`.
+3. Confirm runtime registry writes atomically and stale PIDs are rejected.
+4. Confirm no-focus diagnostics do not foreground Minecraft.
+5. Confirm key/gameplay actions foreground the correct instance.
+6. Confirm the green HUD starts and clears with control ownership.
+7. Test task pass and failure contracts in a disposable world.
+8. Test recipe planning, 2x2 crafting, and crafting-table crafting.
+9. Test tree harvesting in survival and verify policy restoration on cancellation.
+10. Arm defense with harmless/test bindings first; verify logout and stop release input.
+11. Confirm no instance was modified unless deployment was explicitly requested.

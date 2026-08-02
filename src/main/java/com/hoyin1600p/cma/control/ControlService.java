@@ -23,6 +23,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
+import java.util.function.IntSupplier;
 
 public final class ControlService implements ControlGateway {
     private static final Logger LOGGER = LogManager.getLogger("cma/control");
@@ -32,6 +33,7 @@ public final class ControlService implements ControlGateway {
     private final InputController inputs = new InputController();
     private final AuditLog auditLog = new AuditLog();
     private final List<Consumer<ControlResult>> completionListeners = new CopyOnWriteArrayList<>();
+    private volatile IntSupplier emergencyHook = () -> 0;
 
     private ActiveRequest active;
 
@@ -221,10 +223,11 @@ public final class ControlService implements ControlGateway {
         return cancelled;
     }
 
+    @Override
     public synchronized int emergencyReset() {
         int cancelled = cancelAll();
         int released = inputs.releaseAll();
-        return cancelled + released;
+        return cancelled + released + emergencyHook.getAsInt();
     }
 
     @Override
@@ -241,6 +244,14 @@ public final class ControlService implements ControlGateway {
         return result == null ? Optional.empty() : Optional.of(result.snapshot());
     }
 
+    public synchronized boolean isControlling() {
+        return active != null || !queue.isEmpty();
+    }
+
+    public synchronized String activeActionType() {
+        return active == null ? "" : active.request.action().type();
+    }
+
     public InputController inputs() {
         return inputs;
     }
@@ -254,6 +265,10 @@ public final class ControlService implements ControlGateway {
         if (listener != null) {
             completionListeners.add(listener);
         }
+    }
+
+    public void setEmergencyHook(IntSupplier hook) {
+        emergencyHook = hook == null ? () -> 0 : hook;
     }
 
     private void notifyCompletion(ControlResult result) {
