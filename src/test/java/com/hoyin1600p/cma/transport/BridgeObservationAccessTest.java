@@ -47,7 +47,7 @@ class BridgeObservationAccessTest {
 
     private static ObservationSnapshot snapshot(long frameId, String hash) {
         return new ObservationSnapshot(
-                3,
+                4,
                 frameId,
                 "2026-07-23T00:00:00Z",
                 1L,
@@ -57,6 +57,7 @@ class BridgeObservationAccessTest {
                 null,
                 null,
                 Map.of(),
+                null,
                 List.of(),
                 new ObservationSnapshot.ImageInfo("latest.jpg", hash, hash, 7, 1, 1, "jpeg"),
                 null

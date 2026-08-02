@@ -50,6 +50,17 @@ public final class ObservationActions {
         );
     }
 
+    public static ControlAction clickCurrentElement(String elementId, int button) {
+        return immediate(
+                "click_current_element",
+                "Click current element " + elementId,
+                context -> ActionOutcome.success(
+                        "Clicked current semantic element",
+                        CodexMinecraftAugment.observations().clickCurrentElement(elementId, button)
+                )
+        );
+    }
+
     public static ControlAction status() {
         return immediate("observe_status", "Read observation service status", context ->
                 ActionOutcome.success("Read observation service status", statusData(CodexMinecraftAugment.observations().status())));

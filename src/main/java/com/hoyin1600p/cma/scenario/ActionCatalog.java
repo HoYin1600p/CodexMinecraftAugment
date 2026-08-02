@@ -8,9 +8,11 @@ import com.hoyin1600p.cma.baritone.BaritoneActions;
 import com.hoyin1600p.cma.benchmark.BenchmarkActions;
 import com.hoyin1600p.cma.control.MinecraftActions;
 import com.hoyin1600p.cma.diagnostic.DiagnosticActions;
+import com.hoyin1600p.cma.inventory.InventoryActions;
 import com.hoyin1600p.cma.observation.ObservationActions;
 import com.hoyin1600p.cma.world.WorldActions;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.inventory.ClickType;
 
 import java.util.Collections;
 import java.util.LinkedHashSet;
@@ -30,7 +32,8 @@ public final class ActionCatalog {
                 "client.fullscreen", "client.resize", "client.hud", "client.render_distance", "client.reload_resources",
                 "key.press", "key.release", "key.tap", "key.release_all",
                 "ui.click", "ui.scroll", "ui.key", "ui.type",
-                "observe.capture", "observe.click", "observe.status",
+                "observe.capture", "observe.click", "observe.click_current", "observe.status",
+                "inventory.inspect", "inventory.click",
                 "profile.start", "profile.stop", "profile.report", "profile.timed",
                 "diagnostics.snapshot", "diagnostics.bundle", "diagnostics.marker", "diagnostics.threads",
                 "render.status", "shader.set", "shader.reload", "shader.select", "shader.option",
@@ -89,7 +92,19 @@ public final class ActionCatalog {
             case "observe.capture" -> ObservationActions.capture(optionalString(values, "reason", "scenario"));
             case "observe.click" -> ObservationActions.clickElement(
                     longInteger(values, "frameId"), string(values, "elementId"), integer(values, "button", 0));
+            case "observe.click_current" -> ObservationActions.clickCurrentElement(
+                    string(values, "elementId"), integer(values, "button", 0));
             case "observe.status" -> ObservationActions.status();
+            case "inventory.inspect" -> InventoryActions.inspect();
+            case "inventory.click" -> InventoryActions.click(
+                    integer(values, "menuId"),
+                    integer(values, "slotIndex"),
+                    integer(values, "button", 0),
+                    ClickType.valueOf(string(values, "clickType").toUpperCase(Locale.ROOT)),
+                    optionalString(values, "expectedFingerprint", null),
+                    optionalString(values, "expectedItem", null),
+                    optionalInteger(values, "expectedCount"),
+                    optionalString(values, "expectedCarriedItem", null));
             case "profile.start" -> MinecraftActions.profileStart();
             case "profile.stop" -> MinecraftActions.profileStop();
             case "profile.report" -> MinecraftActions.profileReport();
@@ -216,6 +231,10 @@ public final class ActionCatalog {
 
     private static int integer(JsonObject args, String key, int fallback) {
         return args.has(key) ? args.get(key).getAsInt() : fallback;
+    }
+
+    private static Integer optionalInteger(JsonObject args, String key) {
+        return args.has(key) && !args.get(key).isJsonNull() ? args.get(key).getAsInt() : null;
     }
 
     private static long longInteger(JsonObject args, String key) {

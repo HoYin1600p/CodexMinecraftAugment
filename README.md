@@ -11,7 +11,7 @@ All repository work is performed under the mandatory evidence-retention procedur
 in [AGENTS.md](AGENTS.md). Commands, findings, sources, changes, tests, and supporting
 dumps are retained in date-organized local ZIP archives under `agent-archives/`.
 
-This repository contains the Minecraft control, local observation, semantic world-interaction, embedded navigation, diagnostics, render-stack adapters, local scenario engine, and an authenticated loopback HTTP bridge. Version `0.9.3` adds exact-count VH Benchmark comparisons; version `0.9.2` keeps the default-off automatic bridge arm active across safe singleplayer login transitions.
+This repository contains the Minecraft control, local observation, semantic world-interaction, embedded navigation, diagnostics, render-stack adapters, local scenario engine, and an authenticated loopback HTTP bridge. Version `0.10.0` adds semantic inventory/container control and a fast Prism-to-world sequence runner.
 
 ## Platform
 
@@ -34,6 +34,9 @@ This repository contains the Minecraft control, local observation, semantic worl
 - Inspect open screens and publish semantic widget text, bounds, state, focus, values, and stable element IDs.
 - Publish event-driven, on-demand, and heartbeat framebuffer observations as correlated JSON and JPEG files.
 - Click observed elements by frame ID and element ID, rejecting stale screen or widget state.
+- Resolve a stable element ID against the live screen when harmless observation heartbeat races would otherwise reject the click.
+- Inspect synchronized player/container slots, carried items, slot roles, and stable inventory fingerprints without screenshots.
+- Click guarded menu slots through Minecraft's normal server-authoritative container protocol.
 - Retain a bounded timestamped observation history with capture performance metrics.
 - Navigate to block coordinates with the complete embedded Baritone 1.8.6 Forge engine.
 - Apply a non-destructive Baritone policy and cancel navigation safely through the normal CMA request lifecycle.
@@ -60,6 +63,7 @@ This repository contains the Minecraft control, local observation, semantic worl
 - Persist plan source hashes, progress, attempts, results, observations, cleanup, and operator decisions.
 - Pause, continue, cancel, resolve uncertain work, and resume interrupted runs conservatively.
 - Submit plans through the persistent controller without adding another Minecraft-side action engine.
+- Reuse or launch a Prism instance, enter its sole test world, and run a compact action sequence from one PowerShell process.
 
 ## Development Commands
 
@@ -188,6 +192,7 @@ controller-runtime/plans/processed/
 controller-runtime/plans/failed/
 controller-runtime/plans/runs/<run-id>/
 orchestrator-runtime/runs/<run-id>/
+fast-session-runtime/<session-id>/
 screenshots/<requested-name>.png
 ```
 
@@ -199,7 +204,7 @@ The audit file contains completed request IDs, sources, action descriptions, sta
 
 `latest.json` is the observation commit marker. It identifies `latest.jpg`, includes the image SHA-256, and contains the screen, player, mouse, viewport, widget, reason, and capture-performance data associated with that image. Readers should verify the hash and retry if the image is replaced during a read.
 
-Observation schema version `3` includes the semantic crosshair hit introduced in version 2 plus a center-scene fingerprint for frozen-world detection. Block and entity records use registry IDs and include target-specific state.
+Observation schema version `4` includes the semantic crosshair and center-scene fingerprint from earlier schemas plus synchronized inventory/container menu, carried-stack, and slot records. Block, entity, and item records use registry IDs.
 
 `cma-client.toml` controls the retained result count, action timeout, Spark commands and optional automatic hitch profiling, semantic polling, heartbeat captures, observation history, JPEG width, diagnostic bundle limits, and JPEG quality.
 
@@ -224,10 +229,10 @@ Do not install a separate standalone Baritone JAR alongside CMA. Forge JarJar de
 The complete reobfuscated JAR is written to:
 
 ```text
-build/libs/CodexMinecraftAugment-0.9.3.jar
+build/libs/CodexMinecraftAugment-0.10.0.jar
 ```
 
-`CodexMinecraftAugment-0.9.3-slim.jar` is a development artifact without the embedded Baritone runtime and is not the JAR to install.
+`CodexMinecraftAugment-0.10.0-slim.jar` is a development artifact without the embedded Baritone runtime and is not the JAR to install.
 
 ## Design Documents
 
@@ -240,4 +245,5 @@ build/libs/CodexMinecraftAugment-0.9.3.jar
 - [Scenarios](docs/SCENARIOS.md)
 - [Loopback bridge](docs/BRIDGE.md)
 - [External orchestration](docs/ORCHESTRATION.md)
+- [Fast session runner](docs/FAST_SESSION.md)
 - [Four-pack VRO benchmark campaign](docs/FOUR_PACK_BENCHMARK_CAMPAIGN.md)

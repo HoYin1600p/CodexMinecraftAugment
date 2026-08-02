@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Version 0.9.3 provides a durable external plan runner above the authenticated CMA
+Version 0.10.0 provides a durable external plan runner above the authenticated CMA
 protocol-v1 bridge. It coordinates existing typed CMA actions; it does not execute
 Minecraft code, shell commands, arbitrary Java, reflection, or arbitrary filesystem
 requests inside the client.
@@ -11,6 +11,10 @@ Use orchestration when one operator or agent request requires multiple actions,
 terminal-result checks, retries, observations, cleanup, and a reconstructable run
 record. Continue using `cma-cli.ps1` for one action and Minecraft's local scenario
 engine when one in-client scenario file is sufficient.
+
+For short interactive sequences where retry/resume/cleanup policy is unnecessary,
+use `scripts/cma-fast-session.ps1`. It keeps one process alive across startup,
+world entry, action submission, and polling; see `docs/FAST_SESSION.md`.
 
 `examples/orchestration/vro-benchmark-matrix.json` demonstrates an autonomous
 VH Benchmark run. It checks the required mods, configures session-only measurement

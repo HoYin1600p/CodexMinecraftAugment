@@ -250,9 +250,18 @@ try {
                 Send-Json $context 200 @{
                     protocolVersion = 1
                     observation = @{
-                        schemaVersion = 3
+                        schemaVersion = 4
                         frameId = $frameId
                         capturedAt = [DateTimeOffset]::UtcNow.ToString('o')
+                        player = @{
+                            present = $true
+                            dimension = 'minecraft:overworld'
+                        }
+                        screen = @{
+                            className = 'none'
+                            title = ''
+                        }
+                        widgets = @()
                         image = @{
                             filename = 'latest.jpg'
                             sha256 = $imageHash

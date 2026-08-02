@@ -245,8 +245,8 @@ class LoopbackHttpTransportTest {
         String imageHash = sha256(imageBytes);
         Files.write(observationDirectory.resolve("latest.jpg"), imageBytes);
         AtomicReference<ObservationSnapshot> latest = new AtomicReference<>(new ObservationSnapshot(
-                3, 42, "2026-07-23T00:00:00Z", 1L, List.of("test"),
-                null, null, null, null, Map.of(), List.of(),
+                4, 42, "2026-07-23T00:00:00Z", 1L, List.of("test"),
+                null, null, null, null, Map.of(), null, List.of(),
                 new ObservationSnapshot.ImageInfo("latest.jpg", imageHash, imageHash, imageBytes.length, 1, 1, "jpeg"),
                 null
         ));

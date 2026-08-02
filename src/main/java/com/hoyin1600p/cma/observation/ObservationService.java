@@ -6,6 +6,8 @@ import com.google.gson.JsonParser;
 import com.hoyin1600p.cma.api.ActionStatus;
 import com.hoyin1600p.cma.api.ControlResult;
 import com.hoyin1600p.cma.config.CmaConfig;
+import com.hoyin1600p.cma.inventory.InventoryService;
+import com.hoyin1600p.cma.inventory.InventorySnapshot;
 import com.hoyin1600p.cma.observation.ObservationSnapshot.CaptureMetrics;
 import com.hoyin1600p.cma.observation.ObservationSnapshot.ImageInfo;
 import com.hoyin1600p.cma.observation.WidgetInspector.ElementTarget;
@@ -15,6 +17,7 @@ import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraftforge.fml.loading.FMLPaths;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -84,6 +87,7 @@ public final class ObservationService {
 
     private Screen lastPolledScreen;
     private String lastPolledFingerprint = "";
+    private String lastPolledInventoryFingerprint = "";
     private boolean pollInitialized;
     private long clientTicks;
 
@@ -116,6 +120,9 @@ public final class ObservationService {
         int pollTicks = CmaConfig.OBSERVATION_POLL_TICKS.get();
         if (!pollInitialized || clientTicks % pollTicks == 0L) {
             Inspection inspection = inspector.inspect(minecraft);
+            String inventoryFingerprint = minecraft.screen instanceof AbstractContainerScreen<?>
+                    ? InventoryService.inspect(minecraft).fingerprint()
+                    : "";
             if (!pollInitialized) {
                 pollInitialized = true;
                 requestCapture("initial_state");
@@ -123,9 +130,12 @@ public final class ObservationService {
                 requestCapture("screen_changed");
             } else if (!inspection.fingerprint().equals(lastPolledFingerprint)) {
                 requestCapture("semantic_state_changed");
+            } else if (!inventoryFingerprint.equals(lastPolledInventoryFingerprint)) {
+                requestCapture("inventory_state_changed");
             }
             lastPolledScreen = inspection.screenIdentity();
             lastPolledFingerprint = inspection.fingerprint();
+            lastPolledInventoryFingerprint = inventoryFingerprint;
         }
 
         int heartbeatTicks = CmaConfig.OBSERVATION_HEARTBEAT_TICKS.get();
@@ -153,6 +163,7 @@ public final class ObservationService {
             long inspectionStarted = System.nanoTime();
             Inspection inspection = inspector.inspect(minecraft);
             Map<String, Object> crosshair = WorldInspector.crosshair(minecraft, false);
+            InventorySnapshot inventory = InventoryService.inspect(minecraft);
             double inspectionMilliseconds = elapsedMilliseconds(inspectionStarted);
 
             long readbackStarted = System.nanoTime();
@@ -172,6 +183,7 @@ public final class ObservationService {
                     reasons,
                     inspection,
                     crosshair,
+                    inventory,
                     width,
                     height,
                     image,
@@ -274,6 +286,51 @@ public final class ObservationService {
         return result;
     }
 
+    public Map<String, Object> clickCurrentElement(String elementId, int button) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (!minecraft.isSameThread()) {
+            throw new IllegalStateException("Element clicks must run on the Minecraft client thread");
+        }
+        if (minecraft.screen == null) {
+            throw new IllegalStateException("No Minecraft screen is open");
+        }
+
+        Inspection current = inspector.inspect(minecraft);
+        ElementTarget target = current.targets().get(elementId);
+        if (target == null) {
+            requestCapture("current_element_missing");
+            throw new IllegalArgumentException("Unknown or non-actionable element ID on the current screen: " + elementId);
+        }
+        ObservationSnapshot.WidgetInfo info = target.info();
+        if (!info.visible() || !info.active()) {
+            throw new IllegalStateException("Element is not currently visible and active: " + elementId);
+        }
+
+        double x = info.x() + info.width() / 2.0D;
+        double y = info.y() + info.height() / 2.0D;
+        Screen screen = minecraft.screen;
+        boolean pressed = screen.mouseClicked(x, y, button);
+        if (!pressed) {
+            pressed = target.listener().mouseClicked(x, y, button);
+        }
+        boolean released = screen.mouseReleased(x, y, button);
+        if (!released) {
+            released = target.listener().mouseReleased(x, y, button);
+        }
+        screen.afterMouseAction();
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("elementId", elementId);
+        result.put("button", button);
+        result.put("x", x);
+        result.put("y", y);
+        result.put("pressedHandled", pressed);
+        result.put("releasedHandled", released);
+        result.put("screen", screen.getClass().getName());
+        result.put("liveFingerprint", current.fingerprint());
+        return result;
+    }
+
     public long latestCompletedFrameId() {
         return latestCompletedFrameId;
     }
@@ -356,7 +413,7 @@ public final class ObservationService {
                     "jpeg"
             );
             ObservationSnapshot latest = new ObservationSnapshot(
-                    3,
+                    4,
                     draft.frameId(),
                     draft.capturedAt().toString(),
                     draft.captureStartedNanos(),
@@ -366,6 +423,7 @@ public final class ObservationService {
                     draft.inspection().screen(),
                     draft.inspection().player(),
                     draft.crosshair(),
+                    draft.inventory(),
                     draft.inspection().widgets(),
                     latestImage,
                     metrics
@@ -627,6 +685,7 @@ public final class ObservationService {
             List<String> reasons,
             Inspection inspection,
             Map<String, Object> crosshair,
+            InventorySnapshot inventory,
             int width,
             int height,
             NativeImage image,

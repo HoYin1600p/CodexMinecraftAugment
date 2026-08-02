@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.0
+
+- Add observation schema 4 with synchronized inventory/container menus, carried stacks, semantic slot roles, item metadata, and stale-state fingerprints.
+- Add read-only `inventory.inspect` plus guarded, server-authoritative `inventory.click` actions for reliable crafting and container work without screenshots.
+- Add `observe.click_current` to eliminate false stale-click failures caused only by newer heartbeat captures.
+- Add a retained, single-process fast session runner that reuses or launches Prism, enters a sole test world, and executes compact action sequences with adaptive polling.
+- Document staged block scans so broad radius-32 searches are reserved for fallback use.
+
 ## 0.9.3
 
 - Add VH Benchmark 0.2.2 exact-count comparisons through local commands, scenarios, and external plans.

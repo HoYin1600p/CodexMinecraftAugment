@@ -1,0 +1,26 @@
+{
+  "steps": [
+    {
+      "id": "look-north",
+      "action": "look",
+      "arguments": {
+        "yaw": 180.0,
+        "pitch": 0.0
+      }
+    },
+    {
+      "id": "walk-forward",
+      "action": "world.walk.forward",
+      "arguments": {
+        "distance": 10.0
+      },
+      "timeoutTicks": 1200,
+      "wallTimeoutSeconds": 90
+    },
+    {
+      "id": "inspect-inventory",
+      "action": "inventory.inspect",
+      "arguments": {}
+    }
+  ]
+}

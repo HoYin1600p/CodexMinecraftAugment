@@ -21,6 +21,9 @@ class ActionCatalogTest {
         assertTrue(catalog.actionNames().contains("assert.not_frozen"));
         assertTrue(catalog.actionNames().contains("benchmark.run"));
         assertTrue(catalog.actionNames().contains("benchmark.status"));
+        assertTrue(catalog.actionNames().contains("inventory.inspect"));
+        assertTrue(catalog.actionNames().contains("inventory.click"));
+        assertTrue(catalog.actionNames().contains("observe.click_current"));
     }
 
     @Test

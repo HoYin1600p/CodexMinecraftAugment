@@ -28,6 +28,8 @@ Schema version `2` adds `crosshair`. It reports `unavailable`, `miss`, `block`, 
 
 Schema version `3` adds `image.sceneSha256`, a quantized center-region fingerprint sampled before JPEG scaling and encoding. CMA uses it to detect a world image that remains unchanged while player position or camera rotation changes, without relying on HUD or waypoint pixels near the edges of the frame.
 
+Schema version `4` adds `inventory`. It reports the synchronized menu class/type/ID/state, selected hotbar slot, carried stack, stable fingerprint, and every menu slot with role, indexes, position, pickup/place state, and bounded item metadata. Use `inventory.inspect` for a fresh read that does not require framebuffer capture.
+
 ## Capture Triggers
 
 - first semantic poll after CMA starts
@@ -62,6 +64,10 @@ Use:
 ```
 
 The frame ID must be the latest completed frame. Before dispatching the click, CMA re-inspects the screen and compares its semantic fingerprint with the requested frame. A changed screen or widget tree is rejected, and CMA requests a replacement observation.
+
+`observe.click_current` accepts a stable element ID without a frame ID. It resolves
+that ID against the current live screen and is intended for benign heartbeat races.
+It still rejects missing, hidden, inactive, or changed semantic elements.
 
 Coordinates in the manifest and click API are GUI-scaled coordinates. The mouse record distinguishes GLFW window, framebuffer, and GUI-scaled coordinates so high-DPI displays remain unambiguous.
 

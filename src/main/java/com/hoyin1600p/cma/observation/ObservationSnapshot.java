@@ -1,5 +1,7 @@
 package com.hoyin1600p.cma.observation;
 
+import com.hoyin1600p.cma.inventory.InventorySnapshot;
+
 import java.util.List;
 import java.util.Map;
 
@@ -14,6 +16,7 @@ public record ObservationSnapshot(
         ScreenInfo screen,
         PlayerInfo player,
         Map<String, Object> crosshair,
+        InventorySnapshot inventory,
         List<WidgetInfo> widgets,
         ImageInfo image,
         CaptureMetrics metrics
@@ -30,6 +33,7 @@ public record ObservationSnapshot(
                 screen,
                 player,
                 crosshair,
+                inventory,
                 widgets,
                 new ImageInfo(
                         filename,

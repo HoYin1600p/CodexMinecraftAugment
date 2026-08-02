@@ -2,7 +2,7 @@
 
 ## Status
 
-CMA 0.9.3 implements protocol version 1 over authenticated HTTP/1.1 on IPv4
+CMA 0.10.0 implements protocol version 1 over authenticated HTTP/1.1 on IPv4
 loopback. The bridge is disabled by default and starts disarmed every time it is
 started. Version 0.7.0 adds bounded cursor events, complete action schemas,
 SHA-correlated observation transfer, approved artifact downloads, and an optional
@@ -366,6 +366,7 @@ actions on the client thread.
   dynamically generated ZIP downloads.
 - In-game startup and third-party render-stack behavior still require manual testing.
 
-The next bridge milestone should focus on Prism launch/session orchestration,
-controlled world selection, crash-process detection, visual comparison, and runtime
+The fast session runner now covers Prism launch/reuse and entry into one sole test
+world. The next bridge milestone should focus on multi-world semantic selection,
+controlled exit, crash-process classification, visual comparison, and full runtime
 acceptance rather than adding a second Minecraft automation engine.

@@ -35,14 +35,14 @@ must be corrected in the same commit as the implementation.
 | --- | --- |
 | Full name | Codex Minecraft Augment |
 | Short name | CMA |
-| Current version | `0.9.3` |
+| Current version | `0.10.0` |
 | Mod ID | `cma` |
 | Minecraft | `1.18.2` |
 | Forge | `40.3.11` or a compatible newer Forge 40 release |
 | Java target | Java 17 bytecode |
 | Logical side | Client only |
 | Repository | `E:\Git Repo's\CodexMinecraftAugment` |
-| Complete artifact | `libs/CodexMinecraftAugment-0.9.3.jar` |
+| Complete artifact | `libs/CodexMinecraftAugment-0.10.0.jar` |
 | Main command | `/cma` |
 
 CMA is a client-side automation, observation, diagnostics, profiling, and test
@@ -55,8 +55,9 @@ video streamer, or general-purpose scripting runtime.
 
 ## 2. Current scope and status
 
-Version 0.9.3 implements the Minecraft control system, second external bridge,
-durable external orchestration layer, and optional VH Benchmark automation. It
+Version 0.10.0 implements the Minecraft control system, second external bridge,
+durable external orchestration layer, optional VH Benchmark automation, semantic
+inventory/container control, and fast Prism session startup. It
 accepts actions through:
 
 1. Local client commands under `/cma`.
@@ -77,6 +78,8 @@ The implemented feature groups are:
 - Chat, command, camera, direct spectator movement, key, and screen input control.
 - Framebuffer screenshots and correlated semantic/image observations.
 - Stable widget discovery and stale-safe widget clicking.
+- Live stable-ID widget clicking for heartbeat-race-tolerant transitions.
+- Synchronized inventory/container inspection and guarded server-authoritative slot clicks.
 - Conservative embedded Baritone navigation.
 - Checkpoints, measured walking, world aiming, inspection, and verified interaction.
 - Frame, JVM, thread, mod, input, render-stack, and OpenGL diagnostics.
@@ -92,6 +95,7 @@ The implemented feature groups are:
   observation archive, resume cursor, and JSONL activity log.
 - Strict live-schema-validated external plans with durable progress, attempts,
   results, retry policy, observations, cleanup, operator controls, and resume.
+- Single-process Prism launch/reuse, sole-world entry, and compact action sequences.
 
 ## 3. Safety and authority model
 
@@ -182,8 +186,8 @@ From the repository root:
 The build produces:
 
 ```text
-build/libs/CodexMinecraftAugment-0.9.3.jar
-build/libs/CodexMinecraftAugment-0.9.3-slim.jar
+build/libs/CodexMinecraftAugment-0.10.0.jar
+build/libs/CodexMinecraftAugment-0.10.0-slim.jar
 ```
 
 Install the first file. The `-slim` file is a development artifact and does not
@@ -192,7 +196,7 @@ contain Baritone.
 The repository also keeps a canonical complete copy in:
 
 ```text
-libs/CodexMinecraftAugment-0.9.3.jar
+libs/CodexMinecraftAugment-0.10.0.jar
 ```
 
 After a release-worthy change, copy the newly built complete JAR to `libs/`, verify
@@ -204,7 +208,7 @@ leave a custom installed JAR whose source is absent from Git.
 1. Close the Minecraft client for the target instance.
 2. Open the instance's `.minecraft/mods/` directory.
 3. Preserve or disable the previous CMA JAR.
-4. Copy `CodexMinecraftAugment-0.9.3.jar` into `mods/`.
+4. Copy `CodexMinecraftAugment-0.10.0.jar` into `mods/`.
 5. Confirm there is only one active CMA JAR.
 6. Confirm there is no separate Baritone JAR. CMA contains Baritone.
 7. Launch through Prism so the instance's Java executable and JVM arguments apply.
@@ -406,6 +410,26 @@ Clicks the center of a widget previously reported in an observation. CMA rejects
 the operation if the frame is not current or the screen/widget fingerprint has
 changed. This prevents an agent from clicking an old coordinate after a menu
 transition. Button defaults to 0.
+
+The bridge/scenario action `observe.click_current` accepts `elementId` and optional
+`button`. It re-inspects the live screen and resolves that stable element ID without
+requiring the source frame to remain the latest completed observation. Use it when
+an unchanged button is being rejected only because a heartbeat capture advanced the
+frame. It still rejects missing, hidden, inactive, or semantically different IDs.
+
+The bridge/scenario action `inventory.inspect` returns the current synchronized
+menu and all slots without requiring an inventory screenshot. The result includes
+screen/menu class, menu type and ID, state ID, selected hotbar slot, carried stack,
+inventory fingerprint, and each slot's menu/container index, semantic role,
+position, activity, pickup/place state, and item record.
+
+The bridge/scenario action `inventory.click` sends a normal Minecraft container
+click. Required arguments are `menuId`, `slotIndex`, and `clickType`. Optional
+arguments are `button`, `expectedFingerprint`, `expectedItem`, `expectedCount`, and
+`expectedCarriedItem`. Guards are checked immediately before the click. The action
+fails rather than touching a different menu or stack. Click types are `pickup`,
+`quick_move`, `swap`, `clone`, `throw`, `quick_craft`, and `pickup_all`. Server
+authority and ordinary menu synchronization remain in force.
 
 ### 6.7 Baritone navigation
 
@@ -876,6 +900,33 @@ The complete format, retry and resume semantics, file layout, exit codes, and
 acceptance procedure are in `docs/ORCHESTRATION.md`. The read-only starting example
 is `examples/orchestration/observation-smoke-test.json`.
 
+### 6.21 Fast session and sequence runner
+
+Use `scripts/cma-fast-session.ps1` for interactive work where durable-plan recovery
+is unnecessary and startup latency matters. It reuses a bridge that is already
+running or launches the named instance through Prism, adaptively waits for CMA,
+optionally enters the sole singleplayer test world, and executes 1-512 actions from
+one process with 25-150 ms result polling.
+
+```powershell
+.\scripts\cma-fast-session.ps1 ready `
+  -InstanceName 'Buildscape 4 test' `
+  -GameRoot 'C:\Users\HoYin1600p\AppData\Roaming\PrismLauncher\instances\Buildscape 4 test\.minecraft' `
+  -Port 47661
+
+.\scripts\cma-fast-session.ps1 run `
+  -InstanceName 'Buildscape 4 test' `
+  -GameRoot 'C:\Users\HoYin1600p\AppData\Roaming\PrismLauncher\instances\Buildscape 4 test\.minecraft' `
+  -Port 47661 `
+  -SequencePath '.\examples\orchestration\fast-sequence-example.json'
+```
+
+The runner preserves every request/result and timing under
+`fast-session-runtime/<session-id>/`. It never writes the bridge token into its
+logs. It does not bypass arming or multiplayer control policy. See
+`docs/FAST_SESSION.md` for the sequence schema, exact options, retained output, and
+mock acceptance test.
+
 ## 7. Observation contract
 
 Observations are an external agent's primary way to understand Minecraft
@@ -907,7 +958,7 @@ correlation and returns frame/hash headers with the JPEG.
 
 ### 7.2 What an observation contains
 
-Schema version 3 includes:
+Schema version 4 includes:
 
 - Increasing `frameId`.
 - Capture timestamp and reason.
@@ -917,6 +968,8 @@ Schema version 3 includes:
 - Mouse position.
 - Player presence, pose, dimension, and game mode.
 - Current crosshair hit, registry ID, position/UUID, and target-specific state.
+- Current synchronized inventory/container menu, carried item, stable fingerprint,
+  selected hotbar slot, semantic slot roles, and bounded item metadata.
 - Visible widgets with text, bounds, active/visible/focused state, value, and stable
   element ID.
 - A quantized center-scene SHA-256 used to detect suspicious frozen world imagery.
@@ -954,6 +1007,9 @@ worker so expensive I/O is not performed every render frame.
 7. Capture again and verify the expected screen transition.
 
 Do not cache a raw coordinate across frames when semantic widget data exists.
+For quick menu transitions where only an unrelated heartbeat advanced the latest
+frame, submit `observe.click_current` with the stable element ID. For destructive or
+ambiguous UI work, retain the stricter exact-frame procedure above.
 
 ### 7.5 Current visual limitations
 
@@ -964,6 +1020,8 @@ Do not cache a raw coordinate across frames when semantic widget data exists.
 - Very fast one-frame flicker may not be captured by a low-frequency heartbeat.
 - An unchanged center fingerprint is evidence of a possible frozen scene, not proof;
   the player may simply be looking at a static view.
+- Slot semantics describe synchronized menus but do not identify draw-only custom
+  inventory controls that do not expose ordinary Minecraft slots.
 
 ## 8. World interaction operating recipes
 
@@ -1035,6 +1093,22 @@ A robust lifecycle test should cover:
 
 Use a JSON scenario for repeatability. Do not assume that a successful API toggle
 proves the rendered image is correct; inspect observations too.
+
+### 8.5 Start and execute freeform work quickly
+
+Run `cma-fast-session.ps1 ready` once and leave the test client open. Convert the
+next static movement/input group into one fast-sequence JSON document instead of
+starting `cma-cli.ps1` for every action. Pause only when new semantic state is
+actually required.
+
+For gathering/crafting work, request `inventory.inspect` before opening or changing
+a menu, then use guarded `inventory.click` actions. Do not infer slots from a JPEG.
+For world discovery, scan blocks at radius 8, then 16, and only then 32. The radius
+32 cube contains 274,625 candidate positions and is an expensive fallback.
+
+Use a new sequence after each decision boundary. This preserves deterministic
+request/result logs while keeping ordinary action groups smooth and close to the
+client's tick rate.
 
 ## 9. Scenario system
 
@@ -1144,7 +1218,10 @@ The following names and argument keys are exact.
 | `ui.type` | `text` | Type into focused screen field. |
 | `observe.capture` | optional `reason` | Publish JSON/JPEG observation. |
 | `observe.click` | `frameId`, `elementId`, optional `button` | Stale-safe semantic widget click. |
+| `observe.click_current` | `elementId`, optional `button` | Resolve and click a stable ID on the live screen without an exact-frame dependency. |
 | `observe.status` | none | Observation state. |
+| `inventory.inspect` | none | Read synchronized menu, carried stack, slots, roles, item metadata, and fingerprint. |
+| `inventory.click` | `menuId`, `slotIndex`, `clickType`, optional `button`, `expectedFingerprint`, `expectedItem`, `expectedCount`, `expectedCarriedItem` | Guarded server-authoritative menu click. |
 | `profile.start` | none | Start configured Spark client profile. |
 | `profile.stop` | none | Stop profile and await URL. |
 | `profile.report` | none | Return latest Spark report. |
@@ -1347,7 +1424,7 @@ and reconnect behavior in its own daily JSONL.
 ## 11. Configuration reference
 
 Configuration is generated at `config/cma/cma-client.toml`. Values below are the
-version 0.9.3 defaults and accepted ranges.
+version 0.10.0 defaults and accepted ranges.
 
 ### 11.1 Control
 
@@ -1447,6 +1524,7 @@ blast radius of automation. Increase them only for a measured reason.
 | `control` | Serialized queue, execution context, input ownership, frame/Spark monitoring, audit. |
 | `client` | `/cma` Brigadier command registration and key binding. |
 | `observation` | Frame capture, semantic screen/widget inspection, stale-safe clicks. |
+| `inventory` | Synchronized menu/slot inspection, fingerprints, and guarded protocol-backed clicks. |
 | `world` | Checkpoints, movement, aim, scans, verified interaction. |
 | `baritone` | Embedded engine adapter and policy-bound actions. |
 | `diagnostic` | Telemetry, bundles, input tracing, Oculus/DH reflection adapters. |
@@ -1508,7 +1586,7 @@ Inspect artifacts:
 
 ```powershell
 Get-ChildItem build\libs
-Get-FileHash build\libs\CodexMinecraftAugment-0.9.3.jar -Algorithm SHA256
+Get-FileHash build\libs\CodexMinecraftAugment-0.10.0.jar -Algorithm SHA256
 ```
 
 The build verifies the pinned embedded Baritone artifact. Unit tests validate
@@ -1521,8 +1599,8 @@ approved artifact boundaries, size limits, and binary HTTP transfer.
 After the build passes and the user wants an installable checkpoint:
 
 ```powershell
-Copy-Item build\libs\CodexMinecraftAugment-0.9.3.jar libs\CodexMinecraftAugment-0.9.3.jar -Force
-Get-FileHash build\libs\CodexMinecraftAugment-0.9.3.jar, libs\CodexMinecraftAugment-0.9.3.jar -Algorithm SHA256
+Copy-Item build\libs\CodexMinecraftAugment-0.10.0.jar libs\CodexMinecraftAugment-0.10.0.jar -Force
+Get-FileHash build\libs\CodexMinecraftAugment-0.10.0.jar, libs\CodexMinecraftAugment-0.10.0.jar -Algorithm SHA256
 ```
 
 Hashes must match. Use safe native PowerShell file operations and do not replace a
@@ -1632,12 +1710,13 @@ a world framebuffer or composite target is stale.
 - Spark CPU profiles do not diagnose GPU rendering output.
 - The still-image heartbeat may miss very short visual corruption.
 - Unit tests do not replace in-game Forge and render-stack tests.
-- Prism launch, world selection, crash-process classification, and image comparison
-  are not yet orchestrated.
+- Fast session startup supports Prism launch/reuse and the sole singleplayer test
+  world workflow; multi-world semantic selection, crash-process classification,
+  and image comparison remain future work.
 
 ## 16. External bridge boundary
 
-CMA 0.9.3 hosts authenticated protocol-v1 HTTP on `127.0.0.1`. The short-lived
+CMA 0.10.0 hosts authenticated protocol-v1 HTTP on `127.0.0.1`. The short-lived
 `scripts/cma-cli.ps1` handles one-shot operations and
 `scripts/cma-controller.ps1` provides optional durable continuous operation.
 Implemented properties are:
@@ -1662,11 +1741,13 @@ Implemented properties are:
 - Live-schema-validated external plans with immutable source hashes, atomic state,
   exclusive run ownership, terminal polling, explicit retries, observations,
   cleanup, pause/cancel controls, uncertain-action resolution, and resume.
+- A single-process fast session runner that launches/reuses Prism, enters one test
+  world, adaptively polls actions, and retains every action/result/timing record.
 - Network threads limited to `ControlGateway`; Minecraft work remains on client tick.
 - No arbitrary reflection, filesystem path, or shell execution protocol fields.
 
-The next milestone is runtime acceptance and launch/session orchestration: Prism
-startup handoff, world selection, controlled client exit, process/crash detection,
+The next milestone is broader runtime acceptance and session orchestration:
+multi-world semantic selection, controlled client exit, process/crash detection,
 visual comparison, and end-to-end testing against the real Forge/render stack. It
 must retain the same loopback/authentication/arming limits and must not embed
 launcher credentials.

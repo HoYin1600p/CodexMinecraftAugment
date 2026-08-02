@@ -26,6 +26,8 @@ Transport threads must never manipulate Minecraft directly. They may only submit
 
 `WorldActions` adds the semantic interaction layer above raw controls. It owns measured normal-input walking, checkpoints, incremental loaded-block inspection, entity inspection, aiming, and target-verified use/attack actions. `WorldInspector` produces registry-based block, entity, visibility, and crosshair records shared by action results and observations.
 
+`InventoryService` reads the synchronized player `AbstractContainerMenu`, classifies ordinary player/crafting/container slots, and produces stable item/menu fingerprints. `InventoryActions` sends guarded clicks through `MultiPlayerGameMode.handleInventoryMouseClick`; it never edits stacks locally.
+
 `BenchmarkActions` adapts the optional VH Benchmark automation API through a narrow reflection boundary. CMA therefore has no hard dependency on VH Benchmark, while an installed VH Benchmark 0.2.1 or newer can be configured, started, monitored, aborted, and returned to its dormant state through the ordinary action queue. VH Benchmark 0.2.2 adds API v2 exact-count comparisons, which CMA rejects clearly when an older API is present. Completion sequence numbers correlate an action with the exact run it started, and the result path is exposed through the approved artifact index.
 
 New actions implement `ControlAction` and create an `ActionExecution`. `ActionExecution.tick` returns `null` while work remains and an `ActionOutcome` when complete. Cancellation cleanup belongs in `ActionExecution.cancel`.
@@ -66,13 +68,13 @@ Only one observation image may be in flight. Requests arriving during a capture 
 
 Observed element clicks require both a frame ID and element ID. The service rejects the click if the screen instance or semantic widget fingerprint changed after that frame.
 
-Observation schema version 3 includes Minecraft's semantic crosshair hit and a center-scene fingerprint. It gives the external controller block/entity state without image recognition and lets diagnostics distinguish a frozen world region from independently changing edge overlays.
+Observation schema version 4 includes Minecraft's semantic crosshair hit, center-scene fingerprint, and synchronized inventory/container snapshot. It gives the external controller block/entity/item state without image recognition and lets diagnostics distinguish a frozen world region from independently changing edge overlays.
 
 ## Boundaries
 
 CMA is client-only. It does not bypass server authority or permissions. Server commands and teleports remain subject to normal permissions, and direct local movement may be corrected by a multiplayer server.
 
-Version `0.9.3` provides an authenticated HTTP/1.1 transport bound only to
+Version `0.10.0` provides an authenticated HTTP/1.1 transport bound only to
 `127.0.0.1`. It submits through the same `ControlGateway` used by local commands,
 starts disabled and disarmed, independently gates multiplayer mutation, and applies
 bounded request, queue, rate, worker, and timeout limits. Transport threads never

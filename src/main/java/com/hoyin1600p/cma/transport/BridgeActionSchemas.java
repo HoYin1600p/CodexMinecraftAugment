@@ -103,7 +103,25 @@ public final class BridgeActionSchemas {
         add(values, "observe.click", "observation", false, "Click a current semantic widget safely.",
                 req("frameId", "integer", "Observation frame ID."), req("elementId", "string", "Stable element ID."),
                 range(opt("button", "integer", 0, "Mouse button."), 0, 8));
+        add(values, "observe.click_current", "observation", false,
+                "Resolve an observed element ID against the live screen and click it without an exact frame dependency.",
+                req("elementId", "string", "Stable element ID."),
+                range(opt("button", "integer", 0, "Mouse button."), 0, 8));
         add(values, "observe.status", "observation", true, "Read observation service status.");
+
+        add(values, "inventory.inspect", "inventory", true,
+                "Read the synchronized player inventory or open container menu, carried stack, and slot roles.");
+        add(values, "inventory.click", "inventory", false,
+                "Click a synchronized menu slot through Minecraft's normal server-authoritative menu protocol.",
+                min(req("menuId", "integer", "Expected synchronized menu ID."), 0),
+                min(req("slotIndex", "integer", "Current menu slot index."), 0),
+                range(opt("button", "integer", 0, "Menu click button."), 0, 8),
+                enumeration(req("clickType", "string", "Minecraft menu click type."),
+                        "pickup", "quick_move", "swap", "clone", "throw", "quick_craft", "pickup_all"),
+                opt("expectedFingerprint", "string", null, "Optional full inventory fingerprint guard."),
+                opt("expectedItem", "string", null, "Optional expected slot item registry ID."),
+                min(opt("expectedCount", "integer", null, "Optional expected slot stack count."), 0),
+                opt("expectedCarriedItem", "string", null, "Optional expected carried item registry ID."));
 
         add(values, "profile.start", "profile", false, "Start the configured Spark client profiler.");
         add(values, "profile.stop", "profile", false, "Stop Spark and await its report URL.");

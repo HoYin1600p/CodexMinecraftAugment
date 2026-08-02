@@ -21,6 +21,9 @@ class BridgeActionSchemasTest {
         assertNotNull(schemas.get("benchmark.run"));
         assertTrue(schemas.readOnlyActions().contains("benchmark.status"));
         assertFalse(schemas.readOnlyActions().contains("benchmark.run"));
+        assertTrue(schemas.readOnlyActions().contains("inventory.inspect"));
+        assertFalse(schemas.readOnlyActions().contains("inventory.click"));
+        assertFalse(schemas.readOnlyActions().contains("observe.click_current"));
         assertTrue(schemas.get("baritone.goto").arguments().stream()
                 .anyMatch(argument -> argument.name().equals("radius") && !argument.required()));
     }
