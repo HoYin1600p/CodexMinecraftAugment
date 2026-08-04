@@ -3,6 +3,8 @@ param(
     [ValidateSet('Full', 'PreGenerate', 'Benchmark')]
     [string]$Stage = 'Full',
     [string]$RuntimeDirectory = '',
+    [string[]]$InstanceKeys = @(),
+    [ValidateRange(1, 20)][int]$TrialsPerCondition = 5,
     [switch]$ValidateOnly
 )
 
@@ -18,7 +20,7 @@ $statePath = Join-Path $RuntimeDirectory 'state.json'
 $eventPath = Join-Path $RuntimeDirectory 'events.jsonl'
 $prismLauncher = 'C:\Users\HoYin1600p\AppData\Local\Programs\PrismLauncher\prismlauncher.exe'
 $cmaJar = Join-Path $repositoryRoot 'libs/CodexMinecraftAugment-0.12.0.jar'
-$benchmarkJar = "E:\Git Repo's\vh-benchmark\libs\vh-benchmark-0.2.2.jar"
+$benchmarkJar = "E:\Git Repo's\vh-benchmark\libs\vh-benchmark-0.2.3.jar"
 $expectedCmaHash = $(if (Test-Path -LiteralPath $cmaJar) {
     (Get-FileHash -LiteralPath $cmaJar -Algorithm SHA256).Hash
 } else { '' })
@@ -64,8 +66,25 @@ $instances = @(
         worldDirectory = 'CMA Test'
         port = 47663
         spawn = @(0, 84, 0)
+    },
+    [ordered]@{
+        key = 'wolds-033'
+        name = 'Wolds 0.33.0'
+        launchName = 'Wolds-Vaults-0.33.0'
+        gameRoot = 'C:\Users\HoYin1600p\AppData\Roaming\PrismLauncher\instances\Wolds-Vaults-0.33.0\minecraft'
+        worldDirectory = 'New WorldCMA Test'
+        port = 47664
+        spawn = @(0, 71, 0)
     }
 )
+
+if ($InstanceKeys.Count -gt 0) {
+    $unknownKeys = @($InstanceKeys | Where-Object { $_ -notin $instances.key })
+    if ($unknownKeys.Count -gt 0) {
+        throw "Unknown campaign instance key(s): $($unknownKeys -join ', ')"
+    }
+    $instances = @($instances | Where-Object { $_.key -in $InstanceKeys })
+}
 
 Add-Type -TypeDefinition @"
 using System;
@@ -532,9 +551,9 @@ function Deploy-CampaignStack {
             Where-Object { (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash -ne $expectedBenchmarkHash } |
             ForEach-Object { Move-OldJar $_ }
         Copy-Item -LiteralPath $cmaJar -Destination (Join-Path $mods 'CodexMinecraftAugment-0.12.0.jar') -Force
-        Copy-Item -LiteralPath $benchmarkJar -Destination (Join-Path $mods 'vh-benchmark-0.2.2.jar') -Force
+        Copy-Item -LiteralPath $benchmarkJar -Destination (Join-Path $mods 'vh-benchmark-0.2.3.jar') -Force
         Assert-FileHash (Join-Path $mods 'CodexMinecraftAugment-0.12.0.jar') $expectedCmaHash
-        Assert-FileHash (Join-Path $mods 'vh-benchmark-0.2.2.jar') $expectedBenchmarkHash
+        Assert-FileHash (Join-Path $mods 'vh-benchmark-0.2.3.jar') $expectedBenchmarkHash
         $vro = @(Get-ChildItem -LiteralPath $mods -File -Filter 'vault_render_optimization*.jar')
         $vha = @(Get-ChildItem -LiteralPath $mods -File -Filter 'VH-Accelerator-*.jar')
         if ($vro.Count -ne 1) {
@@ -575,7 +594,14 @@ function Invoke-Benchmark {
     param($Instance, $State)
     $instanceState = $State.instances[$Instance.key]
     if ($instanceState.benchmark -eq 'complete') { return }
-    Start-Instance $Instance
+    if ($null -eq (Get-MinecraftProcess)) {
+        Start-Instance $Instance
+    } else {
+        $status = Wait-Bridge $Instance 30
+        if ($status.address -ne "127.0.0.1:$($Instance.port)") {
+            throw "The open Minecraft client is not $($Instance.name)."
+        }
+    }
     Enter-OnlyWorld $Instance
     $focusCorrected = Set-MinecraftForeground -Instance $Instance -AllowCorrection
     if ((Get-ForegroundProcessId) -ne (Get-MinecraftProcess).Id) {
@@ -644,13 +670,13 @@ function Invoke-Benchmark {
         consecutiveFrames = 40
         timeoutTicks = 2400
     }) 2400 600 -MaintainFocus
-    $profile = "vro_$($Instance.key)_20260802_hardened"
+    $profile = "vro_$($Instance.key)_$([DateTimeOffset]::Now.ToString('yyyyMMdd'))_hardened"
     $instanceState.benchmark = 'running'
     Save-CampaignState $State
     $runArguments = [ordered]@{
         mode = 'compare-exact'
         profile = $profile
-        count = 5
+        count = $TrialsPerCondition
         routeFile = ''
         timeoutTicks = 144000
         disableAfter = $true
@@ -662,11 +688,13 @@ function Invoke-Benchmark {
         throw "$($Instance.name) benchmark result does not exist: $sourceResult"
     }
     $parsed = Get-Content -LiteralPath $sourceResult -Raw | ConvertFrom-Json -AsHashtable
-    if ([int]$parsed.comparison.enabledTrials -ne 5 -or [int]$parsed.comparison.disabledTrials -ne 5) {
-        throw "$($Instance.name) did not produce exactly five trials per condition."
+    if ([int]$parsed.comparison.enabledTrials -ne $TrialsPerCondition -or
+            [int]$parsed.comparison.disabledTrials -ne $TrialsPerCondition) {
+        throw "$($Instance.name) did not produce exactly $TrialsPerCondition trials per condition."
     }
-    if (@($parsed.trials).Count -ne 10) {
-        throw "$($Instance.name) result contains $(@($parsed.trials).Count) trials instead of ten."
+    $expectedTrialCount = $TrialsPerCondition * 2
+    if (@($parsed.trials).Count -ne $expectedTrialCount) {
+        throw "$($Instance.name) result contains $(@($parsed.trials).Count) trials instead of $expectedTrialCount."
     }
     $invalidTrials = @($parsed.trials | Where-Object {
         -not [bool]$_.completedRoute -or [int64]$_.frameIntervals.frames -le 0 -or
@@ -699,7 +727,7 @@ function Invoke-Benchmark {
     $instanceState.benchmarkResult = Join-Path $resultDirectory (Split-Path $sourceResult -Leaf)
     $instanceState.focusCorrections += $(if ($focusCorrected) { 1 } else { 0 })
     Save-CampaignState $State
-    Write-CampaignEvent 'benchmark.complete' "$($Instance.name) completed exact 5+5 VRO comparison." @{
+    Write-CampaignEvent 'benchmark.complete' "$($Instance.name) completed exact $TrialsPerCondition+$TrialsPerCondition VRO comparison." @{
         source = $sourceResult
         retained = $instanceState.benchmarkResult
         comparison = $parsed.comparison
@@ -737,7 +765,7 @@ if ($ValidateOnly) {
 }
 
 $state = Get-CampaignState
-Write-CampaignEvent 'campaign.start' "Starting/resuming four-pack campaign stage $Stage." @{
+Write-CampaignEvent 'campaign.start' "Starting/resuming selected CMA campaign stage $Stage." @{
     statePath = $statePath
     stackDeployed = $state.stackDeployed
 }
@@ -760,4 +788,4 @@ if ($Stage -in @('Full', 'Benchmark')) {
 
 $state.status = 'complete'
 Save-CampaignState $state
-Write-CampaignEvent 'campaign.complete' 'Four-pack campaign completed.' @{ statePath = $statePath }
+Write-CampaignEvent 'campaign.complete' 'Selected CMA campaign completed.' @{ statePath = $statePath }

@@ -2,8 +2,8 @@
 
 `scripts/benchmark/Invoke-CmaFourPackCampaign.ps1` is the retained runner for the
 August 2026 comparison across the Asgard, Remastered, Third Edition, and Wolds CMA
-test instances. It is deliberately machine-specific and is not a general release
-installer.
+test instances, including Wolds Vaults 0.33.0. It is deliberately machine-specific
+and is not a general release installer.
 
 ## Test Contract
 
@@ -28,13 +28,14 @@ installer.
 - Prove setup through `benchmark.preflight`, continuously enforce it inside CMA,
   reject stalled progress or sustained focus loss, and perform a post-run
   scene-change/frozen-frame check.
-- Run `compare-exact` with count 5, producing exactly five VRO-enabled and five
-  VRO-disabled trials in balanced `ABBA ABBA BA` order.
+- Run `compare-exact` with the requested count per condition. The default count is
+  five, producing five VRO-enabled and five VRO-disabled trials in a balanced
+  order. Up to 20 trials per condition can be requested.
 
 ## Pinned Test Stack
 
 The runner calculates SHA-256 from the built `CodexMinecraftAugment-0.12.0.jar`
-and retained `vh-benchmark-0.2.2.jar` at campaign start, then requires those exact
+and retained `vh-benchmark-0.2.3.jar` at campaign start, then requires those exact
 bytes in every client. It requires exactly one active VRO and VHA jar per instance
 but does not require the four clients to have identical unrelated mod stacks.
 Every active mod JAR name and hash is retained with that instance's deployment
@@ -55,10 +56,26 @@ Run or resume the complete campaign:
 .\scripts\benchmark\Invoke-CmaFourPackCampaign.ps1 -Stage Full
 ```
 
+Select one or more configured instances with `-InstanceKeys`, and set the exact
+sample count per enabled/disabled condition with `-TrialsPerCondition`. This is
+the invocation used for the Wolds Vaults 0.33.0 verification run:
+
+```powershell
+.\scripts\benchmark\Invoke-CmaFourPackCampaign.ps1 `
+  -Stage Full `
+  -RuntimeDirectory .\campaign-runtime\wolds-0.33.0-vro-20260804 `
+  -InstanceKeys wolds-033 `
+  -TrialsPerCondition 10
+```
+
+Configured keys are `asgard`, `remastered`, `third`, `wolds`, and `wolds-033`.
+An unknown key is rejected before any client is changed.
+
 `PreGenerate` and `Benchmark` stages are available for recovery. The hardened
 benchmark stage uses the existing prepared worlds. The script stores atomic state
-in `campaign-runtime/four-pack-vro-20260802-hardened/state.json`; a
-second invocation skips completed work and continues pending instances.
+under the selected runtime directory; a second invocation skips completed work
+and continues pending instances. If the matching client and bridge are already
+open, the benchmark stage resumes that client after verifying its bridge address.
 
 ## Retained Evidence
 
