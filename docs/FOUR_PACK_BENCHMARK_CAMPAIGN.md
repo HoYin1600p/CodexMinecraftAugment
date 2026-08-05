@@ -73,6 +73,20 @@ the invocation used for the Wolds Vaults 0.33.0 verification run:
   -TrialsPerCondition 10
 ```
 
+For JVM, driver, or graphics-setting tuning where VRO is held enabled, add
+`-VroEnabledOnly`. The runner forces VRO Compare Mode off, uses VH Benchmark's
+single-condition `flight` mode, and rejects the result if any measured trial
+reports that VRO optimizations were disabled:
+
+```powershell
+.\scripts\benchmark\Invoke-CmaFourPackCampaign.ps1 `
+  -Stage Benchmark `
+  -RuntimeDirectory .\campaign-runtime\jvm-candidate `
+  -InstanceKeys wolds-033 `
+  -TrialsPerCondition 3 `
+  -VroEnabledOnly
+```
+
 Configured keys are `asgard`, `remastered`, `third`, `wolds`, and `wolds-033`.
 An unknown key is rejected before any client is changed.
 

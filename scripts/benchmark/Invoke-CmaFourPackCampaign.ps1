@@ -5,6 +5,7 @@ param(
     [string]$RuntimeDirectory = '',
     [string[]]$InstanceKeys = @(),
     [ValidateRange(1, 20)][int]$TrialsPerCondition = 5,
+    [switch]$VroEnabledOnly,
     [switch]$ValidateOnly
 )
 
@@ -626,13 +627,15 @@ function Invoke-Benchmark {
         $null = Invoke-CmaAction $Instance 'dh.set' ([ordered]@{ enabled = $false }) 1200 600
     }
     $x, $y, $z = $Instance.spawn
-    foreach ($command in @(
+    $setupCommands = @(
         '/gamemode spectator',
         '/gamerule doDaylightCycle false',
         '/time set noon',
         '/weather clear 1000000',
+        $(if ($VroEnabledOnly) { '/vro compare off' } else { $null }),
         "/tp @s $x $($y + 100) $z 0 15"
-    )) {
+    ) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
+    foreach ($command in $setupCommands) {
         $null = Invoke-CmaAction $Instance 'command' ([ordered]@{ command = $command }) 1200 180
     }
     $guard = [ordered]@{
@@ -676,7 +679,7 @@ function Invoke-Benchmark {
     $instanceState.benchmark = 'running'
     Save-CampaignState $State
     $runArguments = [ordered]@{
-        mode = 'compare-exact'
+        mode = $(if ($VroEnabledOnly) { 'flight' } else { 'compare-exact' })
         profile = $profile
         count = $TrialsPerCondition
         routeFile = ''
@@ -690,11 +693,12 @@ function Invoke-Benchmark {
         throw "$($Instance.name) benchmark result does not exist: $sourceResult"
     }
     $parsed = Get-Content -LiteralPath $sourceResult -Raw | ConvertFrom-Json -AsHashtable
-    if ([int]$parsed.comparison.enabledTrials -ne $TrialsPerCondition -or
-            [int]$parsed.comparison.disabledTrials -ne $TrialsPerCondition) {
+    if (-not $VroEnabledOnly -and
+            ([int]$parsed.comparison.enabledTrials -ne $TrialsPerCondition -or
+            [int]$parsed.comparison.disabledTrials -ne $TrialsPerCondition)) {
         throw "$($Instance.name) did not produce exactly $TrialsPerCondition trials per condition."
     }
-    $expectedTrialCount = $TrialsPerCondition * 2
+    $expectedTrialCount = $(if ($VroEnabledOnly) { $TrialsPerCondition } else { $TrialsPerCondition * 2 })
     if (@($parsed.trials).Count -ne $expectedTrialCount) {
         throw "$($Instance.name) result contains $(@($parsed.trials).Count) trials instead of $expectedTrialCount."
     }
@@ -705,6 +709,12 @@ function Invoke-Benchmark {
     })
     if ($invalidTrials.Count -gt 0) {
         throw "$($Instance.name) produced $($invalidTrials.Count) incomplete or contaminated trial(s)."
+    }
+    if ($VroEnabledOnly) {
+        $disabledTrials = @($parsed.trials | Where-Object { -not [bool]$_.vroOptimizationsEnabled })
+        if ($disabledTrials.Count -gt 0) {
+            throw "$($Instance.name) enabled-only result contains $($disabledTrials.Count) VRO-disabled trial(s)."
+        }
     }
     if ([bool]$parsed.metadata.vsync -or [int]$parsed.metadata.framerateLimit -lt 260 -or
             [int]$parsed.metadata.renderDistance -ne 32 -or -not [bool]$parsed.metadata.windowActive) {
@@ -729,10 +739,16 @@ function Invoke-Benchmark {
     $instanceState.benchmarkResult = Join-Path $resultDirectory (Split-Path $sourceResult -Leaf)
     $instanceState.focusCorrections += $(if ($focusCorrected) { 1 } else { 0 })
     Save-CampaignState $State
-    Write-CampaignEvent 'benchmark.complete' "$($Instance.name) completed exact $TrialsPerCondition+$TrialsPerCondition VRO comparison." @{
+    $completionMessage = $(if ($VroEnabledOnly) {
+        "$($Instance.name) completed $TrialsPerCondition VRO-enabled JVM tuning trial(s)."
+    } else {
+        "$($Instance.name) completed exact $TrialsPerCondition+$TrialsPerCondition VRO comparison."
+    })
+    Write-CampaignEvent 'benchmark.complete' $completionMessage @{
         source = $sourceResult
         retained = $instanceState.benchmarkResult
-        comparison = $parsed.comparison
+        comparison = $(if ($parsed.ContainsKey('comparison')) { $parsed.comparison } else { $null })
+        vroEnabledOnly = [bool]$VroEnabledOnly
     }
     if ($restoreDistantHorizons) {
         $null = Invoke-CmaAction $Instance 'dh.set' ([ordered]@{ enabled = $true }) 1200 600
