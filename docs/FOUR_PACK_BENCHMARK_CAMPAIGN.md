@@ -25,6 +25,11 @@ and is not a general release installer.
   original enabled states after the result is retained.
 - Fix spectator mode, noon, clear weather, daylight-cycle state, starting position,
   route, speed, warmup, preload count, and measurement limits.
+- Label every benchmark chart and comparison table with the Java distribution and
+  version, custom JVM argument profile (or explicitly `none`), VRO state, and
+  measured trial count. Retain the exact JVM argument string and the Prism
+  configuration used for the run so results cannot be separated from their JVM
+  context.
 - Prove setup through `benchmark.preflight`, continuously enforce it inside CMA,
   reject stalled progress or sustained focus loss, and perform a post-run
   scene-change/frozen-frame check.
