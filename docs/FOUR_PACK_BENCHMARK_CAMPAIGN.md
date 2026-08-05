@@ -87,7 +87,15 @@ reports that VRO optimizations were disabled:
   -VroEnabledOnly
 ```
 
-Configured keys are `asgard`, `remastered`, `third`, `wolds`, and `wolds-033`.
+Add `-ShadersEnabled` when the candidate must be measured with the configured
+Oculus shader pack active. The runner enables shaders before preflight, rejects
+results that record an off or unknown shader pack, and restores the instance's
+original shader state afterward. Distant Horizons remains disabled to isolate
+the 32-chunk near renderer unless a future campaign explicitly changes that
+contract.
+
+Configured keys are `asgard`, `remastered`, `third`, `wolds`, `wolds-033`, and
+`vaultcrafters`.
 An unknown key is rejected before any client is changed.
 
 `PreGenerate` and `Benchmark` stages are available for recovery. The hardened

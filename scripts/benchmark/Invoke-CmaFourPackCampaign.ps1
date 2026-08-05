@@ -6,6 +6,7 @@ param(
     [string[]]$InstanceKeys = @(),
     [ValidateRange(1, 20)][int]$TrialsPerCondition = 5,
     [switch]$VroEnabledOnly,
+    [switch]$ShadersEnabled,
     [switch]$ValidateOnly
 )
 
@@ -76,6 +77,15 @@ $instances = @(
         worldDirectory = 'New WorldCMA Test'
         port = 47664
         spawn = @(0, 71, 0)
+    },
+    [ordered]@{
+        key = 'vaultcrafters'
+        name = 'VaultCrafters'
+        launchName = 'vaultcrafters-bootstrap-1.0.0'
+        gameRoot = 'C:\Users\HoYin1600p\AppData\Roaming\PrismLauncher\instances\vaultcrafters-bootstrap-1.0.0\.minecraft'
+        worldDirectory = 'CMA JVM Test'
+        port = 47665
+        spawn = @(0, 84, 0)
     }
 )
 
@@ -343,17 +353,9 @@ function Enter-OnlyWorld {
     if ($observation.screen.className -notlike '*SelectWorldScreen*') {
         throw "Expected SelectWorldScreen in $($Instance.name), found $($observation.screen.className)."
     }
-    $play = @($observation.widgets | Where-Object { $_.text -eq 'Play Selected World' }) | Select-Object -First 1
-    if ($null -eq $play -or -not $play.active) {
-        $null = Invoke-CmaAction $Instance 'ui.click' ([ordered]@{
-            x = [double]$observation.screen.width / 2.0
-            y = 70.0
-            button = 0
-        }) 1200 180
-        Start-Sleep -Seconds 1
-        $observation = Get-Observation $Instance 'campaign-world-selected'
-    }
-    $null = Click-WidgetText $Instance $observation 'Play Selected World'
+    $null = Invoke-CmaAction $Instance 'screen.open_world' ([ordered]@{
+        name = $Instance.worldDirectory
+    }) 1200 180
     $deadline = [DateTimeOffset]::UtcNow.AddMinutes(15)
     do {
         Start-Sleep -Seconds 3
@@ -364,7 +366,7 @@ function Enter-OnlyWorld {
                 throw "$($Instance.name) entered an unsafe bridge state after world load."
             }
             $null = Set-MinecraftForeground -Instance $Instance -AllowCorrection
-            Write-CampaignEvent 'world.ready' "$($Instance.name) loaded its only world." @{
+            Write-CampaignEvent 'world.ready' "$($Instance.name) loaded its exact benchmark world." @{
                 worldDirectory = $Instance.worldDirectory
                 dimension = $observation.player.dimension
             }
@@ -616,11 +618,19 @@ function Invoke-Benchmark {
         frameLimit = 260
     }) 1200 180
     $renderStatus = Invoke-CmaAction $Instance 'render.status' ([ordered]@{}) 1200 180
-    $restoreShaders = [bool]$renderStatus.data.shaders.available -and [bool]$renderStatus.data.shaders.enabled
+    $shadersAvailable = [bool]$renderStatus.data.shaders.available
+    $initialShadersEnabled = $shadersAvailable -and [bool]$renderStatus.data.shaders.enabled
     $restoreDistantHorizons = [bool]$renderStatus.data.distantHorizons.available -and
         [bool]$renderStatus.data.distantHorizons.renderingEnabled
-    if ([bool]$renderStatus.data.shaders.available -and [bool]$renderStatus.data.shaders.enabled) {
-        $null = Invoke-CmaAction $Instance 'shader.set' ([ordered]@{ enabled = $false }) 1200 600
+    if ($ShadersEnabled -and -not $shadersAvailable) {
+        throw "$($Instance.name) requires shaders for this campaign, but Oculus is unavailable."
+    }
+    if ($shadersAvailable -and $initialShadersEnabled -ne [bool]$ShadersEnabled) {
+        $null = Invoke-CmaAction $Instance 'shader.set' ([ordered]@{ enabled = [bool]$ShadersEnabled }) 1200 600
+        $renderStatus = Invoke-CmaAction $Instance 'render.status' ([ordered]@{}) 1200 180
+    }
+    if ($ShadersEnabled -and -not [bool]$renderStatus.data.shaders.enabled) {
+        throw "$($Instance.name) failed to enable shaders before benchmark preflight."
     }
     if ([bool]$renderStatus.data.distantHorizons.available -and
             [bool]$renderStatus.data.distantHorizons.renderingEnabled) {
@@ -649,7 +659,7 @@ function Invoke-Benchmark {
         minimumFrameLimit = 260
         requireFocused = $true
         requireSpectator = $true
-        requireShadersDisabled = $true
+        requireShadersDisabled = -not [bool]$ShadersEnabled
         requireDistantHorizonsDisabled = $true
         focusGraceTicks = 40
         maximumStallTicks = 2400
@@ -720,6 +730,10 @@ function Invoke-Benchmark {
             [int]$parsed.metadata.renderDistance -ne 32 -or -not [bool]$parsed.metadata.windowActive) {
         throw "$($Instance.name) result metadata violated deterministic video/focus conditions."
     }
+    $measuredShaderPack = [string]$parsed.metadata.shader.shaderPack
+    if ($ShadersEnabled -and $measuredShaderPack -in @('', '(off)', 'unknown')) {
+        throw "$($Instance.name) result did not record an active shader pack."
+    }
     $resultDirectory = Join-Path $RuntimeDirectory "results/$($Instance.key)"
     New-Item -ItemType Directory -Path $resultDirectory -Force | Out-Null
     $baseName = [System.IO.Path]::GetFileNameWithoutExtension($sourceResult)
@@ -749,12 +763,14 @@ function Invoke-Benchmark {
         retained = $instanceState.benchmarkResult
         comparison = $(if ($parsed.ContainsKey('comparison')) { $parsed.comparison } else { $null })
         vroEnabledOnly = [bool]$VroEnabledOnly
+        shadersEnabled = [bool]$ShadersEnabled
+        shaderPack = $measuredShaderPack
     }
     if ($restoreDistantHorizons) {
         $null = Invoke-CmaAction $Instance 'dh.set' ([ordered]@{ enabled = $true }) 1200 600
     }
-    if ($restoreShaders) {
-        $null = Invoke-CmaAction $Instance 'shader.set' ([ordered]@{ enabled = $true }) 1200 600
+    if ($shadersAvailable -and $initialShadersEnabled -ne [bool]$ShadersEnabled) {
+        $null = Invoke-CmaAction $Instance 'shader.set' ([ordered]@{ enabled = $initialShadersEnabled }) 1200 600
     }
     $latestLog = Join-Path $Instance.gameRoot 'logs/latest.log'
     Copy-Item -LiteralPath $latestLog -Destination (Join-Path $resultDirectory 'latest.log') -Force
