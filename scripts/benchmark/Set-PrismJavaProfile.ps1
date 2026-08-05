@@ -60,6 +60,11 @@ if ($minecraftProcesses.Count -gt 0) {
     throw "Refusing to change Prism Java while Minecraft is running (PID $($minecraftProcesses[0].Id))."
 }
 
+$prismProcesses = @(Get-Process -Name prismlauncher -ErrorAction SilentlyContinue)
+if ($prismProcesses.Count -gt 0) {
+    throw "Refusing to change Prism Java while Prism Launcher is running (PID $($prismProcesses[0].Id)). Close Prism first so its cached instance settings cannot overwrite this profile."
+}
+
 $resolvedConfig = (Resolve-Path -LiteralPath $InstanceConfig).Path
 $resolvedJava = (Resolve-Path -LiteralPath $JavaPath).Path
 $javaExecutable = Join-Path (Split-Path -Parent $resolvedJava) 'java.exe'
