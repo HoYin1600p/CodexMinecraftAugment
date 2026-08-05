@@ -394,12 +394,14 @@ function Stop-Instance {
             }
             if (Test-Path -LiteralPath $registryPath -PathType Leaf) {
                 $registry = Get-Content -LiteralPath $registryPath -Raw | ConvertFrom-Json
+                $lifecyclePhase = [string]$registry.lifecyclePhase
                 if (-not [bool]$registry.playerPresent -and
-                        $registry.lifecyclePhase -in @('title_screen', 'stopped')) {
+                        ($lifecyclePhase -in @('title_screen', 'stopped') -or
+                            $lifecyclePhase -like 'screen:*DisconnectedScreen')) {
                     $disconnected = $true
                     Write-CampaignEvent 'instance.disconnect-confirmed' `
-                        "$($Instance.name) logout stopped the bridge before its action response; registry confirmed clean exit." @{
-                            lifecyclePhase = $registry.lifecyclePhase
+                        "$($Instance.name) logout action failed after leaving the world; registry confirmed a disconnected client state." @{
+                            lifecyclePhase = $lifecyclePhase
                             actionError = $disconnectError
                         }
                     break
