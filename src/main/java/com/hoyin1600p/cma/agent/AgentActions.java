@@ -46,7 +46,9 @@ public final class AgentActions {
         LocalPlayer player = minecraft.player;
         if (player == null || minecraft.level == null) {
             data.put("worldReady", false);
-            data.put("recommendedActions", List.of("observe.capture", "screen.worlds", "screen.open_world"));
+            data.put("recommendedActions", minecraft.screen instanceof net.minecraft.client.gui.screens.worldselection.SelectWorldScreen
+                    ? List.of("screen.worlds", "screen.open_world", "screen.enter_world")
+                    : List.of("observe.capture", "screen.enter_world"));
             return ActionOutcome.success("Captured compact agent context", data);
         }
 

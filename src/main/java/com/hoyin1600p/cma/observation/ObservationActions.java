@@ -40,23 +40,31 @@ public final class ObservationActions {
     }
 
     public static ControlAction clickElement(long frameId, String elementId, int button) {
+        return clickElement(frameId, elementId, button, 0);
+    }
+
+    public static ControlAction clickElement(long frameId, String elementId, int button, int modifiers) {
         return immediate(
                 "click_element",
                 "Click element " + elementId + " from frame " + frameId,
                 context -> ActionOutcome.success(
                         "Clicked observed element",
-                        CodexMinecraftAugment.observations().clickElement(frameId, elementId, button)
+                        CodexMinecraftAugment.observations().clickElement(frameId, elementId, button, modifiers)
                 )
         );
     }
 
     public static ControlAction clickCurrentElement(String elementId, int button) {
+        return clickCurrentElement(elementId, button, 0);
+    }
+
+    public static ControlAction clickCurrentElement(String elementId, int button, int modifiers) {
         return immediate(
                 "click_current_element",
                 "Click current element " + elementId,
                 context -> ActionOutcome.success(
                         "Clicked current semantic element",
-                        CodexMinecraftAugment.observations().clickCurrentElement(elementId, button)
+                        CodexMinecraftAugment.observations().clickCurrentElement(elementId, button, modifiers)
                 )
         );
     }

@@ -128,16 +128,23 @@ public final class MinecraftActions {
     }
 
     public static ControlAction clickScreen(double guiX, double guiY, int button) {
+        return clickScreen(guiX, guiY, button, 0);
+    }
+
+    public static ControlAction clickScreen(double guiX, double guiY, int button, int modifiers) {
         return immediate("screen_click", String.format(Locale.ROOT, "Click screen at %.2f %.2f with button %d", guiX, guiY, button), context -> {
             Screen screen = requireScreen(context.minecraft());
-            boolean pressed = screen.mouseClicked(guiX, guiY, button);
-            boolean released = screen.mouseReleased(guiX, guiY, button);
+            boolean[] handled = SyntheticScreenModifiers.withModifiers(modifiers, () -> new boolean[]{
+                    screen.mouseClicked(guiX, guiY, button),
+                    screen.mouseReleased(guiX, guiY, button)
+            });
             return ActionOutcome.success("Dispatched screen click", Map.of(
                     "x", guiX,
                     "y", guiY,
                     "button", button,
-                    "pressedHandled", pressed,
-                    "releasedHandled", released,
+                    "modifiers", modifiers,
+                    "pressedHandled", handled[0],
+                    "releasedHandled", handled[1],
                     "screen", screen.getClass().getName()
             ));
         });

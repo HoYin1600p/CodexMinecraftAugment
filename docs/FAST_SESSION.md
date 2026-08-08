@@ -29,8 +29,9 @@ it. Otherwise, it resolves the name and asks Prism Launcher to execute
 executable and JVM arguments. Bridge readiness uses adaptive polling rather than a
 fixed startup sleep.
 
-`EnterOnlyWorld` defaults to true. The runner opens `Singleplayer`, reads the
-semantic world list, opens the world only when exactly one entry exists, waits for a playable
+`EnterOnlyWorld` defaults to true. The runner invokes `screen.enter_world`, which
+finds the localized `Singleplayer` control semantically from the title menu or
+continues from an already-open world list. It opens the world only when exactly one entry exists, waits for a playable
 world, and returns a structured ready record. This mode is intentionally for CMA
 test instances with one world. Use `-EnterOnlyWorld $false` when the caller will
 choose a world separately.
@@ -92,6 +93,9 @@ uncertain-mutation recovery.
 For freeform agent requests:
 
 1. Run `ready` once. Reuse the running client for subsequent requests.
+   For diagnosis without launch or world entry, run
+   `.\scripts\cma-bridge-ready.ps1 -InstanceName '<exact name>'`. Never probe
+   `/health` manually; all CMA endpoints require the instance token and `/v1` path.
 2. Read the automatically retained `input.catalog` before issuing key or ability
    actions. Never reuse assumed bindings from another instance.
 3. Submit one `inventory.inspect` or a small-radius world inspection when semantic

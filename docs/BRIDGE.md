@@ -2,14 +2,15 @@
 
 ## Status
 
-CMA 0.10.0 implements protocol version 1 over authenticated HTTP/1.1 on IPv4
+CMA implements protocol version 1 over authenticated HTTP/1.1 on IPv4
 loopback. The bridge is disabled by default and starts disarmed every time it is
 started. Version 0.7.0 adds bounded cursor events, complete action schemas,
 SHA-correlated observation transfer, approved artifact downloads, and an optional
 persistent controller.
 
-Version 0.9.2 restores an explicitly configured automatic arm after safe
-singleplayer login transitions. Version 0.9.1 added the default-off automatic arm
+Version 0.13.0 preserves an explicitly configured automatic arm across safe
+singleplayer logout so title-screen control remains available. Version 0.9.2
+restored that arm after singleplayer login transitions. Version 0.9.1 added the default-off automatic arm
 option for isolated test instances. Version 0.9.0 added optional autonomous VH Benchmark
 orchestration while preserving the repository-owned orchestration
 client. It does not broaden the bridge network or filesystem authority.
@@ -23,6 +24,7 @@ that retains commands, responses, events, observations, and its resume cursor.
 
 - The server binds exactly to `127.0.0.1`, never wildcard or LAN interfaces.
 - Every endpoint requires `Authorization: Bearer <token>`.
+- Every route is versioned under `/v1`; `/health` is not a valid readiness probe.
 - A random 256-bit token is generated at `config/cma/bridge-token.txt` when the
   bridge first starts. The token is never printed in chat, status, or logs.
 - POSIX systems receive owner-read/write permissions. Windows inherits the ACL of
@@ -64,8 +66,9 @@ autoArmOnStart = true
 
 `autoArmOnStart` is disabled by default and should not be enabled in ordinary or
 shared instances. When enabled, anyone able to read that instance's bridge token can
-submit state-changing actions immediately after the bridge starts and after a safe
-singleplayer login transition. CMA logs a warning
+submit state-changing actions immediately after the bridge starts, after a safe
+singleplayer login transition, and after returning to the title screen from a
+singleplayer world. Outstanding actions are cancelled during logout. CMA logs a warning
 on every automatically armed start.
 
 Alternatively, start it for the current process:
@@ -90,6 +93,18 @@ invalidates the old token and restarts a running listener on the configured port
 
 ## CLI
 
+Do not hand-build an HTTP probe. For a running named Prism instance, use the
+repository helper; it discovers the actual port and token and performs both
+authenticated `/v1/health` and `/v1/status` checks:
+
+```powershell
+.\scripts\cma-bridge-ready.ps1 -InstanceName 'CMA Remastered'
+```
+
+The result distinguishes process discovery, authentication, running state, armed
+state, lifecycle phase, current screen, and player presence. A bridge may be
+healthy but intentionally disarmed; that is not a transport failure.
+
 Set the token path once for the current PowerShell process:
 
 ```powershell
@@ -101,6 +116,7 @@ The default base URL is `http://127.0.0.1:47653`. Override it with
 
 ```powershell
 .\scripts\cma-cli.ps1 health
+.\scripts\cma-cli.ps1 ready
 .\scripts\cma-cli.ps1 status
 .\scripts\cma-cli.ps1 actions
 .\scripts\cma-cli.ps1 schema -Action world.walk.cardinal

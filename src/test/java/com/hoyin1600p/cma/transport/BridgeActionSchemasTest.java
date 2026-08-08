@@ -24,6 +24,9 @@ class BridgeActionSchemasTest {
         assertTrue(schemas.readOnlyActions().contains("inventory.inspect"));
         assertFalse(schemas.readOnlyActions().contains("inventory.click"));
         assertFalse(schemas.readOnlyActions().contains("observe.click_current"));
+        assertNotNull(schemas.get("screen.enter_world"));
+        assertTrue(schemas.get("ui.click").arguments().stream()
+                .anyMatch(argument -> argument.name().equals("modifiers") && !argument.required()));
         assertTrue(schemas.get("baritone.goto").arguments().stream()
                 .anyMatch(argument -> argument.name().equals("radius") && !argument.required()));
     }

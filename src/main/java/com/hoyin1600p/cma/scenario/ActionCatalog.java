@@ -51,7 +51,7 @@ public final class ActionCatalog {
                 "dh.set", "dh.rebuild",
                 "input.trace", "input.bindings", "input.recent", "input.conflicts",
                 "input.catalog",
-                "screen.close", "screen.worlds", "screen.open_world", "screen.servers", "screen.join_server",
+                "screen.close", "screen.worlds", "screen.open_world", "screen.enter_world", "screen.servers", "screen.join_server",
                 "task.begin", "task.status", "task.complete", "task.abort",
                 "recipe.search", "recipe.plan", "recipe.craft",
                 "defense.start", "defense.status", "defense.panic", "defense.stop",
@@ -104,7 +104,8 @@ public final class ActionCatalog {
             case "key.tap" -> MinecraftActions.tapKey(string(values, "key"), integer(values, "ticks", 1));
             case "key.release_all" -> MinecraftActions.releaseInputs();
             case "ui.click" -> MinecraftActions.clickScreen(
-                    decimal(values, "x"), decimal(values, "y"), integer(values, "button", 0));
+                    decimal(values, "x"), decimal(values, "y"), integer(values, "button", 0),
+                    integer(values, "modifiers", 0));
             case "ui.scroll" -> MinecraftActions.scrollScreen(
                     decimal(values, "x"), decimal(values, "y"), decimal(values, "amount"));
             case "ui.key" -> MinecraftActions.pressScreenKey(
@@ -112,9 +113,10 @@ public final class ActionCatalog {
             case "ui.type" -> MinecraftActions.typeScreenText(string(values, "text"));
             case "observe.capture" -> ObservationActions.capture(optionalString(values, "reason", "scenario"));
             case "observe.click" -> ObservationActions.clickElement(
-                    longInteger(values, "frameId"), string(values, "elementId"), integer(values, "button", 0));
+                    longInteger(values, "frameId"), string(values, "elementId"), integer(values, "button", 0),
+                    integer(values, "modifiers", 0));
             case "observe.click_current" -> ObservationActions.clickCurrentElement(
-                    string(values, "elementId"), integer(values, "button", 0));
+                    string(values, "elementId"), integer(values, "button", 0), integer(values, "modifiers", 0));
             case "observe.status" -> ObservationActions.status();
             case "inventory.inspect" -> InventoryActions.inspect();
             case "inventory.select" -> InventoryActions.select(
@@ -154,6 +156,8 @@ public final class ActionCatalog {
             case "screen.close" -> ScreenActions.close();
             case "screen.worlds" -> ScreenActions.worlds();
             case "screen.open_world" -> ScreenActions.openWorld(
+                    optionalString(values, "name", ""), optionalInteger(values, "index"));
+            case "screen.enter_world" -> ScreenActions.enterWorld(
                     optionalString(values, "name", ""), optionalInteger(values, "index"));
             case "screen.servers" -> ScreenActions.servers();
             case "screen.join_server" -> ScreenActions.joinServer(

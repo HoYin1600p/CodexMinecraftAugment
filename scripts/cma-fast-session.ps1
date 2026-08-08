@@ -291,26 +291,8 @@ function Enter-OnlyWorld {
         return $observation
     }
 
-    if ($observation.screen.className -notlike '*SelectWorldScreen*') {
-        Click-CurrentWidget $observation 'Singleplayer'
-        $deadline = [DateTimeOffset]::UtcNow.AddSeconds(30)
-        do {
-            $observation = Get-FreshObservation 'fast-session-world-list'
-            if ($observation.screen.className -like '*SelectWorldScreen*') {
-                break
-            }
-        } while ([DateTimeOffset]::UtcNow -lt $deadline)
-    }
-    if ($observation.screen.className -notlike '*SelectWorldScreen*') {
-        throw "Expected the singleplayer world list, found $($observation.screen.className)"
-    }
-
-    $worlds = Invoke-CmaAction 'screen.worlds' ([ordered]@{}) 1200 180
-    if ($worlds.status -ne 'SUCCEEDED' -or [int]$worlds.data.count -ne 1) {
-        throw "Automatic entry requires exactly one world; found $($worlds.data.count)"
-    }
-    Assert-ActionFocus 'screen.open_world'
-    $open = Invoke-CmaAction 'screen.open_world' ([ordered]@{ index = 0 }) 1200 180
+    Assert-ActionFocus 'screen.enter_world'
+    $open = Invoke-CmaAction 'screen.enter_world' ([ordered]@{}) 1200 180
     if ($open.status -ne 'SUCCEEDED') {
         throw "Unable to open the sole world: $($open.message)"
     }

@@ -44,6 +44,12 @@ Batch submission preserves insertion order. The scenario runner adds explicit fa
 
 Screen actions call the currently open `Screen` directly. Their coordinates are GUI-scaled coordinates, not raw framebuffer pixels. They fail if no screen is open.
 
+Modifier-assisted clicks use `SyntheticScreenModifiers` plus a client-only
+`Screen` mixin. The thread-local mask exists only around one click dispatch and
+augments `Screen.hasShiftDown`, `hasControlDown`, and `hasAltDown`; it never leaves a
+native key held. `screen.enter_world` is a bounded semantic state machine over the
+localized Singleplayer button and `SelectWorldScreen`, avoiding desktop coordinates.
+
 Baritone navigation is governed by a CMA policy applied after client setup and before every navigation action. Destructive movement, placement, inventory access, water-bucket falls, portals, and Baritone's independent chat controls are disabled by default. Opening a screen, dying, changing dimensions, logging out, cancelling the request, or reaching the navigation timeout stops pathing.
 
 ## Embedded Dependency

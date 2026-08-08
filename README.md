@@ -11,7 +11,7 @@ All repository work is performed under the mandatory evidence-retention procedur
 in [AGENTS.md](AGENTS.md). Commands, findings, sources, changes, tests, and supporting
 dumps are retained in date-organized local ZIP archives under `agent-archives/`.
 
-This repository contains the Minecraft control, local observation, semantic world-interaction, embedded navigation, diagnostics, render-stack adapters, local scenario engine, and an authenticated loopback HTTP bridge. Version `0.12.0` adds verified survival primitives, compact agent context, and low-overhead long-polled execution. See [Autonomous Control Workflow](docs/AUTONOMOUS_CONTROL.md).
+This repository contains the Minecraft control, local observation, semantic world-interaction, embedded navigation, diagnostics, render-stack adapters, local scenario engine, and an authenticated loopback HTTP bridge. Version `0.13.0` hardens title-screen control, authenticated readiness checks, singleplayer re-entry, and modifier-assisted GUI clicks. See [Autonomous Control Workflow](docs/AUTONOMOUS_CONTROL.md).
 
 ## Platform
 
@@ -27,6 +27,7 @@ This repository contains the Minecraft control, local observation, semantic worl
 - Move the local player along a direct path for deterministic spectator tests.
 - Press, hold, tap, release, and emergency-reset Minecraft key mappings.
 - Click, scroll, type into, and send key events to open Minecraft screens.
+- Apply scoped Shift/Control/Alt/Super state to raw or semantic GUI clicks without native desktop input.
 - Capture explicitly named screenshots from Minecraft's framebuffer.
 - Start and stop Spark client profiles and capture the resulting report URL.
 - Capture client, world, player, memory, chunk, entity, window, and frame diagnostics.
@@ -72,6 +73,8 @@ This repository contains the Minecraft control, local observation, semantic worl
 - Validate bounded task preconditions and completion item/distance contracts.
 - Search and plan loaded recipes and craft through normal server-authoritative crafting menus without requiring JEI.
 - Select worlds and saved servers semantically instead of guessing screen coordinates.
+- Enter an exact or sole singleplayer world directly from either the title menu or world list.
+- Verify a named instance's live process, discovered port, token, authenticated bridge, lifecycle, and armed state with one command.
 - Find tagged/connected blocks and harvest one tree with temporary, narrowly scoped Baritone break permissions.
 - Explicitly arm bounded hostile detection, shield, melee, and configured low-health ability defense.
 - Show a small green top-right `CMA CONTROL` label while automation owns the client.
@@ -242,10 +245,10 @@ Do not install a separate standalone Baritone JAR alongside CMA. Forge JarJar de
 The complete reobfuscated JAR is written to:
 
 ```text
-build/libs/CodexMinecraftAugment-0.12.0.jar
+build/libs/CodexMinecraftAugment-0.13.0.jar
 ```
 
-`CodexMinecraftAugment-0.12.0-slim.jar` is a development artifact without the embedded Baritone runtime and is not the JAR to install.
+`CodexMinecraftAugment-0.13.0-slim.jar` is a development artifact without the embedded Baritone runtime and is not the JAR to install.
 
 ## Design Documents
 

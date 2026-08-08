@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.13.0
+
+- Add one-command authenticated bridge readiness checks with per-instance process, port, token, lifecycle, and armed-state discovery.
+- Add `screen.enter_world` to enter an exact or sole world from either the title menu or world list without coordinate clicks.
+- Preserve explicitly configured singleplayer auto-arm after returning to the title screen while still cancelling outstanding actions.
+- Add scoped Shift, Control, Alt, and Super masks to raw and semantic GUI clicks for custom-screen modifier behavior without desktop input injection.
+- Update fast-session startup, agent guidance, tests, and documentation around title-screen action preconditions and bridge authentication.
+
 ## 0.12.0
 
 - Replace the crashing Baritone mine-process tree path with conservative navigation plus CMA-owned, crosshair-verified normal mining input.

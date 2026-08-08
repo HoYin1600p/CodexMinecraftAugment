@@ -112,6 +112,7 @@ tasks.named('jar', Jar).configure {
     archiveClassifier = 'slim'
     manifest {
         attributes([
+                'MixinConfigs': 'cma.mixins.json',
                 'Specification-Title': mod_id,
                 'Specification-Vendor': mod_authors,
                 'Specification-Version': '1',
@@ -137,6 +138,7 @@ tasks.named('jarJar', Jar).configure {
     archiveClassifier = ''
     manifest {
         attributes([
+                'MixinConfigs': 'cma.mixins.json',
                 'Specification-Title': mod_id,
                 'Specification-Vendor': mod_authors,
                 'Specification-Version': '1',

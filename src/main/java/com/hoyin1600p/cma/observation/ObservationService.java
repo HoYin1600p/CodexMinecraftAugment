@@ -6,6 +6,7 @@ import com.google.gson.JsonParser;
 import com.hoyin1600p.cma.api.ActionStatus;
 import com.hoyin1600p.cma.api.ControlResult;
 import com.hoyin1600p.cma.config.CmaConfig;
+import com.hoyin1600p.cma.control.SyntheticScreenModifiers;
 import com.hoyin1600p.cma.inventory.InventoryService;
 import com.hoyin1600p.cma.inventory.InventorySnapshot;
 import com.hoyin1600p.cma.observation.ObservationSnapshot.CaptureMetrics;
@@ -233,7 +234,7 @@ public final class ObservationService {
         );
     }
 
-    public Map<String, Object> clickElement(long frameId, String elementId, int button) {
+    public Map<String, Object> clickElement(long frameId, String elementId, int button, int modifiers) {
         Minecraft minecraft = Minecraft.getInstance();
         if (!minecraft.isSameThread()) {
             throw new IllegalStateException("Element clicks must run on the Minecraft client thread");
@@ -264,29 +265,22 @@ public final class ObservationService {
         double x = info.x() + info.width() / 2.0D;
         double y = info.y() + info.height() / 2.0D;
         Screen screen = minecraft.screen;
-        boolean pressed = screen.mouseClicked(x, y, button);
-        if (!pressed) {
-            pressed = target.listener().mouseClicked(x, y, button);
-        }
-        boolean released = screen.mouseReleased(x, y, button);
-        if (!released) {
-            released = target.listener().mouseReleased(x, y, button);
-        }
-        screen.afterMouseAction();
+        boolean[] handled = dispatchClick(screen, target, x, y, button, modifiers);
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("frameId", frameId);
         result.put("elementId", elementId);
         result.put("button", button);
+        result.put("modifiers", modifiers);
         result.put("x", x);
         result.put("y", y);
-        result.put("pressedHandled", pressed);
-        result.put("releasedHandled", released);
+        result.put("pressedHandled", handled[0]);
+        result.put("releasedHandled", handled[1]);
         result.put("screen", screen.getClass().getName());
         return result;
     }
 
-    public Map<String, Object> clickCurrentElement(String elementId, int button) {
+    public Map<String, Object> clickCurrentElement(String elementId, int button, int modifiers) {
         Minecraft minecraft = Minecraft.getInstance();
         if (!minecraft.isSameThread()) {
             throw new IllegalStateException("Element clicks must run on the Minecraft client thread");
@@ -309,26 +303,41 @@ public final class ObservationService {
         double x = info.x() + info.width() / 2.0D;
         double y = info.y() + info.height() / 2.0D;
         Screen screen = minecraft.screen;
-        boolean pressed = screen.mouseClicked(x, y, button);
-        if (!pressed) {
-            pressed = target.listener().mouseClicked(x, y, button);
-        }
-        boolean released = screen.mouseReleased(x, y, button);
-        if (!released) {
-            released = target.listener().mouseReleased(x, y, button);
-        }
-        screen.afterMouseAction();
+        boolean[] handled = dispatchClick(screen, target, x, y, button, modifiers);
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("elementId", elementId);
         result.put("button", button);
+        result.put("modifiers", modifiers);
         result.put("x", x);
         result.put("y", y);
-        result.put("pressedHandled", pressed);
-        result.put("releasedHandled", released);
+        result.put("pressedHandled", handled[0]);
+        result.put("releasedHandled", handled[1]);
         result.put("screen", screen.getClass().getName());
         result.put("liveFingerprint", current.fingerprint());
         return result;
+    }
+
+    private static boolean[] dispatchClick(
+            Screen screen,
+            ElementTarget target,
+            double x,
+            double y,
+            int button,
+            int modifiers
+    ) {
+        return SyntheticScreenModifiers.withModifiers(modifiers, () -> {
+            boolean pressed = screen.mouseClicked(x, y, button);
+            if (!pressed) {
+                pressed = target.listener().mouseClicked(x, y, button);
+            }
+            boolean released = screen.mouseReleased(x, y, button);
+            if (!released) {
+                released = target.listener().mouseReleased(x, y, button);
+            }
+            screen.afterMouseAction();
+            return new boolean[]{pressed, released};
+        });
     }
 
     public long latestCompletedFrameId() {

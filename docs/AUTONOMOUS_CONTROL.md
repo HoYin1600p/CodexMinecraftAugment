@@ -128,10 +128,22 @@ close a GUI.
 
 ## Semantic selection and world detection
 
-`screen.worlds` and `screen.servers` read actual screen list entries. Use
-`screen.open_world` or `screen.join_server` with an exact name/address or a current
-index. Fast startup enters a world automatically only when exactly one world is
-present. It no longer guesses a row by screen coordinates.
+`screen.worlds` requires an open `SelectWorldScreen`; `screen.open_world` has the
+same precondition. `screen.servers` and `screen.join_server` require an open
+`JoinMultiplayerScreen`. These low-level semantic actions intentionally reject the
+wrong screen instead of guessing.
+
+Use `screen.enter_world` for title-screen automation. It finds the localized
+Singleplayer button on vanilla or compatible custom title screens, waits for the
+world list, and opens an exact `name`/`index`. With neither selector, it requires
+exactly one world. Fast startup uses this action and no longer needs an external
+screen capture/click/list sequence.
+
+GUI clicks accept optional `modifiers`: Shift `1`, Control `2`, Alt `4`, Super `8`,
+combined by addition. CMA exposes these modifiers only while dispatching that click,
+so custom screens that call `Screen.hasShiftDown()` work without native Windows key
+injection. Ordinary `key.press` changes key mappings and is not a substitute for a
+GUI modifier.
 
 `world.find.nearest` accepts a block ID, `*`, or a tag such as
 `#minecraft:logs`. `world.find.connected` performs a bounded loaded-block flood

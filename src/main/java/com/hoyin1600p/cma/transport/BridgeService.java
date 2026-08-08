@@ -182,10 +182,27 @@ public final class BridgeService implements AutoCloseable {
         }
     }
 
-    public void onLogout() {
+    public synchronized void onLogout() {
+        boolean preserveTitleControl = !multiplayerConnected
+                && CmaConfig.BRIDGE_AUTO_ARM_ON_START.get()
+                && isRunning();
         multiplayerConnected = false;
-        disarm();
-        events.publish("client.disconnected", Map.of());
+        int cancelled;
+        if (preserveTitleControl) {
+            LoopbackHttpTransport current = transport;
+            cancelled = current == null ? 0 : current.cancelOutstanding();
+            LOGGER.warn("CMA bridge preserved its explicit auto-arm after a safe singleplayer logout");
+            events.publish("bridge.arm_preserved", Map.of(
+                    "reason", "singleplayer logout",
+                    "cancelled", cancelled
+            ));
+        } else {
+            cancelled = disarm();
+        }
+        events.publish("client.disconnected", Map.of(
+                "armedPreserved", preserveTitleControl,
+                "cancelled", cancelled
+        ));
     }
 
     public void actionCompleted(ControlResult result) {

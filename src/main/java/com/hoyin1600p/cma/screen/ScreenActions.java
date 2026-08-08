@@ -4,12 +4,14 @@ import com.hoyin1600p.cma.api.ActionExecution;
 import com.hoyin1600p.cma.api.ActionOutcome;
 import com.hoyin1600p.cma.api.ControlAction;
 import com.hoyin1600p.cma.control.ControlContext;
+import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
 import net.minecraft.client.gui.screens.multiplayer.ServerSelectionList;
 import net.minecraft.client.gui.screens.worldselection.SelectWorldScreen;
 import net.minecraft.client.gui.screens.worldselection.WorldSelectionList;
+import net.minecraft.network.chat.TranslatableComponent;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -51,6 +53,71 @@ public final class ScreenActions {
             selected.joinWorld();
             return ActionOutcome.success("Requested exact singleplayer world", data);
         });
+    }
+
+    public static ControlAction enterWorld(String name, Integer requestedIndex) {
+        return new ControlAction() {
+            @Override
+            public String type() {
+                return "screen_enter_world";
+            }
+
+            @Override
+            public String describe() {
+                return "Open Singleplayer semantically and enter one exact or sole world";
+            }
+
+            @Override
+            public ActionExecution start(ControlContext context) {
+                return new ActionExecution() {
+                    private int elapsedTicks;
+                    private boolean requestedWorldList;
+
+                    @Override
+                    public ActionOutcome tick(ControlContext tickContext) {
+                        elapsedTicks++;
+                        if (tickContext.minecraft().player != null && tickContext.minecraft().level != null) {
+                            return ActionOutcome.success("A client world is already loaded", Map.of(
+                                    "alreadyLoaded", true,
+                                    "elapsedTicks", elapsedTicks
+                            ));
+                        }
+
+                        Screen current = tickContext.minecraft().screen;
+                        if (current instanceof SelectWorldScreen worldScreen) {
+                            WorldSelectionList list = findChild(worldScreen, WorldSelectionList.class);
+                            if (list.children().isEmpty() && elapsedTicks < 200) {
+                                return null;
+                            }
+                            WorldSelectionList.WorldListEntry selected = selectWorldOrOnly(list, name, requestedIndex);
+                            Map<String, Object> data = new LinkedHashMap<>();
+                            data.put("index", list.children().indexOf(selected));
+                            data.put("name", selected.getLevelName());
+                            data.put("openedWorldList", requestedWorldList);
+                            data.put("elapsedTicks", elapsedTicks);
+                            selected.joinWorld();
+                            return ActionOutcome.success("Requested singleplayer world entry", data);
+                        }
+
+                        if (!requestedWorldList) {
+                            Button singleplayer = findActiveButton(current, "menu.singleplayer");
+                            if (singleplayer == null) {
+                                return ActionOutcome.failure("Singleplayer is not available on the current screen: "
+                                        + (current == null ? "none" : current.getClass().getName()));
+                            }
+                            singleplayer.onPress();
+                            requestedWorldList = true;
+                            return null;
+                        }
+
+                        if (elapsedTicks >= 200) {
+                            return ActionOutcome.failure("Timed out waiting for the singleplayer world list");
+                        }
+                        return null;
+                    }
+                };
+            }
+        };
     }
 
     public static ControlAction servers() {
@@ -165,6 +232,34 @@ public final class ScreenActions {
             throw new IllegalArgumentException("Expected one exact world named '" + name + "', found " + matches.size());
         }
         return matches.get(0);
+    }
+
+    private static WorldSelectionList.WorldListEntry selectWorldOrOnly(
+            WorldSelectionList list,
+            String name,
+            Integer requestedIndex
+    ) {
+        if ((name == null || name.isBlank()) && requestedIndex == null) {
+            if (list.children().size() != 1) {
+                throw new IllegalArgumentException("World name or index is required when the list contains "
+                        + list.children().size() + " entries");
+            }
+            return list.children().get(0);
+        }
+        return selectWorld(list, name, requestedIndex);
+    }
+
+    private static Button findActiveButton(Screen screen, String translationKey) {
+        if (screen == null) {
+            return null;
+        }
+        String expected = new TranslatableComponent(translationKey).getString();
+        return screen.children().stream()
+                .filter(Button.class::isInstance)
+                .map(Button.class::cast)
+                .filter(button -> button.visible && button.active && button.getMessage().getString().equals(expected))
+                .findFirst()
+                .orElse(null);
     }
 
     private static ServerSelectionList.Entry selectServer(

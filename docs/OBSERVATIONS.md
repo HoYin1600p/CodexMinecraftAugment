@@ -69,6 +69,11 @@ The frame ID must be the latest completed frame. Before dispatching the click, C
 that ID against the current live screen and is intended for benign heartbeat races.
 It still rejects missing, hidden, inactive, or changed semantic elements.
 
+Both semantic click actions accept an optional GLFW `modifiers` mask: Shift `1`,
+Control `2`, Alt `4`, and Super `8`. Masks may be combined. CMA scopes this synthetic
+state to the click dispatch so screens using Minecraft's static modifier helpers see
+the requested modifier without persistent or native desktop key state.
+
 Coordinates in the manifest and click API are GUI-scaled coordinates. The mouse record distinguishes GLFW window, framebuffer, and GUI-scaled coordinates so high-DPI displays remain unambiguous.
 
 ## Performance

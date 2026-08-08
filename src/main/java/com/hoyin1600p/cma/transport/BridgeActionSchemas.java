@@ -97,7 +97,8 @@ public final class BridgeActionSchemas {
 
         add(values, "ui.click", "ui", false, "Click the current screen at GUI coordinates.",
                 req("x", "number", "GUI X coordinate."), req("y", "number", "GUI Y coordinate."),
-                range(opt("button", "integer", 0, "Mouse button."), 0, 8));
+                range(opt("button", "integer", 0, "Mouse button."), 0, 8),
+                range(opt("modifiers", "integer", 0, "GLFW modifier mask: Shift=1, Control=2, Alt=4, Super=8."), 0, 15));
         add(values, "ui.scroll", "ui", false, "Scroll the current screen at GUI coordinates.",
                 req("x", "number", "GUI X coordinate."), req("y", "number", "GUI Y coordinate."),
                 req("amount", "number", "Scroll amount."));
@@ -111,11 +112,13 @@ public final class BridgeActionSchemas {
                 opt("reason", "string", "scenario", "Capture reason."));
         add(values, "observe.click", "observation", false, "Click a current semantic widget safely.",
                 req("frameId", "integer", "Observation frame ID."), req("elementId", "string", "Stable element ID."),
-                range(opt("button", "integer", 0, "Mouse button."), 0, 8));
+                range(opt("button", "integer", 0, "Mouse button."), 0, 8),
+                range(opt("modifiers", "integer", 0, "GLFW modifier mask: Shift=1, Control=2, Alt=4, Super=8."), 0, 15));
         add(values, "observe.click_current", "observation", false,
                 "Resolve an observed element ID against the live screen and click it without an exact frame dependency.",
                 req("elementId", "string", "Stable element ID."),
-                range(opt("button", "integer", 0, "Mouse button."), 0, 8));
+                range(opt("button", "integer", 0, "Mouse button."), 0, 8),
+                range(opt("modifiers", "integer", 0, "GLFW modifier mask: Shift=1, Control=2, Alt=4, Super=8."), 0, 15));
         add(values, "observe.status", "observation", true, "Read observation service status.");
 
         add(values, "inventory.inspect", "inventory", true,
@@ -175,6 +178,10 @@ public final class BridgeActionSchemas {
 
         add(values, "screen.worlds", "screen", true, "List visible singleplayer world entries semantically.");
         add(values, "screen.open_world", "screen", false, "Open one exact singleplayer world entry.",
+                opt("name", "string", "", "Exact world display name."),
+                min(opt("index", "integer", null, "Optional current list index."), 0));
+        add(values, "screen.enter_world", "screen", false,
+                "From the title menu or world list, open one exact world; without a selector, require exactly one world.",
                 opt("name", "string", "", "Exact world display name."),
                 min(opt("index", "integer", null, "Optional current list index."), 0));
         add(values, "screen.servers", "screen", true, "List visible multiplayer server entries semantically.");
@@ -415,6 +422,7 @@ public final class BridgeActionSchemas {
                 || name.equals("inventory.select")
                 || name.equals("screen.close")
                 || name.equals("screen.open_world")
+                || name.equals("screen.enter_world")
                 || name.equals("screen.join_server")) {
             return "focused";
         }

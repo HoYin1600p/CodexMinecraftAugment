@@ -2,7 +2,7 @@
 param(
     [Parameter(Mandatory = $true, Position = 0)]
     [ValidateSet(
-        'health', 'status', 'actions', 'schema', 'submit', 'invoke', 'result', 'results',
+        'ready', 'health', 'status', 'actions', 'schema', 'submit', 'invoke', 'result', 'results',
         'cancel', 'reset', 'events', 'observation', 'image', 'artifacts', 'artifact'
     )]
     [string]$Operation,
@@ -104,6 +104,27 @@ function Save-CmaBridgeFile {
 }
 
 switch ($Operation) {
+    'ready' {
+        $health = Invoke-CmaBridgeRequest -Method GET -Path '/v1/health'
+        $status = Invoke-CmaBridgeRequest -Method GET -Path '/v1/status'
+        $result = [ordered]@{
+            ready = [bool]$health.running -and [bool]$status.running -and [bool]$status.armed
+            authenticated = $true
+            protocolVersion = $health.protocolVersion
+            endpoint = $BaseUrl
+            lifecyclePhase = $status.lifecyclePhase
+            running = [bool]$status.running
+            armed = [bool]$status.armed
+            multiplayerConnected = [bool]$status.multiplayerConnected
+            queueDepth = [int]$status.queueDepth
+            tokenFile = $resolvedTokenFile
+            guidance = if (-not [bool]$status.armed) {
+                'Bridge is authenticated and running but disarmed. Use /cma bridge arm locally, or enable autoArmOnStart only in an isolated automation instance.'
+            } else {
+                'Bridge is authenticated, running, and armed.'
+            }
+        }
+    }
     'health' {
         $result = Invoke-CmaBridgeRequest -Method GET -Path '/v1/health'
     }

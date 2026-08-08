@@ -12,6 +12,7 @@ class FastSessionDocumentationTest {
     @Test
     void retainsFastSessionRunnerTestAndDocumentation() throws IOException {
         assertTrue(Files.isRegularFile(Path.of("scripts/cma-fast-session.ps1")));
+        assertTrue(Files.isRegularFile(Path.of("scripts/cma-bridge-ready.ps1")));
         assertTrue(Files.isRegularFile(Path.of("scripts/tests/Test-CmaFastSession.ps1")));
         assertTrue(Files.isRegularFile(Path.of("scripts/prism-codex.ps1")));
         assertTrue(Files.isRegularFile(Path.of("scripts/tests/Test-PrismCodex.ps1")));
@@ -23,6 +24,8 @@ class FastSessionDocumentationTest {
         assertTrue(handbook.contains("inventory.inspect"));
         assertTrue(handbook.contains("inventory.click"));
         assertTrue(handbook.contains("observe.click_current"));
+        assertTrue(handbook.contains("screen.enter_world"));
+        assertTrue(handbook.contains("cma-bridge-ready.ps1"));
         assertTrue(handbook.contains("prism-codex.ps1"));
     }
 }

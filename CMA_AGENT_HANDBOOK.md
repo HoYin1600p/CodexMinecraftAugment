@@ -35,14 +35,14 @@ must be corrected in the same commit as the implementation.
 | --- | --- |
 | Full name | Codex Minecraft Augment |
 | Short name | CMA |
-| Current version | `0.12.0` |
+| Current version | `0.13.0` |
 | Mod ID | `cma` |
 | Minecraft | `1.18.2` |
 | Forge | `40.3.11` or a compatible newer Forge 40 release |
 | Java target | Java 17 bytecode |
 | Logical side | Client only |
 | Repository | `E:\Git Repo's\CodexMinecraftAugment` |
-| Complete artifact | `libs/CodexMinecraftAugment-0.12.0.jar` |
+| Complete artifact | `libs/CodexMinecraftAugment-0.13.0.jar` |
 | Main command | `/cma` |
 
 CMA is a client-side automation, observation, diagnostics, profiling, and test
@@ -55,7 +55,7 @@ video streamer, or general-purpose scripting runtime.
 
 ## 2. Current scope and status
 
-Version 0.12.0 implements the Minecraft control system, second external bridge,
+Version 0.13.0 implements the Minecraft control system, second external bridge,
 durable external orchestration layer, optional VH Benchmark automation, semantic
 inventory/container control, and fast Prism session startup. It
 accepts actions through:
@@ -192,8 +192,8 @@ From the repository root:
 The build produces:
 
 ```text
-build/libs/CodexMinecraftAugment-0.12.0.jar
-build/libs/CodexMinecraftAugment-0.12.0-slim.jar
+build/libs/CodexMinecraftAugment-0.13.0.jar
+build/libs/CodexMinecraftAugment-0.13.0-slim.jar
 ```
 
 Install the first file. The `-slim` file is a development artifact and does not
@@ -202,7 +202,7 @@ contain Baritone.
 The repository also keeps a canonical complete copy in:
 
 ```text
-libs/CodexMinecraftAugment-0.12.0.jar
+libs/CodexMinecraftAugment-0.13.0.jar
 ```
 
 After a release-worthy change, copy the newly built complete JAR to `libs/`, verify
@@ -214,7 +214,7 @@ leave a custom installed JAR whose source is absent from Git.
 1. Close the Minecraft client for the target instance.
 2. Open the instance's `.minecraft/mods/` directory.
 3. Preserve or disable the previous CMA JAR.
-4. Copy `CodexMinecraftAugment-0.12.0.jar` into `mods/`.
+4. Copy `CodexMinecraftAugment-0.13.0.jar` into `mods/`.
 5. Confirm there is only one active CMA JAR.
 6. Confirm there is no separate Baritone JAR. CMA contains Baritone.
 7. Launch through Prism so the instance's Java executable and JVM arguments apply.
@@ -375,6 +375,11 @@ Clicks at a GUI position. Button 0 is normally left, 1 right, and 2 middle. Pref
 semantic observed-element clicking when possible because raw coordinates become
 stale after resize, GUI-scale changes, or layout changes.
 
+The bridge/scenario form also accepts optional `modifiers`. Use the GLFW bit mask
+Shift `1`, Control `2`, Alt `4`, Super `8`, adding values for combinations. The
+modifier exists only during that click. `key.press` operates Minecraft key mappings
+and cannot make custom GUI code using `Screen.hasShiftDown()` see native Shift.
+
 #### `/cma ui scroll <x> <y> <amount>`
 
 Dispatches a scroll event at the GUI position. Positive and negative directions
@@ -418,7 +423,8 @@ changed. This prevents an agent from clicking an old coordinate after a menu
 transition. Button defaults to 0.
 
 The bridge/scenario action `observe.click_current` accepts `elementId` and optional
-`button`. It re-inspects the live screen and resolves that stable element ID without
+`button` and `modifiers`. `observe.click` accepts the same optional modifier mask.
+They use Shift `1`, Control `2`, Alt `4`, and Super `8`. It re-inspects the live screen and resolves that stable element ID without
 requiring the source frame to remain the latest completed observation. Use it when
 an unchanged button is being rejected only because a heartbeat capture advanced the
 frame. It still rejects missing, hidden, inactive, or semantically different IDs.
@@ -811,7 +817,10 @@ and stops bounded worker threads.
 #### `/cma bridge arm`
 
 Locally permits state-changing bridge actions. It fails if the listener is not
-running. The bridge must be armed again after start, token rotation, or logout.
+running. The bridge must be armed again after start or token rotation. Normal
+installs also disarm on logout. An isolated instance with explicit
+`autoArmOnStart=true` preserves its arm after safe singleplayer logout so an agent
+can continue at the title screen; outstanding actions are still cancelled.
 
 #### `/cma bridge disarm`
 
@@ -825,9 +834,22 @@ running listener in the disarmed state. The token is stored only in the token fi
 
 ### 6.19 External controller
 
-`scripts/cma-cli.ps1` supports one-shot health, status, schema, action, result,
+`scripts/cma-cli.ps1` supports one-shot readiness, health, status, schema, action, result,
 event, observation, image, artifact-list, and artifact-download operations. Always
 pass the token file path; never put the bearer token itself in a command or log.
+
+For the first check against a named Prism instance, use:
+
+```powershell
+.\scripts\cma-bridge-ready.ps1 -InstanceName 'CMA Remastered'
+```
+
+This resolves the exact game root, live runtime registry, process ID, current
+loopback port, and token file, then calls authenticated `/v1/health` and
+`/v1/status`. Every bridge route requires the bearer token and uses `/v1`.
+Unauthenticated `http://127.0.0.1:<port>/health` is not a valid CMA test. A result
+with `running=true` and `armed=false` means the bridge is healthy but intentionally
+refusing mutations; it does not mean CMA is unavailable at the title screen.
 
 For continuous operation, start:
 
@@ -920,6 +942,12 @@ running or launches the named instance through Prism, adaptively waits for CMA,
 optionally enters the sole singleplayer test world, and executes 1-512 actions from
 one process with 25-150 ms result polling.
 
+Title-screen entry uses `screen.enter_world`. This action accepts either a title
+screen containing the localized Singleplayer button or an existing
+`SelectWorldScreen`; it selects by exact `name`, current `index`, or requires one
+sole world when neither is supplied. `screen.worlds` and `screen.open_world` are
+lower-level actions and require `SelectWorldScreen` already to be open.
+
 ```powershell
 .\scripts\cma-fast-session.ps1 ready `
   -InstanceName 'Buildscape 4 test' `
@@ -937,7 +965,7 @@ logs. It does not bypass arming or multiplayer control policy. See
 `docs/FAST_SESSION.md` for the sequence schema, exact options, retained output, and
 mock acceptance test.
 
-Version 0.12.0 additionally discovers the port from the selected instance,
+Version 0.13.0 additionally discovers the port from the selected instance,
 captures `input.catalog` before work, selects a sole world semantically, foregrounds
 only actions whose schema says `focused`, and supports conditions and explicit
 retries. The complete workflow and safety rules are in
@@ -1259,13 +1287,13 @@ The following names and argument keys are exact.
 | `key.release` | `key` | Release mapping. |
 | `key.tap` | `key`, optional `ticks` | Tap mapping; default one tick. |
 | `key.release_all` | none | Release all CMA-owned input. |
-| `ui.click` | `x`, `y`, optional `button` | Raw GUI-scaled click; button defaults to 0. |
+| `ui.click` | `x`, `y`, optional `button`, `modifiers` | Raw GUI-scaled click; button defaults to 0 and modifiers use Shift=1, Control=2, Alt=4, Super=8. |
 | `ui.scroll` | `x`, `y`, `amount` | Raw screen scroll. |
 | `ui.key` | `keyCode`, optional `scanCode`, optional `modifiers` | Raw screen key event; optional values default to 0. |
 | `ui.type` | `text` | Type into focused screen field. |
 | `observe.capture` | optional `reason` | Publish JSON/JPEG observation. |
-| `observe.click` | `frameId`, `elementId`, optional `button` | Stale-safe semantic widget click. |
-| `observe.click_current` | `elementId`, optional `button` | Resolve and click a stable ID on the live screen without an exact-frame dependency. |
+| `observe.click` | `frameId`, `elementId`, optional `button`, `modifiers` | Stale-safe semantic widget click with optional scoped modifier mask. |
+| `observe.click_current` | `elementId`, optional `button`, `modifiers` | Resolve and click a stable ID on the live screen without an exact-frame dependency. |
 | `observe.status` | none | Observation state. |
 | `inventory.inspect` | none | Read synchronized menu, carried stack, slots, roles, item metadata, and fingerprint. |
 | `inventory.select` | `item`, optional `preferredHotbarSlot` | Select an item by registry ID and safely swap it into the hotbar when needed. |
@@ -1293,6 +1321,7 @@ The following names and argument keys are exact.
 | `screen.close` | none | Close the current screen and verify world control returns. |
 | `screen.worlds` | none | List semantic singleplayer world entries. |
 | `screen.open_world` | optional exact `name` or `index` | Open one exact world. |
+| `screen.enter_world` | optional exact `name` or `index` | From a title screen or world list, open an exact world; with no selector, require one sole world. |
 | `screen.servers` | none | List semantic saved/LAN server entries. |
 | `screen.join_server` | optional exact `name`, `address`, or `index` | Join one exact server. |
 | `task.begin` | optional task preconditions and item contracts | Validate and begin bounded work. |
@@ -1494,7 +1523,7 @@ and reconnect behavior in its own daily JSONL.
 ## 11. Configuration reference
 
 Configuration is generated at `config/cma/cma-client.toml`. Values below are the
-version 0.12.0 defaults and accepted ranges.
+version 0.13.0 defaults and accepted ranges.
 
 ### 11.1 Control
 
@@ -1572,7 +1601,7 @@ version 0.12.0 defaults and accepted ranges.
 | Setting | Default | Range/purpose |
 | --- | --- | --- |
 | `enabled` | `false` | Start listener during client setup. Runtime still starts disarmed. |
-| `autoArmOnStart` | `false` | Arm an enabled bridge for an isolated automation instance at startup and again after safe singleplayer login transitions. This permits authenticated mutation without a local command, logs a warning whenever it arms, and never bypasses the multiplayer gate. |
+| `autoArmOnStart` | `false` | Arm an enabled bridge for an isolated automation instance at startup and after safe singleplayer transitions, including return to title. Logout cancels outstanding work but preserves the explicit arm. This permits authenticated mutation without a local command, logs a warning, and never bypasses the multiplayer gate. |
 | `port` | `47653` | IPv4 loopback port, 1,024 through 65,535. |
 | `maxRequestBytes` | `65536` | HTTP body limit, 1,024 through 1,048,576 bytes. |
 | `maxQueueDepth` | `128` | Reject new bridge work at 1 through 4,096 queued actions. |
@@ -1658,7 +1687,7 @@ Inspect artifacts:
 
 ```powershell
 Get-ChildItem build\libs
-Get-FileHash build\libs\CodexMinecraftAugment-0.12.0.jar -Algorithm SHA256
+Get-FileHash build\libs\CodexMinecraftAugment-0.13.0.jar -Algorithm SHA256
 ```
 
 The build verifies the pinned embedded Baritone artifact. Unit tests validate
@@ -1671,8 +1700,8 @@ approved artifact boundaries, size limits, and binary HTTP transfer.
 After the build passes and the user wants an installable checkpoint:
 
 ```powershell
-Copy-Item build\libs\CodexMinecraftAugment-0.12.0.jar libs\CodexMinecraftAugment-0.12.0.jar -Force
-Get-FileHash build\libs\CodexMinecraftAugment-0.12.0.jar, libs\CodexMinecraftAugment-0.12.0.jar -Algorithm SHA256
+Copy-Item build\libs\CodexMinecraftAugment-0.13.0.jar libs\CodexMinecraftAugment-0.13.0.jar -Force
+Get-FileHash build\libs\CodexMinecraftAugment-0.13.0.jar, libs\CodexMinecraftAugment-0.13.0.jar -Algorithm SHA256
 ```
 
 Hashes must match. Use safe native PowerShell file operations and do not replace a
@@ -1791,7 +1820,7 @@ a world framebuffer or composite target is stale.
 
 ## 16. External bridge boundary
 
-CMA 0.12.0 hosts authenticated protocol-v1 HTTP on `127.0.0.1`. The short-lived
+CMA 0.13.0 hosts authenticated protocol-v1 HTTP on `127.0.0.1`. The short-lived
 `scripts/cma-cli.ps1` handles one-shot operations and
 `scripts/cma-controller.ps1` provides optional durable continuous operation.
 Implemented properties are:
