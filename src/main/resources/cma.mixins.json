@@ -3,6 +3,7 @@
   "minVersion": "0.8",
   "package": "com.hoyin1600p.cma.mixin",
   "compatibilityLevel": "JAVA_17",
+  "refmap": "cma.refmap.json",
   "client": [
     "ScreenMixin"
   ],

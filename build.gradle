@@ -1,3 +1,13 @@
+buildscript {
+    repositories {
+        maven { url = 'https://repo.spongepowered.org/repository/maven-public/' }
+        mavenCentral()
+    }
+    dependencies {
+        classpath 'org.spongepowered:mixingradle:0.7-SNAPSHOT'
+    }
+}
+
 plugins {
     id 'eclipse'
     id 'idea'
@@ -5,7 +15,11 @@ plugins {
     id 'net.minecraftforge.gradle' version '5.1.+'
 }
 
+apply plugin: 'org.spongepowered.mixin'
+
 import java.security.MessageDigest
+import java.util.zip.ZipFile
+import groovy.json.JsonSlurper
 
 version = mod_version
 group = mod_group_id
@@ -35,6 +49,11 @@ minecraft {
     }
 }
 
+mixin {
+    add sourceSets.main, 'cma.refmap.json'
+    config 'cma.mixins.json'
+}
+
 repositories {
     flatDir {
         name = 'vendoredBaritone'
@@ -44,6 +63,8 @@ repositories {
 
 dependencies {
     minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
+
+    annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
 
     testImplementation 'org.junit.jupiter:junit-jupiter:5.8.2'
 
@@ -157,4 +178,42 @@ tasks.named('jarJar').configure {
 
 tasks.named('assemble').configure {
     dependsOn 'jarJar'
+}
+
+tasks.register('verifyMixinPackaging') {
+    dependsOn 'reobfJarJar'
+
+    doLast {
+        def archive = tasks.named('jarJar', Jar).get().archiveFile.get().asFile
+        if (!archive.isFile()) {
+            throw new GradleException("Missing complete CMA archive: ${archive}")
+        }
+
+        new ZipFile(archive).withCloseable { zip ->
+            def configEntry = zip.getEntry('cma.mixins.json')
+            def refmapEntry = zip.getEntry('cma.refmap.json')
+            if (configEntry == null || refmapEntry == null) {
+                throw new GradleException('Complete CMA archive is missing its mixin config or production refmap')
+            }
+
+            def json = new JsonSlurper()
+            def config = json.parseText(zip.getInputStream(configEntry).getText('UTF-8'))
+            if (config.refmap != 'cma.refmap.json') {
+                throw new GradleException("CMA mixin config references an unexpected refmap: ${config.refmap}")
+            }
+
+            def refmap = json.parseText(zip.getInputStream(refmapEntry).getText('UTF-8'))
+            def screenMappings = refmap.mappings?.get('com/hoyin1600p/cma/mixin/ScreenMixin')
+            ['hasShiftDown', 'hasControlDown', 'hasAltDown'].each { method ->
+                def target = screenMappings?.get(method)
+                if (!(target instanceof String) || !target.contains('Screen;m_')) {
+                    throw new GradleException("CMA production refmap is missing the obfuscated Screen.${method} target")
+                }
+            }
+        }
+    }
+}
+
+tasks.named('check').configure {
+    dependsOn 'verifyMixinPackaging'
 }

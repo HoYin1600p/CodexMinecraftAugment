@@ -35,14 +35,14 @@ must be corrected in the same commit as the implementation.
 | --- | --- |
 | Full name | Codex Minecraft Augment |
 | Short name | CMA |
-| Current version | `0.13.0` |
+| Current version | `0.13.1` |
 | Mod ID | `cma` |
 | Minecraft | `1.18.2` |
 | Forge | `40.3.11` or a compatible newer Forge 40 release |
 | Java target | Java 17 bytecode |
 | Logical side | Client only |
 | Repository | `E:\Git Repo's\CodexMinecraftAugment` |
-| Complete artifact | `libs/CodexMinecraftAugment-0.13.0.jar` |
+| Complete artifact | `libs/CodexMinecraftAugment-0.13.1.jar` |
 | Main command | `/cma` |
 
 CMA is a client-side automation, observation, diagnostics, profiling, and test
@@ -55,7 +55,7 @@ video streamer, or general-purpose scripting runtime.
 
 ## 2. Current scope and status
 
-Version 0.13.0 implements the Minecraft control system, second external bridge,
+Version 0.13.1 implements the Minecraft control system, second external bridge,
 durable external orchestration layer, optional VH Benchmark automation, semantic
 inventory/container control, and fast Prism session startup. It
 accepts actions through:
@@ -192,8 +192,8 @@ From the repository root:
 The build produces:
 
 ```text
-build/libs/CodexMinecraftAugment-0.13.0.jar
-build/libs/CodexMinecraftAugment-0.13.0-slim.jar
+build/libs/CodexMinecraftAugment-0.13.1.jar
+build/libs/CodexMinecraftAugment-0.13.1-slim.jar
 ```
 
 Install the first file. The `-slim` file is a development artifact and does not
@@ -202,7 +202,7 @@ contain Baritone.
 The repository also keeps a canonical complete copy in:
 
 ```text
-libs/CodexMinecraftAugment-0.13.0.jar
+libs/CodexMinecraftAugment-0.13.1.jar
 ```
 
 After a release-worthy change, copy the newly built complete JAR to `libs/`, verify
@@ -214,7 +214,7 @@ leave a custom installed JAR whose source is absent from Git.
 1. Close the Minecraft client for the target instance.
 2. Open the instance's `.minecraft/mods/` directory.
 3. Preserve or disable the previous CMA JAR.
-4. Copy `CodexMinecraftAugment-0.13.0.jar` into `mods/`.
+4. Copy `CodexMinecraftAugment-0.13.1.jar` into `mods/`.
 5. Confirm there is only one active CMA JAR.
 6. Confirm there is no separate Baritone JAR. CMA contains Baritone.
 7. Launch through Prism so the instance's Java executable and JVM arguments apply.
@@ -965,7 +965,7 @@ logs. It does not bypass arming or multiplayer control policy. See
 `docs/FAST_SESSION.md` for the sequence schema, exact options, retained output, and
 mock acceptance test.
 
-Version 0.13.0 additionally discovers the port from the selected instance,
+Version 0.13.1 additionally discovers the port from the selected instance,
 captures `input.catalog` before work, selects a sole world semantically, foregrounds
 only actions whose schema says `focused`, and supports conditions and explicit
 retries. The complete workflow and safety rules are in
@@ -1523,7 +1523,7 @@ and reconnect behavior in its own daily JSONL.
 ## 11. Configuration reference
 
 Configuration is generated at `config/cma/cma-client.toml`. Values below are the
-version 0.13.0 defaults and accepted ranges.
+version 0.13.1 defaults and accepted ranges.
 
 ### 11.1 Control
 
@@ -1687,10 +1687,11 @@ Inspect artifacts:
 
 ```powershell
 Get-ChildItem build\libs
-Get-FileHash build\libs\CodexMinecraftAugment-0.13.0.jar -Algorithm SHA256
+Get-FileHash build\libs\CodexMinecraftAugment-0.13.1.jar -Algorithm SHA256
 ```
 
-The build verifies the pinned embedded Baritone artifact. Unit tests validate
+The build verifies the pinned embedded Baritone artifact and rejects a complete
+archive that lacks CMA's production screen-modifier refmap. Unit tests validate
 scenario parsing/catalog behavior, handbook coverage, authentication and safety
 gates, action-schema completeness, event cursor behavior, observation correlation,
 approved artifact boundaries, size limits, and binary HTTP transfer.
@@ -1700,8 +1701,8 @@ approved artifact boundaries, size limits, and binary HTTP transfer.
 After the build passes and the user wants an installable checkpoint:
 
 ```powershell
-Copy-Item build\libs\CodexMinecraftAugment-0.13.0.jar libs\CodexMinecraftAugment-0.13.0.jar -Force
-Get-FileHash build\libs\CodexMinecraftAugment-0.13.0.jar, libs\CodexMinecraftAugment-0.13.0.jar -Algorithm SHA256
+Copy-Item build\libs\CodexMinecraftAugment-0.13.1.jar libs\CodexMinecraftAugment-0.13.1.jar -Force
+Get-FileHash build\libs\CodexMinecraftAugment-0.13.1.jar, libs\CodexMinecraftAugment-0.13.1.jar -Algorithm SHA256
 ```
 
 Hashes must match. Use safe native PowerShell file operations and do not replace a
@@ -1820,7 +1821,7 @@ a world framebuffer or composite target is stale.
 
 ## 16. External bridge boundary
 
-CMA 0.13.0 hosts authenticated protocol-v1 HTTP on `127.0.0.1`. The short-lived
+CMA 0.13.1 hosts authenticated protocol-v1 HTTP on `127.0.0.1`. The short-lived
 `scripts/cma-cli.ps1` handles one-shot operations and
 `scripts/cma-controller.ps1` provides optional durable continuous operation.
 Implemented properties are:

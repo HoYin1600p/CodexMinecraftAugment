@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.13.1
+
+- Fix the 0.13.0 production launch crash by generating and embedding CMA's dedicated mixin reference map.
+- Verify every complete build contains production mappings for synthetic Shift, Control, and Alt screen modifiers.
+
 ## 0.13.0
 
 - Add one-command authenticated bridge readiness checks with per-instance process, port, token, lifecycle, and armed-state discovery.

@@ -8,7 +8,7 @@ started. Version 0.7.0 adds bounded cursor events, complete action schemas,
 SHA-correlated observation transfer, approved artifact downloads, and an optional
 persistent controller.
 
-Version 0.13.0 preserves an explicitly configured automatic arm across safe
+Version 0.13.1 preserves an explicitly configured automatic arm across safe
 singleplayer logout so title-screen control remains available. Version 0.9.2
 restored that arm after singleplayer login transitions. Version 0.9.1 added the default-off automatic arm
 option for isolated test instances. Version 0.9.0 added optional autonomous VH Benchmark
