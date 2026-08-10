@@ -26,6 +26,7 @@ class BridgeActionSchemasTest {
         assertTrue(schemas.readOnlyActions().contains("state.players"));
         assertTrue(schemas.readOnlyActions().contains("state.full"));
         assertFalse(schemas.readOnlyActions().contains("input.apply"));
+        assertFalse(schemas.readOnlyActions().contains("mouse.scroll"));
         assertFalse(schemas.readOnlyActions().contains("inventory.click"));
         assertFalse(schemas.readOnlyActions().contains("observe.click_current"));
         assertNotNull(schemas.get("screen.enter_world"));

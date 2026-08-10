@@ -109,6 +109,12 @@ For a timed key press, continue using `key.tap`. For measured travel, verified
 mining, target use, Baritone navigation, or screen interaction, prefer the
 corresponding semantic action instead of raw held keys.
 
+Use `mouse.scroll` when a task specifically requires physical wheel semantics,
+including hotbar cycling, spectator speed/menu control, Forge scroll hooks, or an
+open screen at the current cursor. A single notch is normally `vertical:1` or
+`vertical:-1`; the final direction follows Minecraft's own behavior and settings.
+Use `ui.scroll` instead when the agent must provide an explicit GUI coordinate.
+
 ## Choosing the cheapest correct read
 
 | Need | Use |

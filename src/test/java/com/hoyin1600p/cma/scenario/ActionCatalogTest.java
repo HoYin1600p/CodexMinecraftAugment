@@ -31,6 +31,7 @@ class ActionCatalogTest {
         assertTrue(catalog.actionNames().contains("world.mine.block"));
         assertTrue(catalog.actionNames().contains("input.apply"));
         assertTrue(catalog.actionNames().contains("state.full"));
+        assertTrue(catalog.actionNames().contains("mouse.scroll"));
     }
 
     @Test
@@ -49,6 +50,16 @@ class ActionCatalogTest {
         JsonObject invalid = new JsonObject();
         invalid.addProperty("keys", "key.forward");
         assertThrows(IllegalArgumentException.class, () -> catalog.create("input.apply", invalid));
+    }
+
+    @Test
+    void createsNormalMouseWheelInput() {
+        ActionCatalog catalog = new ActionCatalog();
+        JsonObject values = new JsonObject();
+        values.addProperty("vertical", -1.0D);
+        values.addProperty("horizontal", 0.0D);
+
+        assertTrue(catalog.create("mouse.scroll", values).describe().contains("mouse wheel"));
     }
 
     @Test

@@ -9,6 +9,7 @@
 - Add `state.full` for compact player, screen, crosshair, inventory, chat, player-list, and controlled-key state without framebuffer capture.
 - Document the Codex Client Control source audit, exact revision, license discrepancy, adopted behavior, and deferred WebSocket/fake-player scope.
 - Add a complete future-agent operating guide and instance-aware `state`, `chat`, and `players` wrapper commands.
+- Add `mouse.scroll` and `/cma mouse scroll` to reproduce normal wheel input for hotbars, spectator controls, Forge hooks, and open screens.
 
 ## 0.13.1
 

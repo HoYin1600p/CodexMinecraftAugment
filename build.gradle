@@ -213,6 +213,9 @@ tasks.register('verifyMixinPackaging') {
             if (config.refmap != 'cma.refmap.json') {
                 throw new GradleException("CMA mixin config references an unexpected refmap: ${config.refmap}")
             }
+            if (!(config.client instanceof List) || !config.client.contains('MouseHandlerInvoker')) {
+                throw new GradleException('CMA mixin config is missing MouseHandlerInvoker')
+            }
 
             def refmap = json.parseText(zip.getInputStream(refmapEntry).getText('UTF-8'))
             def screenMappings = refmap.mappings?.get('com/hoyin1600p/cma/mixin/ScreenMixin')
@@ -221,6 +224,11 @@ tasks.register('verifyMixinPackaging') {
                 if (!(target instanceof String) || !target.contains('Screen;m_')) {
                     throw new GradleException("CMA production refmap is missing the obfuscated Screen.${method} target")
                 }
+            }
+            def mouseMappings = refmap.mappings?.get('com/hoyin1600p/cma/mixin/MouseHandlerInvoker')
+            def scrollTarget = mouseMappings?.get('onScroll')
+            if (!(scrollTarget instanceof String) || !(scrollTarget ==~ /m_\d+_\(JDD\)V/)) {
+                throw new GradleException('CMA production refmap is missing the obfuscated MouseHandler.onScroll(JDD)V target')
             }
         }
     }

@@ -65,6 +65,7 @@ public final class CmaCommands {
         root.then(teleportCommand());
         root.then(moveCommand());
         root.then(keyCommand());
+        root.then(mouseCommand());
         root.then(uiCommand());
         root.then(observeCommand());
         root.then(baritoneCommand());
@@ -153,6 +154,18 @@ public final class CmaCommands {
                                                 IntegerArgumentType.getInteger(context, "ticks")))))))
                 .then(Commands.literal("releaseAll")
                         .executes(context -> enqueue(context, MinecraftActions.releaseInputs())));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> mouseCommand() {
+        return Commands.literal("mouse")
+                .then(Commands.literal("scroll")
+                        .then(Commands.argument("vertical", DoubleArgumentType.doubleArg(-100.0D, 100.0D))
+                                .executes(context -> enqueue(context, MinecraftActions.scrollMouse(
+                                        DoubleArgumentType.getDouble(context, "vertical"), 0.0D)))
+                                .then(Commands.argument("horizontal", DoubleArgumentType.doubleArg(-100.0D, 100.0D))
+                                        .executes(context -> enqueue(context, MinecraftActions.scrollMouse(
+                                                DoubleArgumentType.getDouble(context, "vertical"),
+                                                DoubleArgumentType.getDouble(context, "horizontal")))))));
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> uiCommand() {

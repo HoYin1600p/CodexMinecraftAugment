@@ -43,7 +43,7 @@ public final class ActionCatalog {
                 "message", "chat", "command", "look", "teleport", "move", "wait", "screenshot",
                 "client.fullscreen", "client.resize", "client.hud", "client.render_distance", "client.video_settings", "client.reload_resources",
                 "client.disconnect",
-                "key.press", "key.release", "key.tap", "key.release_all", "input.apply",
+                "key.press", "key.release", "key.tap", "key.release_all", "input.apply", "mouse.scroll",
                 "ui.click", "ui.scroll", "ui.key", "ui.type",
                 "observe.capture", "observe.click", "observe.click_current", "observe.status",
                 "inventory.inspect", "inventory.select", "inventory.click",
@@ -113,6 +113,8 @@ public final class ActionCatalog {
             case "input.apply" -> MinecraftActions.applyInput(
                     booleanMap(values, "keys"), optionalFloat(values, "yaw"), optionalFloat(values, "pitch"),
                     optionalInteger(values, "hotbarSlot"), bool(values, "releaseUnspecified", false));
+            case "mouse.scroll" -> MinecraftActions.scrollMouse(
+                    decimal(values, "vertical"), decimal(values, "horizontal", 0.0D));
             case "ui.click" -> MinecraftActions.clickScreen(
                     decimal(values, "x"), decimal(values, "y"), integer(values, "button", 0),
                     integer(values, "modifiers", 0));

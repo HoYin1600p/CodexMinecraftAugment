@@ -5,6 +5,7 @@ import com.hoyin1600p.cma.api.ActionExecution;
 import com.hoyin1600p.cma.api.ActionOutcome;
 import com.hoyin1600p.cma.api.ControlAction;
 import com.hoyin1600p.cma.config.CmaConfig;
+import com.hoyin1600p.cma.mixin.MouseHandlerInvoker;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
@@ -207,6 +208,34 @@ public final class MinecraftActions {
                     "amount", amount,
                     "handled", handled,
                     "screen", screen.getClass().getName()
+            ));
+        });
+    }
+
+    public static ControlAction scrollMouse(double vertical, double horizontal) {
+        return immediate("mouse_scroll", String.format(
+                Locale.ROOT,
+                "Dispatch mouse wheel vertical %.3f horizontal %.3f",
+                vertical,
+                horizontal
+        ), context -> {
+            Minecraft minecraft = context.minecraft();
+            int hotbarBefore = minecraft.player == null ? -1 : minecraft.player.getInventory().selected;
+            String screen = minecraft.screen == null ? "none" : minecraft.screen.getClass().getName();
+            ((MouseHandlerInvoker) minecraft.mouseHandler).cma$invokeScroll(
+                    minecraft.getWindow().getWindow(),
+                    horizontal,
+                    vertical
+            );
+            int hotbarAfter = minecraft.player == null ? -1 : minecraft.player.getInventory().selected;
+            return ActionOutcome.success("Dispatched normal Minecraft mouse wheel input", Map.of(
+                    "vertical", vertical,
+                    "horizontal", horizontal,
+                    "screen", screen,
+                    "hotbarBefore", hotbarBefore,
+                    "hotbarAfter", hotbarAfter,
+                    "discreteScroll", minecraft.options.discreteMouseScroll,
+                    "sensitivity", minecraft.options.mouseWheelSensitivity
             ));
         });
     }

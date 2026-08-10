@@ -5,6 +5,7 @@
   "compatibilityLevel": "JAVA_17",
   "refmap": "cma.refmap.json",
   "client": [
+    "MouseHandlerInvoker",
     "ScreenMixin"
   ],
   "injectors": {

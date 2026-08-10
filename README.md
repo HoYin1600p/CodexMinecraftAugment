@@ -27,7 +27,7 @@ This repository contains the Minecraft control, local observation, semantic worl
 - Move the local player along a direct path for deterministic spectator tests.
 - Press, hold, tap, release, and emergency-reset Minecraft key mappings.
 - Apply multiple key states, absolute view, and hotbar selection atomically in one client-thread action.
-- Click, scroll, type into, and send key events to open Minecraft screens.
+- Dispatch normal mouse-wheel input, and click, scroll, type into, or send key events to open Minecraft screens.
 - Apply scoped Shift/Control/Alt/Super state to raw or semantic GUI clicks without native desktop input.
 - Capture explicitly named screenshots from Minecraft's framebuffer.
 - Start and stop Spark client profiles and capture the resulting report URL.
@@ -104,6 +104,7 @@ The `/cma` client command is a local adapter over the same API used by the authe
 /cma key releaseAll
 /cma ui click <gui-x> <gui-y> <button>
 /cma ui scroll <gui-x> <gui-y> <amount>
+/cma mouse scroll <vertical> [horizontal]
 /cma ui key <glfw-key-code> <scan-code> <modifiers>
 /cma ui type <text>
 /cma observe

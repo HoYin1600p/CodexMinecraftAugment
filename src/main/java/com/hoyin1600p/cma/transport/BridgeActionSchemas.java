@@ -109,6 +109,10 @@ public final class BridgeActionSchemas {
                 range(opt("pitch", "number", null, "Optional absolute pitch."), -90, 90),
                 range(opt("hotbarSlot", "integer", null, "Optional zero-based hotbar slot."), 0, 8),
                 opt("releaseUnspecified", "boolean", false, "Release every CMA-owned key before applying listed states."));
+        add(values, "mouse.scroll", "input", false,
+                "Dispatch a normal Minecraft mouse-wheel event through MouseHandler.",
+                range(req("vertical", "number", "Raw vertical wheel offset; one notch is normally 1 or -1."), -100, 100),
+                range(opt("horizontal", "number", 0.0, "Optional raw horizontal wheel offset."), -100, 100));
 
         add(values, "ui.click", "ui", false, "Click the current screen at GUI coordinates.",
                 req("x", "number", "GUI X coordinate."), req("y", "number", "GUI Y coordinate."),

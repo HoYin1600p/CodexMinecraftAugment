@@ -386,6 +386,15 @@ and cannot make custom GUI code using `Screen.hasShiftDown()` see native Shift.
 Dispatches a scroll event at the GUI position. Positive and negative directions
 follow Minecraft's screen event convention.
 
+#### `/cma mouse scroll <vertical> [horizontal]`
+
+Dispatches raw wheel offsets through Minecraft's normal `MouseHandler` path. One
+physical wheel notch is normally `1` or `-1`. This applies the client's discrete
+scroll and sensitivity settings, fires Forge mouse-scroll hooks, scrolls the open
+screen under the current cursor, changes the survival hotbar, or adjusts spectator
+controls exactly as normal Minecraft would. Use `ui.scroll` when an explicit GUI
+coordinate is required; use `mouse.scroll` to reproduce real wheel input.
+
 #### `/cma ui key <glfw-key-code> <scan-code> <modifiers>`
 
 Dispatches a key event to the current screen. GLFW integer codes are required. This
@@ -1311,6 +1320,7 @@ The following names and argument keys are exact.
 | `key.tap` | `key`, optional `ticks` | Tap mapping; default one tick. |
 | `key.release_all` | none | Release all CMA-owned input. |
 | `input.apply` | optional `keys`, `yaw`, `pitch`, `hotbarSlot`, `releaseUnspecified` | Atomically apply key states, absolute view, and zero-based hotbar selection after validating every key. |
+| `mouse.scroll` | `vertical`, optional `horizontal` | Dispatch normal Minecraft mouse-wheel input using raw offsets; one notch is normally 1 or -1. |
 | `ui.click` | `x`, `y`, optional `button`, `modifiers` | Raw GUI-scaled click; button defaults to 0 and modifiers use Shift=1, Control=2, Alt=4, Super=8. |
 | `ui.scroll` | `x`, `y`, `amount` | Raw screen scroll. |
 | `ui.key` | `keyCode`, optional `scanCode`, optional `modifiers` | Raw screen key event; optional values default to 0. |

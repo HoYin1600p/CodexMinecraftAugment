@@ -50,6 +50,12 @@ Batch submission preserves insertion order. The scenario runner adds explicit fa
 
 Screen actions call the currently open `Screen` directly. Their coordinates are GUI-scaled coordinates, not raw framebuffer pixels. They fail if no screen is open.
 
+Normal wheel input uses a narrowly scoped Mixin invoker for the private
+`MouseHandler.onScroll` entry point. This preserves vanilla sensitivity,
+discrete-scroll accumulation, hotbar and spectator behavior, current-cursor screen
+dispatch, and Forge pre/post hooks. The build verifies that the production refmap
+contains the exact obfuscated `(long, double, double)` target.
+
 Modifier-assisted clicks use `SyntheticScreenModifiers` plus a client-only
 `Screen` mixin. The thread-local mask exists only around one click dispatch and
 augments `Screen.hasShiftDown`, `hasControlDown`, and `hasAltDown`; it never leaves a
