@@ -13,6 +13,7 @@ import com.hoyin1600p.cma.diagnostic.DiagnosticsService;
 import com.hoyin1600p.cma.defense.DefenseService;
 import com.hoyin1600p.cma.observation.ObservationService;
 import com.hoyin1600p.cma.scenario.ScenarioService;
+import com.hoyin1600p.cma.state.ClientStateService;
 import com.hoyin1600p.cma.transport.BridgeService;
 import com.hoyin1600p.cma.task.TaskService;
 import com.hoyin1600p.cma.world.CheckpointStore;
@@ -48,6 +49,7 @@ public final class CodexMinecraftAugment {
     private static final BridgeService BRIDGE = new BridgeService();
     private static final TaskService TASKS = new TaskService();
     private static final DefenseService DEFENSE = new DefenseService();
+    private static final ClientStateService CLIENT_STATE = new ClientStateService();
     private static final ControlHud CONTROL_HUD = new ControlHud();
 
     public CodexMinecraftAugment() {
@@ -106,6 +108,10 @@ public final class CodexMinecraftAugment {
 
     public static DefenseService defense() {
         return DEFENSE;
+    }
+
+    public static ClientStateService clientState() {
+        return CLIENT_STATE;
     }
 
     private void onClientSetup(FMLClientSetupEvent event) {
@@ -193,11 +199,17 @@ public final class CodexMinecraftAugment {
     @SubscribeEvent
     public void onClientChat(ClientChatReceivedEvent event) {
         SPARK_MONITOR.handleChat(event.getMessage());
+        CLIENT_STATE.recordChat(
+                event.getMessage(),
+                event.getType() == null ? "unknown" : event.getType().name(),
+                event.getSenderUUID()
+        );
     }
 
     @SubscribeEvent
     public void onLogout(ClientPlayerNetworkEvent.LoggedOutEvent event) {
         CONTROL.emergencyReset();
+        CLIENT_STATE.clearChat();
         BARITONE.stop();
         if (DEFENSE.isActive()) {
             DEFENSE.stop(Minecraft.getInstance(), CONTROL.inputs(), "client logout");

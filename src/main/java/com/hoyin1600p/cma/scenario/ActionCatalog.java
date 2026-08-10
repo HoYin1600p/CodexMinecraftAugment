@@ -16,6 +16,7 @@ import com.hoyin1600p.cma.inventory.InventoryActions;
 import com.hoyin1600p.cma.observation.ObservationActions;
 import com.hoyin1600p.cma.recipe.RecipeActions;
 import com.hoyin1600p.cma.screen.ScreenActions;
+import com.hoyin1600p.cma.state.ClientStateActions;
 import com.hoyin1600p.cma.task.TaskActions;
 import com.hoyin1600p.cma.task.TaskContract;
 import com.hoyin1600p.cma.world.HarvestActions;
@@ -38,10 +39,11 @@ public final class ActionCatalog {
     static {
         Set<String> actions = new LinkedHashSet<>();
         Collections.addAll(actions,
-                "agent.context", "message", "chat", "command", "look", "teleport", "move", "wait", "screenshot",
+                "agent.context", "state.chat", "state.players", "state.full",
+                "message", "chat", "command", "look", "teleport", "move", "wait", "screenshot",
                 "client.fullscreen", "client.resize", "client.hud", "client.render_distance", "client.video_settings", "client.reload_resources",
                 "client.disconnect",
-                "key.press", "key.release", "key.tap", "key.release_all",
+                "key.press", "key.release", "key.tap", "key.release_all", "input.apply",
                 "ui.click", "ui.scroll", "ui.key", "ui.type",
                 "observe.capture", "observe.click", "observe.click_current", "observe.status",
                 "inventory.inspect", "inventory.select", "inventory.click",
@@ -79,6 +81,11 @@ public final class ActionCatalog {
         JsonObject values = args == null ? new JsonObject() : args;
         return switch (action) {
             case "agent.context" -> AgentActions.context();
+            case "state.chat" -> ClientStateActions.chat(
+                    longInteger(values, "afterSequence", 0L), integer(values, "limit", 50));
+            case "state.players" -> ClientStateActions.players();
+            case "state.full" -> ClientStateActions.full(
+                    longInteger(values, "afterSequence", 0L), integer(values, "chatLimit", 50));
             case "message" -> MinecraftActions.displayMessage(string(values, "text"));
             case "chat" -> MinecraftActions.sendChat(string(values, "text"));
             case "command" -> MinecraftActions.runCommand(string(values, "command"));
@@ -103,6 +110,9 @@ public final class ActionCatalog {
             case "key.release" -> MinecraftActions.setKey(string(values, "key"), false);
             case "key.tap" -> MinecraftActions.tapKey(string(values, "key"), integer(values, "ticks", 1));
             case "key.release_all" -> MinecraftActions.releaseInputs();
+            case "input.apply" -> MinecraftActions.applyInput(
+                    booleanMap(values, "keys"), optionalFloat(values, "yaw"), optionalFloat(values, "pitch"),
+                    optionalInteger(values, "hotbarSlot"), bool(values, "releaseUnspecified", false));
             case "ui.click" -> MinecraftActions.clickScreen(
                     decimal(values, "x"), decimal(values, "y"), integer(values, "button", 0),
                     integer(values, "modifiers", 0));
@@ -332,6 +342,24 @@ public final class ActionCatalog {
         return result;
     }
 
+    private static Map<String, Boolean> booleanMap(JsonObject args, String key) {
+        if (!args.has(key)) {
+            return Map.of();
+        }
+        if (!args.get(key).isJsonObject()) {
+            throw new IllegalArgumentException(key + " must be an object of key translation names to booleans");
+        }
+        Map<String, Boolean> result = new LinkedHashMap<>();
+        args.getAsJsonObject(key).entrySet().forEach(entry -> {
+            if (entry.getKey().isBlank() || !entry.getValue().isJsonPrimitive()
+                    || !entry.getValue().getAsJsonPrimitive().isBoolean()) {
+                throw new IllegalArgumentException(key + " must contain non-blank key names and boolean values");
+            }
+            result.put(entry.getKey(), entry.getValue().getAsBoolean());
+        });
+        return Map.copyOf(result);
+    }
+
     private static List<String> stringList(JsonObject args, String key) {
         if (!args.has(key) || !args.get(key).isJsonArray()) {
             return List.of();
@@ -381,12 +409,20 @@ public final class ActionCatalog {
         return required(args, key).getAsLong();
     }
 
+    private static long longInteger(JsonObject args, String key, long fallback) {
+        return args.has(key) ? args.get(key).getAsLong() : fallback;
+    }
+
     private static float floating(JsonObject args, String key) {
         return required(args, key).getAsFloat();
     }
 
     private static float floating(JsonObject args, String key, float fallback) {
         return args.has(key) ? args.get(key).getAsFloat() : fallback;
+    }
+
+    private static Float optionalFloat(JsonObject args, String key) {
+        return args.has(key) && !args.get(key).isJsonNull() ? args.get(key).getAsFloat() : null;
     }
 
     private static double decimal(JsonObject args, String key) {

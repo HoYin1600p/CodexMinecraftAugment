@@ -8,8 +8,10 @@ started. Version 0.7.0 adds bounded cursor events, complete action schemas,
 SHA-correlated observation transfer, approved artifact downloads, and an optional
 persistent controller.
 
-Version 0.13.1 preserves an explicitly configured automatic arm across safe
-singleplayer logout so title-screen control remains available. Version 0.9.2
+Version 0.14.0-dev adds atomic composite input and lightweight bounded chat,
+player-list, and combined client-state reads. Version 0.13.0 preserved an
+explicitly configured automatic arm across safe singleplayer logout so title-screen
+control remains available. Version 0.9.2
 restored that arm after singleplayer login transitions. Version 0.9.1 added the default-off automatic arm
 option for isolated test instances. Version 0.9.0 added optional autonomous VH Benchmark
 orchestration while preserving the repository-owned orchestration
@@ -122,6 +124,8 @@ The default base URL is `http://127.0.0.1:47653`. Override it with
 .\scripts\cma-cli.ps1 schema -Action world.walk.cardinal
 .\scripts\cma-cli.ps1 submit -Action observe.capture -ArgumentsJson '{"reason":"bridge-test"}'
 .\scripts\cma-cli.ps1 invoke -Action agent.context -ArgumentsJson '{}' -Compact
+.\scripts\cma-cli.ps1 invoke -Action state.full -ArgumentsJson '{"afterSequence":0,"chatLimit":25}' -Compact
+.\scripts\cma-cli.ps1 invoke -Action input.apply -ArgumentsJson '{"keys":{"key.forward":true,"key.sprint":true},"yaw":45,"pitch":0,"hotbarSlot":0,"releaseUnspecified":true}' -Compact
 .\scripts\cma-cli.ps1 result -RequestId '<client-request-uuid>'
 .\scripts\cma-cli.ps1 results -Limit 20
 .\scripts\cma-cli.ps1 cancel -RequestId '<client-request-uuid>'
@@ -150,6 +154,20 @@ For a mutating action, arm locally first:
 The CLI generates `requestId` for submissions unless `-RequestId` is supplied. Keep
 that UUID to poll or cancel the request. Reusing the same ID and same request is an
 idempotent replay. Reusing it with different content returns HTTP 409.
+
+Use `state.chat` with its returned `nextSequence` as the next `afterSequence`
+cursor. CMA retains at most 256 incoming messages and returns at most 100 per call;
+`truncated` reports that a cursor fell behind retention. `state.players` reads the
+current tab list. `state.full` combines compact player/screen/crosshair context,
+the synchronized inventory, chat batch, tab list, and CMA-owned key state without
+capturing or encoding an image. Chat history is cleared on logout so a later world
+or server cannot receive stale records from the previous session.
+
+`input.apply` is a mutating action. It validates all translation-key names before
+changing state, then applies `keys`, optional `yaw`/`pitch`, and optional zero-based
+`hotbarSlot` together. Set `releaseUnspecified` to true when replacing the complete
+CMA-owned held-key state; cancellation, logout, reset, and disarm still release
+all held mappings.
 
 Use `invoke` for normal agent work. It submits once, waits through bounded
 `waitMillis` request lookups, and returns the terminal result. Read-only GET

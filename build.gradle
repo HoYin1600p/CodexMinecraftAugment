@@ -117,7 +117,7 @@ tasks.named('processResources', ProcessResources).configure {
             loader_version_range: '[40,)',
             mod_id: mod_id,
             mod_name: mod_name,
-            mod_license: 'MIT',
+            mod_license: 'GPL-3.0-only',
             mod_version: mod_version,
             mod_authors: mod_authors,
             mod_description: mod_description
@@ -145,6 +145,10 @@ tasks.named('jar', Jar).configure {
 }
 
 tasks.withType(Jar).configureEach {
+    from('LICENSE') {
+        into 'META-INF/licenses'
+        rename { 'cma-GPL-3.0.txt' }
+    }
     from('third_party/baritone/LICENSE') {
         into 'META-INF/licenses'
         rename { 'baritone-LGPL-3.0-or-later.txt' }
@@ -152,6 +156,14 @@ tasks.withType(Jar).configureEach {
     from('third_party/baritone/NOTICE.md') {
         into 'META-INF/notices'
         rename { 'baritone.md' }
+    }
+    from('third_party/codex-client-control/LICENSE') {
+        into 'META-INF/licenses'
+        rename { 'codex-client-control-GPL-3.0.txt' }
+    }
+    from('third_party/codex-client-control/NOTICE.md') {
+        into 'META-INF/notices'
+        rename { 'codex-client-control.md' }
     }
 }
 

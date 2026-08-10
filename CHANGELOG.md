@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.14.0-dev
+
+- Relicense CMA from MIT to GNU GPL version 3 with HoYin1600p as the public project identity.
+- Add `input.apply` for validated atomic multi-key, camera, and hotbar control in one client-thread action.
+- Add bounded sequence-cursor chat history through `state.chat`.
+- Add current tab-list inspection through `state.players`.
+- Add `state.full` for compact player, screen, crosshair, inventory, chat, player-list, and controlled-key state without framebuffer capture.
+- Document the Codex Client Control source audit, exact revision, license discrepancy, adopted behavior, and deferred WebSocket/fake-player scope.
+
 ## 0.13.1
 
 - Fix the 0.13.0 production launch crash by generating and embedding CMA's dedicated mixin reference map.

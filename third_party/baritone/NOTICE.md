@@ -12,7 +12,7 @@ CMA includes an intact copy of the complete Baritone Forge runtime as a nested J
 - Artifact SHA-256: `32A289F9F09D2DB09D1B6B15C1E825E4F81024090CB2E81FF20DEF986FDD7FA5`
 - License: GNU Lesser General Public License v3.0 or later
 
-The embedded artifact is the remapped, deterministic, unoptimized Forge output from the pinned source. It retains Baritone's complete public API and implementation. CMA is a separate MIT-licensed application that uses Baritone through the supported `baritone.api` package.
+The embedded artifact is the remapped, deterministic, unoptimized Forge output from the pinned source. It retains Baritone's complete public API and implementation. CMA is a separate GPL-3.0-licensed application that uses Baritone through the supported `baritone.api` package.
 
 ## Rebuilding the embedded artifact
 

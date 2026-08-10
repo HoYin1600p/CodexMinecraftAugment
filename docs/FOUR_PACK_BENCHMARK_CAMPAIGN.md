@@ -39,7 +39,7 @@ and is not a general release installer.
 
 ## Pinned Test Stack
 
-The runner calculates SHA-256 from the built `CodexMinecraftAugment-0.13.1.jar`
+The runner calculates SHA-256 from the built `CodexMinecraftAugment-0.14.0-dev.jar`
 and retained `vh-benchmark-0.2.3.jar` at campaign start, then requires those exact
 bytes in every client. It requires exactly one active VRO and VHA jar per instance
 but does not require the four clients to have identical unrelated mod stacks.

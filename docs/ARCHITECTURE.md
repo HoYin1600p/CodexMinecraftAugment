@@ -22,6 +22,12 @@ Transport threads must never manipulate Minecraft directly. They may only submit
 - Spark client profiling
 - debug snapshots
 
+`input.apply` resolves every requested mapping before mutation and then applies
+multiple key states, optional absolute view, and optional hotbar selection during
+one client-thread tick. `ClientStateService` retains only the newest 256 incoming
+chat records and exposes cursor-based chat, tab-list, and combined state reads
+without requiring framebuffer capture.
+
 `BaritoneActions` adapts the complete embedded Baritone runtime to the same queued action model. CMA uses only Baritone's supported `baritone.api` package. Navigation completion, failure, timeout, and cancellation become ordinary `ActionOutcome` results, while Baritone remains responsible for path calculation and movement execution.
 
 `WorldActions` adds the semantic interaction layer above raw controls. It owns measured normal-input walking, checkpoints, incremental loaded-block inspection, entity inspection, aiming, and target-verified use/attack actions. `WorldInspector` produces registry-based block, entity, visibility, and crosshair records shared by action results and observations.
@@ -54,7 +60,7 @@ Baritone navigation is governed by a CMA policy applied after client setup and b
 
 ## Embedded Dependency
 
-Baritone is packaged as an intact Forge JarJar dependency rather than flattened into CMA. This preserves Baritone's own Forge metadata, Mixin connector, refmap, implementation packages, and public API boundary. It also keeps the LGPL-covered library separable from CMA's MIT-licensed application code.
+Baritone is packaged as an intact Forge JarJar dependency rather than flattened into CMA. This preserves Baritone's own Forge metadata, Mixin connector, refmap, implementation packages, and public API boundary. Baritone remains a separable LGPL-covered library inside GPL-3.0-licensed CMA.
 
 The vendored artifact is pinned by SHA-256 and corresponds to an adjacent clean upstream checkout. Build-time verification rejects unrecorded replacement of that binary. The generated CMA JAR includes Baritone's notice and LGPL license.
 

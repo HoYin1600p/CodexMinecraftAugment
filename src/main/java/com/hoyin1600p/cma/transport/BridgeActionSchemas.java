@@ -46,6 +46,14 @@ public final class BridgeActionSchemas {
 
         add(values, "agent.context", "agent", true,
                 "Return compact player, screen, inventory, crosshair, and recommended-action context.");
+        add(values, "state.chat", "state", true, "Read bounded incoming chat messages after a sequence cursor.",
+                min(opt("afterSequence", "integer", 0, "Last consumed chat sequence."), 0),
+                range(opt("limit", "integer", 50, "Maximum messages returned."), 1, 100));
+        add(values, "state.players", "state", true, "Read the current online player-list entries.");
+        add(values, "state.full", "state", true,
+                "Read combined screen, player, crosshair, inventory, chat, player-list, and controlled-input state without a framebuffer capture.",
+                min(opt("afterSequence", "integer", 0, "Last consumed chat sequence."), 0),
+                range(opt("chatLimit", "integer", 50, "Maximum messages returned."), 1, 100));
 
         add(values, "message", "communication", false, "Display a client-only message.",
                 req("text", "string", "Message text."));
@@ -94,6 +102,13 @@ public final class BridgeActionSchemas {
                 req("key", "string", "Key mapping translation key."),
                 range(opt("ticks", "integer", 1, "Ticks to hold."), 1, 1200));
         add(values, "key.release_all", "input", false, "Release all CMA-owned input.");
+        add(values, "input.apply", "input", false,
+                "Atomically apply multiple key states, optional absolute view, and optional hotbar selection.",
+                opt("keys", "object", Map.of(), "Translation-key names mapped to pressed true or released false."),
+                opt("yaw", "number", null, "Optional absolute Minecraft yaw."),
+                range(opt("pitch", "number", null, "Optional absolute pitch."), -90, 90),
+                range(opt("hotbarSlot", "integer", null, "Optional zero-based hotbar slot."), 0, 8),
+                opt("releaseUnspecified", "boolean", false, "Release every CMA-owned key before applying listed states."));
 
         add(values, "ui.click", "ui", false, "Click the current screen at GUI coordinates.",
                 req("x", "number", "GUI X coordinate."), req("y", "number", "GUI Y coordinate."),

@@ -29,6 +29,26 @@ class ActionCatalogTest {
         assertTrue(catalog.actionNames().contains("screen.close"));
         assertTrue(catalog.actionNames().contains("screen.enter_world"));
         assertTrue(catalog.actionNames().contains("world.mine.block"));
+        assertTrue(catalog.actionNames().contains("input.apply"));
+        assertTrue(catalog.actionNames().contains("state.full"));
+    }
+
+    @Test
+    void validatesAtomicInputShapeBeforeQueueing() {
+        ActionCatalog catalog = new ActionCatalog();
+        JsonObject valid = new JsonObject();
+        JsonObject keys = new JsonObject();
+        keys.addProperty("key.forward", true);
+        keys.addProperty("key.sprint", false);
+        valid.add("keys", keys);
+        valid.addProperty("yaw", 45.0F);
+        valid.addProperty("pitch", -20.0F);
+        valid.addProperty("hotbarSlot", 2);
+        assertTrue(catalog.create("input.apply", valid).describe().contains("Atomically"));
+
+        JsonObject invalid = new JsonObject();
+        invalid.addProperty("keys", "key.forward");
+        assertThrows(IllegalArgumentException.class, () -> catalog.create("input.apply", invalid));
     }
 
     @Test

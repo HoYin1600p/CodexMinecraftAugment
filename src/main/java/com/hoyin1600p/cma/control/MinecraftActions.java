@@ -21,7 +21,9 @@ import net.minecraftforge.client.ClientCommandHandler;
 import org.lwjgl.glfw.GLFW;
 
 import java.time.Instant;
+import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
@@ -124,6 +126,51 @@ public final class MinecraftActions {
         return immediate("release_inputs", "Release every CMA-controlled input", context -> {
             int released = context.inputs().releaseAll();
             return ActionOutcome.success("Released CMA-controlled inputs", Map.of("released", released));
+        });
+    }
+
+    public static ControlAction applyInput(
+            Map<String, Boolean> keyStates,
+            Float yaw,
+            Float pitch,
+            Integer hotbarSlot,
+            boolean releaseUnspecified
+    ) {
+        Map<String, Boolean> requestedKeys = Collections.unmodifiableMap(new LinkedHashMap<>(keyStates));
+        return immediate("apply_input", "Atomically apply input, view, and hotbar state", context -> {
+            List<Map.Entry<KeyMapping, Boolean>> resolvedKeys = requestedKeys.entrySet().stream()
+                    .map(entry -> Map.entry(requireKey(context.inputs(), entry.getKey()), entry.getValue()))
+                    .toList();
+            LocalPlayer player = yaw == null && pitch == null && hotbarSlot == null
+                    ? context.minecraft().player
+                    : requirePlayer(context.minecraft());
+            if (hotbarSlot != null && (hotbarSlot < 0 || hotbarSlot > 8)) {
+                return ActionOutcome.failure("Hotbar slot must be between 0 and 8");
+            }
+
+            int released = releaseUnspecified ? context.inputs().releaseAll() : 0;
+            for (Map.Entry<KeyMapping, Boolean> entry : resolvedKeys) {
+                context.inputs().set(entry.getKey(), entry.getValue());
+            }
+            if (player != null && (yaw != null || pitch != null)) {
+                float finalYaw = yaw == null ? player.getYRot() : yaw;
+                float finalPitch = Math.max(-90.0F, Math.min(90.0F, pitch == null ? player.getXRot() : pitch));
+                setPose(player, player.getX(), player.getY(), player.getZ(), finalYaw, finalPitch);
+            }
+            if (player != null && hotbarSlot != null) {
+                player.getInventory().selected = hotbarSlot;
+            }
+
+            Map<String, Object> result = new LinkedHashMap<>();
+            result.put("keys", requestedKeys);
+            result.put("releasedBeforeApply", released);
+            result.put("controlledKeys", context.inputs().controlledKeys());
+            if (player != null) {
+                result.put("yaw", player.getYRot());
+                result.put("pitch", player.getXRot());
+                result.put("hotbarSlot", player.getInventory().selected);
+            }
+            return ActionOutcome.success("Applied atomic client control state", result);
         });
     }
 

@@ -11,7 +11,7 @@ All repository work is performed under the mandatory evidence-retention procedur
 in [AGENTS.md](AGENTS.md). Commands, findings, sources, changes, tests, and supporting
 dumps are retained in date-organized local ZIP archives under `agent-archives/`.
 
-This repository contains the Minecraft control, local observation, semantic world-interaction, embedded navigation, diagnostics, render-stack adapters, local scenario engine, and an authenticated loopback HTTP bridge. Version `0.13.1` hardens title-screen control, authenticated readiness checks, singleplayer re-entry, and modifier-assisted GUI clicks, with verified production mixin mappings. See [Autonomous Control Workflow](docs/AUTONOMOUS_CONTROL.md).
+This repository contains the Minecraft control, local observation, semantic world-interaction, embedded navigation, diagnostics, render-stack adapters, local scenario engine, and an authenticated loopback HTTP bridge. Version `0.14.0-dev` adds atomic composite controls and bounded chat, player-list, and combined client-state reads. See [Autonomous Control Workflow](docs/AUTONOMOUS_CONTROL.md).
 
 ## Platform
 
@@ -26,6 +26,7 @@ This repository contains the Minecraft control, local observation, semantic worl
 - Set player view and request server-authoritative teleports.
 - Move the local player along a direct path for deterministic spectator tests.
 - Press, hold, tap, release, and emergency-reset Minecraft key mappings.
+- Apply multiple key states, absolute view, and hotbar selection atomically in one client-thread action.
 - Click, scroll, type into, and send key events to open Minecraft screens.
 - Apply scoped Shift/Control/Alt/Super state to raw or semantic GUI clicks without native desktop input.
 - Capture explicitly named screenshots from Minecraft's framebuffer.
@@ -33,6 +34,7 @@ This repository contains the Minecraft control, local observation, semantic worl
 - Capture client, world, player, memory, chunk, entity, window, and frame diagnostics.
 - Queue multi-tick actions, cancel requests, retain structured results, and write a JSONL audit trail.
 - Execute a semantic action to completion with one long-polled CLI call and request compact agent context before planning.
+- Read bounded incoming chat, online players, or combined client state without a framebuffer capture.
 - Inspect open screens and publish semantic widget text, bounds, state, focus, values, and stable element IDs.
 - Publish event-driven, on-demand, and heartbeat framebuffer observations as correlated JSON and JPEG files.
 - Click observed elements by frame ID and element ID, rejecting stale screen or widget state.
@@ -236,6 +238,15 @@ The corresponding source checkout is maintained beside this repository at `E:\Gi
 
 Do not install a separate standalone Baritone JAR alongside CMA. Forge JarJar deduplicates an identical contained artifact when possible, but differently named standalone Baritone distributions can present the same upstream Forge mod ID before CMA starts. CMA's bundled runtime is the supported Baritone provider.
 
+## License and audited inspiration
+
+CMA is licensed under the GNU General Public License version 3. Copyright and
+public project identity belong to HoYin1600p. The atomic composite-control and
+lightweight state APIs were designed after auditing
+[Codex Client Control](https://github.com/q761070659/Codex-Client-Control).
+Source revision, license handling, adopted behavior, and intentionally deferred
+features are documented in [the audit](docs/CODEX_CLIENT_CONTROL_AUDIT.md).
+
 ## Build
 
 ```powershell
@@ -245,10 +256,10 @@ Do not install a separate standalone Baritone JAR alongside CMA. Forge JarJar de
 The complete reobfuscated JAR is written to:
 
 ```text
-build/libs/CodexMinecraftAugment-0.13.1.jar
+build/libs/CodexMinecraftAugment-0.14.0-dev.jar
 ```
 
-`CodexMinecraftAugment-0.13.1-slim.jar` is a development artifact without the embedded Baritone runtime and is not the JAR to install.
+`CodexMinecraftAugment-0.14.0-dev-slim.jar` is a development artifact without the embedded Baritone runtime and is not the JAR to install.
 
 ## Design Documents
 
@@ -263,3 +274,4 @@ build/libs/CodexMinecraftAugment-0.13.1.jar
 - [External orchestration](docs/ORCHESTRATION.md)
 - [Fast session runner](docs/FAST_SESSION.md)
 - [Four-pack VRO benchmark campaign](docs/FOUR_PACK_BENCHMARK_CAMPAIGN.md)
+- [Codex Client Control audit](docs/CODEX_CLIENT_CONTROL_AUDIT.md)

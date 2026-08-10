@@ -35,12 +35,15 @@ public final class AgentActions {
 
             @Override
             public ActionExecution start(ControlContext context) {
-                return tickContext -> snapshot(tickContext.minecraft());
+                return tickContext -> ActionOutcome.success(
+                        "Captured compact agent context",
+                        snapshotData(tickContext.minecraft())
+                );
             }
         };
     }
 
-    private static ActionOutcome snapshot(Minecraft minecraft) {
+    public static Map<String, Object> snapshotData(Minecraft minecraft) {
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("screen", minecraft.screen == null ? "none" : minecraft.screen.getClass().getName());
         LocalPlayer player = minecraft.player;
@@ -49,7 +52,7 @@ public final class AgentActions {
             data.put("recommendedActions", minecraft.screen instanceof net.minecraft.client.gui.screens.worldselection.SelectWorldScreen
                     ? List.of("screen.worlds", "screen.open_world", "screen.enter_world")
                     : List.of("observe.capture", "screen.enter_world"));
-            return ActionOutcome.success("Captured compact agent context", data);
+            return Map.copyOf(data);
         }
 
         data.put("worldReady", true);
@@ -89,6 +92,6 @@ public final class AgentActions {
             recommendations.add("inventory.select");
         }
         data.put("recommendedActions", List.copyOf(recommendations));
-        return ActionOutcome.success("Captured compact agent context", data);
+        return Map.copyOf(data);
     }
 }
