@@ -176,11 +176,18 @@ do. `scripts/cma-agent.ps1` additionally resolves a named Prism instance and its
 live bridge registry:
 
 ```powershell
+.\scripts\cma-agent.ps1 state -InstanceName 'CMA Remastered'
+.\scripts\cma-agent.ps1 chat -InstanceName 'CMA Remastered' -AfterSequence 42 -Limit 50
+.\scripts\cma-agent.ps1 players -InstanceName 'CMA Remastered'
 .\scripts\cma-agent.ps1 context -InstanceName 'CMA Remastered'
 .\scripts\cma-agent.ps1 guide -InstanceName 'CMA Remastered' -Goal 'mine coal'
 .\scripts\cma-agent.ps1 do -InstanceName 'CMA Remastered' -Action world.mine.block `
   -ArgumentsJson '{"x":10,"y":64,"z":10,"expectedSelector":"#forge:ores/coal"}'
 ```
+
+`state` is the standard first planning read. `context` remains the smaller fallback
+when full slots, chat, tab-list, and controlled-key state are unnecessary. The
+agent operating procedure is in `docs/AGENT_LIGHTWEIGHT_CONTROL.md`.
 
 ## Persistent controller
 

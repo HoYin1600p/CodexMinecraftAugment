@@ -98,8 +98,10 @@ For freeform agent requests:
    `/health` manually; all CMA endpoints require the instance token and `/v1` path.
 2. Read the automatically retained `input.catalog` before issuing key or ability
    actions. Never reuse assumed bindings from another instance.
-3. Submit one `inventory.inspect` or a small-radius world inspection when semantic
-   state is needed. Do not capture a screenshot merely to read item slots.
+3. Begin planning with `cma-agent.ps1 state`, retain its chat `nextSequence`, and
+   use `chat` or `players` for smaller later refreshes. Use `inventory.inspect` or
+   a small-radius world inspection when that narrower state is sufficient. Do not
+   capture a screenshot merely to read slots, chat, player presence, or pose.
 4. Resolve a static group of actions into one sequence file and execute it with one
    `run` process.
 5. For block discovery, scan radius 8, then 16, and use 32 only if needed. A radius
@@ -109,6 +111,9 @@ For freeform agent requests:
    observed widget tree must remain unchanged.
 7. Use `inventory.click` with `menuId` plus expected item/count/carried-item or the
    full fingerprint when a stale click could affect the wrong stack.
+8. Batch simultaneous held keys, absolute view, and hotbar selection through
+   `input.apply`; always include explicit release cleanup. See
+   `docs/AGENT_LIGHTWEIGHT_CONTROL.md`.
 
 ## Retained Evidence
 

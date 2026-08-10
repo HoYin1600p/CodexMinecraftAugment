@@ -120,11 +120,15 @@ unlocked recipe, a grid large enough for that recipe, and sufficient ingredients
 It uses Minecraft's normal recipe placement and server-authoritative menu packets,
 then quick-moves the result. It never fabricates items or edits inventory memory.
 
-Begin freeform work with `agent.context`. It returns compact player pose, game
-mode, screen, selected item, inventory totals, fresh crosshair data, and relevant
-next actions in one request. Use `inventory.select` instead of translating a slot
-to a number key, and `screen.close` instead of guessing whether a key mapping will
-close a GUI.
+Begin freeform work with `state.full`. It returns compact player pose, game mode,
+screen, selected item, inventory totals, fresh crosshair data, synchronized menu
+slots, bounded incoming chat, the current tab list, CMA-owned keys, and relevant
+next actions in one request. Retain `data.chat.nextSequence` and use it with later
+`state.chat` or `state.full` calls. Use the smaller `agent.context` only when chat,
+tab-list, complete slots, and controlled-key state are unnecessary. Use
+`inventory.select` instead of translating a slot to a number key, and
+`screen.close` instead of guessing whether a key mapping will close a GUI. The
+complete decision and cleanup rules are in `docs/AGENT_LIGHTWEIGHT_CONTROL.md`.
 
 ## Semantic selection and world detection
 

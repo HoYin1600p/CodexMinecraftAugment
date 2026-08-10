@@ -958,6 +958,10 @@ lower-level actions and require `SelectWorldScreen` already to be open.
   -InstanceName 'Buildscape 4 test' `
   -Port 47661 `
   -SequencePath '.\examples\orchestration\fast-sequence-example.json'
+
+.\scripts\cma-agent.ps1 state -InstanceName 'Buildscape 4 test'
+.\scripts\cma-agent.ps1 chat -InstanceName 'Buildscape 4 test' -AfterSequence 42 -Limit 50
+.\scripts\cma-agent.ps1 players -InstanceName 'Buildscape 4 test'
 ```
 
 The runner preserves every request/result and timing under
@@ -971,6 +975,11 @@ captures `input.catalog` before work, selects a sole world semantically, foregro
 only actions whose schema says `focused`, and supports conditions and explicit
 retries. The complete workflow and safety rules are in
 `docs/AUTONOMOUS_CONTROL.md`.
+
+Every future agent must also follow `docs/AGENT_LIGHTWEIGHT_CONTROL.md`. It defines
+the required first state read, independent chat cursor, atomic input batching,
+explicit release cleanup, cheapest-correct-read table, and visual-capture
+escalation rules for CMA 0.14 and newer.
 
 ### 6.22 Prism command interface
 
@@ -1165,8 +1174,10 @@ proves the rendered image is correct; inspect observations too.
 ### 8.5 Start and execute freeform work quickly
 
 Run `cma-fast-session.ps1 ready` once and leave the test client open. For freeform
-work, call `cma-agent.ps1 context` once, then use `cma-agent.ps1 do` for semantic
-actions. Each call submits and long-polls to completion without model-managed
+work, call `cma-agent.ps1 state` once, retain `data.chat.nextSequence`, then use
+`cma-agent.ps1 do` for semantic actions and the `chat` or `players` shortcuts for
+narrow refreshes. Use `context` only when the smaller player/crosshair/item-total
+snapshot is sufficient. Each call submits and long-polls to completion without model-managed
 100 ms result polling. Convert known static groups into one fast-sequence JSON
 document. Pause only when new semantic state is actually required.
 
@@ -1178,6 +1189,14 @@ For world discovery, scan blocks at radius 8, then 16, and only then 32. The rad
 Use a new sequence after each decision boundary. This preserves deterministic
 request/result logs while keeping ordinary action groups smooth and close to the
 client's tick rate.
+
+Use `input.apply` when held keys, absolute view, and hotbar selection are one
+logical state transition. Read exact translation keys from `input.catalog`, set
+`releaseUnspecified:true` when replacing complete movement state, and put
+`key.release_all` or an empty releasing `input.apply` in cleanup. Do not blindly
+retry mutating input after an uncertain timeout. Full examples, chat cursor rules,
+response interpretation, and screenshot-escalation rules are in
+`docs/AGENT_LIGHTWEIGHT_CONTROL.md`.
 
 Do not open or navigate Prism with desktop automation. Use `prism-codex.ps1` to
 resolve and launch the instance, then let `cma-fast-session.ps1` wait for the CMA

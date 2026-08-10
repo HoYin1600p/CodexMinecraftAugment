@@ -273,5 +273,6 @@ build/libs/CodexMinecraftAugment-0.14.0-dev.jar
 - [Loopback bridge](docs/BRIDGE.md)
 - [External orchestration](docs/ORCHESTRATION.md)
 - [Fast session runner](docs/FAST_SESSION.md)
+- [Agent lightweight control guide](docs/AGENT_LIGHTWEIGHT_CONTROL.md)
 - [Four-pack VRO benchmark campaign](docs/FOUR_PACK_BENCHMARK_CAMPAIGN.md)
 - [Codex Client Control audit](docs/CODEX_CLIENT_CONTROL_AUDIT.md)

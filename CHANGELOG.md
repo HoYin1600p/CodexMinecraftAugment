@@ -8,6 +8,7 @@
 - Add current tab-list inspection through `state.players`.
 - Add `state.full` for compact player, screen, crosshair, inventory, chat, player-list, and controlled-key state without framebuffer capture.
 - Document the Codex Client Control source audit, exact revision, license discrepancy, adopted behavior, and deferred WebSocket/fake-player scope.
+- Add a complete future-agent operating guide and instance-aware `state`, `chat`, and `players` wrapper commands.
 
 ## 0.13.1
 
