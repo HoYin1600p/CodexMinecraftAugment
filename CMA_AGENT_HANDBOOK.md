@@ -101,7 +101,7 @@ The implemented feature groups are:
 - Native client-tick plans with one controller lease, variables and conditions,
   heartbeat/progress events, deadlines, bounded recovery, live-state verification,
   cleanup, and explicit `NEEDS_ATTENTION` escalation.
-- Single-process Prism launch/reuse, sole-world entry, and compact action sequences.
+- Single-process Prism launch/reuse, exact named/indexed or sole-world entry, and compact action sequences.
 - Machine-readable Prism instance discovery, exact resolution, status, and launch without desktop control.
 - Per-instance runtime discovery, live hotkey inventories, focus-aware execution,
   semantic world/server selection, task contracts, recipe planning/crafting,

@@ -71,7 +71,7 @@ This repository contains the Minecraft control, local observation, semantic worl
 - Persist plan source hashes, progress, attempts, results, observations, cleanup, and operator decisions.
 - Pause, continue, cancel, resolve uncertain work, and resume interrupted runs conservatively.
 - Submit plans through the persistent controller without adding another Minecraft-side action engine.
-- Reuse or launch a Prism instance, enter its sole test world, and run a compact action sequence from one PowerShell process.
+- Reuse or launch a Prism instance, enter an exact named/indexed or sole test world, and run a compact action sequence from one PowerShell process.
 - List, resolve, inspect, and asynchronously launch Prism instances by exact folder ID while preserving all saved Java/JVM settings and detecting either `minecraft` or `.minecraft` game roots.
 - Publish per-instance bridge/lifecycle state and automatically discover the correct bridge port.
 - Capture every live key mapping, modifier, conflict context, and Vault Hunters ability binding before fast control runs.
