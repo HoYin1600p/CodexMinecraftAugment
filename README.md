@@ -130,7 +130,7 @@ The `/cma` client command is a local adapter over the same API used by the authe
 /cma world walk forward <distance>
 /cma world walk <north|east|south|west> <distance>
 /cma world inspect crosshair
-/cma world inspect blocks <registry-id|*> <radius> [limit]
+/cma world inspect blocks <registry-id|#block-tag|*> <radius> [limit]
 /cma world inspect entities <registry-id|*> <radius> [limit]
 /cma world use block <expected-id> [x y z]
 /cma world use entity <expected-id> [uuid]

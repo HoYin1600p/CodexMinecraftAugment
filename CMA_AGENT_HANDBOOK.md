@@ -554,11 +554,12 @@ World scans inspect loaded data only. They do not request chunk loads.
 Reports whether the current crosshair is a miss, block, entity, or unavailable,
 including registry IDs and target-specific state when available.
 
-#### `/cma world inspect blocks <registry-id|*> <radius> [limit]`
+#### `/cma world inspect blocks <registry-id|#block-tag|*> <radius> [limit]`
 
 Scans loaded blocks around the player over multiple ticks. Use `*` for all blocks
-or a full ID such as `minecraft:lever`. Radius and result count are bounded by
-configuration and per-tick work is budgeted.
+or a full ID such as `minecraft:lever`. Prefix a block tag with `#`, for example
+`#minecraft:logs`. Radius and result count are bounded by configuration and
+per-tick work is budgeted.
 
 #### `/cma world inspect entities <registry-id|*> <radius> [limit]`
 
@@ -931,14 +932,21 @@ actions on the Minecraft client tick without requiring an external agent to subm
 poll, inspect, and re-plan every ordinary step.
 
 ```powershell
-.\scripts\cma-native-plan.ps1 submit `
+$submitJson = .\scripts\cma-native-plan.ps1 submit `
   -PlanPath '.\examples\orchestration\native-plan-example.json'
+$submit = $submitJson | ConvertFrom-Json
+$planId = $submit.plan.planId
 
-.\scripts\cma-native-plan.ps1 wait -PlanId '<returned-plan-uuid>'
-.\scripts\cma-native-plan.ps1 events -PlanId '<returned-plan-uuid>' `
+.\scripts\cma-native-plan.ps1 wait -PlanId $planId
+.\scripts\cma-native-plan.ps1 events -PlanId $planId `
   -AfterSequence 0 -WaitMillis 25000
-.\scripts\cma-native-plan.ps1 cancel -PlanId '<returned-plan-uuid>'
+.\scripts\cma-native-plan.ps1 cancel -PlanId $planId
 ```
+
+The returned identifier is `plan.planId`, not `plan.id`. A structurally invalid
+plan, unknown action, invalid argument, or unsafe retry policy returns HTTP 400.
+Correct the payload instead of retrying it unchanged. HTTP 409 means another plan
+owns the controller lease, or a reused `planId` has different content.
 
 Every plan has one UUID, immutable submitted definition, append-only
 `events.jsonl`, and terminal `summary.json` under
@@ -955,7 +963,7 @@ input, stops Baritone for navigation/harvesting work, and applies only the decla
 bounded retry. Unresolved stalls and `onFailure:"attention"` end as
 `NEEDS_ATTENTION`; they do not loop silently.
 
-Conditions (`when`), primitive local variables, result capture (`save`), typed
+Conditions (`when`), local JSON variables, result capture (`save`), typed
 `${name}` argument substitution, cleanup, and live-state verification are supported.
 Verification predicates cover player life/position, dimension, screen, inventory
 counts, crosshair block, variables, and result fields. Mutating retries require
@@ -1018,8 +1026,8 @@ is `examples/orchestration/observation-smoke-test.json`.
 Use `scripts/cma-fast-session.ps1` for interactive work where durable-plan recovery
 is unnecessary and startup latency matters. It reuses a bridge that is already
 running or launches the named instance through Prism, adaptively waits for CMA,
-optionally enters the sole singleplayer test world, and executes 1-512 actions from
-one process with 25-150 ms result polling.
+optionally enters a selected singleplayer test world, and executes 1-512 actions
+from one process with 25-150 ms result polling.
 
 When an instance has multiple saves, pass `-WorldName '<exact name>'` or
 `-WorldIndex <zero-based index>` instead of relying on sole-world selection. The
@@ -1055,9 +1063,10 @@ logs. It does not bypass arming or multiplayer control policy. See
 mock acceptance test.
 
 Version 0.14.0 additionally discovers the port from the selected instance,
-captures `input.catalog` before work, selects a sole world semantically, foregrounds
-only actions whose schema says `focused`, and supports conditions and explicit
-retries. The complete workflow and safety rules are in
+captures `input.catalog` before work, selects worlds semantically, foregrounds only
+actions whose schema says `focused`, and supports conditions and explicit retries.
+Version 0.15 adds exact `-WorldName` and zero-based `-WorldIndex` selection. The
+complete workflow and safety rules are in
 `docs/AUTONOMOUS_CONTROL.md`.
 
 Every future agent must also follow `docs/AGENT_LIGHTWEIGHT_CONTROL.md`. It defines
@@ -1415,8 +1424,8 @@ The following names and argument keys are exact.
 | `inventory.click` | `menuId`, `slotIndex`, `clickType`, optional `button`, `expectedFingerprint`, `expectedItem`, `expectedCount`, `expectedCarriedItem` | Guarded server-authoritative menu click. |
 | `profile.start` | none | Start configured Spark client profile. |
 | `profile.stop` | none | Stop profile and await URL. |
-| `profile.report` | none | Return latest Spark report. |
-| `profile.timed` | optional `name`, `durationTicks` | Named timed Spark profile. |
+| `profile.report` | none | Return the latest Spark `viewerUrl`, `rawDataUrl`, key, and capture time when available. |
+| `profile.timed` | optional `name`, `durationTicks` | Named timed Spark profile returning `viewerUrl`, `rawDataUrl`, duration, and capture time. |
 | `diagnostics.snapshot` | none | Point-in-time diagnostic state. |
 | `diagnostics.bundle` | optional `name` | Write complete bounded bundle. |
 | `diagnostics.marker` | `message` | Add timestamped log marker. |
@@ -1471,7 +1480,7 @@ The following names and argument keys are exact.
 | `world.walk.forward` | `distance` | Normal-input forward walk. |
 | `world.walk.cardinal` | `distance`, `direction` | Walk north/east/south/west. |
 | `world.inspect.crosshair` | none | Inspect current hit. |
-| `world.inspect.blocks` | optional `selector`, `radius`, optional `limit` | Bounded loaded-block scan; selector defaults to `*`. |
+| `world.inspect.blocks` | optional `selector`, `radius`, optional `limit` | Bounded loaded-block scan by registry ID, `#block-tag`, or `*`; selector defaults to `*`. |
 | `world.inspect.entities` | optional `selector`, `radius`, optional `limit` | Bounded loaded-entity scan. |
 | `world.find.nearest` | optional `selector`, `radius` | Find nearest loaded block by ID/tag. |
 | `world.find.connected` | start coordinates and optional selector/bounds | Find a bounded connected block cluster. |
@@ -1929,8 +1938,9 @@ a world framebuffer or composite target is stale.
 - Spark CPU profiles do not diagnose GPU rendering output.
 - The still-image heartbeat may miss very short visual corruption.
 - Unit tests do not replace in-game Forge and render-stack tests.
-- Fast session startup can select an exact semantic world/server entry, but automatic
-  startup intentionally enters a world only when exactly one world exists.
+- Fast session startup can select an exact semantic world by name or index. When no
+  world selector is supplied, automatic startup intentionally requires exactly one
+  world rather than guessing.
 - Recipe crafting requires an unlocked recipe and an already open 2x2 or 3x3
   synchronized crafting menu. It does not automatically acquire ingredients.
 - Survival defense is a bounded guard, not general combat AI; it does not select
@@ -1963,18 +1973,17 @@ Implemented properties are:
 - Live-schema-validated external plans with immutable source hashes, atomic state,
   exclusive run ownership, terminal polling, explicit retries, observations,
   cleanup, pause/cancel controls, uncertain-action resolution, and resume.
-- A single-process fast session runner that launches/reuses Prism, enters one test
-  world, adaptively polls actions, and retains every action/result/timing record.
+- A single-process fast session runner that launches/reuses Prism, enters an exact
+  named/indexed or sole test world, adaptively polls actions, and retains every
+  action/result/timing record.
 - An exact, machine-readable Prism discovery/status/launch interface that requires
   no desktop navigation and leaves Java/JVM selection to Prism.
 - Network threads limited to `ControlGateway`; Minecraft work remains on client tick.
 - No arbitrary reflection, filesystem path, or shell execution protocol fields.
 
-The next milestone is broader runtime acceptance and session orchestration:
-multi-world semantic selection, controlled client exit, process/crash detection,
-visual comparison, and end-to-end testing against the real Forge/render stack. It
-must retain the same loopback/authentication/arming limits and must not embed
-launcher credentials.
+Remaining autonomy and runtime work is maintained in `docs/ROADMAP.md`, including
+the `Native Plan Follow-Up Backlog`. Future work must retain the same
+loopback/authentication/arming limits and must not embed launcher credentials.
 
 ## 17. Handoff checklist for a new agent
 

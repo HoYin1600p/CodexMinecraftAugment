@@ -15,7 +15,9 @@ Use `scripts/cma-instance.ps1` to build, deploy, launch, or reach a ready world:
 .\scripts\cma-instance.ps1 build -InstanceName 'CMA Remastered'
 .\scripts\cma-instance.ps1 deploy -InstanceName 'CMA Remastered'
 .\scripts\cma-instance.ps1 launch -InstanceName 'CMA Remastered'
-.\scripts\cma-instance.ps1 ready -InstanceName 'CMA Remastered'
+.\scripts\cma-instance.ps1 ready `
+  -InstanceName 'CMA Remastered' `
+  -WorldName 'CMA Test'
 ```
 
 `deploy` and `ready` run a clean build, select the complete JarJar artifact, refuse
@@ -24,6 +26,13 @@ directory, copy the new jar, verify SHA-256 equality, and require exactly one
 enabled CMA jar. `ready` then launches through Prism so saved Java/JVM settings
 remain authoritative. No operation changes an instance unless `deploy` or `ready`
 is explicitly selected. Every operation writes JSONL under `instance-runtime/`.
+
+Use exact `-WorldName` whenever an instance has multiple saves. A zero-based
+`-WorldIndex` is also supported but can change meaning when saves are reordered.
+With neither selector, `ready` enters a world only when exactly one save exists.
+Unlike `cma-fast-session.ps1`, `cma-instance.ps1 ready` performs a clean build and
+deployment and therefore refuses to modify an instance that is already running.
+Use the fast-session runner when the installed build should be reused.
 
 ## Runtime discovery and lifecycle
 

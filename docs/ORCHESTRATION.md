@@ -32,20 +32,27 @@ from the bridge's `benchmarks` artifact category.
 The preferred native runner is:
 
 ```powershell
-.\scripts\cma-native-plan.ps1 submit -PlanPath '.\examples\orchestration\native-plan-example.json'
+$env:CMA_TOKEN_FILE = 'C:\path\to\.minecraft\config\cma\bridge-token.txt'
+$submitJson = .\scripts\cma-native-plan.ps1 submit `
+  -PlanPath '.\examples\orchestration\native-plan-example.json'
+$submit = $submitJson | ConvertFrom-Json
+$planId = $submit.plan.planId
+.\scripts\cma-native-plan.ps1 wait -PlanId $planId
 ```
 
-It returns a UUID. One quiet process can then block until completion:
-
-```powershell
-.\scripts\cma-native-plan.ps1 wait -PlanId '<plan-uuid>'
-```
-
-Use `events` with `-AfterSequence` for heartbeats and incremental findings. Native
+The submit response stores the UUID at `plan.planId`, not `plan.id`. One quiet
+`wait` process can block until completion. Use `events` with `-AfterSequence` for
+heartbeats and incremental findings. Native
 events and the terminal summary are retained under the instance's
 `config/cma/plans/<plan-uuid>/` directory. Only one native plan owns control at a
 time. A second submission receives HTTP 409 until the first reaches a terminal
 state.
+
+HTTP 400 means CMA rejected the native plan schema, action, arguments, verification,
+or policy before execution. Correct the payload; do not retry it unchanged. HTTP
+409 means another native plan owns the controller lease, or a caller reused a
+`planId` with different content. Repeating the same `planId` with identical content
+is an idempotent lookup/submission.
 
 The older process-resumable external runner is:
 
@@ -123,8 +130,9 @@ Allowed resolutions are:
 
 ### Native format
 
-Native plans accept `schemaVersion`, `name`, optional primitive `variables`,
-`defaults`, `steps`, and `cleanup`. Each step accepts `id`, `label`, `action`,
+Native plans accept only `schemaVersion`, `name`, `description`, optional JSON
+`variables`, `defaults`, `steps`, and `cleanup`. Each step accepts only `id`,
+`label`, `action`,
 `arguments` (or `args`), `retry`, `monitor`, `verify`, `when`, `save`, and
 `onFailure`. Unknown structural fields and simultaneous `arguments`/`args` are
 rejected so misspelled safety or heartbeat policy cannot silently use a default.
@@ -148,17 +156,60 @@ rejected so misspelled safety or heartbeat policy cannot silently use a default.
 }
 ```
 
-`heartbeatTicks` is 1-1200, deadlines are 1-72000 ticks, no-progress detection is
-disabled at zero and otherwise bounded to 72000 ticks, and attempts are 1-10.
-Retries of mutating actions require `allowMutating:true`. `onFailure` is `stop`,
-`continue`, or `attention`; stalls default to `NEEDS_ATTENTION`. CMA always releases
-its held input during recovery and stops Baritone for navigation/harvesting steps.
+Native structural limits are:
+
+- `schemaVersion` must be `1`; `name` is 1-120 characters.
+- A plan has at least one main step and at most 512 combined main/cleanup steps.
+- Step IDs are unique and match `[A-Za-z0-9][A-Za-z0-9._-]{0,63}`.
+- Action names match `[a-z0-9_.-]{1,80}` and must exist in the live action catalog.
+- Use variable names matching `[A-Za-z_][A-Za-z0-9_.-]{0,63}` for exact
+  substitution and result capture. Values may be any JSON value.
+- Defaults are `timeoutTicks:1200`, `heartbeatTicks:20`,
+  `noProgressTicks:0`, `maxAttempts:1`, and `retryDelayTicks:20`.
+- Timeouts/deadlines are 1-72000 ticks, heartbeat is 1-1200 ticks,
+  no-progress is 0-72000 ticks, attempts are 1-10, retry delay is 0-1200 ticks,
+  and `retryDelayMillis`/`delayMillis` is 0-60000 ms.
+
+Retries of mutating actions with more than one attempt require
+`allowMutating:true`. `onFailure` is `stop`, `continue`, or `attention`; normal
+steps default to `attention` and cleanup defaults to `continue`. Stalls eventually
+produce `NEEDS_ATTENTION`. CMA always releases its held input during recovery and
+stops Baritone for navigation/harvesting steps.
 
 Verification types are `action.success`, `player.alive`, `player.position`,
 `dimension`, `screen`, `inventory.count`, `crosshair.block`, `variable`, and
 `result.field`. `when` uses the same predicate format before starting a step.
 `save` maps variable names to result paths such as `data.itemCount`; later arguments
 may use exact typed `${name}` substitution or embed primitive variables in text.
+An exact `${name}` value preserves the complete JSON value and type. Interpolation
+inside a larger string uses primitive variables only and always produces a string.
+
+Spark actions return structured fields. `profile.timed` exposes `name`,
+`durationTicks`, `viewerUrl`, `rawDataUrl`, and `capturedAt`; `profile.report`
+exposes `viewerUrl`, `key`, `rawDataUrl`, and `capturedAt`. Native event summaries
+list compact `dataKeys`, not every value. Preserve URLs explicitly when later steps
+need them:
+
+```json
+"save": {
+  "sparkViewerUrl": "data.viewerUrl",
+  "sparkRawDataUrl": "data.rawDataUrl"
+}
+```
+
+The terminal state must be `SUCCEEDED` and any declared verification must pass;
+successful HTTP dispatch alone is not completion. A `diagnostics.bundle` includes
+the latest Spark report in `diagnostics.json` when one is available.
+
+Reproduce the focused native acceptance regression with:
+
+```powershell
+$submitJson = .\scripts\cma-native-plan.ps1 submit `
+  -PlanPath '.\examples\orchestration\native-acceptance-regression.json'
+$submit = $submitJson | ConvertFrom-Json
+$planId = $submit.plan.planId
+.\scripts\cma-native-plan.ps1 wait -PlanId $planId
+```
 
 The heartbeat is an append-only liveness record, not a completion claim. Changed
 semantic fingerprints generate `step.progress`. A plan that starts but exceeds a

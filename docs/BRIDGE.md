@@ -144,11 +144,14 @@ The default base URL is `http://127.0.0.1:47653`. Override it with
 Native plan operations use a separate focused client:
 
 ```powershell
-.\scripts\cma-native-plan.ps1 submit -PlanPath '.\examples\orchestration\native-plan-example.json'
-.\scripts\cma-native-plan.ps1 status -PlanId '<plan-uuid>'
-.\scripts\cma-native-plan.ps1 wait -PlanId '<plan-uuid>'
-.\scripts\cma-native-plan.ps1 events -PlanId '<plan-uuid>' -AfterSequence 0 -WaitMillis 25000
-.\scripts\cma-native-plan.ps1 cancel -PlanId '<plan-uuid>'
+$submitJson = .\scripts\cma-native-plan.ps1 submit `
+  -PlanPath '.\examples\orchestration\native-plan-example.json'
+$submit = $submitJson | ConvertFrom-Json
+$planId = $submit.plan.planId
+.\scripts\cma-native-plan.ps1 status -PlanId $planId
+.\scripts\cma-native-plan.ps1 wait -PlanId $planId
+.\scripts\cma-native-plan.ps1 events -PlanId $planId -AfterSequence 0 -WaitMillis 25000
+.\scripts\cma-native-plan.ps1 cancel -PlanId $planId
 ```
 
 The native endpoints are `POST /v1/plans`, `GET /v1/plans`,
@@ -157,6 +160,11 @@ The native endpoints are `POST /v1/plans`, `GET /v1/plans`,
 plan content. Only one native plan may own the controller lease. Mutation still
 requires local bridge arming and the multiplayer gate. `waitMillis` is bounded by
 the normal bridge event-wait setting and returns immediately on a terminal state.
+The submit response stores the UUID at `plan.planId`. HTTP 400 means validation
+rejected the plan before execution; fix the payload rather than retrying it. HTTP
+409 means the controller lease is occupied or the same `planId` was reused with
+different content. Repeating the same `planId` with identical content is
+idempotent.
 
 For a mutating action, arm locally first:
 
@@ -455,7 +463,6 @@ actions on the client thread.
   dynamically generated ZIP downloads.
 - In-game startup and third-party render-stack behavior still require manual testing.
 
-The fast session runner now covers Prism launch/reuse and entry into one sole test
-world. The next bridge milestone should focus on multi-world semantic selection,
-controlled exit, crash-process classification, visual comparison, and full runtime
-acceptance rather than adding a second Minecraft automation engine.
+The fast session runner covers Prism launch/reuse and semantic world entry by exact
+name, zero-based index, or sole-world fallback. Remaining bridge work is tracked in
+`docs/ROADMAP.md`; do not use this limitations section as an implementation backlog.

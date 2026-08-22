@@ -5,8 +5,8 @@
 `scripts/cma-fast-session.ps1` removes avoidable startup and per-action overhead
 from interactive agent work. One process reads the bridge token once per invocation,
 reuses an already-running client when possible, launches through Prism when needed,
-enters the instance's sole singleplayer test world, and executes an optional action
-sequence with 25-150 ms adaptive result polling.
+enters a selected singleplayer test world, and executes an optional action sequence
+with 25-150 ms adaptive result polling.
 
 Instance display names are resolved through `scripts/prism-codex.ps1` to exact
 Prism folder IDs. `GameRoot` is normally discovered automatically.
@@ -19,6 +19,7 @@ authority, Prism's saved Java/JVM settings, or CMA's serialized action queue.
 ```powershell
 .\scripts\cma-fast-session.ps1 ready `
   -InstanceName 'Buildscape 4 test' `
+  -WorldName 'CMA Test'
 ```
 
 The runner discovers the live bridge port from that instance's atomic runtime
@@ -31,10 +32,16 @@ fixed startup sleep.
 
 `EnterOnlyWorld` defaults to true. The runner invokes `screen.enter_world`, which
 finds the localized `Singleplayer` control semantically from the title menu or
-continues from an already-open world list. It opens the world only when exactly one entry exists, waits for a playable
-world, and returns a structured ready record. This mode is intentionally for CMA
-test instances with one world. Use `-EnterOnlyWorld $false` when the caller will
-choose a world separately.
+continues from an already-open world list. Prefer exact
+`-WorldName '<level name>'` selection. `-WorldIndex <zero-based index>` is available
+when names cannot be used, but is less stable if saves are added or reordered. With
+no selector, world entry succeeds only when exactly one save exists. Use
+`-EnterOnlyWorld $false` only when the caller intentionally handles world selection
+itself.
+
+The bridge can become ready before GLFW publishes the Minecraft window. Cold-start
+world entry waits for the active CMA runtime PID to own a usable game window before
+performing foreground input; do not add arbitrary startup sleeps around `ready`.
 
 `KeepForeground` defaults to false. Each action schema declares `none`, `visible`,
 or `focused`; the runner foregrounds the exact Minecraft process only for focused

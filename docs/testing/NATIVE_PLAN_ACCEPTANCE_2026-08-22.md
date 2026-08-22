@@ -82,6 +82,25 @@ Final bundle:
 The bundle manifest contained 32 files and zero paths matching `token`, `password`,
 `secret`, or `credential`.
 
+### Reproduce the focused regression
+
+With the CMA bridge running, armed where required, and the token file selected:
+
+```powershell
+$env:CMA_TOKEN_FILE = 'C:\path\to\.minecraft\config\cma\bridge-token.txt'
+$submitJson = .\scripts\cma-native-plan.ps1 submit `
+  -PlanPath '.\examples\orchestration\native-acceptance-regression.json'
+$submit = $submitJson | ConvertFrom-Json
+$planId = $submit.plan.planId
+.\scripts\cma-native-plan.ps1 wait -PlanId $planId
+```
+
+The returned ID is `plan.planId`. Acceptance requires terminal state `SUCCEEDED`,
+all five main steps and both cleanup steps successful, non-empty Spark
+`viewerUrl`/`rawDataUrl`, a completed observation, and a diagnostic bundle whose
+manifest contains no credential-like paths. HTTP 400 means the plan was rejected
+and must be corrected; it is not a transient execution failure.
+
 ## Deferred Work
 
 The unresolved autonomy and verification limits discovered during the broader log

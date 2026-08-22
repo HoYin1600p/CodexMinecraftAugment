@@ -18,6 +18,8 @@ The four relevant actions are:
 ## Required agent workflow
 
 1. Resolve and ready the exact Prism instance with `cma-fast-session.ps1 ready`.
+   Pass exact `-WorldName` when more than one save exists; use zero-based
+   `-WorldIndex` only when a stable name is unavailable.
 2. Read `state.full` before planning or mutating the world.
 3. Save `data.chat.nextSequence` in working state.
 4. Prefer semantic actions and lightweight state reads over screenshots.
@@ -163,6 +165,11 @@ health and then request a diagnostic bundle. Do not continuously fetch screensho
 When a plan returns `NEEDS_ATTENTION`, read its final events and compact summary,
 perform one targeted semantic inspection, then submit a new corrective plan. Never
 silently loop or blindly replay an uncertain mutating step.
+
+Parse the submitted plan UUID from `plan.planId` in the submit response. A native
+plan rejected with HTTP 400 was not accepted: correct its schema, action arguments,
+or policy before submitting again. Do not treat command dispatch as task success;
+wait for terminal plan state and declared verification.
 
 For fast sequences, use `input.apply` to collapse simultaneous input setup into
 one step, but do not use it to replace waits or completion checks. An accepted

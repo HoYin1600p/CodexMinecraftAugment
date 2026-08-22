@@ -90,12 +90,17 @@ install locations.
 ```powershell
 .\scripts\cma-fast-session.ps1 ready `
   -InstanceName 'CMA Remastered' `
+  -WorldName 'CMA Test'
 ```
 
 The fast session resolves the game root and bridge port, asks Prism to launch only when the CMA
 bridge is not already available, polls bridge readiness adaptively, and then uses
 one process for the complete action sequence. It never needs to find or click the
 Prism window.
+
+Use exact `-WorldName` for instances with multiple saves. Zero-based
+`-WorldIndex` is supported when necessary; with neither selector, automatic entry
+requires exactly one save.
 
 ## Upgrade and Settings Safety
 
