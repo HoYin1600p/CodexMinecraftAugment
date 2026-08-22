@@ -11,7 +11,7 @@ All repository work is performed under the mandatory evidence-retention procedur
 in [AGENTS.md](AGENTS.md). Commands, findings, sources, changes, tests, and supporting
 dumps are retained in date-organized local ZIP archives under `agent-archives/`.
 
-This repository contains the Minecraft control, local observation, semantic world-interaction, embedded navigation, diagnostics, render-stack adapters, local scenario engine, and an authenticated loopback HTTP bridge. Version `0.14.0` adds atomic composite controls and bounded chat, player-list, and combined client-state reads. See [Autonomous Control Workflow](docs/AUTONOMOUS_CONTROL.md).
+This repository contains the Minecraft control, local observation, semantic world-interaction, embedded navigation, diagnostics, render-stack adapters, local scenario engine, and an authenticated loopback HTTP bridge. Version `0.15.0-dev` adds durable in-client plans with heartbeat journals, progress/deadline monitoring, bounded recovery, live-state verification, and blocking bridge waits. See [Autonomous Control Workflow](docs/AUTONOMOUS_CONTROL.md).
 
 ## Platform
 
@@ -65,6 +65,9 @@ This repository contains the Minecraft control, local observation, semantic worl
 - Retrieve SHA-correlated observation metadata/JPEGs and opaque-ID artifacts from approved CMA output roots.
 - Discover every action's category, safety class, arguments, defaults, ranges, and enum values.
 - Validate and run strict external multi-action plans against the live bridge schema.
+- Submit a complete plan to Minecraft once and let the client execute its typed actions locally without per-step agent polling.
+- Follow timestamped attempt, progress, heartbeat, retry, cleanup, and terminal plan events by sequence cursor.
+- Detect plan deadlines and caller-configured no-progress stalls, recover bounded input/navigation state, and escalate unresolved work as `NEEDS_ATTENTION`.
 - Persist plan source hashes, progress, attempts, results, observations, cleanup, and operator decisions.
 - Pause, continue, cancel, resolve uncertain work, and resume interrupted runs conservatively.
 - Submit plans through the persistent controller without adding another Minecraft-side action engine.
@@ -257,10 +260,10 @@ features are documented in [the audit](docs/CODEX_CLIENT_CONTROL_AUDIT.md).
 The complete reobfuscated JAR is written to:
 
 ```text
-build/libs/CodexMinecraftAugment-0.14.0.jar
+build/libs/CodexMinecraftAugment-0.15.0-dev.jar
 ```
 
-`CodexMinecraftAugment-0.14.0-slim.jar` omits the embedded Baritone runtime and is not the JAR to install.
+`CodexMinecraftAugment-0.15.0-dev-slim.jar` omits the embedded Baritone runtime and is not the JAR to install.
 
 ## Design Documents
 

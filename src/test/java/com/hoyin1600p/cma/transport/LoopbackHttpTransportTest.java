@@ -7,6 +7,7 @@ import com.hoyin1600p.cma.api.ControlAction;
 import com.hoyin1600p.cma.api.ControlGateway;
 import com.hoyin1600p.cma.api.ControlResult;
 import com.hoyin1600p.cma.observation.ObservationSnapshot;
+import com.hoyin1600p.cma.plan.PlanService;
 import com.hoyin1600p.cma.scenario.ActionCatalog;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -154,6 +155,47 @@ class LoopbackHttpTransportTest {
 
         assertEquals(200, cancelled.statusCode());
         assertTrue(json(cancelled).get("cancellationAccepted").getAsBoolean());
+    }
+
+    @Test
+    void acceptsWaitsObservesAndCancelsNativePlans() throws Exception {
+        transport.close();
+        ActionCatalog catalog = new ActionCatalog();
+        BridgeActionSchemas schemas = new BridgeActionSchemas(catalog);
+        BridgeEventLog events = new BridgeEventLog(64);
+        PlanService plans = new PlanService(
+                gateway, catalog, schemas.readOnlyActions(), events, gameDirectory.resolve("config/cma/plans"));
+        transport = new LoopbackHttpTransport(
+                new BridgeSettings(0, 65536, 16, 1000, 1200, false),
+                TOKEN, catalog, schemas, events, null, null, plans, armed::get, multiplayer::get);
+        transport.start(gateway);
+        baseUrl = "http://127.0.0.1:" + transport.boundPort();
+        armed.set(true);
+
+        UUID planId = UUID.randomUUID();
+        String body = """
+                {"protocolVersion":1,"planId":"%s","plan":{
+                  "schemaVersion":1,"name":"bridge-plan-test",
+                  "steps":[{"id":"wait","action":"wait","arguments":{"ticks":2}}],
+                  "cleanup":[{"id":"release","action":"key.release_all"}]
+                }}
+                """.formatted(planId);
+        HttpResponse<String> accepted = send("POST", "/v1/plans", body, true);
+        assertEquals(202, accepted.statusCode());
+        assertFalse(json(accepted).get("idempotentReplay").getAsBoolean());
+        assertEquals(202, send("POST", "/v1/plans", body, true).statusCode());
+
+        JsonObject status = json(send("GET", "/v1/plans/" + planId + "?waitMillis=5", null, true));
+        assertEquals("ACCEPTED", status.getAsJsonObject("plan").get("status").getAsString());
+        JsonObject eventBatch = json(send(
+                "GET", "/v1/plans/" + planId + "/events?after=0&limit=10", null, true));
+        assertEquals("plan.accepted", eventBatch.getAsJsonArray("events")
+                .get(0).getAsJsonObject().get("type").getAsString());
+
+        JsonObject cancelled = json(send("POST", "/v1/plans/" + planId + "/cancel", "", true));
+        assertTrue(cancelled.get("cancellationAccepted").getAsBoolean());
+        JsonObject terminal = json(send("GET", "/v1/plans/" + planId, null, true));
+        assertEquals("CANCELLED", terminal.getAsJsonObject("plan").get("status").getAsString());
     }
 
     @Test

@@ -12,6 +12,9 @@ import com.hoyin1600p.cma.api.ControlGateway;
 import com.hoyin1600p.cma.api.ControlResult;
 import com.hoyin1600p.cma.api.ActionStatus;
 import com.hoyin1600p.cma.scenario.ActionCatalog;
+import com.hoyin1600p.cma.plan.PlanDefinition;
+import com.hoyin1600p.cma.plan.PlanEventLog;
+import com.hoyin1600p.cma.plan.PlanService;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
@@ -62,6 +65,9 @@ public final class LoopbackHttpTransport implements ControlTransport {
     private static final Set<String> ACTION_REQUEST_FIELDS = Set.of(
             "protocolVersion", "requestId", "action", "arguments", "timeoutTicks"
     );
+    private static final Set<String> PLAN_REQUEST_FIELDS = Set.of(
+            "protocolVersion", "planId", "plan"
+    );
 
     private final BridgeSettings settings;
     private final String token;
@@ -70,6 +76,7 @@ public final class LoopbackHttpTransport implements ControlTransport {
     private final BridgeEventLog events;
     private final BridgeObservationAccess observations;
     private final BridgeArtifactStore artifacts;
+    private final PlanService plans;
     private final BooleanSupplier armed;
     private final BooleanSupplier multiplayerConnected;
     private final Map<UUID, Submission> submissions = new LinkedHashMap<>();
@@ -97,6 +104,7 @@ public final class LoopbackHttpTransport implements ControlTransport {
                 new BridgeEventLog(settings.eventHistoryLimit()),
                 null,
                 null,
+                null,
                 armed,
                 multiplayerConnected
         );
@@ -113,6 +121,22 @@ public final class LoopbackHttpTransport implements ControlTransport {
             BooleanSupplier armed,
             BooleanSupplier multiplayerConnected
     ) {
+        this(settings, token, catalog, schemas, events, observations, artifacts, null,
+                armed, multiplayerConnected);
+    }
+
+    public LoopbackHttpTransport(
+            BridgeSettings settings,
+            String token,
+            ActionCatalog catalog,
+            BridgeActionSchemas schemas,
+            BridgeEventLog events,
+            BridgeObservationAccess observations,
+            BridgeArtifactStore artifacts,
+            PlanService plans,
+            BooleanSupplier armed,
+            BooleanSupplier multiplayerConnected
+    ) {
         this.settings = Objects.requireNonNull(settings, "settings");
         this.token = Objects.requireNonNull(token, "token");
         this.catalog = Objects.requireNonNull(catalog, "catalog");
@@ -120,6 +144,7 @@ public final class LoopbackHttpTransport implements ControlTransport {
         this.events = Objects.requireNonNull(events, "events");
         this.observations = observations;
         this.artifacts = artifacts;
+        this.plans = plans;
         this.armed = Objects.requireNonNull(armed, "armed");
         this.multiplayerConnected = Objects.requireNonNull(multiplayerConnected, "multiplayerConnected");
         this.rateLimiter = new FixedWindowRateLimiter(settings.requestsPerMinute());
@@ -209,6 +234,7 @@ public final class LoopbackHttpTransport implements ControlTransport {
         result.put("readOnlyActions", schemas.readOnlyActions().stream().sorted().toList());
         result.put("observationTransferAvailable", observations != null);
         result.put("artifactTransferAvailable", artifacts != null);
+        result.put("nativePlanExecutionAvailable", plans != null);
         if (gateway != null) {
             gateway.active().ifPresent(active -> result.put("active", resultMap(active)));
         }
@@ -220,6 +246,9 @@ public final class LoopbackHttpTransport implements ControlTransport {
             return 0;
         }
         int cancelled = 0;
+        if (plans != null) {
+            cancelled += plans.cancelActive();
+        }
         synchronized (submissions) {
             for (Submission submission : submissions.values()) {
                 Optional<ControlResult> result = gateway.result(submission.cmaRequestId());
@@ -353,6 +382,9 @@ public final class LoopbackHttpTransport implements ControlTransport {
         if (request.method().equals("POST") && path.equals("/v1/actions")) {
             return submit(request.body());
         }
+        if (path.equals("/v1/plans") || path.startsWith("/v1/plans/")) {
+            return planRoute(request);
+        }
         if (request.method().equals("GET") && path.equals("/v1/events")) {
             return events(request.query());
         }
@@ -388,6 +420,111 @@ public final class LoopbackHttpTransport implements ControlTransport {
             return requestRoute(request);
         }
         throw new HttpFailure(404, "Unknown bridge endpoint");
+    }
+
+    private HttpResponse planRoute(HttpRequest request) throws HttpFailure {
+        if (plans == null) {
+            throw new HttpFailure(503, "Native plan execution is unavailable");
+        }
+        if (request.path().equals("/v1/plans")) {
+            if (request.method().equals("POST")) {
+                return submitPlan(request.body());
+            }
+            if (request.method().equals("GET")) {
+                Map<String, String> parameters = queryParameters(request.query(), Set.of("limit"));
+                int limit = integerParameter(parameters, "limit", 32, 1, 256);
+                return json(200, Map.of(
+                        "protocolVersion", PROTOCOL_VERSION,
+                        "plans", plans.recent(limit),
+                        "capabilities", plans.capabilities()
+                ));
+            }
+            throw new HttpFailure(405, "Plan collection requires GET or POST");
+        }
+
+        String relative = request.path().substring("/v1/plans/".length());
+        boolean eventsRoute = relative.endsWith("/events");
+        boolean cancelRoute = relative.endsWith("/cancel");
+        String idText = eventsRoute
+                ? relative.substring(0, relative.length() - "/events".length())
+                : cancelRoute ? relative.substring(0, relative.length() - "/cancel".length()) : relative;
+        UUID planId;
+        try {
+            planId = UUID.fromString(idText);
+        } catch (IllegalArgumentException exception) {
+            throw new HttpFailure(400, "Invalid plan UUID");
+        }
+
+        if (eventsRoute) {
+            if (!request.method().equals("GET")) {
+                throw new HttpFailure(405, "Plan events require GET");
+            }
+            Map<String, String> parameters = queryParameters(request.query(), Set.of("after", "limit", "waitMillis"));
+            long after = longParameter(parameters, "after", 0L, 0L, Long.MAX_VALUE);
+            int limit = integerParameter(parameters, "limit", 64, 1, 512);
+            int waitMillis = integerParameter(parameters, "waitMillis", 0, 0, settings.maxEventWaitMillis());
+            PlanEventLog.EventBatch batch = plans.events(planId, after, limit, waitMillis)
+                    .orElseThrow(() -> new HttpFailure(404, "Unknown planId"));
+            return json(200, Map.of(
+                    "protocolVersion", PROTOCOL_VERSION,
+                    "planId", planId.toString(),
+                    "oldestSequence", batch.oldestSequence(),
+                    "latestSequence", batch.latestSequence(),
+                    "truncated", batch.truncated(),
+                    "events", batch.events()
+            ));
+        }
+        if (cancelRoute) {
+            if (!request.method().equals("POST")) {
+                throw new HttpFailure(405, "Plan cancellation requires POST");
+            }
+            boolean accepted = plans.cancel(planId);
+            return json(200, Map.of(
+                    "protocolVersion", PROTOCOL_VERSION,
+                    "planId", planId.toString(),
+                    "cancellationAccepted", accepted
+            ));
+        }
+        if (!request.method().equals("GET")) {
+            throw new HttpFailure(405, "Plan lookup requires GET");
+        }
+        Map<String, String> parameters = queryParameters(request.query(), Set.of("waitMillis"));
+        int waitMillis = integerParameter(parameters, "waitMillis", 0, 0, settings.maxEventWaitMillis());
+        PlanService.Snapshot snapshot = plans.awaitSnapshot(planId, waitMillis)
+                .orElseThrow(() -> new HttpFailure(404, "Unknown planId"));
+        return json(200, Map.of("protocolVersion", PROTOCOL_VERSION, "plan", snapshot));
+    }
+
+    private HttpResponse submitPlan(String body) throws HttpFailure {
+        JsonObject request = parseObject(body);
+        rejectUnknownFields(request, PLAN_REQUEST_FIELDS);
+        int version = requiredInt(request, "protocolVersion");
+        if (version != PROTOCOL_VERSION) {
+            throw new HttpFailure(400, "Unsupported protocolVersion: " + version);
+        }
+        if (!armed.getAsBoolean()) {
+            throw new HttpFailure(423, "Bridge is disarmed; arm it locally with /cma bridge arm");
+        }
+        if (multiplayerConnected.getAsBoolean() && !settings.allowMultiplayerControl()) {
+            throw new HttpFailure(403, "Bridge multiplayer control is disabled by configuration");
+        }
+        UUID planId = requiredUuid(request, "planId");
+        JsonObject planObject = request.has("plan")
+                ? requireObject(request.get("plan"), "plan") : new JsonObject();
+        try {
+            PlanDefinition definition = PlanDefinition.parse(planObject);
+            PlanService.Submission submission = plans.submit(planId, definition, GSON.toJson(planObject));
+            return json(202, Map.of(
+                    "protocolVersion", PROTOCOL_VERSION,
+                    "accepted", true,
+                    "idempotentReplay", submission.idempotentReplay(),
+                    "plan", submission.snapshot()
+            ));
+        } catch (PlanService.PlanConflictException | PlanService.PlanBusyException exception) {
+            throw new HttpFailure(409, exception.getMessage());
+        } catch (IllegalArgumentException | IllegalStateException exception) {
+            throw new HttpFailure(400, exception.getMessage());
+        }
     }
 
     private HttpResponse events(String query) throws HttpFailure {

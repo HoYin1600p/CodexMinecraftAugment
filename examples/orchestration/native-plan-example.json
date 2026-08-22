@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "name": "native-client-smoke-test",
+  "defaults": {
+    "timeoutTicks": 1200,
+    "heartbeatTicks": 20,
+    "noProgressTicks": 0,
+    "maxAttempts": 1,
+    "retryDelayTicks": 20
+  },
+  "steps": [
+    {
+      "id": "wait-world",
+      "action": "wait.world",
+      "arguments": {
+        "timeoutTicks": 1200
+      },
+      "monitor": {
+        "deadlineTicks": 1300
+      },
+      "verify": {
+        "type": "player.alive"
+      }
+    },
+    {
+      "id": "read-context",
+      "action": "agent.context",
+      "save": {
+        "dimension": "data.dimension"
+      }
+    },
+    {
+      "id": "mark",
+      "action": "diagnostics.marker",
+      "arguments": {
+        "message": "Native plan active in ${dimension}"
+      }
+    }
+  ],
+  "cleanup": [
+    {
+      "id": "release-input",
+      "action": "key.release_all"
+    },
+    {
+      "id": "stop-navigation",
+      "action": "baritone.stop"
+    }
+  ]
+}

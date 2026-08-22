@@ -25,10 +25,14 @@ The four relevant actions are:
 6. Use `input.apply` when key/view/hotbar state belongs to one operation.
 7. After held movement or use/attack input, release it explicitly with
    `input.apply` plus `releaseUnspecified:true`, or `key.release_all` in cleanup.
-8. Read state again only at a real decision boundary. Do not poll every tick.
-9. Escalate to `observe.capture` only for visual questions, unknown custom screens,
+8. For multi-step work on CMA 0.15 or newer, submit one native plan and monitor its
+   event cursor. Do not issue and inspect every step separately.
+9. Let CMA verify declared completion, retries, deadlines, and no-progress limits.
+   Broaden inspection only after `NEEDS_ATTENTION` or a missed heartbeat deadline.
+10. Read state again only at a real decision boundary. Do not poll every tick.
+11. Escalate to `observe.capture` only for visual questions, unknown custom screens,
    or render verification.
-10. Retain every command and finding under CMA's normal evidence procedure.
+12. Retain every command and finding under CMA's normal evidence procedure.
 
 ## One-command reads
 
@@ -145,6 +149,20 @@ For durable plans:
 - Do not branch on screenshots when a structured data path exists.
 - Record the chat cursor in external controller state when chat drives decisions.
 - Re-read after screen, world, dimension, inventory, or connection transitions.
+
+On CMA 0.15 or newer, prefer `scripts/cma-native-plan.ps1` for a bounded job that
+can finish while the external agent is idle. Every step appends `step.attempt`,
+`step.started`, periodic `step.heartbeat`, changed `step.progress`, retry/failure,
+and terminal events to `config/cma/plans/<plan-id>/events.jsonl`. The attempt is
+recorded before action startup. A heartbeat proves that the
+client tick and plan state machine are alive; it does not itself prove progress.
+The caller should use the declared deadline plus one heartbeat interval as its
+silence threshold. If no event arrives in that window, inspect bridge/process
+health and then request a diagnostic bundle. Do not continuously fetch screenshots.
+
+When a plan returns `NEEDS_ATTENTION`, read its final events and compact summary,
+perform one targeted semantic inspection, then submit a new corrective plan. Never
+silently loop or blindly replay an uncertain mutating step.
 
 For fast sequences, use `input.apply` to collapse simultaneous input setup into
 one step, but do not use it to replace waits or completion checks. An accepted

@@ -35,14 +35,14 @@ must be corrected in the same commit as the implementation.
 | --- | --- |
 | Full name | Codex Minecraft Augment |
 | Short name | CMA |
-| Current version | `0.14.0` |
+| Current version | `0.15.0-dev` |
 | Mod ID | `cma` |
 | Minecraft | `1.18.2` |
 | Forge | `40.3.11` or a compatible newer Forge 40 release |
 | Java target | Java 17 bytecode |
 | Logical side | Client only |
 | Repository | `E:\Git Repo's\CodexMinecraftAugment` |
-| Complete artifact | `libs/CodexMinecraftAugment-0.14.0.jar` |
+| Complete artifact | `libs/CodexMinecraftAugment-0.15.0-dev.jar` |
 | Main command | `/cma` |
 
 CMA is a client-side automation, observation, diagnostics, profiling, and test
@@ -55,16 +55,18 @@ video streamer, or general-purpose scripting runtime.
 
 ## 2. Current scope and status
 
-Version 0.14.0 implements the Minecraft control system, second external bridge,
+Version 0.15.0-dev implements the Minecraft control system, second external bridge,
 durable external orchestration layer, optional VH Benchmark automation, semantic
 inventory/container control, fast Prism session startup, atomic composite input,
-and bounded lightweight client-state reads. It
+bounded lightweight client-state reads, and native in-client plans with heartbeat,
+verification, recovery, and stall escalation. It
 accepts actions through:
 
 1. Local client commands under `/cma`.
 2. Trusted local JSON scenario files under `config/cma/scenarios/`.
 3. Authenticated protocol-v1 HTTP on IPv4 loopback through `scripts/cma-cli.ps1`.
 4. The durable inbox of the optional `scripts/cma-controller.ps1` process.
+5. Native authenticated plans submitted once through `scripts/cma-native-plan.ps1`.
 
 The bridge is disabled by default, binds only to `127.0.0.1`, requires a random
 bearer token, and starts disarmed. State-changing actions require local arming and
@@ -96,6 +98,9 @@ The implemented feature groups are:
   observation archive, resume cursor, and JSONL activity log.
 - Strict live-schema-validated external plans with durable progress, attempts,
   results, retry policy, observations, cleanup, operator controls, and resume.
+- Native client-tick plans with one controller lease, variables and conditions,
+  heartbeat/progress events, deadlines, bounded recovery, live-state verification,
+  cleanup, and explicit `NEEDS_ATTENTION` escalation.
 - Single-process Prism launch/reuse, sole-world entry, and compact action sequences.
 - Machine-readable Prism instance discovery, exact resolution, status, and launch without desktop control.
 - Per-instance runtime discovery, live hotkey inventories, focus-aware execution,
@@ -193,8 +198,8 @@ From the repository root:
 The build produces:
 
 ```text
-build/libs/CodexMinecraftAugment-0.14.0.jar
-build/libs/CodexMinecraftAugment-0.14.0-slim.jar
+build/libs/CodexMinecraftAugment-0.15.0-dev.jar
+build/libs/CodexMinecraftAugment-0.15.0-dev-slim.jar
 ```
 
 Install the first file. The `-slim` file is a development artifact and does not
@@ -203,7 +208,7 @@ contain Baritone.
 The repository also keeps a canonical complete copy in:
 
 ```text
-libs/CodexMinecraftAugment-0.14.0.jar
+libs/CodexMinecraftAugment-0.15.0-dev.jar
 ```
 
 After a release-worthy change, copy the newly built complete JAR to `libs/`, verify
@@ -215,7 +220,7 @@ leave a custom installed JAR whose source is absent from Git.
 1. Close the Minecraft client for the target instance.
 2. Open the instance's `.minecraft/mods/` directory.
 3. Preserve or disable the previous CMA JAR.
-4. Copy `CodexMinecraftAugment-0.14.0.jar` into `mods/`.
+4. Copy `CodexMinecraftAugment-0.15.0-dev.jar` into `mods/`.
 5. Confirm there is only one active CMA JAR.
 6. Confirm there is no separate Baritone JAR. CMA contains Baritone.
 7. Launch through Prism so the instance's Java executable and JVM arguments apply.
@@ -914,7 +919,56 @@ By default, an `observation.completed` event downloads the current immutable
 observation JSON and JPEG. The controller verifies the JPEG SHA-256 before recording
 success.
 
-### 6.20 External orchestration
+### 6.20 Native in-client plans
+
+For multi-step work on CMA 0.15 or newer, use the native plan runtime first. It
+accepts one complete bounded plan through `POST /v1/plans` and executes all typed
+actions on the Minecraft client tick without requiring an external agent to submit,
+poll, inspect, and re-plan every ordinary step.
+
+```powershell
+.\scripts\cma-native-plan.ps1 submit `
+  -PlanPath '.\examples\orchestration\native-plan-example.json'
+
+.\scripts\cma-native-plan.ps1 wait -PlanId '<returned-plan-uuid>'
+.\scripts\cma-native-plan.ps1 events -PlanId '<returned-plan-uuid>' `
+  -AfterSequence 0 -WaitMillis 25000
+.\scripts\cma-native-plan.ps1 cancel -PlanId '<returned-plan-uuid>'
+```
+
+Every plan has one UUID, immutable submitted definition, append-only
+`events.jsonl`, and terminal `summary.json` under
+`config/cma/plans/<plan-uuid>/`. Event records include timestamps and monotonically
+increasing per-plan sequence numbers. Normal lifecycle types are `plan.accepted`,
+`plan.started`, `step.attempt`, `step.started`, `step.heartbeat`, `step.progress`,
+`step.retrying`, `step.succeeded`, `step.failed`, `step.stalled`, cleanup records,
+and one terminal `plan.*` event.
+
+A heartbeat proves the client tick and plan state machine are alive. Progress is a
+separate semantic fingerprint change. Plan authors may set a step deadline and an
+optional no-progress window. A stall cancels the current action, releases CMA-owned
+input, stops Baritone for navigation/harvesting work, and applies only the declared
+bounded retry. Unresolved stalls and `onFailure:"attention"` end as
+`NEEDS_ATTENTION`; they do not loop silently.
+
+Conditions (`when`), primitive local variables, result capture (`save`), typed
+`${name}` argument substitution, cleanup, and live-state verification are supported.
+Verification predicates cover player life/position, dimension, screen, inventory
+counts, crosshair block, variables, and result fields. Mutating retries require
+`retry.allowMutating:true`. Only one native plan owns the controller lease, and all
+normal bridge arming and multiplayer gates still apply.
+
+Future agents must submit a complete native plan whenever the request can be
+expressed with existing actions. Monitor the event cursor in one blocking call.
+Perform a broader state or visual inspection only after `NEEDS_ATTENTION`, a
+terminal failure, or silence beyond the step deadline plus one heartbeat interval.
+Do not return to one-command-at-a-time orchestration for ordinary movement,
+benchmark setup, waits, verification, and cleanup.
+
+The exact native schema, monitor bounds, endpoints, example, and legacy runner
+comparison are in `docs/ORCHESTRATION.md`.
+
+### 6.20b External process-resumable orchestration
 
 `scripts/cma-plan.ps1` coordinates strict multi-action plans above protocol 1. It
 validates every action and argument against the running client's live schema, then
@@ -1738,7 +1792,7 @@ Inspect artifacts:
 
 ```powershell
 Get-ChildItem build\libs
-Get-FileHash build\libs\CodexMinecraftAugment-0.14.0.jar -Algorithm SHA256
+Get-FileHash build\libs\CodexMinecraftAugment-0.15.0-dev.jar -Algorithm SHA256
 ```
 
 The build verifies the pinned embedded Baritone artifact and rejects a complete
@@ -1752,8 +1806,8 @@ approved artifact boundaries, size limits, and binary HTTP transfer.
 After the build passes and the user wants an installable checkpoint:
 
 ```powershell
-Copy-Item build\libs\CodexMinecraftAugment-0.14.0.jar libs\CodexMinecraftAugment-0.14.0.jar -Force
-Get-FileHash build\libs\CodexMinecraftAugment-0.14.0.jar, libs\CodexMinecraftAugment-0.14.0.jar -Algorithm SHA256
+Copy-Item build\libs\CodexMinecraftAugment-0.15.0-dev.jar libs\CodexMinecraftAugment-0.15.0-dev.jar -Force
+Get-FileHash build\libs\CodexMinecraftAugment-0.15.0-dev.jar, libs\CodexMinecraftAugment-0.15.0-dev.jar -Algorithm SHA256
 ```
 
 Hashes must match. Use safe native PowerShell file operations and do not replace a
@@ -1874,7 +1928,7 @@ a world framebuffer or composite target is stale.
 
 ## 16. External bridge boundary
 
-CMA 0.14.0 hosts authenticated protocol-v1 HTTP on `127.0.0.1`. The short-lived
+CMA 0.15.0-dev hosts authenticated protocol-v1 HTTP on `127.0.0.1`. The short-lived
 `scripts/cma-cli.ps1` handles one-shot operations and
 `scripts/cma-controller.ps1` provides optional durable continuous operation.
 Implemented properties are:

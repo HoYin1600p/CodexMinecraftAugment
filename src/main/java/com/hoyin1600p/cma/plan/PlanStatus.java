@@ -1,0 +1,14 @@
+package com.hoyin1600p.cma.plan;
+
+public enum PlanStatus {
+    ACCEPTED,
+    RUNNING,
+    SUCCEEDED,
+    FAILED,
+    CANCELLED,
+    NEEDS_ATTENTION;
+
+    public boolean terminal() {
+        return this == SUCCEEDED || this == FAILED || this == CANCELLED || this == NEEDS_ATTENTION;
+    }
+}

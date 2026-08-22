@@ -50,6 +50,19 @@ Batch submission preserves insertion order. The scenario runner adds explicit fa
 
 `ScenarioService` executes one nested action at a time inside an ordinary queued `scenario` action. It records every step result, obeys stop/continue policies, runs cleanup steps, releases controlled input, and restores captured client/render state on completion or cancellation.
 
+`PlanService` is the durable in-client orchestration layer. A native plan is one
+ordinary queued `native_plan` action, so its nested steps still execute serially on
+the client tick and never let a transport thread touch Minecraft. The service owns
+one explicit plan lease, validates every action against `ActionCatalog`, resolves
+bounded variables and conditions, ticks nested executions directly, verifies live
+postconditions, and performs declared retries and cleanup. Attempt, heartbeat,
+progress, retry, failure, stall, and terminal records are published both to the
+bounded bridge event feed and to an append-only per-plan JSONL journal. Large action
+payloads remain in memory for verification but only result keys enter the event
+journal. An unresolved stall or internal engine fault terminates as
+`NEEDS_ATTENTION` and releases the controller lease rather than looping or leaving
+the runtime permanently busy.
+
 ## Input Safety
 
 `InputController` tracks every key mapping held by CMA. Cancellation, logout, `/cma reset`, and the emergency key binding release all tracked inputs. Multi-tick key actions also release their mapping in cancellation cleanup.
@@ -108,6 +121,12 @@ transfer, and artifact access uses opaque IDs indexed only from approved CMA out
 roots. The persistent PowerShell controller retains its own cursor, commands,
 responses, observations, and JSONL activity log without becoming a second action
 engine.
+
+Protocol-v1 also exposes native plans under `/v1/plans`. Submission is idempotent
+by plan UUID and exact JSON content. Status supports bounded blocking waits and
+plan events use an independent resumable sequence cursor. Bridge arming,
+multiplayer control, rate, request-size, and authentication boundaries are reused;
+disarm or shutdown cancels the native lease as well as ordinary bridge requests.
 
 `scripts/cma-plan.ps1` is the orchestration layer above that transport. It validates
 plans against the live action schema and submits only ordinary protocol-v1 actions.

@@ -8,7 +8,8 @@ started. Version 0.7.0 adds bounded cursor events, complete action schemas,
 SHA-correlated observation transfer, approved artifact downloads, and an optional
 persistent controller.
 
-Version 0.14.0 adds atomic composite input and lightweight bounded chat,
+Version 0.15.0-dev adds native in-client plans, durable heartbeat journals,
+blocking status waits, and per-plan event cursors. Version 0.14.0 adds atomic composite input and lightweight bounded chat,
 player-list, and combined client-state reads. Version 0.13.0 preserved an
 explicitly configured automatic arm across safe singleplayer logout so title-screen
 control remains available. Version 0.9.2
@@ -21,6 +22,8 @@ The bridge exists inside the Minecraft client. `scripts/cma-cli.ps1` is a
 short-lived client. `scripts/cma-controller.ps1` is an optional persistent client
 that retains commands, responses, events, observations, and its resume cursor.
 `scripts/cma-plan.ps1` runs strict durable multi-action plans above the same API.
+`scripts/cma-native-plan.ps1` submits one complete plan for execution inside CMA,
+which removes per-step bridge polling from normal autonomous work.
 
 ## Security model
 
@@ -137,6 +140,23 @@ The default base URL is `http://127.0.0.1:47653`. Override it with
 .\scripts\cma-cli.ps1 artifacts -Category diagnostics -Limit 20
 .\scripts\cma-cli.ps1 artifact -ArtifactId '<64-hex-id>' -OutputPath '.\artifact.json'
 ```
+
+Native plan operations use a separate focused client:
+
+```powershell
+.\scripts\cma-native-plan.ps1 submit -PlanPath '.\examples\orchestration\native-plan-example.json'
+.\scripts\cma-native-plan.ps1 status -PlanId '<plan-uuid>'
+.\scripts\cma-native-plan.ps1 wait -PlanId '<plan-uuid>'
+.\scripts\cma-native-plan.ps1 events -PlanId '<plan-uuid>' -AfterSequence 0 -WaitMillis 25000
+.\scripts\cma-native-plan.ps1 cancel -PlanId '<plan-uuid>'
+```
+
+The native endpoints are `POST /v1/plans`, `GET /v1/plans`,
+`GET /v1/plans/{uuid}`, `GET /v1/plans/{uuid}/events`, and
+`POST /v1/plans/{uuid}/cancel`. Submission is idempotent by `planId` and exact
+plan content. Only one native plan may own the controller lease. Mutation still
+requires local bridge arming and the multiplayer gate. `waitMillis` is bounded by
+the normal bridge event-wait setting and returns immediately on a terminal state.
 
 For a mutating action, arm locally first:
 

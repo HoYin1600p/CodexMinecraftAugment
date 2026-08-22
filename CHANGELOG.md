@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.15.0-dev
+
+- Add authenticated native plans that execute complete multi-step jobs inside the Minecraft client instead of requiring an agent round trip for every action.
+- Add durable JSONL plan journals with timestamped attempt, progress, heartbeat, retry, cleanup, and terminal events.
+- Add per-step deadlines, optional no-progress detection, bounded retries, input/navigation recovery, cleanup, variables, conditions, and live-state verification.
+- Add an explicit `NEEDS_ATTENTION` terminal state with compact escalation details when CMA cannot safely prove or recover completion.
+- Add plan submit, list, blocking wait, event-cursor, and cancellation bridge endpoints plus a low-overhead PowerShell client.
+
 ## 0.14.0
 
 - Relicense CMA from MIT to GNU GPL version 3 with HoYin1600p as the public project identity.

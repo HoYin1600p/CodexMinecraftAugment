@@ -1,8 +1,13 @@
-# CMA External Orchestration
+# CMA Plan Orchestration
 
 ## Purpose
 
-Version 0.10.0 provides a durable external plan runner above the authenticated CMA
+Version 0.15.0-dev adds a native plan runtime inside CMA. The agent submits one
+bounded plan, then Minecraft executes the typed steps, verification, retries,
+cleanup, heartbeat journal, and stall policy locally. This is the preferred path
+when reducing model round trips and elapsed orchestration time matters.
+
+Version 0.10.0 also provides a durable external plan runner above the authenticated CMA
 protocol-v1 bridge. It coordinates existing typed CMA actions; it does not execute
 Minecraft code, shell commands, arbitrary Java, reflection, or arbitrary filesystem
 requests inside the client.
@@ -24,7 +29,25 @@ from the bridge's `benchmarks` artifact category.
 
 ## Entry Points
 
-The standalone runner is:
+The preferred native runner is:
+
+```powershell
+.\scripts\cma-native-plan.ps1 submit -PlanPath '.\examples\orchestration\native-plan-example.json'
+```
+
+It returns a UUID. One quiet process can then block until completion:
+
+```powershell
+.\scripts\cma-native-plan.ps1 wait -PlanId '<plan-uuid>'
+```
+
+Use `events` with `-AfterSequence` for heartbeats and incremental findings. Native
+events and the terminal summary are retained under the instance's
+`config/cma/plans/<plan-uuid>/` directory. Only one native plan owns control at a
+time. A second submission receives HTTP 409 until the first reaches a terminal
+state.
+
+The older process-resumable external runner is:
 
 ```powershell
 .\scripts\cma-plan.ps1
@@ -97,6 +120,53 @@ Allowed resolutions are:
 - `failed`: record operator-confirmed failure and apply normal failure policy.
 
 ## Plan Format
+
+### Native format
+
+Native plans accept `schemaVersion`, `name`, optional primitive `variables`,
+`defaults`, `steps`, and `cleanup`. Each step accepts `id`, `label`, `action`,
+`arguments` (or `args`), `retry`, `monitor`, `verify`, `when`, `save`, and
+`onFailure`. Unknown structural fields and simultaneous `arguments`/`args` are
+rejected so misspelled safety or heartbeat policy cannot silently use a default.
+
+```json
+{
+  "schemaVersion": 1,
+  "name": "verified-move",
+  "variables": {"targetX": 12},
+  "defaults": {"heartbeatTicks": 20, "timeoutTicks": 1200},
+  "steps": [{
+    "id": "move",
+    "action": "teleport",
+    "arguments": {"x": "${targetX}", "y": 80, "z": 4, "yaw": 0, "pitch": 0},
+    "retry": {"maxAttempts": 2, "delayTicks": 20, "allowMutating": true},
+    "monitor": {"deadlineTicks": 200, "noProgressTicks": 80},
+    "verify": {"type": "player.position", "x": 12, "y": 80, "z": 4, "tolerance": 1},
+    "onFailure": "attention"
+  }],
+  "cleanup": [{"id": "release", "action": "key.release_all"}]
+}
+```
+
+`heartbeatTicks` is 1-1200, deadlines are 1-72000 ticks, no-progress detection is
+disabled at zero and otherwise bounded to 72000 ticks, and attempts are 1-10.
+Retries of mutating actions require `allowMutating:true`. `onFailure` is `stop`,
+`continue`, or `attention`; stalls default to `NEEDS_ATTENTION`. CMA always releases
+its held input during recovery and stops Baritone for navigation/harvesting steps.
+
+Verification types are `action.success`, `player.alive`, `player.position`,
+`dimension`, `screen`, `inventory.count`, `crosshair.block`, `variable`, and
+`result.field`. `when` uses the same predicate format before starting a step.
+`save` maps variable names to result paths such as `data.itemCount`; later arguments
+may use exact typed `${name}` substitution or embed primitive variables in text.
+
+The heartbeat is an append-only liveness record, not a completion claim. Changed
+semantic fingerprints generate `step.progress`. A plan that starts but exceeds a
+declared deadline or no-progress window cancels that action, releases controlled
+input, applies bounded retry policy, and eventually records `NEEDS_ATTENTION` with
+the step, attempt, reason, and journal path.
+
+### External process-resumable format
 
 ```json
 {

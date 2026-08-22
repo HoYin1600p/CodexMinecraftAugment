@@ -6,6 +6,7 @@ import com.hoyin1600p.cma.config.CmaConfig;
 import com.hoyin1600p.cma.control.ControlService;
 import com.hoyin1600p.cma.observation.ObservationService;
 import com.hoyin1600p.cma.observation.ObservationSnapshot;
+import com.hoyin1600p.cma.plan.PlanService;
 import com.hoyin1600p.cma.scenario.ActionCatalog;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -34,6 +35,7 @@ public final class BridgeService implements AutoCloseable {
     private volatile BridgeArtifactStore artifactStore;
     private volatile BridgeObservationAccess observationAccess;
     private volatile BridgeRuntimeRegistry runtimeRegistry;
+    private volatile PlanService planService;
     private volatile boolean shutdownHookRegistered;
 
     public synchronized void initialize(
@@ -53,6 +55,8 @@ public final class BridgeService implements AutoCloseable {
                 CmaConfig.BRIDGE_MAX_ARTIFACT_BYTES.get()
         );
         this.runtimeRegistry = new BridgeRuntimeRegistry(game);
+        this.planService = new PlanService(
+                gateway, catalog, schemas.readOnlyActions(), events, configDirectory.resolve("plans"));
         events.setCapacity(CmaConfig.BRIDGE_EVENT_HISTORY_LIMIT.get());
         if (!shutdownHookRegistered) {
             Runtime.getRuntime().addShutdownHook(new Thread(this::close, "cma-bridge-shutdown"));
@@ -159,6 +163,8 @@ public final class BridgeService implements AutoCloseable {
         BridgeRuntimeRegistry registry = runtimeRegistry;
         result.put("runtimeRegistryPath", registry == null ? "" : registry.path().toString());
         result.put("lifecyclePhase", registry == null ? "starting" : registry.lastPhase());
+        PlanService plans = planService;
+        result.put("plans", plans == null ? Map.of("nativePlanExecution", false) : plans.capabilities());
         return Collections.unmodifiableMap(result);
     }
 
@@ -293,6 +299,7 @@ public final class BridgeService implements AutoCloseable {
                 events,
                 observationAccess,
                 artifactStore,
+                planService,
                 () -> armed,
                 () -> multiplayerConnected
         );
