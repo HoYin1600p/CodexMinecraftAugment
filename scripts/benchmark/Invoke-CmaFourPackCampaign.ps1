@@ -22,7 +22,7 @@ $statePath = Join-Path $RuntimeDirectory 'state.json'
 $eventPath = Join-Path $RuntimeDirectory 'events.jsonl'
 $prismLauncher = Join-Path $env:LOCALAPPDATA 'Programs\PrismLauncher\prismlauncher.exe'
 $prismInstances = Join-Path $env:APPDATA 'PrismLauncher\instances'
-$cmaJar = Join-Path $repositoryRoot 'libs/CodexMinecraftAugment-0.14.0-dev.jar'
+$cmaJar = Join-Path $repositoryRoot 'libs/CodexMinecraftAugment-0.14.0.jar'
 $benchmarkJar = "E:\Git Repo's\vh-benchmark\libs\vh-benchmark-0.2.3.jar"
 $expectedCmaHash = $(if (Test-Path -LiteralPath $cmaJar) {
     (Get-FileHash -LiteralPath $cmaJar -Algorithm SHA256).Hash

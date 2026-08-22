@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.14.0-dev
+## 0.14.0
 
 - Relicense CMA from MIT to GNU GPL version 3 with HoYin1600p as the public project identity.
 - Add `input.apply` for validated atomic multi-key, camera, and hotbar control in one client-thread action.

@@ -8,7 +8,7 @@ started. Version 0.7.0 adds bounded cursor events, complete action schemas,
 SHA-correlated observation transfer, approved artifact downloads, and an optional
 persistent controller.
 
-Version 0.14.0-dev adds atomic composite input and lightweight bounded chat,
+Version 0.14.0 adds atomic composite input and lightweight bounded chat,
 player-list, and combined client-state reads. Version 0.13.0 preserved an
 explicitly configured automatic arm across safe singleplayer logout so title-screen
 control remains available. Version 0.9.2

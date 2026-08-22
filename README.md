@@ -11,7 +11,7 @@ All repository work is performed under the mandatory evidence-retention procedur
 in [AGENTS.md](AGENTS.md). Commands, findings, sources, changes, tests, and supporting
 dumps are retained in date-organized local ZIP archives under `agent-archives/`.
 
-This repository contains the Minecraft control, local observation, semantic world-interaction, embedded navigation, diagnostics, render-stack adapters, local scenario engine, and an authenticated loopback HTTP bridge. Version `0.14.0-dev` adds atomic composite controls and bounded chat, player-list, and combined client-state reads. See [Autonomous Control Workflow](docs/AUTONOMOUS_CONTROL.md).
+This repository contains the Minecraft control, local observation, semantic world-interaction, embedded navigation, diagnostics, render-stack adapters, local scenario engine, and an authenticated loopback HTTP bridge. Version `0.14.0` adds atomic composite controls and bounded chat, player-list, and combined client-state reads. See [Autonomous Control Workflow](docs/AUTONOMOUS_CONTROL.md).
 
 ## Platform
 
@@ -257,10 +257,10 @@ features are documented in [the audit](docs/CODEX_CLIENT_CONTROL_AUDIT.md).
 The complete reobfuscated JAR is written to:
 
 ```text
-build/libs/CodexMinecraftAugment-0.14.0-dev.jar
+build/libs/CodexMinecraftAugment-0.14.0.jar
 ```
 
-`CodexMinecraftAugment-0.14.0-dev-slim.jar` is a development artifact without the embedded Baritone runtime and is not the JAR to install.
+`CodexMinecraftAugment-0.14.0-slim.jar` omits the embedded Baritone runtime and is not the JAR to install.
 
 ## Design Documents
 
