@@ -161,7 +161,17 @@ cursor. CMA retains at most 256 incoming messages and returns at most 100 per ca
 current tab list. `state.full` combines compact player/screen/crosshair context,
 the synchronized inventory, chat batch, tab list, and CMA-owned key state without
 capturing or encoding an image. Chat history is cleared on logout so a later world
-or server cannot receive stale records from the previous session.
+or server cannot receive stale records from the previous session. Each chat record
+contains plain text, serialized component JSON, root translation key/color when
+present, message type, sender UUID, timestamp, and sequence.
+
+The mutating `command` action waits for Minecraft feedback. Its result data reports
+`verified`, `acknowledgement`, elapsed ticks, and all correlated feedback. By
+default, rejection feedback and no-feedback timeouts fail. Set `feedbackTicks`
+between 1 and 100 to change the window. Set `allowUnverified=true` only when a
+known server suppresses command feedback and downstream state explicitly verifies
+the effect; this returns `acknowledgement=unverified_dispatch`, never a false claim
+of server acknowledgement.
 
 `input.apply` is a mutating action. It validates all translation-key names before
 changing state, then applies `keys`, optional `yaw`/`pitch`, and optional zero-based

@@ -2,6 +2,14 @@ package com.hoyin1600p.cma.inventory;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.nbt.ByteArrayTag;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.IntArrayTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.LongArrayTag;
+import net.minecraft.nbt.NumericTag;
+import net.minecraft.nbt.StringTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.player.Inventory;
@@ -17,6 +25,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.function.BooleanSupplier;
@@ -72,6 +81,7 @@ public final class InventoryService {
                 menu.containerId,
                 menu.getStateId(),
                 player.getInventory().selected,
+                describe(player.getInventory().getSelected()),
                 describe(carried),
                 List.copyOf(slots),
                 fingerprint
@@ -117,6 +127,7 @@ public final class InventoryService {
             return InventorySnapshot.StackInfo.empty();
         }
         ResourceLocation key = ForgeRegistries.ITEMS.getKey(stack.getItem());
+        CompoundTag tag = stack.getTag();
         return new InventorySnapshot.StackInfo(
                 key == null ? "unknown" : key.toString(),
                 stack.getCount(),
@@ -126,8 +137,55 @@ public final class InventoryService {
                 stack.getHoverName().getString(),
                 stack.hasCustomHoverName(),
                 stack.isEnchanted(),
-                stack.hasTag()
+                tag != null,
+                tag == null ? "" : tag.toString(),
+                tag == null ? Map.of() : structuredNbt(tag)
         );
+    }
+
+    static Map<String, Object> structuredNbt(CompoundTag tag) {
+        Map<String, Object> values = new LinkedHashMap<>();
+        tag.getAllKeys().stream().sorted(Comparator.naturalOrder()).forEach(key -> {
+            Tag value = tag.get(key);
+            if (value != null) {
+                values.put(key, structuredNbtValue(value));
+            }
+        });
+        return Map.copyOf(values);
+    }
+
+    private static Object structuredNbtValue(Tag tag) {
+        if (tag instanceof CompoundTag compound) {
+            return structuredNbt(compound);
+        }
+        if (tag instanceof ListTag list) {
+            List<Object> values = new ArrayList<>(list.size());
+            for (Tag value : list) {
+                values.add(structuredNbtValue(value));
+            }
+            return List.copyOf(values);
+        }
+        if (tag instanceof ByteArrayTag bytes) {
+            byte[] source = bytes.getAsByteArray();
+            List<Byte> values = new ArrayList<>(source.length);
+            for (byte value : source) {
+                values.add(value);
+            }
+            return List.copyOf(values);
+        }
+        if (tag instanceof IntArrayTag integers) {
+            return java.util.Arrays.stream(integers.getAsIntArray()).boxed().toList();
+        }
+        if (tag instanceof LongArrayTag longs) {
+            return java.util.Arrays.stream(longs.getAsLongArray()).boxed().toList();
+        }
+        if (tag instanceof NumericTag number) {
+            return number.getAsNumber();
+        }
+        if (tag instanceof StringTag string) {
+            return string.getAsString();
+        }
+        return tag.toString();
     }
 
     public static Map<String, Integer> playerItemCounts(Minecraft minecraft) {
@@ -189,7 +247,8 @@ public final class InventoryService {
 
     private static String stackIdentity(InventorySnapshot.StackInfo stack) {
         return stack.itemId() + '|' + stack.count() + '|' + stack.damage() + '|'
-                + stack.name() + '|' + stack.customName() + '|' + stack.enchanted() + '|' + stack.hasTag();
+                + stack.name() + '|' + stack.customName() + '|' + stack.enchanted() + '|'
+                + stack.hasTag() + '|' + stack.nbtSnbt();
     }
 
     private static boolean safely(BooleanSupplier operation) {

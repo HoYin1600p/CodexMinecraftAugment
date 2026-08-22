@@ -176,6 +176,52 @@ function Get-CmaRuntimeRegistry {
     }
 }
 
+function Get-GameRootScore {
+    param([string]$Path)
+    if (-not (Test-Path -LiteralPath $Path -PathType Container)) {
+        return -1
+    }
+
+    $score = 1
+    $markers = [ordered]@{
+        'config/cma/runtime/bridge-instance.json' = 1000
+        'mods' = 100
+        'config' = 50
+        'options.txt' = 30
+        'logs' = 20
+        'saves' = 10
+        'resourcepacks' = 5
+        'shaderpacks' = 5
+    }
+    foreach ($marker in $markers.GetEnumerator()) {
+        if (Test-Path -LiteralPath (Join-Path $Path $marker.Key)) {
+            $score += [int]$marker.Value
+        }
+    }
+    return $score
+}
+
+function Resolve-InstanceGameRoot {
+    param([string]$InstancePath)
+
+    $candidates = @(
+        [pscustomobject]@{ path = (Join-Path $InstancePath '.minecraft'); preference = 0 }
+        [pscustomobject]@{ path = (Join-Path $InstancePath 'minecraft'); preference = 1 }
+    )
+    $ranked = @($candidates | ForEach-Object {
+        [pscustomobject]@{
+            path = [System.IO.Path]::GetFullPath($_.path)
+            preference = $_.preference
+            score = Get-GameRootScore $_.path
+        }
+    } | Sort-Object @{ Expression = 'score'; Descending = $true }, @{ Expression = 'preference'; Ascending = $true })
+
+    if ($ranked.Count -eq 0 -or $ranked[0].score -lt 0) {
+        return [System.IO.Path]::GetFullPath((Join-Path $InstancePath '.minecraft'))
+    }
+    return [string]$ranked[0].path
+}
+
 function Get-PrismInstances {
     $instancesDirectory = Get-InstancesDirectory
     $javaProcesses = Get-RunningJavaProcesses
@@ -191,7 +237,7 @@ function Get-PrismInstances {
         } else {
             $directory.Name
         }
-        $gameRoot = Join-Path $directory.FullName '.minecraft'
+        $gameRoot = Resolve-InstanceGameRoot $directory.FullName
         $version = Get-InstanceVersion $directory.FullName
         $processId = Test-InstanceRunning $directory.FullName $gameRoot $javaProcesses
         $cmaRuntime = Get-CmaRuntimeRegistry $gameRoot

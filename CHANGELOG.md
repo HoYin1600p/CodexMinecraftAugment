@@ -10,6 +10,9 @@
 - Document the Codex Client Control source audit, exact revision, license discrepancy, adopted behavior, and deferred WebSocket/fake-player scope.
 - Add a complete future-agent operating guide and instance-aware `state`, `chat`, and `players` wrapper commands.
 - Add `mouse.scroll` and `/cma mouse scroll` to reproduce normal wheel input for hotbars, spectator controls, Forge hooks, and open screens.
+- Detect populated Prism `minecraft` and `.minecraft` game roots instead of assuming one layout.
+- Expose the selected hotbar stack plus complete SNBT and structured NBT for every inspected stack, and include NBT in stale-state fingerprints.
+- Wait for Minecraft command feedback, reject known/red command errors, and require explicit opt-in for unacknowledged dispatches.
 
 ## 0.13.1
 

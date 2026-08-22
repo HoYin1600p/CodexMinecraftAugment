@@ -6,6 +6,7 @@ import com.hoyin1600p.cma.api.ActionOutcome;
 import com.hoyin1600p.cma.api.ControlAction;
 import com.hoyin1600p.cma.config.CmaConfig;
 import com.hoyin1600p.cma.mixin.MouseHandlerInvoker;
+import com.hoyin1600p.cma.state.ClientStateService;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
@@ -23,6 +24,7 @@ import org.lwjgl.glfw.GLFW;
 
 import java.time.Instant;
 import java.util.Collections;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -55,10 +57,63 @@ public final class MinecraftActions {
     }
 
     public static ControlAction runCommand(String command) {
+        return runCommand(command, 20, false);
+    }
+
+    public static ControlAction runCommand(String command, int feedbackTicks, boolean allowUnverified) {
         String normalized = normalizeCommand(command);
-        return immediate("run_command", "Run command: " + normalized, context -> {
-            return executeCommand(context, normalized);
-        });
+        int boundedFeedbackTicks = Math.max(1, Math.min(100, feedbackTicks));
+        return new DescribedAction("run_command", "Run command with acknowledgement: " + normalized) {
+            @Override
+            public ActionExecution start(ControlContext context) {
+                LocalPlayer player = requirePlayer(context.minecraft());
+                ClientStateService state = CodexMinecraftAugment.clientState();
+                long startingSequence = state.latestChatSequence();
+                boolean clientHandled = ClientCommandHandler.sendMessage(normalized);
+                if (!clientHandled) {
+                    player.chat(normalized);
+                }
+
+                return new ActionExecution() {
+                    private final List<ClientStateService.ChatRecord> feedback = new ArrayList<>();
+                    private long cursor = startingSequence;
+                    private int elapsedTicks;
+
+                    @Override
+                    public ActionOutcome tick(ControlContext tickContext) {
+                        elapsedTicks++;
+                        ClientStateService.ChatBatch batch = state.chatAfter(cursor, 100);
+                        cursor = batch.nextSequence();
+                        feedback.addAll(batch.messages());
+                        for (ClientStateService.ChatRecord record : batch.messages()) {
+                            if (ClientStateService.isCommandRejection(record)) {
+                                return new ActionOutcome(false, "Minecraft rejected the command: " + record.text(),
+                                        commandResult(normalized, clientHandled, false, "rejected", elapsedTicks, feedback));
+                            }
+                        }
+
+                        if (clientHandled && elapsedTicks >= 1) {
+                            return ActionOutcome.success("Executed acknowledged client command",
+                                    commandResult(normalized, true, true, "client_handled", elapsedTicks, feedback));
+                        }
+                        boolean acknowledged = feedback.stream().anyMatch(ClientStateService.ChatRecord::systemMessage);
+                        if (acknowledged) {
+                            return ActionOutcome.success("Minecraft acknowledged the server command",
+                                    commandResult(normalized, false, true, "server_feedback", elapsedTicks, feedback));
+                        }
+                        if (elapsedTicks < boundedFeedbackTicks) {
+                            return null;
+                        }
+                        if (allowUnverified) {
+                            return ActionOutcome.success("Command dispatched without Minecraft acknowledgement",
+                                    commandResult(normalized, false, false, "unverified_dispatch", elapsedTicks, feedback));
+                        }
+                        return new ActionOutcome(false, "Command was dispatched but Minecraft did not acknowledge it",
+                                commandResult(normalized, false, false, "unacknowledged", elapsedTicks, feedback));
+                    }
+                };
+            }
+        };
     }
 
     public static ControlAction setView(float yaw, float pitch) {
@@ -664,9 +719,27 @@ public final class MinecraftActions {
             player.chat(normalizedCommand);
         }
         return ActionOutcome.success(
-                clientHandled ? "Executed client command" : "Sent command to server",
+                clientHandled ? "Executed monitored client command" : "Dispatched monitored server command",
                 Map.of("command", normalizedCommand, "clientHandled", clientHandled)
         );
+    }
+
+    private static Map<String, Object> commandResult(
+            String command,
+            boolean clientHandled,
+            boolean verified,
+            String acknowledgement,
+            int elapsedTicks,
+            List<ClientStateService.ChatRecord> feedback
+    ) {
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("command", command);
+        data.put("clientHandled", clientHandled);
+        data.put("verified", verified);
+        data.put("acknowledgement", acknowledgement);
+        data.put("elapsedTicks", elapsedTicks);
+        data.put("feedback", List.copyOf(feedback));
+        return data;
     }
 
     private static String sanitizeScreenshotName(String requestedName) {

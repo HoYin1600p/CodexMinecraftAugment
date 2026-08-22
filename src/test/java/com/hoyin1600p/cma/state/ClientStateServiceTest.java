@@ -1,5 +1,6 @@
 package com.hoyin1600p.cma.state;
 
+import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.TextComponent;
 import org.junit.jupiter.api.Test;
 
@@ -50,5 +51,21 @@ class ClientStateServiceTest {
         ClientStateService.ChatBatch batch = service.chatAfter(0, 10);
         assertTrue(batch.messages().isEmpty());
         assertEquals(0L, batch.latestSequence());
+    }
+
+    @Test
+    void classifiesRedSystemCommandErrorsButNotNormalFeedback() {
+        ClientStateService service = new ClientStateService();
+        service.recordChat(
+                new TextComponent("Unknown or incomplete command").withStyle(ChatFormatting.RED),
+                "SYSTEM",
+                null
+        );
+        service.recordChat(new TextComponent("Set the time to 1000"), "SYSTEM", null);
+
+        ClientStateService.ChatBatch batch = service.chatAfter(0, 10);
+        assertTrue(ClientStateService.isCommandRejection(batch.messages().get(0)));
+        assertFalse(ClientStateService.isCommandRejection(batch.messages().get(1)));
+        assertTrue(batch.messages().get(0).json().contains("red"));
     }
 }

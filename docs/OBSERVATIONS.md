@@ -28,7 +28,14 @@ Schema version `2` adds `crosshair`. It reports `unavailable`, `miss`, `block`, 
 
 Schema version `3` adds `image.sceneSha256`, a quantized center-region fingerprint sampled before JPEG scaling and encoding. CMA uses it to detect a world image that remains unchanged while player position or camera rotation changes, without relying on HUD or waypoint pixels near the edges of the frame.
 
-Schema version `4` adds `inventory`. It reports the synchronized menu class/type/ID/state, selected hotbar slot, carried stack, stable fingerprint, and every menu slot with role, indexes, position, pickup/place state, and bounded item metadata. Use `inventory.inspect` for a fresh read that does not require framebuffer capture.
+Schema version `4` adds `inventory`. It reports the synchronized menu
+class/type/ID/state, selected hotbar slot and stack, carried stack, stable
+fingerprint, and every menu slot with role, indexes, position, pickup/place state,
+and item metadata. Each non-empty stack includes complete typed `nbtSnbt` plus a
+structured `nbt` object. For example, a Temporal Index selection is available at
+`selectedHotbarStack.nbt.TemporalIndexData.SelectedSlot`. NBT participates in the
+fingerprint, so an internal selection change makes an old guarded click stale. Use
+`inventory.inspect` for a fresh read that does not require framebuffer capture.
 
 ## Capture Triggers
 

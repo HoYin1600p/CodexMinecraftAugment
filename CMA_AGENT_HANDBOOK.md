@@ -312,8 +312,11 @@ Sends ordinary chat through the current connection. This is server-visible.
 
 #### `/cma command <command>`
 
-Sends an ordinary server command. Supply the command without relying on CMA to grant
-permissions. Example:
+Sends an ordinary command and waits up to 20 client ticks for Minecraft feedback.
+Red or known command-error system feedback fails the action. Server feedback or a
+successful Forge client-command handler verifies it. No-feedback server dispatches
+fail as unacknowledged rather than being reported as executed. Supply the command
+without relying on CMA to grant permissions. Example:
 
 ```text
 /cma command time set 12000
@@ -444,6 +447,14 @@ menu and all slots without requiring an inventory screenshot. The result include
 screen/menu class, menu type and ID, state ID, selected hotbar slot, carried stack,
 inventory fingerprint, and each slot's menu/container index, semantic role,
 position, activity, pickup/place state, and item record.
+
+The selected hotbar stack is returned directly as `selectedHotbarStack`. Every
+non-empty stack includes complete typed `nbtSnbt` and a recursively structured
+`nbt` object. For example, the Temporal Index's internal selection is
+`selectedHotbarStack.nbt.TemporalIndexData.SelectedSlot`. NBT is part of the
+fingerprint, so changes to internal stack state invalidate stale guarded requests.
+Complete NBT can be large; request `inventory.inspect` or `state.full` deliberately
+rather than polling it when a compact `agent.context` is sufficient.
 
 The bridge/scenario action `inventory.click` sends a normal Minecraft container
 click. Required arguments are `menuId`, `slotIndex`, and `clickType`. Optional
@@ -1009,6 +1020,11 @@ account, Java executable, memory, environment, pre-launch commands, and JVM
 arguments. Every request and response is retained under
 `prism-runtime/<UTC-date>/events.jsonl`. See `docs/PRISM_CONTROL.md`.
 
+Game-root discovery supports both `<instance>/.minecraft` and
+`<instance>/minecraft`. It prefers the candidate containing a live CMA registry or
+normal populated game markers, and uses `.minecraft` only as the fallback when an
+empty instance has neither directory.
+
 Use `scripts/cma-instance.ps1` for a retained `status`, `build`, `deploy`, `launch`,
 or `ready` workflow. Deployment refuses running clients, backs up prior CMA jars,
 verifies the copied hash, and requires exactly one enabled CMA jar.
@@ -1054,8 +1070,9 @@ Schema version 4 includes:
 - Mouse position.
 - Player presence, pose, dimension, and game mode.
 - Current crosshair hit, registry ID, position/UUID, and target-specific state.
-- Current synchronized inventory/container menu, carried item, stable fingerprint,
-  selected hotbar slot, semantic slot roles, and bounded item metadata.
+- Current synchronized inventory/container menu, selected and carried stacks,
+  stable NBT-sensitive fingerprint, semantic slot roles, and complete structured
+  and SNBT item metadata.
 - Visible widgets with text, bounds, active/visible/focused state, value, and stable
   element ID.
 - A quantized center-scene SHA-256 used to detect suspicious frozen world imagery.
@@ -1298,7 +1315,7 @@ The following names and argument keys are exact.
 | --- | --- | --- |
 | `message` | `text` | Client-only message. |
 | `chat` | `text` | Send server-visible chat. |
-| `command` | `command` | Send an ordinary server command. |
+| `command` | `command`, optional `feedbackTicks`, `allowUnverified` | Send a command, reject error feedback, and require acknowledgement by default; feedback wait defaults to 20 ticks and unverified dispatch defaults to false. |
 | `look` | `yaw`, `pitch` | Set absolute camera view. |
 | `teleport` | `x`, `y`, `z`, `yaw`, `pitch` | Send permission-controlled teleport command. |
 | `move` | `x`, `y`, `z`, `yaw`, `pitch`, `blocksPerSecond` | Direct local spectator-style movement. |
@@ -1329,7 +1346,7 @@ The following names and argument keys are exact.
 | `observe.click` | `frameId`, `elementId`, optional `button`, `modifiers` | Stale-safe semantic widget click with optional scoped modifier mask. |
 | `observe.click_current` | `elementId`, optional `button`, `modifiers` | Resolve and click a stable ID on the live screen without an exact-frame dependency. |
 | `observe.status` | none | Observation state. |
-| `inventory.inspect` | none | Read synchronized menu, carried stack, slots, roles, item metadata, and fingerprint. |
+| `inventory.inspect` | none | Read synchronized menu, selected/carried stacks, slots, roles, complete structured/SNBT item data, and NBT-sensitive fingerprint. |
 | `inventory.select` | `item`, optional `preferredHotbarSlot` | Select an item by registry ID and safely swap it into the hotbar when needed. |
 | `inventory.click` | `menuId`, `slotIndex`, `clickType`, optional `button`, `expectedFingerprint`, `expectedItem`, `expectedCount`, `expectedCarriedItem` | Guarded server-authoritative menu click. |
 | `profile.start` | none | Start configured Spark client profile. |
@@ -1834,7 +1851,9 @@ a world framebuffer or composite target is stale.
 - Approved diagnostic bundle files download individually rather than as generated ZIPs.
 - No live video stream exists.
 - Visual understanding outside semantic UI/world records requires image analysis.
-- Server authority can reject or correct commands and local movement.
+- Server authority can reject or correct commands and local movement. CMA detects
+  bounded red/known command rejection feedback, but custom delayed server/plugin
+  responses outside the requested window still require a later `state.chat` read.
 - Block scans see loaded chunks only.
 - Entity scans see loaded entities only.
 - Checkpoints are not persisted across process restarts.

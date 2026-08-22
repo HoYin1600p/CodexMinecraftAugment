@@ -88,7 +88,9 @@ public final class ActionCatalog {
                     longInteger(values, "afterSequence", 0L), integer(values, "chatLimit", 50));
             case "message" -> MinecraftActions.displayMessage(string(values, "text"));
             case "chat" -> MinecraftActions.sendChat(string(values, "text"));
-            case "command" -> MinecraftActions.runCommand(string(values, "command"));
+            case "command" -> MinecraftActions.runCommand(
+                    string(values, "command"), integer(values, "feedbackTicks", 20),
+                    bool(values, "allowUnverified", false));
             case "look" -> MinecraftActions.setView(floating(values, "yaw"), floating(values, "pitch"));
             case "teleport" -> MinecraftActions.teleport(
                     decimal(values, "x"), decimal(values, "y"), decimal(values, "z"),

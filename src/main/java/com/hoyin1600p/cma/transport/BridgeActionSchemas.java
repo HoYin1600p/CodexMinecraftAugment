@@ -59,8 +59,12 @@ public final class BridgeActionSchemas {
                 req("text", "string", "Message text."));
         add(values, "chat", "communication", false, "Send ordinary server-visible chat.",
                 req("text", "string", "Chat text."));
-        add(values, "command", "communication", false, "Send an ordinary Minecraft command.",
-                req("command", "string", "Command text with or without a leading slash."));
+        add(values, "command", "communication", false,
+                "Send a Minecraft command and wait for acknowledgement or rejection feedback.",
+                req("command", "string", "Command text with or without a leading slash."),
+                range(opt("feedbackTicks", "integer", 20, "Ticks to wait for Minecraft feedback."), 1, 100),
+                opt("allowUnverified", "boolean", false,
+                        "Treat a dispatch with no acknowledgement as successful but explicitly unverified."));
         add(values, "look", "view", false, "Set absolute player yaw and pitch.",
                 req("yaw", "number", "Minecraft yaw."), range(req("pitch", "number", "Pitch."), -90, 90));
         add(values, "teleport", "movement", false, "Request a server-authoritative teleport.",
@@ -141,7 +145,7 @@ public final class BridgeActionSchemas {
         add(values, "observe.status", "observation", true, "Read observation service status.");
 
         add(values, "inventory.inspect", "inventory", true,
-                "Read the synchronized player inventory or open container menu, carried stack, and slot roles.");
+                "Read the synchronized menu, selected/carried stacks, complete stack NBT, slot roles, and fingerprint.");
         add(values, "inventory.select", "inventory", false,
                 "Select an item by registry ID, moving it into a requested hotbar slot when necessary.",
                 req("item", "string", "Item registry ID."),

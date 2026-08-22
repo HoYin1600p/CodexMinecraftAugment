@@ -28,11 +28,17 @@ one client-thread tick. `ClientStateService` retains only the newest 256 incomin
 chat records and exposes cursor-based chat, tab-list, and combined state reads
 without requiring framebuffer capture.
 
+Public command actions retain their starting chat cursor, dispatch through the
+normal Forge/server path, and remain active for a bounded feedback window. Red or
+known command-error system messages fail the action. Server acknowledgement or a
+successful client-command handler verifies it; no-feedback dispatches fail unless
+the caller explicitly opts into an `unverified_dispatch` result.
+
 `BaritoneActions` adapts the complete embedded Baritone runtime to the same queued action model. CMA uses only Baritone's supported `baritone.api` package. Navigation completion, failure, timeout, and cancellation become ordinary `ActionOutcome` results, while Baritone remains responsible for path calculation and movement execution.
 
 `WorldActions` adds the semantic interaction layer above raw controls. It owns measured normal-input walking, checkpoints, incremental loaded-block inspection, entity inspection, aiming, and target-verified use/attack actions. `WorldInspector` produces registry-based block, entity, visibility, and crosshair records shared by action results and observations.
 
-`InventoryService` reads the synchronized player `AbstractContainerMenu`, classifies ordinary player/crafting/container slots, and produces stable item/menu fingerprints. `InventoryActions` sends guarded clicks through `MultiPlayerGameMode.handleInventoryMouseClick`; it never edits stacks locally.
+`InventoryService` reads the synchronized player `AbstractContainerMenu`, classifies ordinary player/crafting/container slots, exposes the selected stack and complete structured/SNBT stack data, and produces NBT-sensitive item/menu fingerprints. `InventoryActions` sends guarded clicks through `MultiPlayerGameMode.handleInventoryMouseClick`; it never edits stacks locally.
 
 `BenchmarkActions` adapts the optional VH Benchmark automation API through a narrow reflection boundary. CMA therefore has no hard dependency on VH Benchmark, while an installed VH Benchmark 0.2.1 or newer can be configured, started, monitored, aborted, and returned to its dormant state through the ordinary action queue. VH Benchmark 0.2.2 adds API v2 exact-count comparisons, which CMA rejects clearly when an older API is present. Completion sequence numbers correlate an action with the exact run it started, and the result path is exposed through the approved artifact index.
 

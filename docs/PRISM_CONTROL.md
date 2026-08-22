@@ -26,6 +26,12 @@ root, Minecraft/loader versions, Java override flags, and running process state.
 When available it also includes CMA's validated runtime-registry path, process,
 lifecycle phase, focus, active control action, bridge address, and update time.
 
+Prism packs in this installation use both `<instance>/.minecraft` and
+`<instance>/minecraft`. CMA scores both candidates using the live bridge registry
+and normal game markers (`mods`, `config`, `options.txt`, `logs`, and `saves`) and
+returns the populated root. An empty instance with neither layout still defaults to
+`.minecraft` until Prism creates its game directory.
+
 ## Resolve a Name
 
 ```powershell

@@ -34,5 +34,8 @@ class BridgeActionSchemasTest {
                 .anyMatch(argument -> argument.name().equals("modifiers") && !argument.required()));
         assertTrue(schemas.get("baritone.goto").arguments().stream()
                 .anyMatch(argument -> argument.name().equals("radius") && !argument.required()));
+        assertTrue(schemas.get("command").arguments().stream()
+                .anyMatch(argument -> argument.name().equals("allowUnverified")
+                        && !argument.required() && Boolean.FALSE.equals(argument.defaultValue())));
     }
 }

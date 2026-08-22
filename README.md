@@ -22,7 +22,7 @@ This repository contains the Minecraft control, local observation, semantic worl
 
 ## Current Capabilities
 
-- Send client commands, server commands, chat, and client-only messages.
+- Send client commands, acknowledged server commands, chat, and client-only messages; detect command rejection feedback instead of treating dispatch as execution.
 - Set player view and request server-authoritative teleports.
 - Move the local player along a direct path for deterministic spectator tests.
 - Press, hold, tap, release, and emergency-reset Minecraft key mappings.
@@ -39,7 +39,7 @@ This repository contains the Minecraft control, local observation, semantic worl
 - Publish event-driven, on-demand, and heartbeat framebuffer observations as correlated JSON and JPEG files.
 - Click observed elements by frame ID and element ID, rejecting stale screen or widget state.
 - Resolve a stable element ID against the live screen when harmless observation heartbeat races would otherwise reject the click.
-- Inspect synchronized player/container slots, carried items, slot roles, and stable inventory fingerprints without screenshots.
+- Inspect synchronized player/container slots, the selected stack, carried items, complete structured/SNBT item data, slot roles, and NBT-sensitive inventory fingerprints without screenshots.
 - Click guarded menu slots through Minecraft's normal server-authoritative container protocol.
 - Retain a bounded timestamped observation history with capture performance metrics.
 - Navigate to block coordinates with the complete embedded Baritone 1.8.6 Forge engine.
@@ -69,7 +69,7 @@ This repository contains the Minecraft control, local observation, semantic worl
 - Pause, continue, cancel, resolve uncertain work, and resume interrupted runs conservatively.
 - Submit plans through the persistent controller without adding another Minecraft-side action engine.
 - Reuse or launch a Prism instance, enter its sole test world, and run a compact action sequence from one PowerShell process.
-- List, resolve, inspect, and asynchronously launch Prism instances by exact folder ID while preserving all saved Java and JVM settings.
+- List, resolve, inspect, and asynchronously launch Prism instances by exact folder ID while preserving all saved Java/JVM settings and detecting either `minecraft` or `.minecraft` game roots.
 - Publish per-instance bridge/lifecycle state and automatically discover the correct bridge port.
 - Capture every live key mapping, modifier, conflict context, and Vault Hunters ability binding before fast control runs.
 - Validate bounded task preconditions and completion item/distance contracts.
@@ -223,7 +223,7 @@ The audit file contains completed request IDs, sources, action descriptions, sta
 
 `latest.json` is the observation commit marker. It identifies `latest.jpg`, includes the image SHA-256, and contains the screen, player, mouse, viewport, widget, reason, and capture-performance data associated with that image. Readers should verify the hash and retry if the image is replaced during a read.
 
-Observation schema version `4` includes the semantic crosshair and center-scene fingerprint from earlier schemas plus synchronized inventory/container menu, carried-stack, and slot records. Block, entity, and item records use registry IDs.
+Observation schema version `4` includes the semantic crosshair and center-scene fingerprint from earlier schemas plus synchronized inventory/container menu, selected/carried-stack, and slot records. Stack records include full typed SNBT and structured JSON NBT; internal state such as `TemporalIndexData.SelectedSlot` is directly readable. Block, entity, and item records use registry IDs.
 
 `cma-client.toml` controls the retained result count, action timeout, active-control HUD, survival-defense availability, Spark commands and optional automatic hitch profiling, semantic polling, heartbeat captures, observation history, JPEG width, diagnostic bundle limits, and JPEG quality.
 

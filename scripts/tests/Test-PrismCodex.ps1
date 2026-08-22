@@ -70,6 +70,26 @@ try {
         throw 'Prism interface returned the wrong game root.'
     }
 
+    $alternateInstancePath = Join-Path $instances 'cma-asgard-id'
+    New-Item -ItemType Directory -Path (Join-Path $alternateInstancePath '.minecraft') -Force | Out-Null
+    New-Item -ItemType Directory -Path (Join-Path $alternateInstancePath 'minecraft/mods') -Force | Out-Null
+    New-Item -ItemType Directory -Path (Join-Path $alternateInstancePath 'minecraft/config') -Force | Out-Null
+    [System.IO.File]::WriteAllText(
+        (Join-Path $alternateInstancePath 'instance.cfg'),
+        "[General]`nname=CMA Asgard`n",
+        [System.Text.UTF8Encoding]::new($false)
+    )
+    [System.IO.File]::WriteAllText(
+        (Join-Path $alternateInstancePath 'mmc-pack.json'),
+        (@{ components = @(@{ uid = 'net.minecraft'; version = '1.18.2' }) } | ConvertTo-Json -Depth 5),
+        [System.Text.UTF8Encoding]::new($false)
+    )
+
+    $alternate = (& $script resolve -Instance 'CMA Asgard' -PrismRoot $prismRoot -RuntimeDirectory $runtime) | ConvertFrom-Json
+    if ($alternate.instance.gameRoot -ne (Join-Path $alternateInstancePath 'minecraft')) {
+        throw 'Prism interface did not detect the populated minecraft game root.'
+    }
+
     $hostExecutable = (Get-Process -Id $PID).Path
     $launch = (& $script launch `
         -Instance 'CMA Remastered' `

@@ -63,6 +63,17 @@ class ActionCatalogTest {
     }
 
     @Test
+    void acceptsExplicitCommandFeedbackPolicy() {
+        ActionCatalog catalog = new ActionCatalog();
+        JsonObject values = new JsonObject();
+        values.addProperty("command", "/time set noon");
+        values.addProperty("feedbackTicks", 40);
+        values.addProperty("allowUnverified", true);
+
+        assertTrue(catalog.create("command", values).describe().contains("acknowledgement"));
+    }
+
+    @Test
     void rejectsUnknownActions() {
         ActionCatalog catalog = new ActionCatalog();
         assertThrows(IllegalArgumentException.class, () -> catalog.create("runtime.exec", null));

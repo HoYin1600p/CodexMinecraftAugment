@@ -1,6 +1,7 @@
 package com.hoyin1600p.cma.inventory;
 
 import java.util.List;
+import java.util.Map;
 
 public record InventorySnapshot(
         boolean available,
@@ -10,6 +11,7 @@ public record InventorySnapshot(
         int menuId,
         int stateId,
         int selectedHotbarSlot,
+        StackInfo selectedHotbarStack,
         StackInfo carried,
         List<SlotInfo> slots,
         String fingerprint
@@ -23,6 +25,7 @@ public record InventorySnapshot(
                 -1,
                 -1,
                 -1,
+                StackInfo.empty(),
                 StackInfo.empty(),
                 List.of(),
                 ""
@@ -53,10 +56,14 @@ public record InventorySnapshot(
             String name,
             boolean customName,
             boolean enchanted,
-            boolean hasTag
+            boolean hasTag,
+            String nbtSnbt,
+            Map<String, Object> nbt
     ) {
         public static StackInfo empty() {
-            return new StackInfo("minecraft:air", 0, 0, 0, 0, "", false, false, false);
+            return new StackInfo(
+                    "minecraft:air", 0, 0, 0, 0, "", false, false, false, "", Map.of()
+            );
         }
     }
 }

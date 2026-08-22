@@ -3,6 +3,7 @@ package com.hoyin1600p.cma.state;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.TranslatableComponent;
 
 import java.time.Instant;
 import java.util.ArrayDeque;
@@ -32,7 +33,10 @@ public final class ClientStateService {
                 Instant.now().toString(),
                 type == null ? "unknown" : type,
                 sender == null ? "" : sender.toString(),
-                message.getString()
+                message.getString(),
+                Component.Serializer.toJson(message),
+                message instanceof TranslatableComponent translatable ? translatable.getKey() : "",
+                message.getStyle().getColor() == null ? "" : message.getStyle().getColor().toString()
         ));
     }
 
@@ -59,6 +63,34 @@ public final class ClientStateService {
     public synchronized void clearChat() {
         chat.clear();
         nextChatSequence = 1L;
+    }
+
+    public synchronized long latestChatSequence() {
+        return nextChatSequence - 1L;
+    }
+
+    public static boolean isCommandRejection(ChatRecord record) {
+        if (record == null || !record.systemMessage()) {
+            return false;
+        }
+        String text = record.text().toLowerCase(java.util.Locale.ROOT);
+        String key = record.translationKey().toLowerCase(java.util.Locale.ROOT);
+        boolean knownText = text.contains("unknown or incomplete command")
+                || text.contains("unknown command")
+                || text.contains("incorrect argument")
+                || text.contains("you do not have permission")
+                || text.contains("no player was found")
+                || text.contains("no entity was found")
+                || text.contains("expected whitespace")
+                || text.contains("expected argument")
+                || text.contains("at position");
+        boolean knownKey = key.startsWith("command.unknown")
+                || key.startsWith("commands.generic.permission")
+                || key.startsWith("argument.entity.notfound")
+                || key.startsWith("argument.player.unknown");
+        boolean red = "red".equalsIgnoreCase(record.color())
+                || record.json().toLowerCase(java.util.Locale.ROOT).contains("\"color\":\"red\"");
+        return knownText || knownKey || red;
     }
 
     public List<Map<String, Object>> onlinePlayers(Minecraft minecraft) {
@@ -91,6 +123,18 @@ public final class ClientStateService {
     ) {
     }
 
-    public record ChatRecord(long sequence, String timestamp, String type, String senderUuid, String text) {
+    public record ChatRecord(
+            long sequence,
+            String timestamp,
+            String type,
+            String senderUuid,
+            String text,
+            String json,
+            String translationKey,
+            String color
+    ) {
+        public boolean systemMessage() {
+            return "SYSTEM".equalsIgnoreCase(type) || "GAME_INFO".equalsIgnoreCase(type);
+        }
     }
 }
