@@ -699,6 +699,10 @@ and logs with the operator's observation.
 
 Writes a timestamped, checksummed diagnostic directory asynchronously under
 `config/cma/diagnostics/`. See section 10 for contents and privacy limits.
+Generated CMA artifact trees are excluded from config collection so a bundle cannot
+copy itself recursively. Files whose paths contain `token`, `password`, `secret`, or
+`credential` are also excluded. Spark completion URLs are captured from both chat
+and Spark's Log4j output, including clients where Spark bypasses Forge chat events.
 
 ### 6.13 Oculus shader control
 
@@ -1016,6 +1020,12 @@ is unnecessary and startup latency matters. It reuses a bridge that is already
 running or launches the named instance through Prism, adaptively waits for CMA,
 optionally enters the sole singleplayer test world, and executes 1-512 actions from
 one process with 25-150 ms result polling.
+
+When an instance has multiple saves, pass `-WorldName '<exact name>'` or
+`-WorldIndex <zero-based index>` instead of relying on sole-world selection. The
+launcher trusts the active CMA runtime PID and waits for GLFW to publish the game
+window before attempting foreground control, because the bridge can become ready
+first.
 
 Title-screen entry uses `screen.enter_world`. This action accepts either a title
 screen containing the localized Singleplayer button or an existing

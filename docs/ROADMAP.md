@@ -99,3 +99,29 @@ control in `0.11.0`; visual comparison and broader real-client runtime acceptanc
 - screenshot comparison hooks
 - controlled client exit and crash detection
 - Prism-oriented launch handoff without embedding launcher credentials
+
+## Native Plan Follow-Up Backlog
+
+The `0.15.0-dev` native heartbeat plan engine reduces controller polling and
+retains detailed progress journals, but it does not yet solve every autonomous
+task failure mode. Keep these items open until they have dedicated runtime
+tests and acceptance criteria:
+
+- automatically attach fresh crosshair-target verification to aiming and
+  interaction steps instead of requiring plan authors to request it
+- recover from stale UI widgets and late modal screens by classifying the
+  current screen, dismissing known-safe dialogs, and reacquiring controls
+- select or change navigation strategies when Baritone stalls rather than only
+  stopping, retrying, or escalating to `NEEDS_ATTENTION`
+- improve tree harvesting, floating-drop collection, ravine avoidance, and
+  other task-specific movement behavior beyond generic failure detection
+- record benchmark configuration provenance and attribute result drift to the
+  exact client, Java, mod, shader, and runtime settings used
+- decompose high-level goals such as collecting a requested item count into
+  verified executable steps inside CMA
+- replan automatically after obstacles, failed interactions, lost targets, or
+  changed world state
+- reacquire aim immediately before interactions and apply inventory capacity,
+  tool suitability, player safety, and danger checks where relevant
+- provide bounded recovery bundles that can select and execute corrective plans
+  without requiring Codex to inspect the client after every ordinary failure

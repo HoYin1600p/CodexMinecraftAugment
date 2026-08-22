@@ -117,6 +117,7 @@ public final class CodexMinecraftAugment {
     private void onClientSetup(FMLClientSetupEvent event) {
         event.enqueueWork(() -> {
             CmaKeys.register();
+            SPARK_MONITOR.installLogCapture();
             BARITONE.initialize();
             DIAGNOSTICS.initialize(Minecraft.getInstance());
             SCENARIOS.initialize(Minecraft.getInstance());

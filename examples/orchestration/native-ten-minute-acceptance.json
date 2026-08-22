@@ -1,0 +1,202 @@
+{
+  "schemaVersion": 1,
+  "name": "native-ten-minute-acceptance",
+  "description": "Broad in-world acceptance workload for the native heartbeat plan engine.",
+  "defaults": {
+    "timeoutTicks": 1200,
+    "heartbeatTicks": 40,
+    "noProgressTicks": 0,
+    "maxAttempts": 1,
+    "retryDelayTicks": 20
+  },
+  "steps": [
+    {
+      "id": "wait-world",
+      "action": "wait.world",
+      "arguments": { "timeoutTicks": 1200 },
+      "monitor": { "deadlineTicks": 1300 },
+      "verify": { "type": "player.alive" }
+    },
+    {
+      "id": "read-context",
+      "action": "agent.context",
+      "save": { "dimension": "data.player.dimension" },
+      "verify": { "type": "player.alive" }
+    },
+    {
+      "id": "verify-dimension",
+      "action": "assert.dimension",
+      "arguments": { "dimension": "${dimension}" }
+    },
+    {
+      "id": "save-checkpoint",
+      "action": "world.checkpoint.save",
+      "arguments": { "name": "native-ten-minute-acceptance" }
+    },
+    {
+      "id": "announce-start",
+      "action": "message",
+      "arguments": { "text": "CMA native ten-minute acceptance plan started" }
+    },
+    {
+      "id": "marker-start",
+      "action": "diagnostics.marker",
+      "arguments": { "message": "CMA native ten-minute acceptance plan started" }
+    },
+    { "id": "state-initial", "action": "state.full" },
+    { "id": "render-initial", "action": "render.status" },
+    { "id": "inventory-initial", "action": "inventory.inspect" },
+    { "id": "input-catalog", "action": "input.catalog" },
+    { "id": "capture-initial", "action": "observe.capture", "arguments": { "reason": "native-plan-initial" } },
+    { "id": "screenshot-initial", "action": "screenshot", "arguments": { "name": "native-plan-initial" } },
+
+    {
+      "id": "spark-profile",
+      "action": "profile.timed",
+      "arguments": { "name": "cma-native-plan-acceptance", "durationTicks": 2400 },
+      "monitor": { "deadlineTicks": 3000, "heartbeatTicks": 40 },
+      "onFailure": "continue"
+    },
+
+    { "id": "wait-01", "action": "wait", "arguments": { "ticks": 300 }, "monitor": { "deadlineTicks": 400 } },
+    { "id": "turn-01", "action": "world.turn", "arguments": { "yawDelta": 45.0, "pitchDelta": -25.0 }, "onFailure": "continue" },
+    { "id": "crosshair-01", "action": "world.inspect.crosshair", "onFailure": "continue" },
+
+    { "id": "wait-02", "action": "wait", "arguments": { "ticks": 300 }, "monitor": { "deadlineTicks": 400 } },
+    { "id": "blocks-01", "action": "world.inspect.blocks", "arguments": { "selector": "*", "radius": 8, "limit": 192 }, "onFailure": "continue" },
+    { "id": "entities-01", "action": "world.inspect.entities", "arguments": { "selector": "*", "radius": 16.0, "limit": 128 }, "onFailure": "continue" },
+
+    { "id": "wait-03", "action": "wait", "arguments": { "ticks": 300 }, "monitor": { "deadlineTicks": 400 } },
+    { "id": "scroll-next-01", "action": "mouse.scroll", "arguments": { "vertical": -1.0 }, "onFailure": "continue" },
+    { "id": "inventory-after-scroll-01", "action": "inventory.inspect", "onFailure": "continue" },
+    { "id": "scroll-restore-01", "action": "mouse.scroll", "arguments": { "vertical": 1.0 }, "onFailure": "continue" },
+
+    { "id": "wait-04", "action": "wait", "arguments": { "ticks": 300 }, "monitor": { "deadlineTicks": 400 } },
+    { "id": "turn-02", "action": "world.turn", "arguments": { "yawDelta": 45.0, "pitchDelta": 15.0 }, "onFailure": "continue" },
+    { "id": "state-02", "action": "state.full", "onFailure": "continue" },
+
+    { "id": "wait-05", "action": "wait", "arguments": { "ticks": 300 }, "monitor": { "deadlineTicks": 400 } },
+    { "id": "recipe-search", "action": "recipe.search", "arguments": { "query": "crafting_table", "limit": 32 }, "onFailure": "continue" },
+    { "id": "defense-status-01", "action": "defense.status", "onFailure": "continue" },
+
+    { "id": "wait-06", "action": "wait", "arguments": { "ticks": 300 }, "monitor": { "deadlineTicks": 400 } },
+    { "id": "capture-01", "action": "observe.capture", "arguments": { "reason": "native-plan-phase-01" }, "onFailure": "continue" },
+    { "id": "diagnostics-01", "action": "diagnostics.snapshot", "onFailure": "continue" },
+
+    { "id": "wait-07", "action": "wait", "arguments": { "ticks": 300 }, "monitor": { "deadlineTicks": 400 } },
+    { "id": "walk-east", "action": "world.walk.cardinal", "arguments": { "direction": "east", "distance": 0.75 }, "monitor": { "deadlineTicks": 400, "noProgressTicks": 160 }, "onFailure": "continue" },
+    { "id": "state-east", "action": "agent.context", "onFailure": "continue" },
+
+    { "id": "wait-08", "action": "wait", "arguments": { "ticks": 300 }, "monitor": { "deadlineTicks": 400 } },
+    { "id": "turn-03", "action": "world.turn", "arguments": { "yawDelta": 45.0, "pitchDelta": 0.0 }, "onFailure": "continue" },
+    { "id": "render-03", "action": "render.status", "onFailure": "continue" },
+
+    { "id": "wait-09", "action": "wait", "arguments": { "ticks": 300 }, "monitor": { "deadlineTicks": 400 } },
+    { "id": "inventory-open", "action": "key.tap", "arguments": { "key": "key.inventory", "ticks": 1 }, "onFailure": "continue" },
+    { "id": "inventory-screen", "action": "wait.screen", "arguments": { "contains": "InventoryScreen", "timeoutTicks": 100 }, "monitor": { "deadlineTicks": 140 }, "onFailure": "continue" },
+    { "id": "inventory-capture", "action": "observe.capture", "arguments": { "reason": "native-plan-inventory" }, "onFailure": "continue" },
+    { "id": "inventory-close", "action": "screen.close", "onFailure": "continue" },
+
+    { "id": "wait-10", "action": "wait", "arguments": { "ticks": 300 }, "monitor": { "deadlineTicks": 400 } },
+    { "id": "walk-south", "action": "world.walk.cardinal", "arguments": { "direction": "south", "distance": 0.75 }, "monitor": { "deadlineTicks": 400, "noProgressTicks": 160 }, "onFailure": "continue" },
+    { "id": "entities-02", "action": "world.inspect.entities", "arguments": { "selector": "*", "radius": 24.0, "limit": 192 }, "onFailure": "continue" },
+
+    { "id": "wait-11", "action": "wait", "arguments": { "ticks": 300 }, "monitor": { "deadlineTicks": 400 } },
+    { "id": "turn-04", "action": "world.turn", "arguments": { "yawDelta": 45.0, "pitchDelta": 10.0 }, "onFailure": "continue" },
+    { "id": "crosshair-04", "action": "world.inspect.crosshair", "onFailure": "continue" },
+
+    { "id": "wait-12", "action": "wait", "arguments": { "ticks": 300 }, "monitor": { "deadlineTicks": 400 } },
+    { "id": "screenshot-02", "action": "screenshot", "arguments": { "name": "native-plan-phase-02" }, "onFailure": "continue" },
+    { "id": "state-04", "action": "state.full", "onFailure": "continue" },
+
+    { "id": "wait-13", "action": "wait", "arguments": { "ticks": 300 }, "monitor": { "deadlineTicks": 400 } },
+    { "id": "walk-west", "action": "world.walk.cardinal", "arguments": { "direction": "west", "distance": 0.75 }, "monitor": { "deadlineTicks": 400, "noProgressTicks": 160 }, "onFailure": "continue" },
+    { "id": "inventory-05", "action": "inventory.inspect", "onFailure": "continue" },
+
+    { "id": "wait-14", "action": "wait", "arguments": { "ticks": 300 }, "monitor": { "deadlineTicks": 400 } },
+    { "id": "turn-05", "action": "world.turn", "arguments": { "yawDelta": 45.0, "pitchDelta": -10.0 }, "onFailure": "continue" },
+    { "id": "blocks-05", "action": "world.inspect.blocks", "arguments": { "selector": "#minecraft:logs", "radius": 16, "limit": 128 }, "onFailure": "continue" },
+
+    { "id": "wait-15", "action": "wait", "arguments": { "ticks": 300 }, "monitor": { "deadlineTicks": 400 } },
+    { "id": "scroll-next-02", "action": "mouse.scroll", "arguments": { "vertical": -2.0 }, "onFailure": "continue" },
+    { "id": "scroll-restore-02", "action": "mouse.scroll", "arguments": { "vertical": 2.0 }, "onFailure": "continue" },
+    { "id": "input-conflicts", "action": "input.conflicts", "onFailure": "continue" },
+
+    { "id": "wait-16", "action": "wait", "arguments": { "ticks": 300 }, "monitor": { "deadlineTicks": 400 } },
+    { "id": "walk-north", "action": "world.walk.cardinal", "arguments": { "direction": "north", "distance": 0.75 }, "monitor": { "deadlineTicks": 400, "noProgressTicks": 160 }, "onFailure": "continue" },
+    { "id": "capture-midpoint", "action": "observe.capture", "arguments": { "reason": "native-plan-midpoint" }, "onFailure": "continue" },
+
+    { "id": "wait-17", "action": "wait", "arguments": { "ticks": 300 }, "monitor": { "deadlineTicks": 400 } },
+    { "id": "turn-06", "action": "world.turn", "arguments": { "yawDelta": 45.0, "pitchDelta": 5.0 }, "onFailure": "continue" },
+    { "id": "checkpoint-list-06", "action": "world.checkpoint.list", "onFailure": "continue" },
+
+    { "id": "wait-18", "action": "wait", "arguments": { "ticks": 300 }, "monitor": { "deadlineTicks": 400 } },
+    { "id": "nearest-log", "action": "world.find.nearest", "arguments": { "selector": "#minecraft:logs", "radius": 24 }, "onFailure": "continue" },
+    { "id": "defense-status-06", "action": "defense.status", "onFailure": "continue" },
+
+    { "id": "wait-19", "action": "wait", "arguments": { "ticks": 300 }, "monitor": { "deadlineTicks": 400 } },
+    { "id": "turn-07", "action": "world.turn", "arguments": { "yawDelta": 45.0, "pitchDelta": 0.0 }, "onFailure": "continue" },
+    { "id": "diagnostics-07", "action": "diagnostics.snapshot", "onFailure": "continue" },
+
+    { "id": "wait-20", "action": "wait", "arguments": { "ticks": 300 }, "monitor": { "deadlineTicks": 400 } },
+    { "id": "capture-07", "action": "observe.capture", "arguments": { "reason": "native-plan-phase-07" }, "onFailure": "continue" },
+    { "id": "render-07", "action": "render.status", "onFailure": "continue" },
+
+    { "id": "wait-21", "action": "wait", "arguments": { "ticks": 300 }, "monitor": { "deadlineTicks": 400 } },
+    { "id": "turn-08", "action": "world.turn", "arguments": { "yawDelta": 45.0, "pitchDelta": 0.0 }, "onFailure": "continue" },
+    { "id": "state-08", "action": "state.full", "onFailure": "continue" },
+
+    { "id": "wait-22", "action": "wait", "arguments": { "ticks": 300 }, "monitor": { "deadlineTicks": 400 } },
+    { "id": "entities-08", "action": "world.inspect.entities", "arguments": { "selector": "*", "radius": 32.0, "limit": 256 }, "onFailure": "continue" },
+    { "id": "blocks-08", "action": "world.inspect.blocks", "arguments": { "selector": "*", "radius": 12, "limit": 256 }, "onFailure": "continue" },
+
+    { "id": "wait-23", "action": "wait", "arguments": { "ticks": 300 }, "monitor": { "deadlineTicks": 400 } },
+    { "id": "screenshot-08", "action": "screenshot", "arguments": { "name": "native-plan-phase-08" }, "onFailure": "continue" },
+    { "id": "inventory-08", "action": "inventory.inspect", "onFailure": "continue" },
+
+    { "id": "wait-24", "action": "wait", "arguments": { "ticks": 300 }, "monitor": { "deadlineTicks": 400 } },
+    { "id": "turn-09", "action": "world.turn", "arguments": { "yawDelta": -90.0, "pitchDelta": 0.0 }, "onFailure": "continue" },
+    { "id": "crosshair-09", "action": "world.inspect.crosshair", "onFailure": "continue" },
+
+    { "id": "wait-25", "action": "wait", "arguments": { "ticks": 300 }, "monitor": { "deadlineTicks": 400 } },
+    { "id": "capture-09", "action": "observe.capture", "arguments": { "reason": "native-plan-phase-09" }, "onFailure": "continue" },
+    { "id": "diagnostics-09", "action": "diagnostics.snapshot", "onFailure": "continue" },
+
+    { "id": "wait-26", "action": "wait", "arguments": { "ticks": 300 }, "monitor": { "deadlineTicks": 400 } },
+    { "id": "turn-10", "action": "world.turn", "arguments": { "yawDelta": -90.0, "pitchDelta": 0.0 }, "onFailure": "continue" },
+    { "id": "state-10", "action": "agent.context", "onFailure": "continue" },
+
+    { "id": "wait-27", "action": "wait", "arguments": { "ticks": 300 }, "monitor": { "deadlineTicks": 400 } },
+    { "id": "recipe-plan", "action": "recipe.plan", "arguments": { "item": "minecraft:crafting_table", "count": 1 }, "onFailure": "continue" },
+    { "id": "defense-status-10", "action": "defense.status", "onFailure": "continue" },
+
+    { "id": "wait-28", "action": "wait", "arguments": { "ticks": 300 }, "monitor": { "deadlineTicks": 400 } },
+    { "id": "turn-11", "action": "world.turn", "arguments": { "yawDelta": -90.0, "pitchDelta": 0.0 }, "onFailure": "continue" },
+    { "id": "render-11", "action": "render.status", "onFailure": "continue" },
+
+    { "id": "wait-29", "action": "wait", "arguments": { "ticks": 300 }, "monitor": { "deadlineTicks": 400 } },
+    { "id": "turn-12", "action": "world.turn", "arguments": { "yawDelta": -90.0, "pitchDelta": 5.0 }, "onFailure": "continue" },
+    { "id": "crosshair-12", "action": "world.inspect.crosshair", "onFailure": "continue" },
+
+    { "id": "wait-30", "action": "wait", "arguments": { "ticks": 300 }, "monitor": { "deadlineTicks": 400 } },
+    { "id": "capture-12", "action": "observe.capture", "arguments": { "reason": "native-plan-phase-12" }, "onFailure": "continue" },
+    { "id": "screenshot-12", "action": "screenshot", "arguments": { "name": "native-plan-phase-12" }, "onFailure": "continue" },
+
+    { "id": "wait-31", "action": "wait", "arguments": { "ticks": 300 }, "monitor": { "deadlineTicks": 400 } },
+    { "id": "threads-final", "action": "diagnostics.threads", "onFailure": "continue" },
+    { "id": "state-final", "action": "state.full", "onFailure": "continue" },
+
+    { "id": "wait-32", "action": "wait", "arguments": { "ticks": 300 }, "monitor": { "deadlineTicks": 400 } },
+    { "id": "return-checkpoint", "action": "world.checkpoint.return", "arguments": { "name": "native-ten-minute-acceptance", "radius": 0 }, "monitor": { "deadlineTicks": 1200, "noProgressTicks": 300 }, "onFailure": "continue" },
+    { "id": "capture-final", "action": "observe.capture", "arguments": { "reason": "native-plan-final" }, "onFailure": "continue" },
+    { "id": "bundle-final", "action": "diagnostics.bundle", "arguments": { "name": "native-ten-minute-acceptance" }, "onFailure": "continue" },
+    { "id": "marker-final", "action": "diagnostics.marker", "arguments": { "message": "CMA native ten-minute acceptance plan finished" } },
+    { "id": "announce-final", "action": "message", "arguments": { "text": "CMA native ten-minute acceptance plan finished" } }
+  ],
+  "cleanup": [
+    { "id": "cleanup-release-input", "action": "key.release_all", "onFailure": "continue" },
+    { "id": "cleanup-stop-navigation", "action": "baritone.stop", "onFailure": "continue" },
+    { "id": "cleanup-return-checkpoint", "action": "world.checkpoint.return", "arguments": { "name": "native-ten-minute-acceptance", "radius": 0 }, "monitor": { "deadlineTicks": 1200, "noProgressTicks": 300 }, "onFailure": "continue" },
+    { "id": "cleanup-delete-checkpoint", "action": "world.checkpoint.delete", "arguments": { "name": "native-ten-minute-acceptance" }, "onFailure": "continue" }
+  ]
+}

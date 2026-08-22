@@ -16,6 +16,9 @@ param(
     [int]$LaunchTimeoutSeconds = 900,
     [ValidateRange(30, 1800)]
     [int]$WorldTimeoutSeconds = 900,
+    [string]$WorldName = '',
+    [ValidateRange(-1, 2147483647)]
+    [int]$WorldIndex = -1,
     [bool]$EnterOnlyWorld = $true,
     [bool]$KeepForeground = $false
 )
@@ -166,6 +169,19 @@ function Wait-Bridge {
 }
 
 function Get-MinecraftProcess {
+    $registryPath = Join-Path $GameRoot 'config/cma/runtime/bridge-instance.json'
+    if (Test-Path -LiteralPath $registryPath -PathType Leaf) {
+        try {
+            $registry = Get-Content -LiteralPath $registryPath -Raw | ConvertFrom-Json
+            $registryPid = [int]$registry.processId
+            if ([bool]$registry.processActive -and $registryPid -gt 0) {
+                $registered = Get-Process -Id $registryPid -ErrorAction SilentlyContinue
+                if ($null -ne $registered -and $registered.MainWindowHandle -ne 0) {
+                    return $registered
+                }
+            }
+        } catch {}
+    }
     $gameRootNeedle = $GameRoot.Replace('\', '\\')
     $candidates = @(Get-CimInstance Win32_Process -Filter "Name='javaw.exe' OR Name='java.exe'" -ErrorAction SilentlyContinue |
         Where-Object { $_.CommandLine -and ($_.CommandLine -like "*$GameRoot*" -or $_.CommandLine -like "*$gameRootNeedle*") })
@@ -181,12 +197,25 @@ function Get-MinecraftProcess {
     return $process
 }
 
+function Wait-MinecraftWindow {
+    param([int]$TimeoutSeconds = 30)
+    $deadline = [DateTimeOffset]::UtcNow.AddSeconds($TimeoutSeconds)
+    do {
+        $process = Get-MinecraftProcess
+        if ($null -ne $process -and $process.MainWindowHandle -ne 0) {
+            return $process
+        }
+        Start-Sleep -Milliseconds 250
+    } while ([DateTimeOffset]::UtcNow -lt $deadline)
+    return $null
+}
+
 function Set-MinecraftForeground {
     param([switch]$Required)
     if (-not $KeepForeground -and -not $Required) {
         return
     }
-    $process = Get-MinecraftProcess
+    $process = Wait-MinecraftWindow
     if ($null -eq $process -or $process.MainWindowHandle -eq 0) {
         throw "Unable to identify the Minecraft window for $InstanceName"
     }
@@ -292,9 +321,16 @@ function Enter-OnlyWorld {
     }
 
     Assert-ActionFocus 'screen.enter_world'
-    $open = Invoke-CmaAction 'screen.enter_world' ([ordered]@{}) 1200 180
+    $worldSelector = [ordered]@{}
+    if (-not [string]::IsNullOrWhiteSpace($WorldName)) {
+        $worldSelector.name = $WorldName
+    } elseif ($WorldIndex -ge 0) {
+        $worldSelector.index = $WorldIndex
+    }
+    $open = Invoke-CmaAction 'screen.enter_world' $worldSelector 1200 180
     if ($open.status -ne 'SUCCEEDED') {
-        throw "Unable to open the sole world: $($open.message)"
+        $selection = if ($worldSelector.Count -eq 0) { 'sole world' } else { 'selected world' }
+        throw "Unable to open the ${selection}: $($open.message)"
     }
 
     $world = Invoke-CmaAction 'wait.world' ([ordered]@{
@@ -430,6 +466,8 @@ try {
         gameRoot = $GameRoot
         baseUrl = $baseUrl
         enterOnlyWorld = $EnterOnlyWorld
+        worldName = $WorldName
+        worldIndex = $WorldIndex
         keepForeground = $KeepForeground
     }
     if (-not (Test-BridgeReady)) {

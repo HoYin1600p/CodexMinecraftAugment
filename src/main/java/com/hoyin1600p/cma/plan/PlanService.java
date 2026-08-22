@@ -170,7 +170,14 @@ public final class PlanService {
                         + " requires retry.allowMutating=true before it may retry");
             }
             if (!containsVariable(step.arguments())) {
-                catalog.create(step.action(), step.arguments());
+                try {
+                    catalog.create(step.action(), step.arguments());
+                } catch (IllegalArgumentException exception) {
+                    throw exception;
+                } catch (RuntimeException exception) {
+                    throw new IllegalArgumentException("Invalid arguments in plan step " + step.id()
+                            + " (" + step.action() + "): " + exception.getMessage(), exception);
+                }
             }
         }
     }

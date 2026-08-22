@@ -2,6 +2,10 @@ package com.hoyin1600p.cma.diagnostic;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
+import com.google.gson.JsonSerializer;
 import com.hoyin1600p.cma.CodexMinecraftAugment;
 import com.hoyin1600p.cma.config.CmaConfig;
 import com.hoyin1600p.cma.control.MinecraftActions;
@@ -52,7 +56,12 @@ import java.util.concurrent.CompletableFuture;
 
 public final class DiagnosticsService {
     private static final Logger LOGGER = LogManager.getLogger("cma/diagnostics");
-    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
+    private static final Gson GSON = new GsonBuilder()
+            .registerTypeAdapter(Instant.class, (JsonSerializer<Instant>)
+                    (value, type, context) -> new JsonPrimitive(value.toString()))
+            .setPrettyPrinting()
+            .disableHtmlEscaping()
+            .create();
     private static final DateTimeFormatter FILE_TIME = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS")
             .withLocale(Locale.ROOT).withZone(ZoneOffset.UTC);
     private static final Set<String> CONFIG_HINTS = Set.of(
@@ -498,10 +507,14 @@ public final class DiagnosticsService {
         }
         for (int attempt = 0; attempt < 3; attempt++) {
             byte[] manifest = Files.readAllBytes(manifestPath);
-            ObservationSnapshot snapshot = GSON.fromJson(new String(manifest, StandardCharsets.UTF_8), ObservationSnapshot.class);
+            JsonObject snapshot = JsonParser.parseString(new String(manifest, StandardCharsets.UTF_8)).getAsJsonObject();
             byte[] image = Files.readAllBytes(imagePath);
-            if (snapshot != null && snapshot.image() != null && snapshot.image().sha256() != null
-                    && snapshot.image().sha256().equalsIgnoreCase(sha256(image))) {
+            JsonObject imageMetadata = snapshot.has("image") && snapshot.get("image").isJsonObject()
+                    ? snapshot.getAsJsonObject("image") : null;
+            String expectedHash = imageMetadata != null && imageMetadata.has("sha256")
+                    && !imageMetadata.get("sha256").isJsonNull()
+                    ? imageMetadata.get("sha256").getAsString() : "";
+            if (!expectedHash.isBlank() && expectedHash.equalsIgnoreCase(sha256(image))) {
                 Files.write(root.resolve("latest.json"), manifest);
                 Files.write(root.resolve("latest.jpg"), image);
                 return;
@@ -514,13 +527,31 @@ public final class DiagnosticsService {
         Files.createDirectories(destination);
         Path config = gameDirectory.resolve("config");
         if (Files.isDirectory(config)) {
+            Path cmaGenerated = config.resolve("cma").toAbsolutePath().normalize();
+            Set<String> excludedCmaDirectories = Set.of(
+                    "audit", "diagnostics", "observations", "plans", "runtime"
+            );
             Files.walkFileTree(config, new SimpleFileVisitor<>() {
+                @Override
+                public FileVisitResult preVisitDirectory(Path directory, BasicFileAttributes attrs) {
+                    Path normalized = directory.toAbsolutePath().normalize();
+                    if (normalized.startsWith(cmaGenerated) && normalized.getNameCount() > cmaGenerated.getNameCount()) {
+                        String generatedDirectory = cmaGenerated.relativize(normalized).getName(0).toString()
+                                .toLowerCase(Locale.ROOT);
+                        if (excludedCmaDirectories.contains(generatedDirectory)) {
+                            return FileVisitResult.SKIP_SUBTREE;
+                        }
+                    }
+                    return FileVisitResult.CONTINUE;
+                }
+
                 @Override
                 public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
                     Path relative = config.relativize(file);
                     String lower = relative.toString().toLowerCase(Locale.ROOT);
                     boolean selected = CONFIG_HINTS.stream().anyMatch(lower::contains);
-                    if (selected && attrs.size() <= CmaConfig.DIAGNOSTICS_MAX_CONFIG_BYTES.get()) {
+                    if (selected && !isSensitiveConfigPath(lower)
+                            && attrs.size() <= CmaConfig.DIAGNOSTICS_MAX_CONFIG_BYTES.get()) {
                         Path target = destination.resolve(relative).normalize();
                         if (target.startsWith(destination)) {
                             Files.createDirectories(target.getParent());
@@ -549,6 +580,13 @@ public final class DiagnosticsService {
                 }
             }
         }
+    }
+
+    private static boolean isSensitiveConfigPath(String lowerPath) {
+        return lowerPath.contains("token")
+                || lowerPath.contains("password")
+                || lowerPath.contains("secret")
+                || lowerPath.contains("credential");
     }
 
     private static void writeLogTail(Path source, Path destination, int lineLimit) throws IOException {

@@ -112,7 +112,11 @@ switch ($Operation) {
             authenticated = $true
             protocolVersion = $health.protocolVersion
             endpoint = $BaseUrl
-            lifecyclePhase = $status.lifecyclePhase
+            lifecyclePhase = if ($status.PSObject.Properties.Name -contains 'lifecyclePhase') {
+                [string]$status.lifecyclePhase
+            } else {
+                ''
+            }
             running = [bool]$status.running
             armed = [bool]$status.armed
             multiplayerConnected = [bool]$status.multiplayerConnected

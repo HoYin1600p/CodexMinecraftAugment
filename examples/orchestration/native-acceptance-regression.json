@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "name": "native-acceptance-regression",
+  "description": "Focused regression for tag selectors, Spark result capture, and complete diagnostic bundles.",
+  "defaults": {
+    "timeoutTicks": 1200,
+    "heartbeatTicks": 20,
+    "noProgressTicks": 0,
+    "maxAttempts": 1,
+    "retryDelayTicks": 20
+  },
+  "steps": [
+    {
+      "id": "wait-world",
+      "action": "wait.world",
+      "arguments": { "timeoutTicks": 1200 },
+      "monitor": { "deadlineTicks": 1300 },
+      "verify": { "type": "player.alive" }
+    },
+    {
+      "id": "scan-log-tag",
+      "action": "world.inspect.blocks",
+      "arguments": { "selector": "#minecraft:logs", "radius": 12, "limit": 64 }
+    },
+    {
+      "id": "spark-short",
+      "action": "profile.timed",
+      "arguments": { "name": "cma-native-acceptance-regression", "durationTicks": 100 },
+      "monitor": { "deadlineTicks": 600, "heartbeatTicks": 20 }
+    },
+    {
+      "id": "capture-final",
+      "action": "observe.capture",
+      "arguments": { "reason": "native-acceptance-regression" }
+    },
+    {
+      "id": "bundle-final",
+      "action": "diagnostics.bundle",
+      "arguments": { "name": "native-acceptance-regression" }
+    }
+  ],
+  "cleanup": [
+    { "id": "cleanup-release-input", "action": "key.release_all", "onFailure": "continue" },
+    { "id": "cleanup-stop-navigation", "action": "baritone.stop", "onFailure": "continue" }
+  ]
+}

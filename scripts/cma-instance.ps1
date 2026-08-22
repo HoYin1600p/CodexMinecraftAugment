@@ -8,6 +8,9 @@ param(
     [string]$PrismRoot = '',
     [string]$PrismLauncher = '',
     [string]$RuntimeDirectory = '',
+    [string]$WorldName = '',
+    [ValidateRange(-1, 2147483647)]
+    [int]$WorldIndex = -1,
     [ValidateRange(30, 1800)]
     [int]$TimeoutSeconds = 900,
     [switch]$DryRun
@@ -121,7 +124,8 @@ try {
     }
     if ($Operation -eq 'ready' -and -not $DryRun) {
         $result['ready'] = (& $fastSession ready -InstanceName ([string]$instance.instanceId) `
-            -PrismRoot $PrismRoot -PrismLauncher $PrismLauncher -LaunchTimeoutSeconds $TimeoutSeconds) | ConvertFrom-Json
+            -PrismRoot $PrismRoot -PrismLauncher $PrismLauncher -LaunchTimeoutSeconds $TimeoutSeconds `
+            -WorldName $WorldName -WorldIndex $WorldIndex) | ConvertFrom-Json
     }
     Write-Event 'result' "$Operation completed." $result
     $result | ConvertTo-Json -Depth 50

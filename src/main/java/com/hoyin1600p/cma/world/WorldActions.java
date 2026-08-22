@@ -426,9 +426,16 @@ public final class WorldActions {
 
     public static ControlAction inspectBlocks(String selector, int radius, int limit) {
         validateInspection(radius, limit, CmaConfig.WORLD_MAX_BLOCK_SCAN_RADIUS.get());
-        ResourceLocation requestedId = WorldInspector.parseSelector(selector);
+        boolean tagSelector = selector != null && selector.startsWith("#");
+        ResourceLocation requestedId = tagSelector
+                ? ResourceLocation.parse(selector.substring(1))
+                : WorldInspector.parseSelector(selector);
         Block requestedBlock = requestedId == null ? null : Optional.ofNullable(ForgeRegistries.BLOCKS.getValue(requestedId))
-                .orElseThrow(() -> new IllegalArgumentException("Unknown block ID: " + requestedId));
+                .filter(ignored -> !tagSelector)
+                .orElseGet(() -> null);
+        if (!tagSelector && requestedId != null && requestedBlock == null) {
+            throw new IllegalArgumentException("Unknown block ID: " + requestedId);
+        }
 
         return new DescribedAction(
                 "world.inspect.blocks",
@@ -486,8 +493,7 @@ public final class WorldActions {
                                 }
                                 scanned++;
                                 BlockState state = currentLevel.getBlockState(pos);
-                                if ((requestedBlock == null && state.isAir())
-                                        || (requestedBlock != null && state.getBlock() != requestedBlock)) {
+                                if (!WorldInspector.matchesSelector(state, selector)) {
                                     continue;
                                 }
 
