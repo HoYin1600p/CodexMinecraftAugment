@@ -1,0 +1,6 @@
+interface:
+  display_name: "CMA Work"
+  short_description: "Develop, update, install, and operate CMA safely"
+  default_prompt: "Use $cma-work to inspect, update, install, develop, or operate Codex Minecraft Augment."
+policy:
+  allow_implicit_invocation: true

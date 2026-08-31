@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CMA Windows-control gap record",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "id",
+    "type",
+    "timestamp",
+    "status",
+    "task",
+    "phase",
+    "cmaVersion",
+    "skillVersion",
+    "attemptedRoutes",
+    "windowsAction",
+    "outcome",
+    "evidenceSession",
+    "latestStableChecked"
+  ],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "id": { "type": "string", "pattern": "^[0-9a-f-]{36}$" },
+    "type": { "enum": ["gap", "disposition"] },
+    "timestamp": { "type": "string", "format": "date-time" },
+    "status": { "enum": ["unreviewed", "accepted", "fixed", "exempted", "rejected", "obsolete"] },
+    "task": { "type": "string", "minLength": 1, "maxLength": 500 },
+    "phase": { "enum": ["pre-launch", "launcher", "client-startup", "in-client", "shutdown"] },
+    "cmaVersion": { "type": "string", "minLength": 1, "maxLength": 100 },
+    "skillVersion": { "type": "string", "minLength": 1, "maxLength": 100 },
+    "attemptedRoutes": { "type": "array", "minItems": 1, "items": { "type": "string", "maxLength": 500 } },
+    "windowsAction": { "type": "string", "minLength": 1, "maxLength": 1000 },
+    "outcome": { "type": "string", "minLength": 1, "maxLength": 1000 },
+    "evidenceSession": { "type": "string", "minLength": 1, "maxLength": 300 },
+    "suggestedCapability": { "type": "string", "maxLength": 1000 },
+    "latestStableChecked": { "const": true },
+    "sourceIssue": { "type": "string", "maxLength": 500 },
+    "relatedId": { "type": "string", "maxLength": 100 }
+  },
+  "additionalProperties": false
+}

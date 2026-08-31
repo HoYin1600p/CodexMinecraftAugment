@@ -17,3 +17,6 @@ instance-runtime/
 .cma-agent-evidence/
 agent-archives/**/*.zip
 agent-archives/index.jsonl
+
+# Local public-identity scan checkpoints are append-only and machine-specific.
+.identity-scan/

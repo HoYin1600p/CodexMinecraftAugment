@@ -7,9 +7,9 @@ reference, configuration defaults, output contracts, safety model, troubleshooti
 and agent handoff instructions, read the
 [CMA Agent Handbook](CMA_AGENT_HANDBOOK.md).
 
-All repository work is performed under the mandatory evidence-retention procedure
-in [AGENTS.md](AGENTS.md). Commands, findings, sources, changes, tests, and supporting
-dumps are retained in date-organized local ZIP archives under `agent-archives/`.
+Repository work uses the discoverable [`cma-work` skill](.agents/skills/cma-work/SKILL.md).
+It performs a lightweight combined skill/mod update check and owns the mandatory
+evidence workflow without requiring every agent to load this entire handbook.
 
 This repository contains the Minecraft control, local observation, semantic world-interaction, embedded navigation, diagnostics, render-stack adapters, local scenario engine, and an authenticated loopback HTTP bridge. Version `0.15.0-dev` adds durable in-client plans with heartbeat journals, progress/deadline monitoring, bounded recovery, live-state verification, and blocking bridge waits. See [Autonomous Control Workflow](docs/AUTONOMOUS_CONTROL.md).
 
@@ -86,6 +86,18 @@ This repository contains the Minecraft control, local observation, semantic worl
 - Build, back up, hash-verify, deploy, launch, and ready a named Prism instance through one retained command workflow.
 
 ## Development Commands
+
+Start an agent task from the repository root:
+
+```powershell
+.\.agents\skills\cma-work\scripts\Start-CmaWork.ps1 `
+  -Agent "OpenAI Codex" `
+  -Purpose "Describe the task"
+```
+
+The first run asks whether compatible JAR updates should install automatically or
+wait for approval. Skill updates install after verification unless the user explicitly
+requests `-SkipUpdateCheck`. No installer replaces a JAR while Minecraft is running.
 
 The `/cma` client command is a local adapter over the same API used by the authenticated bridge.
 
@@ -288,5 +300,6 @@ build/libs/CodexMinecraftAugment-0.15.0-dev.jar
 - [External orchestration](docs/ORCHESTRATION.md)
 - [Fast session runner](docs/FAST_SESSION.md)
 - [Agent lightweight control guide](docs/AGENT_LIGHTWEIGHT_CONTROL.md)
+- [Agent skill, updates, and Windows-control gaps](docs/AGENT_SKILL_AND_UPDATES.md)
 - [Four-pack VRO benchmark campaign](docs/FOUR_PACK_BENCHMARK_CAMPAIGN.md)
 - [Codex Client Control audit](docs/CODEX_CLIENT_CONTROL_AUDIT.md)

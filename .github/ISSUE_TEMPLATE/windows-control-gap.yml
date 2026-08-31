@@ -1,0 +1,56 @@
+name: CMA Windows-control gap
+description: Report a task that required Windows control because current CMA and its scripts could not perform it.
+title: "[CMA gap] "
+body:
+  - type: markdown
+    attributes:
+      value: Do not include credentials, bridge tokens, private machine paths, account data, world data, or unreviewed logs/screenshots.
+  - type: input
+    id: versions
+    attributes:
+      label: CMA package and skill versions
+      placeholder: CMA 0.15.0-dev; cma-work 1.0.0
+    validations:
+      required: true
+  - type: dropdown
+    id: phase
+    attributes:
+      label: Phase
+      options: [pre-launch, launcher, client-startup, in-client, shutdown]
+    validations:
+      required: true
+  - type: textarea
+    id: task
+    attributes:
+      label: Intended task
+    validations:
+      required: true
+  - type: textarea
+    id: routes
+    attributes:
+      label: CMA, Prism, and script routes attempted
+    validations:
+      required: true
+  - type: textarea
+    id: windows
+    attributes:
+      label: Windows control that was required
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Outcome and reproducibility
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Submission checks
+      options:
+        - label: I checked the latest stable CMA package or documented why that check was unavailable.
+          required: true
+        - label: I removed credentials, tokens, account data, private paths, and raw private evidence.
+          required: true
+        - label: Windows control was actually used, not merely preferred.
+          required: true

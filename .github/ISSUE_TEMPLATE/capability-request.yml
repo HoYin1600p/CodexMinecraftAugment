@@ -1,0 +1,32 @@
+name: CMA capability request
+description: Suggest a bounded CMA capability that could remove repetitive manual or Windows work.
+title: "[CMA capability] "
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: Describe the outcome CMA should be able to prove.
+    validations:
+      required: true
+  - type: textarea
+    id: current
+    attributes:
+      label: Current structured CMA routes considered
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Suggested bounded capability
+  - type: textarea
+    id: safety
+    attributes:
+      label: Safety, authority, and cleanup considerations
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy
+      options:
+        - label: I removed credentials, tokens, account data, private paths, and raw private evidence.
+          required: true

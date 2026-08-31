@@ -1,8 +1,8 @@
 # Codex Minecraft Augment Agent Handbook
 
-This is the authoritative operating and handoff manual for Codex Minecraft
-Augment (CMA). It is written for a person or a new coding agent that has no access
-to the conversation in which CMA was designed.
+This is the exhaustive operating reference for Codex Minecraft Augment (CMA).
+Agents start with the repository-owned `cma-work` skill and load only the handbook
+sections relevant to the task; a full read is reserved for an explicit audit.
 
 The source code remains the final authority when this document and an
 implementation detail disagree. Any such disagreement is a documentation bug and
@@ -28,6 +28,7 @@ must be corrected in the same commit as the implementation.
 16. [External bridge boundary](#16-external-bridge-boundary)
 17. [Handoff checklist for a new agent](#17-handoff-checklist-for-a-new-agent)
 18. [Mandatory agent evidence retention](#18-mandatory-agent-evidence-retention)
+19. [Agent skill, package updates, and capability gaps](#19-agent-skill-package-updates-and-capability-gaps)
 
 ## 1. Project identity
 
@@ -216,6 +217,12 @@ its hash against `build/libs/`, and commit source plus artifact together. Do not
 leave a custom installed JAR whose source is absent from Git.
 
 ### 4.3 Install in Prism Launcher
+
+For an agent-managed installation, first configure the local policy with
+`scripts/package/Set-CmaPackagePreference.ps1`, then use the verified package
+installer. The onboarding choice is whether compatible JAR updates are installed
+automatically or require approval; skill updates remain automatic unless the user
+explicitly skips the update check. A running client is never modified.
 
 1. Close the Minecraft client for the target instance.
 2. Open the instance's `.minecraft/mods/` directory.
@@ -1812,7 +1819,9 @@ Do not discard unrelated user changes. Work with them or leave them untouched.
 
 ### 13.2 Verification
 
-Run the full build:
+Use proportional verification. Documentation, skill, and package-script-only changes
+run their focused validators. Any Java, resource, mixin, dependency, build-logic, or
+runtime-contract change runs the full build:
 
 ```powershell
 .\gradlew.bat clean build
@@ -2001,23 +2010,21 @@ loopback/authentication/arming limits and must not embed launcher credentials.
 
 Before doing work:
 
-1. Read `AGENTS.md`, start the required evidence session, and then read this entire
-   file and `README.md`.
-2. Run `git status --short --branch` through the logged-command wrapper and preserve
-   existing work.
-3. Read `docs/ARCHITECTURE.md`, plus the feature-specific design document, and log
-   those sources/findings in the active evidence session.
-4. Confirm current version and complete JAR name.
-5. Determine whether the request is source-only or also asks for build, install,
-   commit, or push. Do not infer instance deployment.
+1. Read `AGENTS.md` and `.agents/skills/cma-work/SKILL.md`, then run the skill startup.
+2. Do not skip its lightweight update/feed check unless the user explicitly asks.
+3. Preserve existing work and load only the references routed by the skill.
+4. Confirm whether the request includes build, install, commit, push, or client
+   control. Do not infer instance deployment.
 
 Before reporting completion:
 
-1. Run `./gradlew.bat clean build`.
+1. Run the verification tier required by the skill; runtime changes require
+   `./gradlew.bat clean build`.
 2. Report tests and anything not tested in-game.
 3. If requested, update `libs/` and verify matching SHA-256.
 4. Confirm all behavior changes are represented in source and this handbook.
-5. Update the handbook and append the mandatory `AGENTS.md` change fingerprint.
+5. Update affected references and append the mandatory fingerprint in
+   `docs/agent/CHANGE_FINGERPRINTS.md`.
 6. Commit with an accurate message through the logged-command wrapper when requested
    or when maintaining the established restore-point workflow.
 7. State explicitly whether any Prism instance was changed.
@@ -2190,7 +2197,7 @@ schemas, configuration, deployment process, or these instructions requires all o
 
 1. A `change` event in the active session with files and rationale.
 2. Updated behavioral documentation in this handbook where applicable.
-3. A new top row in the `AGENTS.md` Change Fingerprints table.
+3. A new top row in `docs/agent/CHANGE_FINGERPRINTS.md`.
 4. A commit run through the logged command wrapper.
 5. A closed, verified local evidence ZIP after the final command.
 
@@ -2213,3 +2220,27 @@ reported in the handoff.
 If sensitive data is accidentally captured, do not silently edit an archive. Record
 the incident, create a redacted replacement, record both hashes, and obtain human
 approval before deleting the original.
+
+## 19. Agent skill, package updates, and capability gaps
+
+The canonical Codex workflow lives in `.agents/skills/cma-work/`; it is source, not
+part of the compiled mod JAR. `updates/manifest.json` binds the repository package,
+complete JAR, skill version, tree fingerprint, compatibility policy, and official
+remote. `updates/feed.jsonl` is the small append-only list agents inspect to learn
+new capabilities or required downloads before work.
+
+On startup the skill checks the feed and learns only entries newer than its recorded
+sequence. The user may explicitly skip that check for a task. Verified skill updates
+are installed automatically. JAR installation follows the user's local `automatic`
+or `ask` preference, refuses running clients, backs up the previous JAR, verifies the
+SHA-256, and requires exactly one active complete CMA JAR afterward. If skill and JAR
+versions differ, agents use only the intersection of the installed JAR and the live
+bridge schema rather than assuming a newly documented action exists.
+
+When an agent actually must use Windows control because CMA cannot complete an
+operation, it records a sanitized structured item with
+`scripts/limitations/Report-CmaWindowsControlGap.ps1`. The stable unavoidable cases
+are listed in `limitations/known-windows-control.md`. Remote contributors prepare a
+GitHub issue with `Submit-CmaWindowsControlGap.ps1`; network submission requires
+explicit user approval. Full design and operator details are in
+`docs/AGENT_SKILL_AND_UPDATES.md`.

@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "sequence": 1,
+  "packageVersion": "0.15.0-dev+skill.1",
+  "publishedAt": "2026-08-31T00:00:00Z",
+  "officialRemotes": [
+    "https://github.com/HoYin1600p/CodexMinecraftAugment.git",
+    "git@github.com:HoYin1600p/CodexMinecraftAugment.git"
+  ],
+  "defaultBranch": "main",
+  "releaseManifestAsset": "cma-package-manifest.json",
+  "feedPath": "updates/feed.jsonl",
+  "mod": {
+    "version": "0.15.0-dev",
+    "jarPath": "libs/CodexMinecraftAugment-0.15.0-dev.jar",
+    "sha256": "be61d9fb825ef2bbe96b0714cc93479651079ecb95e4a97a53bb584d1053db1a"
+  },
+  "skill": {
+    "name": "cma-work",
+    "version": "1.0.0",
+    "path": ".agents/skills/cma-work",
+    "sha256": "1f9f726824822bc7e08d19dea1250c70ebd1085038d075003fee64e0117399ad"
+  },
+  "compatibility": {
+    "minimumModVersion": "0.14.0",
+    "recommendedModVersion": "0.15.0-dev",
+    "liveSchemaIsAuthoritative": true
+  }
+}

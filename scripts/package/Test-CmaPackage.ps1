@@ -1,0 +1,57 @@
+[CmdletBinding()]
+param([string]$RepositoryRoot = '')
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'CmaPackage.Common.ps1')
+
+$root = Get-CmaRepositoryRoot -RepositoryRoot $RepositoryRoot
+$manifest = Get-CmaPackageManifest -RepositoryRoot $root
+if ([int]$manifest.schemaVersion -ne 1) { throw 'Unsupported CMA package manifest schema.' }
+if ([int]$manifest.sequence -lt 1) { throw 'Package sequence must be positive.' }
+if (-not (Test-CmaOfficialRemote -RepositoryRoot $root -Manifest $manifest)) {
+    throw 'Repository origin does not match an official remote in the package manifest.'
+}
+
+$jarPath = Join-Path $root ([string]$manifest.mod.jarPath)
+if ([System.IO.Path]::GetFileName($jarPath) -match '-slim\.jar$') { throw 'Package manifest points to a slim JAR.' }
+if (-not (Test-Path -LiteralPath $jarPath -PathType Leaf)) { throw "Package JAR is missing: $jarPath" }
+$jarHash = (Get-FileHash -LiteralPath $jarPath -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($jarHash -ne ([string]$manifest.mod.sha256).ToLowerInvariant()) { throw 'Package JAR hash does not match manifest.' }
+
+$skillPath = Join-Path $root ([string]$manifest.skill.path)
+if (-not (Test-Path -LiteralPath (Join-Path $skillPath 'SKILL.md') -PathType Leaf)) { throw 'Package skill is missing SKILL.md.' }
+$skillHash = Get-CmaTreeFingerprint -Path $skillPath
+if ($skillHash -ne ([string]$manifest.skill.sha256).ToLowerInvariant()) { throw 'Package skill fingerprint does not match manifest.' }
+$skillText = Get-Content -LiteralPath (Join-Path $skillPath 'SKILL.md') -Raw
+if ($skillText -notmatch ('skill-version:\s*["'']?' + [regex]::Escape([string]$manifest.skill.version))) {
+    throw 'SKILL.md version does not match the package manifest.'
+}
+
+$feedPath = Join-Path $root ([string]$manifest.feedPath)
+$entries = @(Get-CmaFeedEntries -Path $feedPath)
+if ($entries.Count -eq 0) { throw 'Update feed must contain at least one entry.' }
+$previous = 0
+foreach ($entry in $entries) {
+    if ([int]$entry.sequence -le $previous) { throw 'Update feed sequences must be strictly increasing.' }
+    $previous = [int]$entry.sequence
+}
+if ($previous -ne [int]$manifest.sequence) { throw 'Manifest sequence does not match the newest update-feed entry.' }
+
+$gapPath = Join-Path $root 'limitations\windows-control-gaps.jsonl'
+if (Test-Path -LiteralPath $gapPath -PathType Leaf) {
+    foreach ($line in Get-Content -LiteralPath $gapPath) {
+        if (-not [string]::IsNullOrWhiteSpace($line)) { $null = $line | ConvertFrom-Json }
+    }
+}
+
+[ordered]@{
+    schemaVersion = 1
+    valid = $true
+    packageVersion = [string]$manifest.packageVersion
+    sequence = [int]$manifest.sequence
+    modVersion = [string]$manifest.mod.version
+    skillVersion = [string]$manifest.skill.version
+    jarSha256 = $jarHash
+    skillSha256 = $skillHash
+} | ConvertTo-Json -Depth 10

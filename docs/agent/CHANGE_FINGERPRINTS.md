@@ -1,0 +1,174 @@
+# Historical CMA agent policy and change fingerprints
+
+> The operating policy formerly stored in this file has been superseded by the
+> repository-owned `cma-work` skill. The historical instructions remain below so
+> earlier fingerprints and evidence procedures are not rewritten or lost.
+
+Before operating, testing, changing, building, or deploying this repository, read
+[`CMA_AGENT_HANDBOOK.md`](CMA_AGENT_HANDBOOK.md) in full. It is the authoritative
+human and agent operating manual for the current CMA release.
+
+Important repository rules:
+
+1. **Start an evidence session before the first repository inspection, command,
+   lookup, edit, build, or test.** Follow the mandatory procedure below. This rule
+   applies to every human, coding agent, and future bridge agent.
+2. Treat the source tree and Git history as authoritative. Never preserve a test
+   JAR without preserving and committing the source that produced it.
+3. Run `./gradlew.bat clean build` before declaring a change usable.
+4. Install the complete JAR without the `-slim` suffix. The slim JAR omits the
+   embedded Baritone runtime.
+5. Keep a current copy of the complete JAR in `libs/` after an approved build.
+6. Do not modify a Prism instance unless the user explicitly requests it.
+7. Do not weaken the default non-destructive Baritone policy or expose arbitrary
+   local filesystem/reflection access through scenarios.
+8. Update the handbook whenever commands, scenario actions, configuration,
+   artifacts, output schemas, safety behavior, or operating procedures change.
+9. Append a fingerprint to the change record in this file for every change to the
+   mod, external link/bridge, scripts, build, configuration contract, or operating
+   documentation. The fingerprint must identify the agent, UTC time, purpose,
+   evidence session ID, and commit or planned commit.
+
+## Mandatory Agent Evidence Procedure
+
+No unlogged work is permitted. The goal is reconstruction: another agent must be
+able to determine what was run, what was read or looked up, what was concluded,
+what changed, and what evidence supported the change.
+
+### 1. Start before inspection
+
+From the repository root, before even running `git status`:
+
+```powershell
+.\scripts\agent\Start-CmaAgentSession.ps1 `
+  -Agent "<human-readable agent identity>" `
+  -Purpose "<specific task>"
+```
+
+The start script refuses to overwrite an active session and captures initial Git,
+branch, commit, machine, user, PowerShell, local time, UTC time, and time-zone state.
+Inspect the active session and retained command/event/artifact counts with:
+
+```powershell
+.\scripts\agent\Get-CmaAgentSession.ps1
+```
+
+### 2. Log every terminal command
+
+Run every repository, build, test, inspection, search, Git, deployment, and utility
+command through:
+
+```powershell
+.\scripts\agent\Invoke-CmaLoggedCommand.ps1 `
+  -Command '<exact PowerShell command>' `
+  -WorkingDirectory '<working directory>'
+```
+
+The wrapper retains command text, UTC/local timestamps, working directory, complete
+stdout and stderr, exit code, success state, and duration in a separate transcript.
+Do not bypass the wrapper for convenience. Start/close scripts are lifecycle
+exceptions and record their own internal commands and events.
+
+### 3. Log every non-command input and conclusion
+
+Shell transcripts cannot capture browser research, connector/API calls, visual
+inspection, user-provided evidence, code reasoning, or direct editing tools. Record
+each of those immediately:
+
+```powershell
+.\scripts\agent\Write-CmaAgentEvent.ps1 `
+  -Type finding `
+  -Message '<what was learned>' `
+  -Reference '<file, URL, issue, screenshot, log, or user statement>' `
+  -Details '<how it affected the work>'
+```
+
+Valid event types are `finding`, `source`, `decision`, `change`, `test`, `note`, and
+`handoff`. Record failed approaches and negative findings, not only successful work.
+Every file edit must have a `change` event listing files and purpose. Every external
+source or lookup must have a `source` event with its locator. Every test result must
+have a `test` event.
+
+### 4. Retain dumps and supporting artifacts
+
+Copy every log, crash report, diagnostic dump, screenshot, profile, generated
+report, comparison output, or other material used to make a decision into the
+session evidence:
+
+```powershell
+.\scripts\agent\Add-CmaAgentArtifact.ps1 `
+  -Path '<file-or-directory>' `
+  -Description '<why this evidence matters>'
+```
+
+The artifact script copies rather than moves data and records source path, archive
+path, size, and SHA-256. Do not rely on temporary paths remaining available.
+
+### 5. Update permanent instructions and fingerprint
+
+Before committing any CMA or bridge change:
+
+1. Update `CMA_AGENT_HANDBOOK.md` for all affected behavior, commands, schemas,
+   configuration, workflows, limitations, and tests.
+2. Append one row to the Change Fingerprints table below.
+3. Include the active evidence session ID and exact intended commit subject.
+4. Run the commit and any push through the logged-command wrapper.
+
+### 6. Close and archive after the final command
+
+After the commit, final status check, and any requested push:
+
+```powershell
+.\scripts\agent\Close-CmaAgentSession.ps1 `
+  -Outcome complete `
+  -Summary '<human-readable result, commit, tests, artifacts, deployment state>'
+```
+
+Outcomes are `complete`, `partial`, or `blocked`. Closing captures final Git state,
+creates and verifies a compressed archive under
+`agent-archives/YYYY-MM-DD/<session-id>.zip`, writes its SHA-256 to the local
+`agent-archives/index.jsonl`, and removes only the temporary working copy after ZIP
+verification. If any command is needed after closing, start a new session first.
+
+Generated ZIPs and the local index are Git-ignored because they may be large and
+contain private machine data. They must not be routinely deleted. The Git-tracked
+fingerprint below is the durable pointer to the local evidence.
+
+## Change Fingerprints
+
+Append newest entries at the top. Do not rewrite or remove old entries. If an
+archive must be removed, add a new row explaining why and identifying its SHA-256.
+
+| UTC time | Agent | Purpose/change | Evidence session | Commit |
+| --- | --- | --- | --- | --- |
+| 2026-08-31T23:14:49Z | OpenAI Codex | With explicit user authorization, rewrite every unpublished local CMA branch and tag to replace the prohibited identity in historical machine paths, retain a hashed recovery bundle, and pass a fresh full publication scan. | `2026-08-31T23-11-21.072Z-openai-codex-sanitize-all-unpublished-cma-git-history-and-res` | `Authorized history rewrite; no new commit` |
+| 2026-08-31T22:58:07Z | OpenAI Codex | Add the repository-owned CMA skill, combined package/update feed, verified skill and JAR installers, capability synchronization rules, and a contribution workflow for Windows-control gaps and permanent exemptions. | `2026-08-31T22-43-51.772Z-openai-codex-implement-the-repository-owned-cma-skill-update-` | `Add CMA agent skill and update package` |
+| 2026-08-31T03:22:37Z | OpenAI Codex | Move CMA's high-churn audit, observation, diagnostic, session, native-plan, and bridge-discovery output to a hashed per-instance runtime outside Minecraft game roots; update all repository consumers, tests, and operating documentation so launch/resource fingerprints remain stable. | `2026-08-31T03-11-37.868Z-openai-codex-relocate-cma-volatile-runtime-outputs-outside-pr` | `Move volatile CMA output outside instances` |
+| 2026-08-22T14:22:34Z | OpenAI Codex | Prepare the private GitHub repository for its first complete publication: sanitize unpublished history, correct remaining world-selection wording, build and verify the newest artifact, configure repository metadata, push `main`, and publish `0.15.0-dev` as the sole prerelease. | `2026-08-22T14-15-01.207Z-openai-codex-prepare-cma-private-github-repository-push-main-` | `Prepare CMA private repository publication` |
+| 2026-08-22T13:58:19Z | OpenAI Codex | Complete and correctness-audit CMA 0.15 agent instructions: document exact world selection, native-plan schema and response handling, heartbeat/failure workflow, Spark result retention, block tags, focused regression reproduction, and remove stale sole-world/multi-world guidance. | `2026-08-22T13-45-45.283Z-openai-codex-complete-cma-0.15-agent-instructions-and-merge-t` | `Complete CMA 0.15 agent operating instructions` |
+| 2026-08-22T10:26:00Z | OpenAI Codex | Validate CMA 0.15.0-dev with a 10-minute native in-game workload; retain deferred autonomy gaps; harden tag selection, malformed-plan responses, Spark URL capture, Java 24 diagnostic serialization, recursive/sensitive bundle filtering, explicit world selection, runtime PID discovery, and cold-start window acquisition. | `2026-08-22T09-21-34.937Z-openai-codex-track-deferred-native-plan-limitations-deploy-cm` | `Harden native plan acceptance workflows` |
+| 2026-08-22T09:09:44Z | OpenAI Codex | Add CMA 0.15.0-dev native in-client plan execution with a controller lease, variables, conditions, live verification, attempt/progress/heartbeat journals, deadlines, bounded recovery/retries, compact escalation, authenticated plan endpoints, low-overhead CLI, tests, examples, and mandatory future-agent operating guidance. | `2026-08-22T08-41-45.223Z-openai-codex-audit-retained-cma-agent-evidence-and-implement-` | `Add native heartbeat plan execution` |
+| 2026-08-22T07:51:39Z | OpenAI Codex | Promote the fully documented hardened control work as the CMA 0.14.0 production release, remove the `-dev` artifact/version suffix, and fast-forward all changes into `main`. | `2026-08-22T07-48-00.431Z-openai-codex-promote-cma-0.14.0-dev-changes-to-main` | `Promote CMA 0.14.0` |
+| 2026-08-22T07:41:38Z | OpenAI Codex | Harden Prism game-root discovery, preserve normal no-GUI mouse-wheel dispatch, expose selected stacks and complete structured/SNBT inventory state with NBT-sensitive fingerprints, and verify command acknowledgement/rejection feedback. | `2026-08-22T07-30-21.312Z-openai-codex-harden-game-roots-wheel-inventory-nbt-and-comman` | `Harden CMA external control contracts` |
+| 2026-08-10T21:42:08Z | OpenAI Codex | Add normal Minecraft mouse-wheel input through a production-verified MouseHandler invoker, exposing local, scenario, and authenticated bridge controls with tests and agent documentation. | `2026-08-10T21-35-47.117Z-openai-codex-add-normal-minecraft-mouse-wheel-input-control-t` | `Add normal mouse wheel control` |
+| 2026-08-10T19:49:41Z | OpenAI Codex | Add the mandatory CMA 0.14 future-agent workflow for bounded semantic state, chat cursors, atomic input, explicit cleanup, read minimization, and screenshot escalation, plus direct instance-aware state/chat/player commands. | `2026-08-10T19-45-40.208Z-openai-codex-document-the-cma-0.14-lightweight-state-and-atom` | `Document lightweight agent control workflow` |
+| 2026-08-10T19:27:35Z | OpenAI Codex | Relicense CMA to GPL-3.0, audit Codex Client Control at a pinned revision, add atomic composite input and bounded chat/player/combined state reads, retain provenance in source and JAR, and remove release-blocking local profile literals. | `2026-08-10T19-11-18.831Z-openai-codex-audit-codex-client-control-and-integrate-compati` | `Integrate audited client control capabilities` |
+| 2026-08-10T02:49:53Z | OpenAI Codex | Fix the CMA 0.13.0 production launch crash with a dedicated generated refmap, enforce modifier-mapping packaging checks, verify a real CMA Remastered title-screen launch and clean CMA-driven exit, and deploy 0.13.1 to all four CMA instances. | `2026-08-10T02-35-56.056Z-openai-codex-diagnose-and-fix-cma-0.13.0-launch-crash-in-cma-` | `Fix CMA production mixin mappings` |
+| 2026-08-08T08:23:38Z | OpenAI Codex | Harden title-screen automation with authenticated one-command readiness, semantic sole/exact world entry, explicit singleplayer auto-arm persistence, scoped GUI modifiers, regression tests, and complete agent documentation. | `2026-08-08T08-05-20.346Z-openai-codex-harden-title-screen-control-authenticated-bridge` | `Harden CMA title-screen automation` |
+| 2026-08-02T19:25:00Z | OpenAI Codex | Record the completed hardened four-client campaign: 40 accepted trials, deterministic preflight and continuous guards, exact 5+5 VRO comparisons, visual-liveness checks, clean lifecycle verification, and analyzed performance/GC results. | `2026-08-02T18-22-38.635Z-openai-codex-harden-cma-benchmark-validity-and-failure-recove` | `Document hardened four-pack VRO benchmark` |
+| 2026-08-02T18:35:00Z | OpenAI Codex | Preserve survival automation fixes, abort mining when a selected tool is lost, add deterministic benchmark preflight and continuous contamination/stall guards, enforce video settings, add graceful world disconnect, harden four-client result validation and visual-liveness checks, and retain complete per-instance mod hashes. | `2026-08-02T18-22-38.635Z-openai-codex-harden-cma-benchmark-validity-and-failure-recove` | `Harden deterministic CMA benchmark automation` |
+| 2026-08-02T15:38:08Z | OpenAI Codex | Replace fragile survival orchestration with verified aiming/mining, non-crashing tree harvest, semantic item/screen controls, adaptive navigation and recipe resolution, full failure diagnostics, bounded bridge long polling, compact agent context, and an instance-aware one-command interface. | `2026-08-02T15-17-22.767Z-openai-codex-fix-cma-survival-automation-failures-and-impleme` | `Streamline verified survival automation` |
+| 2026-08-02T13:54:51Z | OpenAI Codex | Add streamlined autonomous control with per-instance lifecycle and keybind discovery, semantic selection, task contracts, recipe planning/crafting, scoped harvesting, bounded survival defense, focus-aware execution, active-control HUD, conditional fast sequences, and transactional instance workflows. | `2026-08-02T13-10-12.732Z-openai-codex-implement-complete-streamlined-cma-control-inclu` | `Add autonomous task and survival control` |
+| 2026-08-02T12:43:50Z | OpenAI Codex | Upgrade local Prism from 9.4 to 11.0.3 with a verified settings backup, then add exact machine-readable Prism discovery, status, and launch control without desktop navigation. | `2026-08-02T12-34-01.815Z-openai-codex-add-a-persistent-command-line-prism-interface-fo` | `Add direct Prism launch interface` |
+| 2026-08-02T12:09:47Z | OpenAI Codex | Add semantic inventory and container inspection, guarded server-authoritative slot clicks, live stable-ID widget clicks, and fast Prism/session sequence execution. | `2026-08-02T11-43-34.223Z-openai-codex-add-semantic-inventory-and-container-inspection-` | `Add semantic inventory and fast session control` |
+| 2026-08-02T05:28:21Z | OpenAI Codex | Keep raw four-pack campaign state, logs, screenshots, and benchmark artifacts machine-local while retaining them through the mandatory evidence archive and a tracked final report. | `2026-08-02T03-55-45.623Z-openai-codex-prepare-and-run-four-instance-crm-performance-be` | `Ignore local benchmark campaign evidence` |
+| 2026-08-02T05:18:39Z | OpenAI Codex | Add a resumable, foreground-enforced four-instance Prism campaign for exact 5+5 VRO comparisons with 200-chunk-radius pre-generation, hash-pinned deployment, render-state isolation/restoration, and retained evidence. | `2026-08-02T03-55-45.623Z-openai-codex-prepare-and-run-four-instance-crm-performance-be` | `Automate four-pack VRO benchmark campaign` |
+| 2026-08-02T05:03:40Z | OpenAI Codex | Add VH Benchmark 0.2.2 exact-count comparison controls, validation, API-version rejection, and a five-enabled/five-disabled VRO benchmark plan. | `2026-08-02T03-55-45.623Z-openai-codex-prepare-and-run-four-instance-crm-performance-be` | `Support exact-count VRO comparisons` |
+| 2026-08-02T04:47:01Z | OpenAI Codex | Keep the explicit, default-off isolated-test bridge arm active after safe singleplayer login transitions while retaining logout cancellation and the multiplayer control gate. | `2026-08-02T03-55-45.623Z-openai-codex-prepare-and-run-four-instance-crm-performance-be` | `Keep test bridge armed in singleplayer` |
+| 2026-08-02T04:20:05Z | OpenAI Codex | Add an explicit, default-off bridge auto-arm setting for isolated autonomous test clients, retain normal installs in the disarmed state, enforce the existing multiplayer control gate, and document the security and deployment behavior. | `2026-08-02T03-55-45.623Z-openai-codex-prepare-and-run-four-instance-crm-performance-be` | `Add isolated test bridge auto-arm` |
+| 2026-08-02T03:50:36Z | OpenAI Codex | Add optional VH Benchmark 0.2.1 integration with structured configuration/status, autonomous flight, route, Spark diagnostic and VRO ABBA comparison runs, exact completion correlation, cancellation cleanup, approved result retrieval, local commands, documentation, and plan validation coverage. | `2026-08-02T03-21-10.017Z-openai-codex-add-autonomous-vh-benchmark-orchestration-to-cma` | `Add autonomous VH Benchmark orchestration` |
+| 2026-07-23T04:04:51Z | OpenAI Codex | Add live-schema-validated durable external plans with retries, observations, cleanup, operator controls, conservative resume, persistent-controller inbox execution, and isolated acceptance tests. | `2026-07-23T04-04-51.960Z-openai-codex-implement-the-next-cma-orchestration-layer-with-` | `Add durable external plan orchestration` |
+| 2026-07-23T03:23:03Z | OpenAI Codex | Add reconnectable lifecycle events, complete action schemas, race-safe observation and approved-artifact transfer, and a persistent external controller with retained command history. | `2026-07-23T03-23-03.058Z-openai-codex-implement-second-cma-bridge-milestone-with-event` | `Add persistent bridge controller and event feed` |
+| 2026-07-23T01:55:57Z | OpenAI Codex | Add the first authenticated, bounded, loopback-only external control bridge, CLI, lifecycle controls, protocol documentation, and integration tests. | `2026-07-23T01-55-57.944Z-openai-codex-implement-first-authenticated-loopback-cma-bridg` | `Add authenticated loopback control bridge` |
+| 2026-07-23T01:49:17Z | OpenAI Codex | Make archive closure fail fast and safely handle events without optional transcript fields. | `2026-07-23T01-49-17.139Z-openai-codex-fix-archive-timeline-optional-transcript-handlin` | `Fix archive timeline validation` |
+| 2026-07-23T01:34:05Z | OpenAI Codex | Add mandatory command, finding, source, artifact, dump, and change retention with date-organized verified ZIP archives. | `2026-07-23T01-34-05.116Z-openai-codex-add-mandatory-agent-evidence-retention-protocol` | `Add mandatory agent evidence retention workflow` |

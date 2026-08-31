@@ -190,8 +190,8 @@ server-authoritative gameplay objective completed.
 
 ## Handoff requirement
 
-Every agent working with CMA must read `AGENTS.md` and `CMA_AGENT_HANDBOOK.md`, use
-the evidence session scripts, and document any new action, response field, wrapper
-operation, safety rule, or limitation in this guide and the handbook before
-committing. The source tree and committed complete JAR must always remain
-reconstructable from one another.
+Every agent working with CMA must use `.agents/skills/cma-work/SKILL.md`, including
+its lightweight update check and evidence lifecycle. Read this guide when the task
+involves client control; read only other handbook sections routed by the skill.
+Document new actions, response fields, safety rules, or limitations before
+committing. Source and the committed complete JAR remain reconstructable.
