@@ -23,6 +23,11 @@ try {
     $env:LOCALAPPDATA = Join-Path $temporaryRoot 'state'
     $env:CMA_USER_SKILLS_ROOT = Join-Path $temporaryRoot 'skills'
 
+    Assert-CmaTest `
+        ((ConvertTo-CmaRemoteIdentity 'https://github.com/HoYin1600p/CodexMinecraftAugment.git') -eq
+            (ConvertTo-CmaRemoteIdentity 'https://github.com/HoYin1600p/CodexMinecraftAugment')) `
+        'Official GitHub remote normalization treated the optional .git suffix as significant.'
+
     $lineEndingVariant = Join-Path $temporaryRoot 'line-ending-variant'
     Copy-Item -LiteralPath (Join-Path $root '.agents\skills\cma-work') -Destination $lineEndingVariant -Recurse
     foreach ($file in Get-ChildItem -LiteralPath $lineEndingVariant -File -Recurse | Where-Object {

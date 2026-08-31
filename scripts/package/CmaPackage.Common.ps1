@@ -136,6 +136,13 @@ function Get-CmaUserSkillRoot {
     return Join-Path $userProfile '.agents\skills'
 }
 
+function ConvertTo-CmaRemoteIdentity {
+    param([Parameter(Mandatory = $true)][string]$Remote)
+    $normalized = $Remote.Trim().TrimEnd('/').ToLowerInvariant()
+    if ($normalized.EndsWith('.git')) { $normalized = $normalized.Substring(0, $normalized.Length - 4) }
+    return $normalized
+}
+
 function Test-CmaOfficialRemote {
     param(
         [Parameter(Mandatory = $true)][string]$RepositoryRoot,
@@ -143,9 +150,10 @@ function Test-CmaOfficialRemote {
     )
     $remote = (& git -C $RepositoryRoot remote get-url origin 2>$null | Select-Object -First 1)
     if ([string]::IsNullOrWhiteSpace($remote)) { return $false }
-    $normalized = ([string]$remote).Trim().TrimEnd('/').ToLowerInvariant()
+    $normalized = ConvertTo-CmaRemoteIdentity -Remote ([string]$remote)
     foreach ($allowed in @($Manifest.officialRemotes)) {
-        if ($normalized -eq ([string]$allowed).Trim().TrimEnd('/').ToLowerInvariant()) { return $true }
+        $normalizedAllowed = ConvertTo-CmaRemoteIdentity -Remote ([string]$allowed)
+        if ($normalized -eq $normalizedAllowed) { return $true }
     }
     return $false
 }
