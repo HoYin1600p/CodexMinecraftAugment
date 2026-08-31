@@ -17,6 +17,7 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'cma-runtime-paths.ps1')
 
 if ([string]::IsNullOrWhiteSpace($PrismRoot)) {
     $PrismRoot = Join-Path $env:APPDATA 'PrismLauncher'
@@ -26,7 +27,7 @@ $cli = Join-Path $PSScriptRoot 'cma-cli.ps1'
 $resolved = (& $prism resolve -Instance $InstanceName -PrismRoot $PrismRoot) | ConvertFrom-Json
 $gameRoot = [string]$resolved.instance.gameRoot
 $tokenFile = Join-Path $gameRoot 'config/cma/bridge-token.txt'
-$registryFile = Join-Path $gameRoot 'config/cma/runtime/bridge-instance.json'
+$registryFile = Get-CmaRuntimeRegistryPath -GameRoot $gameRoot
 if (-not (Test-Path -LiteralPath $registryFile -PathType Leaf)) {
     throw "CMA runtime registry is unavailable for '$InstanceName'. Launch the instance first."
 }

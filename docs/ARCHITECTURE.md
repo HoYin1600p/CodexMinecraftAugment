@@ -91,7 +91,11 @@ The vendored artifact is pinned by SHA-256 and corresponds to an adjacent clean 
 
 ## Observability
 
-Every completed request can be appended to `config/cma/audit.jsonl`. Results contain action data such as command routing, screenshot names, diagnostics, or Spark URLs.
+Every completed request can be appended to the current instance's external CMA
+runtime `audit.jsonl`. Results contain action data such as command routing,
+screenshot names, diagnostics, or Spark URLs. `CmaRuntimePaths` keys this directory
+by the normalized game-root SHA-256 and keeps volatile CMA evidence outside the
+Minecraft game directory.
 
 `FrameMonitor` records a rolling frame-rate estimate, latest frame time, and worst observed frame time. This is intentionally independent of private Minecraft FPS fields and therefore stable under official 1.18.2 mappings.
 

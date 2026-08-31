@@ -25,6 +25,7 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'cma-runtime-paths.ps1')
 
 $repositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $prismControl = Join-Path $PSScriptRoot 'prism-codex.ps1'
@@ -41,7 +42,7 @@ if ([string]::IsNullOrWhiteSpace($GameRoot)) {
 }
 $GameRoot = [System.IO.Path]::GetFullPath($GameRoot)
 if ($Port -eq 0) {
-    $registryPath = Join-Path $GameRoot 'config/cma/runtime/bridge-instance.json'
+    $registryPath = Get-CmaRuntimeRegistryPath -GameRoot $GameRoot
     if (Test-Path -LiteralPath $registryPath -PathType Leaf) {
         try {
             $registry = Get-Content -LiteralPath $registryPath -Raw | ConvertFrom-Json
@@ -169,7 +170,7 @@ function Wait-Bridge {
 }
 
 function Get-MinecraftProcess {
-    $registryPath = Join-Path $GameRoot 'config/cma/runtime/bridge-instance.json'
+    $registryPath = Get-CmaRuntimeRegistryPath -GameRoot $GameRoot
     if (Test-Path -LiteralPath $registryPath -PathType Leaf) {
         try {
             $registry = Get-Content -LiteralPath $registryPath -Raw | ConvertFrom-Json

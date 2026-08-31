@@ -7,6 +7,7 @@ import com.hoyin1600p.cma.control.ControlService;
 import com.hoyin1600p.cma.observation.ObservationService;
 import com.hoyin1600p.cma.observation.ObservationSnapshot;
 import com.hoyin1600p.cma.plan.PlanService;
+import com.hoyin1600p.cma.runtime.CmaRuntimePaths;
 import com.hoyin1600p.cma.scenario.ActionCatalog;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -47,16 +48,19 @@ public final class BridgeService implements AutoCloseable {
         Objects.requireNonNull(observations, "observations");
         Path game = Objects.requireNonNull(gameDirectory, "gameDirectory").toAbsolutePath().normalize();
         Path configDirectory = game.resolve("config").resolve("cma");
+        Path runtimeDirectory = CmaRuntimePaths.forGameDirectory(game);
+        LOGGER.info("CMA external runtime directory: {}", runtimeDirectory);
         this.tokenStore = new BridgeTokenStore(configDirectory);
-        this.artifactStore = new BridgeArtifactStore(game, CmaConfig.BRIDGE_MAX_ARTIFACT_BYTES.get());
+        this.artifactStore = new BridgeArtifactStore(
+                game, runtimeDirectory, CmaConfig.BRIDGE_MAX_ARTIFACT_BYTES.get());
         this.observationAccess = new BridgeObservationAccess(
                 observations::latestSnapshot,
                 observations.outputDirectory(),
                 CmaConfig.BRIDGE_MAX_ARTIFACT_BYTES.get()
         );
-        this.runtimeRegistry = new BridgeRuntimeRegistry(game);
+        this.runtimeRegistry = new BridgeRuntimeRegistry(game, runtimeDirectory);
         this.planService = new PlanService(
-                gateway, catalog, schemas.readOnlyActions(), events, configDirectory.resolve("plans"));
+                gateway, catalog, schemas.readOnlyActions(), events, runtimeDirectory.resolve("plans"));
         events.setCapacity(CmaConfig.BRIDGE_EVENT_HISTORY_LIMIT.get());
         if (!shutdownHookRegistered) {
             Runtime.getRuntime().addShutdownHook(new Thread(this::close, "cma-bridge-shutdown"));
@@ -64,7 +68,8 @@ public final class BridgeService implements AutoCloseable {
         }
         events.publish("bridge.initialized", Map.of(
                 "configuredEnabled", CmaConfig.BRIDGE_ENABLED.get(),
-                "protocolVersion", LoopbackHttpTransport.PROTOCOL_VERSION
+                "protocolVersion", LoopbackHttpTransport.PROTOCOL_VERSION,
+                "runtimeDirectory", runtimeDirectory.toString()
         ));
         if (CmaConfig.BRIDGE_ENABLED.get()) {
             try {
@@ -162,6 +167,7 @@ public final class BridgeService implements AutoCloseable {
         result.put("tokenPath", store == null ? "" : store.path().toString());
         BridgeRuntimeRegistry registry = runtimeRegistry;
         result.put("runtimeRegistryPath", registry == null ? "" : registry.path().toString());
+        result.put("runtimeDirectory", registry == null ? "" : registry.runtimeDirectory().toString());
         result.put("lifecyclePhase", registry == null ? "starting" : registry.lastPhase());
         PlanService plans = planService;
         result.put("plans", plans == null ? Map.of("nativePlanExecution", false) : plans.capabilities());

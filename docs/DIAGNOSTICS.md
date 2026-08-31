@@ -23,7 +23,7 @@ The Oculus and Distant Horizons adapters are optional and reflection-isolated. C
 `/cma diagnostics bundle [name]` writes under:
 
 ```text
-config/cma/diagnostics/<utc-time>-<name>/
+<external-runtime>/diagnostics/<utc-time>-<name>/
 ```
 
 Bundles contain comprehensive telemetry, loaded mod metadata, every mod JAR filename and SHA-256, a thread dump, latest observation JSON/JPEG, bounded latest-log tail, and allowlisted CMA/Oculus/Iris/Embeddium/Sodium/DH/options/shader-setting files. Shader ZIPs, saves, credentials, arbitrary files, and oversized configuration files are not copied.
@@ -36,4 +36,8 @@ Input tracing is opt-in. While enabled, CMA records GLFW key/scan/action/modifie
 
 ## Lifecycle Marker
 
-`config/cma/session.json` is refreshed every five seconds while the client ticks. A normal JVM shutdown writes `STOPPED`. A stale `RUNNING` marker does not prove a crash, but gives the later external controller evidence of a hard exit or client hang.
+`<external-runtime>/session.json` is refreshed every five seconds while the client
+ticks. The per-instance external runtime is outside the Minecraft game directory;
+see the README for resolution rules. A normal JVM shutdown writes `STOPPED`. A
+stale `RUNNING` marker does not prove a crash, but gives the later external
+controller evidence of a hard exit or client hang.

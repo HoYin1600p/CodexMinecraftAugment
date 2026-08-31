@@ -110,6 +110,13 @@ The result distinguishes process discovery, authentication, running state, armed
 state, lifecycle phase, current screen, and player presence. A bridge may be
 healthy but intentionally disarmed; that is not a transport failure.
 
+The live registry, audit/session records, observations, diagnostic bundles, and
+native-plan journals are stored in CMA's external per-instance runtime rather than
+inside `.minecraft/config`. Repository scripts resolve that directory through
+`scripts/cma-runtime-paths.ps1`. Set `CMA_RUNTIME_ROOT` in both the Prism client and
+the invoking shell only when a non-default central root is required. The bridge
+token remains instance-local at `config/cma/bridge-token.txt`.
+
 Set the token path once for the current PowerShell process:
 
 ```powershell

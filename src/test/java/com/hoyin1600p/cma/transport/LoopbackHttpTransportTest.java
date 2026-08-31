@@ -330,7 +330,7 @@ class LoopbackHttpTransportTest {
                 new BridgeActionSchemas(catalog),
                 new BridgeEventLog(64),
                 new BridgeObservationAccess(latest::get, observationDirectory, 1024),
-                new BridgeArtifactStore(gameDirectory, 1024),
+                new BridgeArtifactStore(gameDirectory, gameDirectory.resolve("external-runtime"), 1024),
                 armed::get,
                 multiplayer::get
         );

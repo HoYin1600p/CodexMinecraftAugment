@@ -12,6 +12,7 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '..\cma-runtime-paths.ps1')
 
 $repositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 if ([string]::IsNullOrWhiteSpace($RuntimeDirectory)) {
@@ -385,7 +386,7 @@ function Stop-Instance {
         $disconnected = $true
     } catch {
         $disconnectError = $_.Exception.Message
-        $registryPath = Join-Path $Instance.gameRoot 'config/cma/runtime/bridge-instance.json'
+        $registryPath = Get-CmaRuntimeRegistryPath -GameRoot $Instance.gameRoot
         $deadline = [DateTimeOffset]::UtcNow.AddSeconds(30)
         do {
             if ($null -eq (Get-MinecraftProcess)) {
@@ -589,7 +590,7 @@ function Save-ObservationEvidence {
     $directory = Join-Path $RuntimeDirectory "observations/$($Instance.key)"
     New-Item -ItemType Directory -Path $directory -Force | Out-Null
     Write-AtomicJson (Join-Path $directory "$Name.json") $observation
-    $source = Join-Path $Instance.gameRoot 'config/cma/observations/latest.jpg'
+    $source = Join-Path (Get-CmaInstanceRuntimeDirectory -GameRoot $Instance.gameRoot) 'observations/latest.jpg'
     if (Test-Path -LiteralPath $source -PathType Leaf) {
         Copy-Item -LiteralPath $source -Destination (Join-Path $directory "$Name.jpg") -Force
     }

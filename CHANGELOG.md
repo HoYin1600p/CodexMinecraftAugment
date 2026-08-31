@@ -7,6 +7,7 @@
 - Add per-step deadlines, optional no-progress detection, bounded retries, input/navigation recovery, cleanup, variables, conditions, and live-state verification.
 - Add an explicit `NEEDS_ATTENTION` terminal state with compact escalation details when CMA cannot safely prove or recover completion.
 - Add plan submit, list, blocking wait, event-cursor, and cancellation bridge endpoints plus a low-overhead PowerShell client.
+- Store high-churn audit, observation, diagnostic, session, native-plan, and bridge-runtime output in a centralized per-instance runtime outside Minecraft so launch/resource cache fingerprints remain stable.
 
 ## 0.14.0
 

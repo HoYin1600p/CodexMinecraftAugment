@@ -44,7 +44,7 @@ The submit response stores the UUID at `plan.planId`, not `plan.id`. One quiet
 `wait` process can block until completion. Use `events` with `-AfterSequence` for
 heartbeats and incremental findings. Native
 events and the terminal summary are retained under the instance's
-`config/cma/plans/<plan-uuid>/` directory. Only one native plan owns control at a
+`<external-runtime>/plans/<plan-uuid>/` directory. Only one native plan owns control at a
 time. A second submission receives HTTP 409 until the first reaches a terminal
 state.
 

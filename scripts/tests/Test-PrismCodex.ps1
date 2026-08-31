@@ -3,6 +3,7 @@ param()
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '..\cma-runtime-paths.ps1')
 
 $repository = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $script = Join-Path $repository 'scripts/prism-codex.ps1'
@@ -10,6 +11,8 @@ $workspace = Join-Path ([System.IO.Path]::GetTempPath()) ("cma-prism-test-" + [G
 $prismRoot = Join-Path $workspace 'PrismLauncher'
 $instances = Join-Path $prismRoot 'custom-instances'
 $runtime = Join-Path $workspace 'runtime'
+$previousCmaRuntimeRoot = $env:CMA_RUNTIME_ROOT
+$env:CMA_RUNTIME_ROOT = Join-Path $workspace 'cma-client-runtime'
 
 try {
     New-Item -ItemType Directory -Path $instances -Force | Out-Null
@@ -21,7 +24,8 @@ try {
 
     $instancePath = Join-Path $instances 'cma-remastered-id'
     New-Item -ItemType Directory -Path (Join-Path $instancePath '.minecraft') -Force | Out-Null
-    $registryDirectory = Join-Path $instancePath '.minecraft/config/cma/runtime'
+    $gameRoot = Join-Path $instancePath '.minecraft'
+    $registryDirectory = Split-Path -Parent (Get-CmaRuntimeRegistryPath -GameRoot $gameRoot)
     New-Item -ItemType Directory -Path $registryDirectory -Force | Out-Null
     [System.IO.File]::WriteAllText(
         (Join-Path $registryDirectory 'bridge-instance.json'),
@@ -109,5 +113,10 @@ try {
 
     Write-Output 'CMA Prism interface test passed.'
 } finally {
+    if ($null -eq $previousCmaRuntimeRoot) {
+        Remove-Item Env:CMA_RUNTIME_ROOT -ErrorAction SilentlyContinue
+    } else {
+        $env:CMA_RUNTIME_ROOT = $previousCmaRuntimeRoot
+    }
     Remove-Item -LiteralPath $workspace -Recurse -Force -ErrorAction SilentlyContinue
 }

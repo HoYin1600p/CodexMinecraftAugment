@@ -63,7 +63,7 @@ public final class CmaConfig {
 
         builder.push("control");
         AUDIT_LOG_ENABLED = builder
-                .comment("Write completed control requests to config/cma/audit.jsonl.")
+                .comment("Write completed control requests to CMA's external per-instance runtime directory.")
                 .define("auditLogEnabled", true);
         RESULT_HISTORY_LIMIT = builder
                 .comment("Number of request results retained in memory.")

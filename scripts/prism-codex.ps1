@@ -17,6 +17,7 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'cma-runtime-paths.ps1')
 
 $repositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 if ([string]::IsNullOrWhiteSpace($PrismRoot)) {
@@ -152,7 +153,7 @@ function Test-InstanceRunning {
 
 function Get-CmaRuntimeRegistry {
     param([string]$GameRoot)
-    $path = Join-Path $GameRoot 'config/cma/runtime/bridge-instance.json'
+    $path = Get-CmaRuntimeRegistryPath -GameRoot $GameRoot
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
         return $null
     }
@@ -184,7 +185,6 @@ function Get-GameRootScore {
 
     $score = 1
     $markers = [ordered]@{
-        'config/cma/runtime/bridge-instance.json' = 1000
         'mods' = 100
         'config' = 50
         'options.txt' = 30
@@ -197,6 +197,9 @@ function Get-GameRootScore {
         if (Test-Path -LiteralPath (Join-Path $Path $marker.Key)) {
             $score += [int]$marker.Value
         }
+    }
+    if (Test-Path -LiteralPath (Get-CmaRuntimeRegistryPath -GameRoot $Path) -PathType Leaf) {
+        $score += 1000
     }
     return $score
 }

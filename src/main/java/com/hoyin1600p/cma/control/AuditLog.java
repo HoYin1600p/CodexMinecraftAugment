@@ -6,7 +6,7 @@ import com.google.gson.JsonPrimitive;
 import com.google.gson.JsonSerializer;
 import com.hoyin1600p.cma.CodexMinecraftAugment;
 import com.hoyin1600p.cma.api.ControlResult;
-import net.minecraftforge.fml.loading.FMLPaths;
+import com.hoyin1600p.cma.runtime.CmaRuntimePaths;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
@@ -31,7 +31,7 @@ public final class AuditLog {
         thread.setDaemon(true);
         return thread;
     });
-    private final Path path = FMLPaths.CONFIGDIR.get().resolve("cma").resolve("audit.jsonl");
+    private final Path path = CmaRuntimePaths.currentInstance().resolve("audit.jsonl");
 
     public void append(ControlResult result) {
         writer.execute(() -> {

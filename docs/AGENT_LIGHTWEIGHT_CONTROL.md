@@ -155,7 +155,7 @@ For durable plans:
 On CMA 0.15 or newer, prefer `scripts/cma-native-plan.ps1` for a bounded job that
 can finish while the external agent is idle. Every step appends `step.attempt`,
 `step.started`, periodic `step.heartbeat`, changed `step.progress`, retry/failure,
-and terminal events to `config/cma/plans/<plan-id>/events.jsonl`. The attempt is
+and terminal events to `<external-runtime>/plans/<plan-id>/events.jsonl`. The attempt is
 recorded before action startup. A heartbeat proves that the
 client tick and plan state machine are alive; it does not itself prove progress.
 The caller should use the declared deadline plus one heartbeat interval as its

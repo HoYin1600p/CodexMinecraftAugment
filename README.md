@@ -193,15 +193,16 @@ After first launch, CMA uses:
 
 ```text
 config/cma/cma-client.toml
-config/cma/audit.jsonl
-config/cma/observations/latest.json
-config/cma/observations/latest.jpg
-config/cma/observations/history/
-config/cma/diagnostics/
 config/cma/scenarios/
-config/cma/session.json
 config/cma/bridge-token.txt
-config/cma/runtime/bridge-instance.json
+<external-runtime>/audit.jsonl
+<external-runtime>/observations/latest.json
+<external-runtime>/observations/latest.jpg
+<external-runtime>/observations/history/
+<external-runtime>/diagnostics/
+<external-runtime>/session.json
+<external-runtime>/plans/
+<external-runtime>/runtime/bridge-instance.json
 controller-runtime/inbox/
 controller-runtime/processed/
 controller-runtime/failed/
@@ -217,6 +218,15 @@ orchestrator-runtime/runs/<run-id>/
 fast-session-runtime/<session-id>/
 screenshots/<requested-name>.png
 ```
+
+High-churn output is deliberately stored outside the Minecraft game directory so
+launch optimizers and resource fingerprints do not mistake diagnostics for asset
+configuration changes. On Windows, `<external-runtime>` defaults to
+`%LOCALAPPDATA%/CodexMinecraftAugment/runtime/instances/<game-root-sha256>`.
+Linux uses `$XDG_STATE_HOME/codex-minecraft-augment` when available and otherwise
+`~/.local/state/codex-minecraft-augment`. Set `CMA_RUNTIME_ROOT` for both the client
+and repository tools to select another central root. Stable user configuration,
+scenarios, and the bridge token remain under `config/cma`.
 
 The `controller-runtime/` paths are created in the external controller workspace,
 which defaults to the repository root when the controller is launched from there.

@@ -13,6 +13,7 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'cma-runtime-paths.ps1')
 
 if (-not [string]::IsNullOrWhiteSpace($InstanceName)) {
     $prismScript = Join-Path $PSScriptRoot 'prism-codex.ps1'
@@ -27,7 +28,7 @@ if (-not [string]::IsNullOrWhiteSpace($GameRoot)) {
         $TokenFile = Join-Path $GameRoot 'config/cma/bridge-token.txt'
     }
     if ([string]::IsNullOrWhiteSpace($BaseUrl)) {
-        $registryPath = Join-Path $GameRoot 'config/cma/runtime/bridge-instance.json'
+        $registryPath = Get-CmaRuntimeRegistryPath -GameRoot $GameRoot
         if (Test-Path -LiteralPath $registryPath -PathType Leaf) {
             $registry = Get-Content -LiteralPath $registryPath -Raw | ConvertFrom-Json
             $registryProcess = Get-Process -Id ([int]$registry.processId) -ErrorAction SilentlyContinue

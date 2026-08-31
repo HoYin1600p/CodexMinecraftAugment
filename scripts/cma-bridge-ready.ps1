@@ -9,6 +9,7 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'cma-runtime-paths.ps1')
 
 $repositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 if ($PSCmdlet.ParameterSetName -eq 'Instance') {
@@ -21,7 +22,7 @@ if ($PSCmdlet.ParameterSetName -eq 'Instance') {
 }
 
 $GameRoot = [System.IO.Path]::GetFullPath($GameRoot)
-$registryPath = Join-Path $GameRoot 'config/cma/runtime/bridge-instance.json'
+$registryPath = Get-CmaRuntimeRegistryPath -GameRoot $GameRoot
 $tokenPath = Join-Path $GameRoot 'config/cma/bridge-token.txt'
 if (-not (Test-Path -LiteralPath $registryPath -PathType Leaf)) {
     throw "CMA runtime registry is missing: $registryPath. Launch this instance with CMA installed and bridge.enabled=true."

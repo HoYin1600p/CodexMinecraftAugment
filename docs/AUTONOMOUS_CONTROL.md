@@ -39,7 +39,7 @@ Use the fast-session runner when the installed build should be reused.
 Each running CMA client atomically publishes:
 
 ```text
-<game-root>/config/cma/runtime/bridge-instance.json
+<external-runtime>/runtime/bridge-instance.json
 ```
 
 The registry includes process ID, game root, lifecycle phase, focus, screen,
@@ -48,6 +48,12 @@ dimension, player presence, bridge address, queue depth, and active control acti
 find the exact client and port. A process ID must still be alive before the record
 is trusted. Registry phases distinguish startup, title screen, loading, ready
 world, disconnected state, and stopped state.
+
+Repository tools resolve `<external-runtime>` through
+`scripts/cma-runtime-paths.ps1`. It defaults to a hashed per-game-root directory
+under the operating system's local application/state data and can be overridden
+with `CMA_RUNTIME_ROOT`. It is intentionally outside the Minecraft game root so
+frequent lifecycle writes cannot invalidate resource or launch caches.
 
 The persistent controller can now start with only an instance selector:
 

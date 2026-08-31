@@ -22,13 +22,17 @@ final class BridgeRuntimeRegistry {
     private long ticks;
     private String lastPhase = "starting";
 
-    BridgeRuntimeRegistry(Path gameDirectory) {
+    BridgeRuntimeRegistry(Path gameDirectory, Path runtimeDirectory) {
         this.gameDirectory = gameDirectory;
-        this.path = gameDirectory.resolve("config").resolve("cma").resolve("runtime").resolve("bridge-instance.json");
+        this.path = runtimeDirectory.resolve("runtime").resolve("bridge-instance.json");
     }
 
     Path path() {
         return path;
+    }
+
+    Path runtimeDirectory() {
+        return path.getParent().getParent();
     }
 
     String lastPhase() {
@@ -64,6 +68,7 @@ final class BridgeRuntimeRegistry {
             data.put("processId", ProcessHandle.current().pid());
             data.put("instanceId", instanceId());
             data.put("gameRoot", gameDirectory.toString());
+            data.put("runtimeDirectory", runtimeDirectory().toString());
             data.put("lifecyclePhase", phase);
             data.put("windowFocused", minecraft != null && minecraft.isWindowActive());
             data.put("screen", minecraft == null || minecraft.screen == null

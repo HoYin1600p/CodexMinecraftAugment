@@ -29,18 +29,18 @@ public final class BridgeArtifactStore {
     private final Map<String, ArtifactRef> indexed = new ConcurrentHashMap<>();
     private final int maxArtifactBytes;
 
-    public BridgeArtifactStore(Path gameDirectory, int maxArtifactBytes) {
+    public BridgeArtifactStore(Path gameDirectory, Path runtimeDirectory, int maxArtifactBytes) {
         Path game = gameDirectory.toAbsolutePath().normalize();
-        Path cma = game.resolve("config").resolve("cma");
+        Path runtime = runtimeDirectory.toAbsolutePath().normalize();
         Map<String, CategoryRoot> values = new LinkedHashMap<>();
         values.put("diagnostics", new CategoryRoot(
-                cma.resolve("diagnostics"), path -> true
+                runtime.resolve("diagnostics"), path -> true
         ));
         values.put("screenshots", new CategoryRoot(
                 game.resolve("screenshots"), path -> true
         ));
         values.put("observations", new CategoryRoot(
-                cma.resolve("observations").resolve("history"), path -> true
+                runtime.resolve("observations").resolve("history"), path -> true
         ));
         values.put("benchmarks", new CategoryRoot(
                 game.resolve("vhbm").resolve("results"),
@@ -54,7 +54,7 @@ public final class BridgeArtifactStore {
                 }
         ));
         values.put("audit", new CategoryRoot(
-                cma,
+                runtime,
                 path -> {
                     String filename = path.getFileName().toString();
                     return filename.equals("audit.jsonl") || filename.equals("session.json");

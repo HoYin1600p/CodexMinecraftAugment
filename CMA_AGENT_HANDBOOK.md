@@ -244,12 +244,14 @@ Then verify these files exist relative to the instance `.minecraft` directory:
 
 ```text
 config/cma/cma-client.toml
-config/cma/audit.jsonl
-config/cma/observations/latest.json
-config/cma/observations/latest.jpg
-config/cma/session.json
 config/cma/bridge-token.txt
 ```
+
+Also resolve the instance's external CMA runtime through
+`scripts/cma-runtime-paths.ps1`, then verify `audit.jsonl`, `session.json`, and the
+`observations/` directory exist there. CMA deliberately keeps high-churn evidence
+outside the Minecraft game directory so launch optimizers do not interpret it as
+changing asset configuration.
 
 ## 5. Mental model: requests, actions, and results
 
@@ -699,7 +701,8 @@ and logs with the operator's observation.
 #### `/cma diagnostics bundle [name]`
 
 Writes a timestamped, checksummed diagnostic directory asynchronously under
-`config/cma/diagnostics/`. See section 10 for contents and privacy limits.
+the external per-instance CMA runtime under `diagnostics/`. See section 10 for
+contents, location rules, and privacy limits.
 Generated CMA artifact trees are excluded from config collection so a bundle cannot
 copy itself recursively. Files whose paths contain `token`, `password`, `secret`, or
 `credential` are also excluded. Spark completion URLs are captured from both chat
@@ -950,7 +953,7 @@ owns the controller lease, or a reused `planId` has different content.
 
 Every plan has one UUID, immutable submitted definition, append-only
 `events.jsonl`, and terminal `summary.json` under
-`config/cma/plans/<plan-uuid>/`. Event records include timestamps and monotonically
+`<external-runtime>/plans/<plan-uuid>/`. Event records include timestamps and monotonically
 increasing per-plan sequence numbers. Normal lifecycle types are `plan.accepted`,
 `plan.started`, `step.attempt`, `step.started`, `step.heartbeat`, `step.progress`,
 `step.retrying`, `step.succeeded`, `step.failed`, `step.stalled`, cleanup records,
@@ -1110,10 +1113,18 @@ without desktop screen control.
 ### 7.1 Output files
 
 ```text
-config/cma/observations/latest.json
-config/cma/observations/latest.jpg
-config/cma/observations/history/
+<external-runtime>/observations/latest.json
+<external-runtime>/observations/latest.jpg
+<external-runtime>/observations/history/
 ```
+
+The external runtime is keyed by the normalized game-root SHA-256. Windows defaults
+to `%LOCALAPPDATA%/CodexMinecraftAugment/runtime/instances/<hash>`. Linux uses
+`$XDG_STATE_HOME/codex-minecraft-augment/instances/<hash>` when available and
+otherwise `~/.local/state/codex-minecraft-augment/instances/<hash>`. Set
+`CMA_RUNTIME_ROOT` in both the client and repository-tool environments to override
+the central root. Use `Get-CmaInstanceRuntimeDirectory` from
+`scripts/cma-runtime-paths.ps1`; do not duplicate the hashing algorithm.
 
 `latest.json` is the commit marker and is written after the image. A reader must:
 
@@ -1612,7 +1623,7 @@ It does not edit the mods directory.
 A typical directory is:
 
 ```text
-config/cma/diagnostics/20260722T123456Z-rendering_failure/
+<external-runtime>/diagnostics/20260722T123456Z-rendering_failure/
   diagnostics.json
   mods.json
   thread-dump.json
@@ -1631,14 +1642,14 @@ SHA-256 values.
 
 ### 10.6 Session heartbeat
 
-`config/cma/session.json` is updated asynchronously about every five seconds and
+`<external-runtime>/session.json` is updated asynchronously about every five seconds and
 contains RUNNING/STOPPED state, timestamp, client ticks, and dimension when known.
 A stale RUNNING record suggests an abnormal exit, but is not proof of a crash. The
 OS or JVM can terminate before a final STOPPED write for many reasons.
 
 ### 10.7 Audit log
 
-`config/cma/audit.jsonl` contains one JSON object per completed request with request
+`<external-runtime>/audit.jsonl` contains one JSON object per completed request with request
 ID, source, action description, status, timestamps, message, and result data.
 Bridge actions use `bridge:<client-request-uuid>` as their explicit source identity.
 The external controller separately retains submissions, responses, bridge events,
@@ -1653,7 +1664,7 @@ version 0.14.0 defaults and accepted ranges.
 
 | Setting | Default | Range/purpose |
 | --- | --- | --- |
-| `auditLogEnabled` | `true` | Append completed actions to JSONL audit. |
+| `auditLogEnabled` | `true` | Append completed actions to the external per-instance JSONL audit. |
 | `resultHistoryLimit` | `256` | 16 through 4,096 retained results. |
 | `maxActionTicks` | `144000` | 20 through 1,728,000 global action limit. |
 | `hudIndicator` | `true` | Show green top-right status while CMA controls the client. |
@@ -1954,6 +1965,7 @@ CMA 0.15.0-dev hosts authenticated protocol-v1 HTTP on `127.0.0.1`. The short-li
 Implemented properties are:
 
 - Random per-install 256-bit bearer token stored under `config/cma`.
+- High-churn audit, observation, diagnostic, session, native-plan, and runtime-registry output stored under the external per-instance CMA runtime.
 - Disabled-by-default listener and local-only runtime arm/disarm.
 - Independent default-off multiplayer state-changing control.
 - Versioned strict requests and allowlisted `ActionCatalog` dispatch.

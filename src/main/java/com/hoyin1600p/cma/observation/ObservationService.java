@@ -9,6 +9,7 @@ import com.hoyin1600p.cma.config.CmaConfig;
 import com.hoyin1600p.cma.control.SyntheticScreenModifiers;
 import com.hoyin1600p.cma.inventory.InventoryService;
 import com.hoyin1600p.cma.inventory.InventorySnapshot;
+import com.hoyin1600p.cma.runtime.CmaRuntimePaths;
 import com.hoyin1600p.cma.observation.ObservationSnapshot.CaptureMetrics;
 import com.hoyin1600p.cma.observation.ObservationSnapshot.ImageInfo;
 import com.hoyin1600p.cma.observation.WidgetInspector.ElementTarget;
@@ -19,7 +20,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
-import net.minecraftforge.fml.loading.FMLPaths;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
@@ -71,7 +71,7 @@ public final class ObservationService {
             .withZone(ZoneOffset.UTC);
 
     private final WidgetInspector inspector = new WidgetInspector();
-    private final Path outputDirectory = FMLPaths.CONFIGDIR.get().resolve("cma").resolve("observations");
+    private final Path outputDirectory = CmaRuntimePaths.currentInstance().resolve("observations");
     private final Path historyDirectory = outputDirectory.resolve("history");
     private final Set<String> pendingReasons = new TreeSet<>();
     private final AtomicBoolean captureInFlight = new AtomicBoolean();

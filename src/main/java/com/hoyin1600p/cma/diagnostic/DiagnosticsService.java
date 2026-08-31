@@ -10,6 +10,7 @@ import com.hoyin1600p.cma.CodexMinecraftAugment;
 import com.hoyin1600p.cma.config.CmaConfig;
 import com.hoyin1600p.cma.control.MinecraftActions;
 import com.hoyin1600p.cma.observation.ObservationSnapshot;
+import com.hoyin1600p.cma.runtime.CmaRuntimePaths;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
@@ -101,7 +102,8 @@ public final class DiagnosticsService {
         if (!lifecycleInitialized.compareAndSet(false, true)) {
             return;
         }
-        sessionFile = minecraft.gameDirectory.toPath().toAbsolutePath().normalize().resolve("config/cma/session.json");
+        Path gameDirectory = minecraft.gameDirectory.toPath().toAbsolutePath().normalize();
+        sessionFile = CmaRuntimePaths.forGameDirectory(gameDirectory).resolve("session.json");
         logBuffer.install();
         writeSessionState("RUNNING", minecraft);
         Runtime.getRuntime().addShutdownHook(new Thread(
@@ -253,7 +255,7 @@ public final class DiagnosticsService {
     private Path writeBundle(Path gameDirectory, String requestedName, Map<String, Object> capturedSnapshot)
             throws IOException {
         String name = safeName(requestedName);
-        Path root = gameDirectory.resolve("config/cma/diagnostics")
+        Path root = CmaRuntimePaths.forGameDirectory(gameDirectory).resolve("diagnostics")
                 .resolve(FILE_TIME.format(Instant.now()) + "-" + name).normalize();
         Files.createDirectories(root);
         writeJson(root.resolve("diagnostics.json"), capturedSnapshot);

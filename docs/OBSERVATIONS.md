@@ -9,11 +9,15 @@ The observation subsystem gives an automation client a visual framebuffer plus M
 CMA writes:
 
 ```text
-config/cma/observations/latest.jpg
-config/cma/observations/latest.json
-config/cma/observations/history/<frame>-<utc-time>.jpg
-config/cma/observations/history/<frame>-<utc-time>.json
+<external-runtime>/observations/latest.jpg
+<external-runtime>/observations/latest.json
+<external-runtime>/observations/history/<frame>-<utc-time>.jpg
+<external-runtime>/observations/history/<frame>-<utc-time>.json
 ```
+
+`<external-runtime>` is the per-instance directory resolved by `CmaRuntimePaths`;
+it is outside the Minecraft game directory. See the repository README for default
+operating-system locations and the `CMA_RUNTIME_ROOT` override.
 
 `latest.json` is written last and acts as the commit marker. Its `image.sha256` field identifies the expected bytes in `latest.jpg`. A reader should:
 
