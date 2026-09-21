@@ -59,6 +59,16 @@ public final class PlanService {
     }
 
     public synchronized Submission submit(UUID planId, PlanDefinition definition, String signature) {
+        return submit(planId, definition, signature, () -> true);
+    }
+
+    public synchronized Submission submit(UUID planId, PlanDefinition definition, String signature,
+                                           java.util.function.BooleanSupplier authorized) {
+        return submit(planId, definition, signature, authorized, null);
+    }
+
+    public synchronized Submission submit(UUID planId, PlanDefinition definition, String signature,
+                                           java.util.function.BooleanSupplier authorized, String leaseToken) {
         Objects.requireNonNull(planId, "planId");
         Objects.requireNonNull(definition, "definition");
         String boundedSignature = Objects.requireNonNull(signature, "signature");
@@ -77,6 +87,8 @@ public final class PlanService {
         }
         validate(definition);
         PlanRun run = new PlanRun(planId, definition, boundedSignature, journalRoot.resolve(planId.toString()));
+        run.authorized = authorized;
+        run.backgroundOwned = leaseToken != null;
         runs.put(planId, run);
         activePlanId = planId;
         trimRuns();
@@ -86,7 +98,7 @@ public final class PlanService {
                 "cleanupSteps", definition.cleanup().size()
         ));
         try {
-            run.cmaRequestId = gateway.submit("bridge-plan:" + planId, new PlanControlAction(run));
+            run.cmaRequestId = gateway.submitOwned("bridge-plan:" + planId, new PlanControlAction(run), leaseToken, false);
         } catch (RuntimeException exception) {
             run.terminal(PlanStatus.FAILED, "Unable to queue native plan: " + exception);
             releaseLease(run);
@@ -133,10 +145,15 @@ public final class PlanService {
             return false;
         }
         boolean accepted = run.cmaRequestId != null && gateway.cancel(run.cmaRequestId);
-        run.terminal(PlanStatus.CANCELLED, accepted
-                ? "Plan cancellation accepted"
-                : "Plan cancelled before execution could start");
-        releaseLease(run);
+        if (run.startedAt == null && gateway.result(run.cmaRequestId)
+                .map(result -> result.status() == com.hoyin1600p.cma.api.ActionStatus.CANCELLED).orElse(false)) {
+            run.terminal(PlanStatus.CANCELLED, "Cancelled before execution; no cleanup was needed");
+            releaseLease(run);
+        } else {
+            run.cancelRequested = true;
+            run.status = PlanStatus.CANCELLING;
+            run.publish("plan.cancelling", Map.of("accepted", accepted, "cleanupComplete", false));
+        }
         return true;
     }
 
@@ -273,6 +290,8 @@ public final class PlanService {
         private String progressFingerprint = "";
         private PlanStatus requestedTerminal = PlanStatus.SUCCEEDED;
         private String terminalMessage = "Plan completed";
+        private boolean cancelling;
+        private int cleanupTicks;
 
         private PlanExecution(PlanRun run) {
             this.run = run;
@@ -285,17 +304,35 @@ public final class PlanService {
         @Override
         public ActionOutcome tick(ControlContext context) {
             try {
+                if ((run.cancelRequested || !run.authorized.getAsBoolean()) && !cancelling) cancel(context);
+                if (cleanup && ++cleanupTicks >= 1000) {
+                    cancelCurrent(context);
+                    failures++;
+                    requestedTerminal = PlanStatus.NEEDS_ATTENTION;
+                    terminalMessage = "Cleanup exceeded its safety deadline; cleanup is incomplete";
+                    run.publish("cleanup.incomplete", Map.of("deadlineTicks", 1000));
+                    return finish(context);
+                }
                 return tickInternal(context);
             } catch (RuntimeException exception) {
                 cancelCurrent(context);
                 context.inputs().releaseAll();
                 CodexMinecraftAugment.baritone().stop();
-                runCleanupBestEffort(context);
                 String reason = "Native plan engine failure: " + exception;
                 run.publish("plan.engine_failure", Map.of("reason", bounded(reason, 768)));
-                run.terminal(PlanStatus.NEEDS_ATTENTION, reason);
-                releaseLease(run);
-                return ActionOutcome.failure(reason);
+                if (cleanup) {
+                    failures++;
+                    index++;
+                    step = null;
+                } else {
+                    cleanup = true;
+                    index = 0;
+                }
+                retryDelayTicks = 0;
+                requestedTerminal = PlanStatus.NEEDS_ATTENTION;
+                terminalMessage = reason;
+                run.status = PlanStatus.CLEANING_UP;
+                return null;
             }
         }
 
@@ -317,6 +354,7 @@ public final class PlanService {
                 if (index >= phase.size()) {
                     if (!cleanup) {
                         cleanup = true;
+                        run.status = PlanStatus.CLEANING_UP;
                         index = 0;
                         if (requestedTerminal == PlanStatus.SUCCEEDED && failures > 0) {
                             requestedTerminal = PlanStatus.FAILED;
@@ -401,12 +439,25 @@ public final class PlanService {
 
         @Override
         public void cancel(ControlContext context) {
+            if (run.status.terminal() || cancelling) return;
+            cancelling = true;
             cancelCurrent(context);
-            runCleanupBestEffort(context);
             context.inputs().releaseAll();
             CodexMinecraftAugment.baritone().stop();
-            run.terminal(PlanStatus.CANCELLED, "Plan cancellation requested");
-            releaseLease(run);
+            if (!cleanup) index = 0;
+            else index++; // Do not restart a partially executed cleanup mutation.
+            cleanup = true;
+            step = null;
+            retryDelayTicks = 0;
+            requestedTerminal = PlanStatus.CANCELLED;
+            terminalMessage = "Plan cancelled after declared cleanup";
+            run.status = PlanStatus.CLEANING_UP;
+            run.publish("plan.cleaning_up", Map.of("cleanupComplete", false));
+        }
+
+        @Override
+        public ActionOutcome cancellationTick(ControlContext context) {
+            return run.status.terminal() ? ActionOutcome.success("Plan is terminal") : tick(context);
         }
 
         private void startStep(ControlContext context) {
@@ -424,6 +475,13 @@ public final class PlanService {
                         "stepId", step.id(), "action", step.action(), "attempt", attempt,
                         "cleanup", cleanup));
                 ControlAction action = catalog.create(step.action(), arguments);
+                if (run.backgroundOwned) {
+                    if (!readOnlyActions.contains(step.action())) com.hoyin1600p.cma.control.BackgroundCapabilities.validate(step.action(),arguments);
+                    if (step.action().startsWith("ui.")) {
+                        if (!arguments.has("screenEpoch")) throw new IllegalArgumentException("Background GUI plan steps require screenEpoch");
+                        action = new com.hoyin1600p.cma.control.TargetEpochAction(action,arguments.get("screenEpoch").getAsLong());
+                    }
+                }
                 execution = action.start(context);
                 run.publish("step.started", Map.of(
                         "stepId", step.id(), "label", step.label(), "action", step.action(),
@@ -476,6 +534,10 @@ public final class PlanService {
             if (requestedTerminal == PlanStatus.SUCCEEDED && failures > 0) {
                 requestedTerminal = PlanStatus.FAILED;
             }
+            if (cancelling && failures > 0) {
+                requestedTerminal = PlanStatus.NEEDS_ATTENTION;
+                terminalMessage = "Cancelled, but one or more steps or cleanup operations failed; inspect the journal";
+            }
             run.terminal(requestedTerminal, terminalMessage);
             releaseLease(run);
             Map<String, Object> data = Map.of(
@@ -491,8 +553,9 @@ public final class PlanService {
             if (execution != null) {
                 try {
                     execution.cancel(context);
-                } catch (RuntimeException ignored) {
-                    // Recovery still releases all CMA-owned input and stops navigation.
+                } catch (RuntimeException exception) {
+                    failures++;
+                    run.publish("cleanup.failed", Map.of("reason", bounded(exception.toString(), 512)));
                 }
             }
             execution = null;
@@ -504,22 +567,6 @@ public final class PlanService {
                     || failedStep.action().startsWith("world.walk")
                     || failedStep.action().startsWith("world.harvest")) {
                 CodexMinecraftAugment.baritone().stop();
-            }
-        }
-
-        private void runCleanupBestEffort(ControlContext context) {
-            for (PlanDefinition.Step cleanupStep : run.definition.cleanup()) {
-                try {
-                    ActionExecution cleanupExecution = catalog.create(
-                            cleanupStep.action(), resolveObject(cleanupStep.arguments(), variables)).start(context);
-                    ActionOutcome outcome = cleanupExecution.tick(context);
-                    if (outcome == null) {
-                        cleanupExecution.cancel(context);
-                    }
-                } catch (Exception exception) {
-                    run.publish("cleanup.failed", Map.of(
-                            "stepId", cleanupStep.id(), "reason", bounded(exception.toString(), 512)));
-                }
             }
         }
 
@@ -645,7 +692,10 @@ public final class PlanService {
         private final Path journalDirectory;
         private final PlanEventLog events = new PlanEventLog(4096);
         private final Instant acceptedAt = Instant.now();
-        private PlanStatus status = PlanStatus.ACCEPTED;
+        private volatile PlanStatus status = PlanStatus.ACCEPTED;
+        private volatile boolean cancelRequested;
+        private java.util.function.BooleanSupplier authorized = () -> true;
+        private boolean backgroundOwned;
         private UUID cmaRequestId;
         private Instant startedAt;
         private Instant updatedAt = acceptedAt;

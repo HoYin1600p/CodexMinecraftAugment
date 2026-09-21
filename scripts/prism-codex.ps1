@@ -25,7 +25,8 @@ if ([string]::IsNullOrWhiteSpace($PrismRoot)) {
 }
 $PrismRoot = [System.IO.Path]::GetFullPath($PrismRoot)
 if ([string]::IsNullOrWhiteSpace($RuntimeDirectory)) {
-    $RuntimeDirectory = Join-Path $repositoryRoot 'prism-runtime'
+    . (Join-Path $PSScriptRoot 'cma-shadow-paths.ps1')
+    $RuntimeDirectory = Get-CmaOperationalDirectory -Name 'prism-runtime'
 }
 $RuntimeDirectory = [System.IO.Path]::GetFullPath($RuntimeDirectory)
 $dateDirectory = Join-Path $RuntimeDirectory ([DateTime]::UtcNow.ToString('yyyy-MM-dd'))

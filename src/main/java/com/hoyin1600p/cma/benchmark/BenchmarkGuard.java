@@ -136,6 +136,13 @@ public final class BenchmarkGuard {
             );
         }
 
+        public Requirements withRenderDistance(int planned) {
+            return new Requirements(expectedDimension, planned, expectedTimeOfDay, timeTolerance,
+                    requireDaylightCycleOff, requireClearWeather, requireVsyncOff, minimumFrameLimit,
+                    requireFocused, requireSpectator, requireShadersDisabled, requireDistantHorizonsDisabled,
+                    focusGraceTicks, maximumStallTicks);
+        }
+
         public Requirements {
             expectedDimension = expectedDimension == null ? "" : expectedDimension.trim();
             expectedRenderDistance = Math.max(0, Math.min(expectedRenderDistance, 64));

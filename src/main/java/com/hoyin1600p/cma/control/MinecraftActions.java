@@ -146,8 +146,10 @@ public final class MinecraftActions {
         return new DescribedAction("tap_key", "Tap " + translationKey + " for " + duration + " tick(s)") {
             @Override
             public ActionExecution start(ControlContext context) {
+                if (BackgroundInput.isolated() && duration > 40) throw new IllegalArgumentException("Background key hold exceeds 40 ticks");
                 KeyMapping mapping = requireKey(context.inputs(), translationKey);
                 return new ActionExecution() {
+                    private final long deadline = System.nanoTime() + 2_000_000_000L;
                     private int elapsed;
                     private boolean started;
 
@@ -159,7 +161,7 @@ public final class MinecraftActions {
                             tickContext.inputs().set(mapping, true);
                         }
                         elapsed++;
-                        if (elapsed < duration) {
+                        if (elapsed < duration && (!BackgroundInput.isolated() || System.nanoTime() < deadline)) {
                             return null;
                         }
                         tickContext.inputs().set(mapping, false);
@@ -237,9 +239,11 @@ public final class MinecraftActions {
     public static ControlAction clickScreen(double guiX, double guiY, int button, int modifiers) {
         return immediate("screen_click", String.format(Locale.ROOT, "Click screen at %.2f %.2f with button %d", guiX, guiY, button), context -> {
             Screen screen = requireScreen(context.minecraft());
-            boolean[] handled = SyntheticScreenModifiers.withModifiers(modifiers, () -> new boolean[]{
-                    screen.mouseClicked(guiX, guiY, button),
-                    screen.mouseReleased(guiX, guiY, button)
+            boolean[] handled = SyntheticScreenModifiers.withModifiers(modifiers, () -> {
+                boolean pressed = ScreenInputDispatcher.click(screen, guiX, guiY, button, true);
+                Screen target = ScreenInputDispatcher.releaseTarget(context.minecraft(), screen);
+                boolean released = target != null && ScreenInputDispatcher.click(target, guiX, guiY, button, false);
+                return new boolean[]{pressed, released};
             });
             return ActionOutcome.success("Dispatched screen click", Map.of(
                     "x", guiX,
@@ -256,7 +260,7 @@ public final class MinecraftActions {
     public static ControlAction scrollScreen(double guiX, double guiY, double amount) {
         return immediate("screen_scroll", String.format(Locale.ROOT, "Scroll screen at %.2f %.2f by %.2f", guiX, guiY, amount), context -> {
             Screen screen = requireScreen(context.minecraft());
-            boolean handled = screen.mouseScrolled(guiX, guiY, amount);
+            boolean handled = ScreenInputDispatcher.scroll(screen, guiX, guiY, amount);
             return ActionOutcome.success("Dispatched screen scroll", Map.of(
                     "x", guiX,
                     "y", guiY,
@@ -297,9 +301,14 @@ public final class MinecraftActions {
 
     public static ControlAction pressScreenKey(int keyCode, int scanCode, int modifiers) {
         return immediate("screen_key", "Dispatch screen key " + keyCode, context -> {
+            if (BackgroundInput.isolated() && (modifiers & 2)!=0 && (keyCode==67 || keyCode==86 || keyCode==88)) throw new IllegalArgumentException("Clipboard shortcuts are unavailable in background mode; use ui.replace_text");
             Screen screen = requireScreen(context.minecraft());
-            boolean handled = screen.keyPressed(keyCode, scanCode, modifiers);
-            screen.keyReleased(keyCode, scanCode, modifiers);
+            boolean handled = SyntheticScreenModifiers.withModifiers(modifiers, () -> {
+                boolean pressed = ScreenInputDispatcher.key(screen, keyCode, scanCode, modifiers, true);
+                Screen target = ScreenInputDispatcher.releaseTarget(context.minecraft(), screen);
+                if (target != null) ScreenInputDispatcher.key(target, keyCode, scanCode, modifiers, false);
+                return pressed;
+            });
             return ActionOutcome.success("Dispatched screen key", Map.of(
                     "keyCode", keyCode,
                     "scanCode", scanCode,
@@ -312,10 +321,12 @@ public final class MinecraftActions {
 
     public static ControlAction typeScreenText(String text) {
         return immediate("screen_type", "Type text into the current screen", context -> {
+            if (text.length()>4096) throw new IllegalArgumentException("Text exceeds 4096 characters");
             Screen screen = requireScreen(context.minecraft());
             int handled = 0;
             for (int index = 0; index < text.length(); index++) {
-                if (screen.charTyped(text.charAt(index), 0)) {
+                if (context.minecraft().screen != screen) break;
+                if (ScreenInputDispatcher.character(screen, text.charAt(index))) {
                     handled++;
                 }
             }
@@ -397,14 +408,14 @@ public final class MinecraftActions {
             public ActionExecution start(ControlContext context) {
                 Minecraft minecraft = context.minecraft();
                 AtomicReference<ActionOutcome> outcome = new AtomicReference<>();
+                java.nio.file.Path runtime = com.hoyin1600p.cma.runtime.CmaRuntimePaths.currentInstance();
                 Screenshot.grab(
-                        minecraft.gameDirectory,
+                        runtime.toFile(),
                         filename,
                         minecraft.getMainRenderTarget(),
-                        component -> outcome.set(ActionOutcome.success(
-                                component.getString(),
-                                Map.of("filename", filename)
-                        ))
+                        component -> outcome.set(new ActionOutcome(
+                                java.nio.file.Files.isRegularFile(runtime.resolve("screenshots").resolve(filename)),
+                                component.getString(), Map.of("filename", filename, "category", "screenshots")))
                 );
                 return tickContext -> outcome.get();
             }
@@ -502,18 +513,21 @@ public final class MinecraftActions {
         return new DescribedAction("client_disconnect", "Gracefully leave the current world") {
             @Override
             public ActionExecution start(ControlContext context) {
+                CodexMinecraftAugment.control().requireStandaloneClientLifecycle();
                 Minecraft minecraft = context.minecraft();
                 if (minecraft.level == null) {
                     return ignored -> ActionOutcome.success("No client world is loaded");
                 }
                 boolean localWorld = minecraft.hasSingleplayerServer();
-                minecraft.level.disconnect();
-                if (localWorld) {
-                    minecraft.clearLevel(new GenericDirtMessageScreen(new TranslatableComponent("menu.savingLevel")));
-                } else {
-                    minecraft.clearLevel();
-                }
-                minecraft.setScreen(new TitleScreen());
+                CodexMinecraftAugment.control().runClientLogout(() -> {
+                    minecraft.level.disconnect();
+                    if (localWorld) {
+                        minecraft.clearLevel(new GenericDirtMessageScreen(new TranslatableComponent("menu.savingLevel")));
+                    } else {
+                        minecraft.clearLevel();
+                    }
+                    minecraft.setScreen(new TitleScreen());
+                });
                 return new ActionExecution() {
                     private int elapsedTicks;
 
@@ -532,6 +546,34 @@ public final class MinecraftActions {
                             return ActionOutcome.failure("Timed out waiting for a clean disconnect");
                         }
                         return null;
+                    }
+                };
+            }
+        };
+    }
+
+    public static ControlAction quit() {
+        return new DescribedAction("client_quit", "Save and disconnect, then request normal client shutdown") {
+            @Override
+            public ActionExecution start(ControlContext context) throws Exception {
+                ActionExecution leaving = disconnect().start(context);
+                return new ActionExecution() {
+                    @Override
+                    public ActionOutcome tick(ControlContext current) throws Exception {
+                        ActionOutcome outcome = leaving.tick(current);
+                        if (outcome == null || !outcome.success()) return outcome;
+                        if (current.minecraft().getSingleplayerServer() != null) return null;
+                        if (CodexMinecraftAugment.control().resetPending()) return null;
+                        ClientShutdown.schedule();
+                        return ActionOutcome.success("World disconnected; normal client shutdown scheduled", Map.of(
+                                "shutdownRequested", true, "processExitVerified", false,
+                                "acknowledgementWindowMilliseconds", 2000));
+                    }
+
+                    @Override
+                    public void cancel(ControlContext current) {
+                        leaving.cancel(current);
+                        ClientShutdown.cancel();
                     }
                 };
             }

@@ -19,7 +19,7 @@ and is not a general release installer.
 - Require CMA's bridge to be armed and disconnected from multiplayer.
 - Require the target Minecraft window to be the Windows foreground window before
   setup and throughout every measured run. Restore focus immediately if another
-  process takes it; VH Benchmark discards and restarts the interrupted trial.
+  process takes it; CMA discards and restarts the interrupted trial.
 - Temporarily disable shaders and Distant Horizons during measurement to prevent a
   GPU or LOD workload from masking the Java-side VRO comparison. Restore their
   original enabled states after the result is retained.
@@ -74,7 +74,7 @@ the invocation used for the Wolds Vaults 0.33.0 verification run:
 ```
 
 For JVM, driver, or graphics-setting tuning where VRO is held enabled, add
-`-VroEnabledOnly`. The runner forces VRO Compare Mode off, uses VH Benchmark's
+`-VroEnabledOnly`. The runner forces VRO Compare Mode off, uses CMA's native
 single-condition `flight` mode, and rejects the result if any measured trial
 reports that VRO optimizations were disabled:
 
@@ -112,7 +112,7 @@ The runtime directory contains:
   deployment hashes, benchmark outcomes, and errors.
 - `pregeneration/<instance>-latest.log`: the Forge generation evidence.
 - `observations/<instance>/`: before/after semantic manifests and screenshots.
-- `results/<instance>/`: VH Benchmark JSON, summary CSV, compressed frame samples,
+- `results/<instance>/`: CMA benchmark HTML report, JSON, summary CSV, compressed frame samples,
   and the corresponding Minecraft log.
 
 The active CMA agent evidence session must separately retain the campaign runtime,
@@ -123,7 +123,7 @@ session is closed and archived.
 
 The runner stops on ambiguous Minecraft windows, a missing world, hash mismatch,
 unsafe bridge state, failed action, failed focus restoration, failed deterministic
-preflight, condition drift, stalled progress, wrong VH Benchmark API, non-exact or
+preflight, condition drift, stalled progress, missing native CMA benchmark API, non-exact or
 incomplete samples, zero frame samples, wrong dimension, contaminated result
 metadata, failed post-run scene liveness, missing result files, or a client that
 will not disconnect and close cleanly. It does not force-kill clients or silently

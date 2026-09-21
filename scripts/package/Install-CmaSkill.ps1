@@ -36,8 +36,8 @@ if (-not ([System.IO.Path]::GetFullPath($stage).StartsWith($expectedPrefix, [Str
     throw 'Skill staging path escaped the intended destination root.'
 }
 
-$stateRoot = Get-CmaPackageStateRoot
-$backup = Join-Path $stateRoot ('skill-backups\' + [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ'))
+. (Join-Path $PSScriptRoot '..\cma-shadow-paths.ps1')
+$backup = Join-Path (Get-CmaOperationalDirectory -Name 'package-backups') ('skill-' + [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ') + '-' + [Guid]::NewGuid().ToString('N'))
 try {
     Copy-Item -LiteralPath $source -Destination $stage -Recurse
     if ((Get-CmaTreeFingerprint -Path $stage) -ne $sourceHash) { throw 'Staged skill fingerprint mismatch.' }

@@ -17,6 +17,9 @@ public final class ControlHud {
             return;
         }
         String detail = CodexMinecraftAugment.control().activeActionType();
+        if (detail.isBlank() && CodexMinecraftAugment.control().ownership().occupied()) {
+            detail = CodexMinecraftAugment.control().ownership().releasing() ? "cleanup pending" : "background owner; click/key to take over";
+        }
         if (detail.isBlank()) {
             detail = CodexMinecraftAugment.tasks().activeName();
         }
@@ -30,6 +33,7 @@ public final class ControlHud {
 
     private static boolean isControlling() {
         return CodexMinecraftAugment.control().isControlling()
+                || CodexMinecraftAugment.control().ownership().occupied()
                 || CodexMinecraftAugment.tasks().isActive()
                 || CodexMinecraftAugment.defense().isActive()
                 || CodexMinecraftAugment.baritone().status().pathing();

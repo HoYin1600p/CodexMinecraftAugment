@@ -48,6 +48,19 @@ The final control result contains every step status, message, elapsed time, retu
 
 ## Autonomous Benchmarks
 
-When VH Benchmark 0.2.1 or newer is installed, scenarios and external plans can use `benchmark.status`, `benchmark.configure`, `benchmark.run`, and `benchmark.abort`. VH Benchmark 0.2.2 or newer additionally supports `compare-exact`, where `count` is the exact number of trials per condition. `benchmark.run` waits for the exact run completion sequence and returns the written result path. Cancellation and timeout abort the benchmark, while `disableAfter` defaults to `true` so its recorder becomes dormant again.
+Scenarios and external plans can use CMA's native `benchmark.status`,
+`benchmark.configure`, `benchmark.run`, and `benchmark.abort` actions without a
+separate benchmark mod. `compare-exact` treats `count` as the exact number of trials
+per VRO condition; VRO itself is only required for comparison modes. `benchmark.run`
+waits for the exact run completion sequence and returns the written result path.
+Cancellation and timeout restore the player and any changed VRO state. The sampler
+is always dormant outside an active run; `disableAfter` remains a compatibility field.
 
-The complete external example is `examples/orchestration/vro-benchmark-matrix.json`. Benchmark result JSON, CSV, gzip, and HTML files are available through CMA's authenticated `benchmarks` artifact category.
+The completed action data includes `lastResultPath` for JSON and `lastReportPath`
+for the self-contained HTML report. Prefer the HTML report for the first review; it
+contains graphs, spreadsheet-style tables, screenshots, deterministic findings,
+and matching-run or balanced within-run deltas. Use JSON/CSV/gzip for deeper analysis.
+
+The complete external example is `examples/orchestration/vro-benchmark-matrix.json`.
+Benchmark result JSON, summary CSV, and compressed frame CSV files are available
+through CMA's authenticated `benchmarks` artifact category.

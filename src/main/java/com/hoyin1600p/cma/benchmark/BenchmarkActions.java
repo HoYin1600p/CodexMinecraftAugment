@@ -1,5 +1,6 @@
 package com.hoyin1600p.cma.benchmark;
 
+import com.hoyin1600p.cma.CodexMinecraftAugment;
 import com.hoyin1600p.cma.api.ActionExecution;
 import com.hoyin1600p.cma.api.ActionOutcome;
 import com.hoyin1600p.cma.api.ControlAction;
@@ -12,46 +13,34 @@ import java.util.Map;
 import java.util.Set;
 
 public final class BenchmarkActions {
-    private static final Set<String> MODES = Set.of("flight", "compare", "compare-exact", "diagnose", "route");
-    private static final VHBenchmarkAdapter ADAPTER = new VHBenchmarkAdapter();
-
+    private static final Set<String> MODES = Set.of(
+            "flight", "compare", "compare-exact", "diagnose", "route",
+            "render-sweep", "warm-streaming", "cold-generation", "boundary-churn",
+            "create-simulation", "mixed-worst-case"
+    );
     private BenchmarkActions() {
     }
 
     public static ControlAction status() {
-        return immediate("benchmark_status", "Read VH Benchmark status", context -> {
-            if (!ADAPTER.available()) {
-                return ActionOutcome.failure("VH Benchmark 0.2.1 or newer is not available");
-            }
-            return ActionOutcome.success("VH Benchmark status captured", ADAPTER.status());
-        });
+        return immediate("benchmark_status", "Read native CMA benchmark status", context ->
+                ActionOutcome.success("Native CMA benchmark status captured", service().status()));
     }
 
     public static ControlAction configure(Map<String, Object> settings) {
         Map<String, Object> requested = settings == null ? Map.of() : new LinkedHashMap<>(settings);
-        return immediate("benchmark_configure", "Configure VH Benchmark session", context -> {
-            if (!ADAPTER.available()) {
-                return ActionOutcome.failure("VH Benchmark 0.2.1 or newer is not available");
-            }
-            return ActionOutcome.success("VH Benchmark session configured", ADAPTER.configure(requested));
-        });
+        return immediate("benchmark_configure", "Configure native CMA benchmark session", context ->
+                ActionOutcome.success("Native CMA benchmark session configured", service().configure(requested)));
     }
 
     public static ControlAction abort() {
-        return immediate("benchmark_abort", "Abort the active VH Benchmark run", context -> {
-            if (!ADAPTER.available()) {
-                return ActionOutcome.failure("VH Benchmark 0.2.1 or newer is not available");
-            }
-            String message = ADAPTER.abort();
-            return ActionOutcome.success(message, ADAPTER.status());
+        return immediate("benchmark_abort", "Abort the active native CMA benchmark run", context -> {
+            String message = service().abort("Aborted by benchmark.abort");
+            return ActionOutcome.success(message, service().status());
         });
     }
 
     public static ControlAction preflight(BenchmarkGuard.Requirements requirements) {
         return immediate("benchmark_preflight", "Validate deterministic benchmark conditions", context -> {
-            if (!ADAPTER.available()) {
-                return ActionOutcome.failure("VH Benchmark 0.2.1 or newer is not available");
-            }
             BenchmarkGuard.Report report = BenchmarkGuard.inspect(context.minecraft(), requirements);
             return new ActionOutcome(report.valid(), report.valid()
                     ? "Benchmark preflight passed"
@@ -89,20 +78,12 @@ public final class BenchmarkActions {
             throw new IllegalArgumentException("routeFile is required for route benchmark mode");
         }
 
-        return new BasicAction("benchmark_run", "Run VH Benchmark " + mode + " profile " + profile) {
+        return new BasicAction("benchmark_run", "Run native CMA benchmark " + mode + " profile " + profile) {
             @Override
             public ActionExecution start(ControlContext context) {
-                if (!ADAPTER.available()) {
-                    return ignored -> ActionOutcome.failure("VH Benchmark 0.2.1 or newer is not available");
-                }
-                Map<String, Object> before = ADAPTER.status();
-                if (mode.equals("compare-exact") && number(before, "apiVersion").intValue() < 2) {
-                    return ignored -> ActionOutcome.failure(
-                            "Exact-count comparisons require VH Benchmark 0.2.2 or newer"
-                    );
-                }
+                Map<String, Object> before = service().status();
                 if (bool(before, "running")) {
-                    return ignored -> ActionOutcome.failure("VH Benchmark is already running");
+                    return ignored -> ActionOutcome.failure("A native CMA benchmark is already running");
                 }
                 BenchmarkGuard.Report preflight = BenchmarkGuard.inspect(context.minecraft(), requirements);
                 if (!preflight.valid()) {
@@ -111,13 +92,16 @@ public final class BenchmarkActions {
                             preflight.data());
                 }
                 long initialSequence = number(before, "completionSequence").longValue();
-                String startMessage = ADAPTER.start(mode, profile, count, route);
-                Map<String, Object> started = ADAPTER.status();
+                String startMessage;
+                try {
+                    startMessage = service().start(mode, profile, count, route);
+                } catch (RuntimeException exception) {
+                    return ignored -> ActionOutcome.failure("Native CMA benchmark could not start: " + concise(exception));
+                }
+                Map<String, Object> started = service().status();
                 if (!bool(started, "running")) {
-                    String disableMessage = disableAfter ? ADAPTER.disable() : "";
-                    Map<String, Object> failed = new LinkedHashMap<>(ADAPTER.status());
+                    Map<String, Object> failed = new LinkedHashMap<>(service().status());
                     failed.put("startMessage", startMessage);
-                    failed.put("disableMessage", disableMessage);
                     return ignored -> new ActionOutcome(false, startMessage, failed);
                 }
                 return new BenchmarkExecution(
@@ -176,14 +160,18 @@ public final class BenchmarkActions {
         @Override
         public ActionOutcome tick(ControlContext context) {
             elapsedTicks++;
-            Map<String, Object> status = ADAPTER.status();
+            Map<String, Object> status = service().status();
             if (bool(status, "running")) {
-                BenchmarkGuard.Report guard = BenchmarkGuard.inspect(context.minecraft(), requirements);
+                if (elapsedTicks >= timeoutTicks) return abortFailure("Native CMA benchmark exceeded its action timeout", status);
+                int plannedDistance = ((Number) status.getOrDefault("plannedRenderDistance", requirements.expectedRenderDistance())).intValue();
+                BenchmarkGuard.Report guard = BenchmarkGuard.inspect(context.minecraft(), requirements.withRenderDistance(plannedDistance));
                 lastGuard = guard.data();
                 if (!guard.valid()) {
-                    boolean focusOnly = guard.failures().stream()
-                            .allMatch(failure -> failure.equals("Minecraft is not the focused window"));
-                    if (focusOnly && focusFailureTicks++ < requirements.focusGraceTicks()) {
+                    boolean recoverableInterruption = guard.failures().stream().allMatch(failure ->
+                            failure.equals("Minecraft is not the focused window")
+                                    || failure.equals("a GUI screen is open"));
+                    if (recoverableInterruption && !mode.equals("cold-generation")) {
+                        focusFailureTicks++;
                         return null;
                     }
                     return abortFailure("Benchmark conditions changed: "
@@ -198,24 +186,27 @@ public final class BenchmarkActions {
                     stalledTicks = 0;
                 }
                 if (stalledTicks >= requirements.maximumStallTicks()) {
-                    return abortFailure("VH Benchmark progress stalled for " + stalledTicks + " ticks", status);
+                    return abortFailure("Native CMA benchmark progress stalled for " + stalledTicks + " ticks", status);
                 }
                 if (elapsedTicks < timeoutTicks) return null;
-                return abortFailure("VH Benchmark exceeded its action timeout", status);
+                return abortFailure("Native CMA benchmark exceeded its action timeout", status);
             }
 
             long completionSequence = number(status, "completionSequence").longValue();
             if (completionSequence <= initialSequence) {
-                return new ActionOutcome(false, "VH Benchmark stopped without completing this run", resultData(status));
+                return new ActionOutcome(false, "Native CMA benchmark stopped without completing this run", resultData(status));
             }
             stopped = true;
             String error = String.valueOf(status.getOrDefault("lastCompletionError", ""));
             String resultPath = String.valueOf(status.getOrDefault("lastResultPath", ""));
-            String disableMessage = disableAfter ? ADAPTER.disable() : "";
-            Map<String, Object> data = resultData(disableAfter ? ADAPTER.status() : status);
-            data.put("disableMessage", disableMessage);
+            Map<String, Object> data = resultData(status);
+            data.put("disableAfter", disableAfter);
+            data.put("dormantAfterCompletion", true);
             if (!error.isBlank() || resultPath.isBlank()) {
-                return new ActionOutcome(false, "VH Benchmark completed but result writing failed: " + error, data);
+                return new ActionOutcome(false, "Native CMA benchmark completed but result writing failed: " + error, data);
+            }
+            if (!Boolean.TRUE.equals(status.get("valid"))) {
+                return new ActionOutcome(false, "Benchmark is invalid: " + status.get("validityReason"), data);
             }
             BenchmarkGuard.Report postflight = BenchmarkGuard.inspect(context.minecraft(), requirements);
             data.put("postflight", postflight.data());
@@ -223,14 +214,13 @@ public final class BenchmarkActions {
                 return new ActionOutcome(false, "Benchmark completed under invalid final conditions: "
                         + String.join("; ", postflight.failures()), data);
             }
-            return ActionOutcome.success("VH Benchmark completed", data);
+            return ActionOutcome.success("Native CMA benchmark completed", data);
         }
 
         @Override
         public void cancel(ControlContext context) {
-            if (stopped || !ADAPTER.available()) return;
-            ADAPTER.abort();
-            if (disableAfter) ADAPTER.disable();
+            if (stopped) return;
+            service().abort("Benchmark action cancelled");
             stopped = true;
         }
 
@@ -252,11 +242,9 @@ public final class BenchmarkActions {
 
         private ActionOutcome abortFailure(String message, Map<String, Object> status) {
             stopped = true;
-            String abortMessage = ADAPTER.abort();
-            String disableMessage = disableAfter ? ADAPTER.disable() : "";
+            String abortMessage = service().abort(message);
             Map<String, Object> data = resultData(status);
             data.put("abortMessage", abortMessage);
-            data.put("disableMessage", disableMessage);
             return new ActionOutcome(false, message, data);
         }
 
@@ -272,7 +260,8 @@ public final class BenchmarkActions {
         String mode = value == null ? "" : value.trim().toLowerCase(Locale.ROOT);
         if (!MODES.contains(mode)) {
             throw new IllegalArgumentException(
-                    "Benchmark mode must be flight, compare, compare-exact, diagnose, or route"
+                    "Benchmark mode must be flight, compare, compare-exact, diagnose, route, render-sweep, "
+                            + "warm-streaming, cold-generation, boundary-churn, create-simulation, or mixed-worst-case"
             );
         }
         return mode;
@@ -303,9 +292,18 @@ public final class BenchmarkActions {
     private static Number number(Map<String, Object> values, String key) {
         Object value = values.get(key);
         if (!(value instanceof Number number)) {
-            throw new IllegalStateException("VH Benchmark status omitted numeric " + key);
+            throw new IllegalStateException("Native CMA benchmark status omitted numeric " + key);
         }
         return number;
+    }
+
+    private static NativeBenchmarkService service() {
+        return CodexMinecraftAugment.benchmark();
+    }
+
+    private static String concise(Throwable throwable) {
+        Throwable cause = throwable.getCause() == null ? throwable : throwable.getCause();
+        return cause.getClass().getSimpleName() + ": " + String.valueOf(cause.getMessage());
     }
 
     private static ControlAction immediate(String type, String description, ImmediateOperation operation) {

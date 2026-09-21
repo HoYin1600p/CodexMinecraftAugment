@@ -20,7 +20,10 @@ While a session is active, route every shell command through
 `scripts/agent/Invoke-CmaLoggedCommand.ps1`. Record non-shell sources, findings, edits,
 tests, and handoffs with `scripts/agent/Write-CmaAgentEvent.ps1`; retain used artifacts
 with `scripts/agent/Add-CmaAgentArtifact.ps1`. Finish with the skill's
-`scripts/Finish-CmaWork.ps1` after the last command.
+`scripts/Finish-CmaWork.ps1` after the last command, with explicit
+`-GapReview no_gaps` or `-GapReview reported`. File encountered CMA workflow limitations immediately using
+`scripts/limitations/Report-CmaWorkflowGap.ps1`; chat-only disclosure is insufficient.
+Private reporting never waits for a stable release or Windows-control usage.
 
 The source tree and Git history are authoritative. Never deploy a JAR without matching
 source, never install the `-slim` JAR, never modify a Prism instance unless requested,

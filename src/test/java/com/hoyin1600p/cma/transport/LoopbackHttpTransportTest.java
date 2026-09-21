@@ -78,6 +78,31 @@ class LoopbackHttpTransportTest {
     }
 
     @Test
+    void acceptsReportedNamespaceBlockScanWithoutTouchingTheWorld() throws Exception {
+        var response = send("POST", "/v1/actions", actionBody(UUID.randomUUID(), "world.inspect.blocks",
+                "{\"selector\":\"ae2:*\",\"radius\":32,\"limit\":80}"), true);
+        assertEquals(202, response.statusCode(), response.body());
+        assertEquals(1, gateway.submissionCount());
+    }
+
+    @Test
+    void invalidBlockGlobIsValidationErrorNotInternalFailure() throws Exception {
+        var response = send("POST", "/v1/actions", actionBody(UUID.randomUUID(), "world.inspect.blocks",
+                "{\"selector\":\"ae2:term*\",\"radius\":32,\"limit\":80}"), true);
+        assertEquals(400, response.statusCode(), response.body());
+        assertEquals(0, gateway.submissionCount());
+    }
+
+    @Test
+    void minecraftResourceLocationExceptionIsNormalizedAtCatalogBoundary() throws Exception {
+        var response = send("POST", "/v1/actions", actionBody(UUID.randomUUID(), "world.inspect.entities",
+                "{\"selector\":\"bad namespace:entity\",\"radius\":4,\"limit\":2}"), true);
+        assertEquals(400, response.statusCode(), response.body());
+        assertTrue(response.body().contains("Invalid registry identifier"));
+        assertEquals(0, gateway.submissionCount());
+    }
+
+    @Test
     void rejectsInvalidAuthentication() throws Exception {
         HttpRequest request = HttpRequest.newBuilder(URI.create(baseUrl + "/v1/health"))
                 .header("Authorization", "Bearer BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB")
@@ -214,7 +239,8 @@ class LoopbackHttpTransportTest {
 
         HttpResponse<String> response = send("POST", "/v1/reset", "{}", true);
 
-        assertEquals(200, response.statusCode());
+        assertEquals(202, response.statusCode());
+        assertFalse(json(response).get("completed").getAsBoolean());
         assertEquals(1, json(response).get("cancelled").getAsInt());
     }
 
@@ -236,7 +262,7 @@ class LoopbackHttpTransportTest {
 
         assertEquals(200, send("GET", "/v1/health", null, true).statusCode());
         assertEquals(200, send("GET", "/v1/health", null, true).statusCode());
-        assertEquals(200, send("POST", "/v1/reset", "{}", true).statusCode());
+        assertEquals(202, send("POST", "/v1/reset", "{}", true).statusCode());
         assertEquals(429, send("POST", "/v1/reset", "{}", true).statusCode());
     }
 
@@ -317,7 +343,7 @@ class LoopbackHttpTransportTest {
                 new ObservationSnapshot.ImageInfo("latest.jpg", imageHash, imageHash, imageBytes.length, 1, 1, "jpeg"),
                 null
         ));
-        Path screenshots = Files.createDirectories(gameDirectory.resolve("screenshots"));
+        Path screenshots = Files.createDirectories(gameDirectory.resolve("external-runtime/screenshots"));
         byte[] screenshotBytes = {1, 3, 3, 7};
         Files.write(screenshots.resolve("test.png"), screenshotBytes);
 

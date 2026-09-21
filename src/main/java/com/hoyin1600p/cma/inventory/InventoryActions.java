@@ -145,6 +145,9 @@ public final class InventoryActions {
             data.put("slotIndex", slotIndex);
             data.put("button", button);
             data.put("clickType", clickType.name());
+            data.put("dispatchRoute", "vanilla_menu_packet");
+            data.put("verificationRequired", true);
+            data.put("customScreenHandlerInvoked", false);
             data.put("slotBefore", stack);
             data.put("carriedBefore", carried);
             return ActionOutcome.success("Sent guarded inventory click", data);

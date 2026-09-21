@@ -7,8 +7,18 @@ on:
 jobs:
   validate:
     runs-on: windows-latest
+    env:
+      CMA_CODEX_WORKSPACES_ROOT: ${{ runner.temp }}/cma-shadow-workspaces
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Reject private history and support paths
+        shell: pwsh
+        run: .\scripts\history\Test-CmaPrivatePaths.ps1 -IncludeHistory
+      - name: Prepare external test workspace
+        shell: pwsh
+        run: New-Item -ItemType Directory -Path $env:CMA_CODEX_WORKSPACES_ROOT -Force | Out-Null
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -16,6 +26,9 @@ jobs:
       - name: Validate skill and package workflows
         shell: pwsh
         run: .\scripts\tests\Test-CmaSkillPackage.ps1
+      - name: Verify audit hardening regressions
+        shell: pwsh
+        run: .\scripts\tests\Test-CmaAuditRemediation.ps1
       - name: Build and test
         shell: pwsh
         run: .\gradlew.bat clean build

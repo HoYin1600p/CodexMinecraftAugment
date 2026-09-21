@@ -25,7 +25,7 @@
     "timestamp": { "type": "string", "format": "date-time" },
     "status": { "enum": ["unreviewed", "accepted", "fixed", "exempted", "rejected", "obsolete"] },
     "task": { "type": "string", "minLength": 1, "maxLength": 500 },
-    "phase": { "enum": ["pre-launch", "launcher", "client-startup", "in-client", "shutdown"] },
+    "phase": { "enum": ["pre-launch", "launcher", "client-startup", "in-client", "shutdown", "validation"], "description": "validation is retained for legacy locally verified reports; prefer in-client for new records." },
     "cmaVersion": { "type": "string", "minLength": 1, "maxLength": 100 },
     "skillVersion": { "type": "string", "minLength": 1, "maxLength": 100 },
     "attemptedRoutes": { "type": "array", "minItems": 1, "items": { "type": "string", "maxLength": 500 } },
@@ -33,9 +33,13 @@
     "outcome": { "type": "string", "minLength": 1, "maxLength": 1000 },
     "evidenceSession": { "type": "string", "minLength": 1, "maxLength": 300 },
     "suggestedCapability": { "type": "string", "maxLength": 1000 },
-    "latestStableChecked": { "const": true },
+    "latestStableChecked": { "type": "boolean", "description": "False denotes a provisional local report, not proof about latest stable capability." },
     "sourceIssue": { "type": "string", "maxLength": 500 },
     "relatedId": { "type": "string", "maxLength": 100 }
   },
-  "additionalProperties": false
+  "additionalProperties": false,
+  "allOf": [{
+    "if": { "properties": { "latestStableChecked": { "const": false } } },
+    "then": { "properties": { "status": { "enum": ["unreviewed", "accepted"] } } }
+  }]
 }

@@ -121,6 +121,12 @@ public final class DiagnosticsService {
     }
 
     public void clientTick(Minecraft minecraft) {
+        if (com.hoyin1600p.cma.benchmark.BenchmarkIsolation.owned()) {
+            observedHitchCount = CodexMinecraftAugment.frameMonitor().hitchState().hitchCount();
+            hitchesInWindow = 0;
+            openGlCaptureRequested = false;
+            return;
+        }
         clientTicks++;
         if (clientTicks % 100L == 0L) {
             queueSessionState("RUNNING", minecraft);
@@ -181,6 +187,7 @@ public final class DiagnosticsService {
     }
 
     public void renderTickEnd() {
+        if (com.hoyin1600p.cma.benchmark.BenchmarkIsolation.owned()) return;
         if (!openGlCaptureRequested) {
             return;
         }
@@ -595,9 +602,7 @@ public final class DiagnosticsService {
         if (!Files.isRegularFile(source)) {
             return;
         }
-        List<String> lines = Files.readAllLines(source, StandardCharsets.UTF_8);
-        int start = Math.max(0, lines.size() - Math.max(1, lineLimit));
-        Files.write(destination, lines.subList(start, lines.size()), StandardCharsets.UTF_8);
+        Files.writeString(destination, BoundedLogTail.read(source, lineLimit), StandardCharsets.UTF_8);
     }
 
     private static List<Map<String, Object>> listBundleFiles(Path root) throws IOException {

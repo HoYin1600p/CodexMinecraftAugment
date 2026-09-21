@@ -30,11 +30,17 @@ if ($status.remoteStatus -eq 'update_available') {
     if ([string]$config.updateChannel -eq 'development') {
         & git -C $root merge --ff-only ("origin/" + [string]$manifest.defaultBranch)
     } else {
-        $headers = @{ 'User-Agent' = 'CodexMinecraftAugment-Package-Updater' }
-        $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/HoYin1600p/CodexMinecraftAugment/releases/latest' -Headers $headers
-        & git -C $root fetch --quiet origin tag ([string]$release.tag_name)
+        $tag = [string]$status.remoteReleaseTag
+        if ($tag -notmatch '^[A-Za-z0-9][A-Za-z0-9._/-]*$') { throw 'Checked stable release tag is missing or invalid.' }
+        & git -C $root fetch --quiet origin ('refs/tags/' + $tag + ':refs/tags/' + $tag)
         if ($LASTEXITCODE -ne 0) { throw 'Failed to fetch the latest stable CMA tag.' }
-        & git -C $root merge --ff-only ([string]$release.tag_name)
+        $candidateJson = & git -C $root show ('refs/tags/' + $tag + ':updates/manifest.json')
+        if ($LASTEXITCODE -ne 0) { throw 'Checked stable release has no tracked package manifest.' }
+        $candidate = ($candidateJson -join "`n") | ConvertFrom-Json
+        if ([int]$candidate.sequence -ne [int]$status.remoteSequence -or [string]$candidate.mod.sha256 -cne [string]$status.remoteModSha256) {
+            throw 'Fetched stable tag does not match the checked release manifest.'
+        }
+        & git -C $root merge --ff-only ('refs/tags/' + $tag)
     }
     if ($LASTEXITCODE -ne 0) { throw 'CMA repository update did not fast-forward cleanly.' }
     $manifest = Get-CmaPackageManifest -RepositoryRoot $root

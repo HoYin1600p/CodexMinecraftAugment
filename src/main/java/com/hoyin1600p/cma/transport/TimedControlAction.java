@@ -35,11 +35,12 @@ final class TimedControlAction implements ControlAction {
         ActionExecution execution = delegate.start(context);
         return new ActionExecution() {
             private int elapsedTicks;
+            private boolean cancellationStarted;
 
             @Override
             public ActionOutcome tick(ControlContext tickContext) throws Exception {
                 if (elapsedTicks++ >= timeoutTicks) {
-                    execution.cancel(tickContext);
+                    cancel(tickContext);
                     return new ActionOutcome(
                             false,
                             "Bridge request exceeded its timeout",
@@ -51,7 +52,15 @@ final class TimedControlAction implements ControlAction {
 
             @Override
             public void cancel(ControlContext cancelContext) {
-                execution.cancel(cancelContext);
+                if (!cancellationStarted) {
+                    cancellationStarted = true;
+                    execution.cancel(cancelContext);
+                }
+            }
+
+            @Override
+            public ActionOutcome cancellationTick(ControlContext context) throws Exception {
+                return execution.cancellationTick(context);
             }
         };
     }

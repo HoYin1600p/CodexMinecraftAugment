@@ -97,6 +97,8 @@ public final class BridgeActionSchemas {
         add(values, "client.reload_resources", "client", false, "Reload client resources.");
         add(values, "client.disconnect", "client", false,
                 "Gracefully leave the current world and wait for the title screen.");
+        add(values, "client.quit", "client", false,
+                "Save and disconnect, then schedule normal shutdown after a two-second acknowledgement window. Verify process exit separately.");
 
         add(values, "key.press", "input", false, "Press and hold a Minecraft key mapping.",
                 req("key", "string", "Key mapping translation key."));
@@ -106,6 +108,14 @@ public final class BridgeActionSchemas {
                 req("key", "string", "Key mapping translation key."),
                 range(opt("ticks", "integer", 1, "Ticks to hold."), 1, 1200));
         add(values, "key.release_all", "input", false, "Release all CMA-owned input.");
+        add(values, "input.pulse", "input", false, "Hold logical bindings for at most 40 ticks or two wall-clock seconds, then release.",
+                req("keys","array","1..16 logical key mapping names."),range(opt("ticks","integer",1,"Hold ticks."),1,40));
+        add(values, "ui.gesture", "screen", false, "Bounded hover/click/double_click/drag, independent of the host cursor; inspect resulting pixels/state.",
+                req("kind","string","hover, click, double_click or drag."),req("points","array","1..40 GUI x/y points."),
+                req("screenEpoch","integer","Current control observation screen epoch."),range(opt("ticks","integer",2,"Hold ticks."),1,40),
+                range(opt("button","integer",0,"Mouse button."),0,2),range(opt("modifiers","integer",0,"Shift=1, Control=2, Alt=4."),0,7));
+        add(values, "ui.replace_text", "screen", false, "Replace a focused visible editable vanilla EditBox without clipboard access; return equality verification.",
+                req("text","string","At most 4096 characters."),req("screenEpoch","integer","Current control observation screen epoch."));
         add(values, "input.apply", "input", false,
                 "Atomically apply multiple key states, optional absolute view, and optional hotbar selection.",
                 opt("keys", "object", Map.of(), "Translation-key names mapped to pressed true or released false."),
@@ -133,6 +143,14 @@ public final class BridgeActionSchemas {
 
         add(values, "observe.capture", "observation", true, "Capture semantic state and a JPEG framebuffer.",
                 opt("reason", "string", "scenario", "Capture reason."));
+        add(values, "observe.hover_capture", "observation", false,
+                "Hold a virtual GUI hover and Screen modifiers through rendered frames, then capture a private PNG. Use menuId + slotIndex OR x + y. Ten second deadline; inspect pixels before claiming tooltip content.",
+                min(opt("menuId", "integer", null, "Expected synchronized menu ID; required with slotIndex."), 0),
+                min(opt("slotIndex", "integer", null, "Nonempty active menu slot; excludes x/y."), 0),
+                min(opt("x", "number", null, "GUI-scaled coordinate; requires y, excludes slotIndex."), 0),
+                min(opt("y", "number", null, "GUI-scaled coordinate; requires x, excludes slotIndex."), 0),
+                range(opt("modifiers", "integer", 1, "Screen helper mask: Shift=1, Control=2, Alt=4. Not a remapped sneak key or native OS input."), 0, 7),
+                range(opt("settleFrames", "integer", 2, "Complete hover-rendered frames before capture."), 2, 60));
         add(values, "observe.click", "observation", false, "Click a current semantic widget safely.",
                 req("frameId", "integer", "Observation frame ID."), req("elementId", "string", "Stable element ID."),
                 range(opt("button", "integer", 0, "Mouse button."), 0, 8),
@@ -151,7 +169,7 @@ public final class BridgeActionSchemas {
                 req("item", "string", "Item registry ID."),
                 range(opt("preferredHotbarSlot", "integer", 0, "Hotbar destination when the item is in main inventory."), 0, 8));
         add(values, "inventory.click", "inventory", false,
-                "Click a synchronized menu slot through Minecraft's normal server-authoritative menu protocol.",
+                "Dispatch a guarded vanilla menu packet, not a custom screen handler. Verify inventory/server state afterward; use observed ui.click for custom AE2 screen actions.",
                 min(req("menuId", "integer", "Expected synchronized menu ID."), 0),
                 min(req("slotIndex", "integer", "Current menu slot index."), 0),
                 range(opt("button", "integer", 0, "Menu click button."), 0, 8),
@@ -201,14 +219,21 @@ public final class BridgeActionSchemas {
 
         add(values, "screen.worlds", "screen", true, "List visible singleplayer world entries semantically.");
         add(values, "screen.open_world", "screen", false, "Open one exact singleplayer world entry.",
+                opt("folderId", "string", null, "Exact unique save folder ID; use alone, not name or index."),
                 opt("name", "string", "", "Exact world display name."),
                 min(opt("index", "integer", null, "Optional current list index."), 0));
         add(values, "screen.enter_world", "screen", false,
                 "From the title menu or world list, open one exact world; without a selector, require exactly one world.",
+                opt("folderId", "string", null, "Exact unique save folder ID; use alone, not name or index."),
                 opt("name", "string", "", "Exact world display name."),
                 min(opt("index", "integer", null, "Optional current list index."), 0));
         add(values, "screen.servers", "screen", true, "List visible multiplayer server entries semantically.");
         add(values, "screen.close", "screen", false, "Close the current screen and verify world control returns.");
+        add(values, "screen.open_pause_menu", "screen", false,
+                "Open the vanilla pause menu from gameplay and verify its screen on the next tick; no simulated Escape or OS focus required.");
+        add(values, "screen.open_mod_config", "screen", false,
+                "Open a registered Forge config screen from Pause, Title or Mods; verify the exact resulting screen without discarding custom screens.",
+                req("modId", "string", "Exact loaded Forge mod ID; unsupported configuration integrations fail explicitly."));
         add(values, "screen.join_server", "screen", false, "Join one exact multiplayer server entry.",
                 opt("name", "string", "", "Exact saved server name."),
                 opt("address", "string", "", "Exact server address."),
@@ -233,9 +258,29 @@ public final class BridgeActionSchemas {
                 opt("reason", "string", "requested", "Abort reason."));
 
         add(values, "recipe.search", "recipe", true,
-                "Search all loaded recipes by item ID or display name, equivalent to an exact JEI lookup.",
+                "Search Minecraft RecipeManager recipes only; does not include JEI-only categories or recipes.",
                 req("query", "string", "Item ID or name fragment."),
                 range(opt("limit", "integer", 64, "Maximum recipes."), 1, 512));
+        add(values, "jei.status", "jei", true, "Report whether the optional JEI runtime adapter is available.");
+        add(values, "jei.categories", "jei", true, "Page visible categories from the real JEI runtime.",
+                opt("includeHidden", "boolean", false, "Include hidden entries and label visibility explicitly."),
+                opt("item", "string", "", "Optional item registry ID focus."),
+                enumeration(opt("role", "string", "output", "Item focus role."), "input", "output", "catalyst"),
+                range(opt("offset", "integer", 0, "Page offset."), 0, 1000000),
+                range(opt("limit", "integer", 64, "Page size."), 1, 512));
+        add(values, "jei.recipes", "jei", true, "Page visible JEI recipes in an exact category; custom recipes may have no registry ID or vanilla ingredients.",
+                opt("includeHidden", "boolean", false, "Include hidden entries and label visibility explicitly."),
+                req("category", "string", "Exact JEI category ID."),
+                opt("item", "string", "", "Optional item registry ID focus."),
+                enumeration(opt("role", "string", "output", "Item focus role."), "input", "output", "catalyst"),
+                range(opt("offset", "integer", 0, "Page offset."), 0, 1000000),
+                range(opt("limit", "integer", 64, "Page size."), 1, 512));
+        add(values, "jei.filter", "jei", false, "Set JEI ingredient filter text through its runtime API.",
+                req("text", "string", "JEI search text."));
+        add(values, "jei.show", "jei", false, "Open a JEI category or focused item recipes/usages.",
+                opt("category", "string", "", "Exact category; mutually exclusive with item."),
+                opt("item", "string", "", "Item registry ID; mutually exclusive with category."),
+                enumeration(opt("role", "string", "output", "Item focus role."), "input", "output", "catalyst"));
         add(values, "recipe.plan", "recipe", true, "Resolve ingredients and inventory availability for a recipe.",
                 req("item", "string", "Output item registry ID."),
                 min(opt("count", "integer", 1, "Requested output count."), 1),
@@ -269,15 +314,26 @@ public final class BridgeActionSchemas {
         add(values, "baritone.stop", "navigation", false, "Stop active Baritone navigation.");
         add(values, "baritone.policy", "navigation", false, "Reapply the configured Baritone safety policy.");
 
-        add(values, "benchmark.status", "benchmark", true, "Read VH Benchmark automation status.");
-        add(values, "benchmark.configure", "benchmark", false, "Configure session-only VH Benchmark settings.",
+        add(values, "benchmark.status", "benchmark", true, "Read native CMA benchmark status.");
+        add(values, "benchmark.configure", "benchmark", false, "Configure session-only native benchmark settings.",
                 range(opt("speed", "number", null, "Flight speed in blocks per second."), 0.1, 256),
                 range(opt("preloadRuns", "integer", null, "Unmeasured preload flights."), 0, 20),
                 range(opt("warmupTicks", "integer", null, "Warmup ticks before each trial."), 0, 72000),
                 range(opt("maxTrialTicks", "integer", null, "Per-trial route timeout."), 20, 72000),
                 range(opt("compareCycles", "integer", null, "Default ABBA comparison cycles."), 1, 20),
                 opt("frameCsv", "boolean", null, "Write compressed raw frame data."),
-                opt("forceSpectator", "boolean", null, "Temporarily request spectator mode."));
+                opt("forceSpectator", "boolean", null, "Temporarily request spectator mode."),
+                opt("reportScreenshots", "boolean", null,
+                        "Capture report screenshots during unmeasured preload and warmup phases."),
+                opt("speedLadder", "array", List.of(), "Optional speed steps in blocks per second."),
+                opt("renderDistanceLadder", "array", List.of(), "Optional vanilla render-distance steps."),
+                enumeration(opt("factoryState", "string", "unspecified", "Declared Create workload state."),
+                        "unspecified", "stopped", "kinetic", "belts", "fluids", "contraptions", "trains", "mixed"),
+                opt("worldSnapshotId", "string", "unspecified", "Stable cloned-world or snapshot identifier."),
+                range(opt("hitchThresholdMs", "number", 33.3, "Frame threshold recorded on the hitch map."), 16, 1000),
+                range(opt("maxHitches", "integer", 1000, "Maximum detailed hitch records per trial."), 0, 5000),
+                opt("baselineFile", "string", "", "Exact prior benchmark JSON filename; no directory components."),
+                opt("independentVariables", "array", List.of(), "Exact modJarFingerprints/file, configFingerprints/path, or activeMods/mod-id entries allowed to differ; requires baselineFile."));
         add(values, "benchmark.preflight", "benchmark", true,
                 "Validate deterministic benchmark conditions without starting a run.",
                 opt("expectedDimension", "string", "minecraft:overworld", "Required dimension registry ID."),
@@ -294,15 +350,17 @@ public final class BridgeActionSchemas {
                 opt("requireDistantHorizonsDisabled", "boolean", true, "Require DH rendering disabled when available."),
                 range(opt("focusGraceTicks", "integer", 40, "Sustained focus-loss grace period."), 0, 200),
                 range(opt("maximumStallTicks", "integer", 2400, "Maximum unchanged benchmark progress."), 200, 72000));
-        add(values, "benchmark.run", "benchmark", false, "Run and await an autonomous VH Benchmark test.",
+        add(values, "benchmark.run", "benchmark", false, "Run and await an autonomous native CMA benchmark.",
                 enumeration(req("mode", "string", "Benchmark mode."),
-                        "flight", "compare", "compare-exact", "diagnose", "route"),
+                        "flight", "compare", "compare-exact", "diagnose", "route", "render-sweep",
+                        "warm-streaming", "cold-generation", "boundary-churn", "create-simulation",
+                        "mixed-worst-case"),
                 req("profile", "string", "Safe result profile name."),
                 range(opt("count", "integer", 1,
                         "Flight runs, ABBA cycles, or exact trials per condition."), 1, 100),
                 opt("routeFile", "string", "", "Route filename for route mode."),
                 range(opt("timeoutTicks", "integer", 144000, "Action-level benchmark timeout."), 20, 144000),
-                opt("disableAfter", "boolean", true, "Return VH Benchmark to dormant mode after completion."),
+                opt("disableAfter", "boolean", true, "Compatibility field; the native sampler is always dormant after completion."),
                 opt("expectedDimension", "string", "minecraft:overworld", "Required dimension registry ID."),
                 range(opt("expectedRenderDistance", "integer", 32, "Required vanilla render distance."), 0, 64),
                 range(opt("expectedTimeOfDay", "integer", 6000, "Required world time; 6000 is noon."), -1, 23999),
@@ -317,7 +375,7 @@ public final class BridgeActionSchemas {
                 opt("requireDistantHorizonsDisabled", "boolean", true, "Require DH rendering disabled when available."),
                 range(opt("focusGraceTicks", "integer", 40, "Sustained focus-loss grace period."), 0, 200),
                 range(opt("maximumStallTicks", "integer", 2400, "Maximum unchanged benchmark progress."), 200, 72000));
-        add(values, "benchmark.abort", "benchmark", false, "Abort the active VH Benchmark run.");
+        add(values, "benchmark.abort", "benchmark", false, "Abort the active native CMA benchmark run.");
 
         add(values, "world.checkpoint.save", "world", false, "Save a process-local player checkpoint.",
                 req("name", "string", "Checkpoint name."));
@@ -352,7 +410,7 @@ public final class BridgeActionSchemas {
                 enumeration(req("direction", "string", "Cardinal direction."), "north", "east", "south", "west"));
         add(values, "world.inspect.crosshair", "world", true, "Inspect the current crosshair target.");
         add(values, "world.inspect.blocks", "world", true, "Scan loaded blocks around the player.",
-                opt("selector", "string", "*", "Registry ID or wildcard."),
+                opt("selector", "string", "*", "Exact block ID, #namespace:tag, namespace:* (such as ae2:*), or * for non-air blocks. Other glob syntax is rejected."),
                 min(req("radius", "integer", "Loaded-block radius."), 0),
                 range(opt("limit", "integer", 256, "Maximum records."), 1, 4096));
         add(values, "world.inspect.entities", "world", true, "Scan loaded entities around the player.",
@@ -433,7 +491,7 @@ public final class BridgeActionSchemas {
     }
 
     private static String focusRequirement(String name) {
-        if (name.startsWith("key.")
+        if (name.equals("jei.show") || name.equals("jei.filter") || name.startsWith("key.")
                 || name.startsWith("ui.")
                 || name.startsWith("world.walk")
                 || name.startsWith("world.mine")
@@ -449,7 +507,7 @@ public final class BridgeActionSchemas {
                 || name.equals("screen.join_server")) {
             return "focused";
         }
-        if (name.equals("screenshot") || name.equals("observe.capture")
+        if (name.equals("screenshot") || name.equals("observe.capture") || name.equals("observe.hover_capture")
                 || name.startsWith("shader.") || name.startsWith("dh.")) {
             return "visible";
         }

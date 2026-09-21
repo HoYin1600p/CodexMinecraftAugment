@@ -8,4 +8,9 @@ public interface ActionExecution {
 
     default void cancel(ControlContext context) {
     }
+
+    /** Poll bounded cleanup after cancel has been called once. Null means cleanup is still running. */
+    default ActionOutcome cancellationTick(ControlContext context) throws Exception {
+        return ActionOutcome.success("Cleanup completed");
+    }
 }

@@ -3,6 +3,8 @@ package com.hoyin1600p.cma.plan;
 public enum PlanStatus {
     ACCEPTED,
     RUNNING,
+    CANCELLING,
+    CLEANING_UP,
     SUCCEEDED,
     FAILED,
     CANCELLED,

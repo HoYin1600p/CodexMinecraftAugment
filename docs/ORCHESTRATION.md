@@ -1,5 +1,20 @@
 # CMA Plan Orchestration
 
+## Cleanup acknowledgement (0.17.2-dev)
+
+Cancellation acceptance is not completion. Running plans enter `CANCELLING` then
+`CLEANING_UP`, retain their controller lease, and tick declared cleanup steps with
+their normal verification and deadlines. Cleanup has a 1,000-tick overall safety
+deadline; incomplete/failed cleanup is journaled and ends in `NEEDS_ATTENTION`.
+Queued plans cancelled before execution need no cleanup. Action failure/timeout
+also releases owned input and polls cleanup before the control result becomes
+terminal. Do not issue conflicting work based on a cancellation acknowledgement.
+
+New default external runner/controller outputs live beneath the verified shadow
+workspace's `logs/` directory. Paths such as `controller-runtime/` below are relative
+to that directory unless an explicit `-Workspace` override is supplied. Existing
+repository-local runtime directories are not automatically migrated or removed.
+
 ## Purpose
 
 Version 0.15.0-dev adds a native plan runtime inside CMA. The agent submits one
@@ -22,7 +37,7 @@ use `scripts/cma-fast-session.ps1`. It keeps one process alive across startup,
 world entry, action submission, and polling; see `docs/FAST_SESSION.md`.
 
 `examples/orchestration/vro-benchmark-matrix.json` demonstrates an autonomous
-VH Benchmark run. It checks the required mods, configures session-only measurement
+native CMA benchmark run. It checks the required mods, configures session-only measurement
 settings, waits for stable frame pacing, runs three VRO ABBA cycles, and leaves
 the benchmark recorder dormant. Result files can then be listed and downloaded
 from the bridge's `benchmarks` artifact category.

@@ -41,6 +41,14 @@ try {
         ((Get-CmaTreeFingerprint -Path $lineEndingVariant) -eq (Get-CmaTreeFingerprint -Path (Join-Path $root '.agents\skills\cma-work'))) `
         'Skill fingerprint changed across LF/CRLF text variants.'
 
+    $skillText = [System.IO.File]::ReadAllText((Join-Path $root '.agents\skills\cma-work\SKILL.md'))
+    Assert-CmaTest (-not $skillText.Contains('with a Minecraft client running CMA')) `
+        'The CMA skill still contains the broad incidental-client trigger.'
+    Assert-CmaTest ($skillText.Contains('Vault Hunters work is not automatically CMA work')) `
+        'The CMA skill does not explicitly reject Vault Hunters-wide routing.'
+    Assert-CmaTest ($skillText.Contains('mixin merging, particles, textures, models')) `
+        'The CMA skill does not document the required unrelated-mod exclusions.'
+
     $validation = (& (Join-Path $root 'scripts\package\Test-CmaPackage.ps1') -RepositoryRoot $root) | ConvertFrom-Json
     Assert-CmaTest $validation.valid 'Package validation did not return valid=true.'
 
@@ -83,6 +91,13 @@ try {
     Assert-CmaTest $jarDryRun.dryRun 'The isolated JAR installer did not report a dry run.'
     Assert-CmaTest (-not (Test-Path -LiteralPath (Join-Path $instanceRoot '.minecraft\mods'))) `
         'The JAR installer dry run created the mods directory.'
+    Assert-CmaTest $jarDryRun.history.dryRun 'The JAR installer did not dry-run local-history registration.'
+    . (Join-Path $root 'scripts/history/CmaHistoryPrivacy.Common.ps1')
+    Assert-CmaTest `
+        ([string]$jarDryRun.history.historyRoot -eq (Get-CmaHistoryRoot -RepositoryRoot $root)) `
+        'The JAR installer did not target the external shadow runtime/history root.'
+    Assert-CmaTest (-not (Test-Path -LiteralPath $jarDryRun.history.pointer -PathType Leaf)) `
+        'The JAR installer dry run wrote a history pointer into the instance.'
 
     $gapLog = Join-Path $temporaryRoot 'windows-control-gaps.jsonl'
     $record = (& (Join-Path $root 'scripts\limitations\Report-CmaWindowsControlGap.ps1') `

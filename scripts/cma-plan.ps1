@@ -31,7 +31,8 @@ $stepFields = @(
 $retryFields = @('maxAttempts', 'delayMillis', 'statuses', 'allowMutating')
 
 if ([string]::IsNullOrWhiteSpace($Workspace)) {
-    $Workspace = Join-Path (Split-Path -Parent $PSScriptRoot) 'orchestrator-runtime'
+    . (Join-Path $PSScriptRoot 'cma-shadow-paths.ps1')
+    $Workspace = Get-CmaOperationalDirectory -Name 'orchestrator-runtime'
 }
 $Workspace = [System.IO.Path]::GetFullPath($Workspace)
 $BaseUrl = $BaseUrl.TrimEnd('/')

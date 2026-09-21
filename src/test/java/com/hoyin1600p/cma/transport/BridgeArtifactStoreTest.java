@@ -18,7 +18,7 @@ class BridgeArtifactStoreTest {
 
     @Test
     void listsAndReadsOnlyApprovedIndexedFiles() throws Exception {
-        Path screenshots = Files.createDirectories(gameDirectory.resolve("screenshots"));
+        Path screenshots = Files.createDirectories(gameDirectory.resolve("external-runtime/screenshots"));
         byte[] expected = {1, 2, 3, 4};
         Files.write(screenshots.resolve("frame.png"), expected);
         Path cma = Files.createDirectories(gameDirectory.resolve("config/cma"));
@@ -42,7 +42,7 @@ class BridgeArtifactStoreTest {
 
     @Test
     void rejectsDownloadBeyondConfiguredLimit() throws Exception {
-        Path screenshots = Files.createDirectories(gameDirectory.resolve("screenshots"));
+        Path screenshots = Files.createDirectories(gameDirectory.resolve("external-runtime/screenshots"));
         Files.write(screenshots.resolve("large.png"), new byte[2048]);
         Path runtimeDirectory = Files.createDirectories(gameDirectory.resolve("external-runtime"));
         BridgeArtifactStore store = new BridgeArtifactStore(gameDirectory, runtimeDirectory, 1024);
@@ -53,17 +53,37 @@ class BridgeArtifactStoreTest {
 
     @Test
     void exposesOnlyApprovedBenchmarkResultTypes() throws Exception {
-        Path results = Files.createDirectories(gameDirectory.resolve("vhbm/results"));
+        Path runtimeDirectory = Files.createDirectories(gameDirectory.resolve("external-runtime"));
+        Path results = Files.createDirectories(runtimeDirectory.resolve("benchmarks"));
         Files.writeString(results.resolve("run.json"), "{}");
         Files.writeString(results.resolve("summary.csv"), "header");
         Files.write(results.resolve("frames.csv.gz"), new byte[]{1, 2});
+        Files.write(results.resolve("route-view.jpg"), new byte[]{3, 4});
         Files.writeString(results.resolve("private.txt"), "not approved");
 
-        Path runtimeDirectory = Files.createDirectories(gameDirectory.resolve("external-runtime"));
         BridgeArtifactStore store = new BridgeArtifactStore(gameDirectory, runtimeDirectory, 1024);
         List<BridgeArtifactStore.ArtifactMetadata> listed = store.list("benchmarks", 10);
 
-        assertEquals(3, listed.size());
+        assertEquals(4, listed.size());
         assertFalse(listed.stream().anyMatch(value -> value.relativePath().endsWith("private.txt")));
+    }
+
+    @Test
+    void exposesRepositoryAuditAlongsideExternalSession() throws Exception {
+        Path runtimeDirectory = Files.createDirectories(gameDirectory.resolve("external-runtime"));
+        Path historyDirectory = Files.createDirectories(gameDirectory.resolve("private-history"));
+        Path auditLog = Files.writeString(historyDirectory.resolve("audit.jsonl"), "private-audit");
+        Files.writeString(runtimeDirectory.resolve("audit.jsonl"), "legacy-audit-must-not-be-listed");
+        Files.writeString(runtimeDirectory.resolve("session.json"), "external-session");
+
+        BridgeArtifactStore store = new BridgeArtifactStore(gameDirectory, runtimeDirectory, auditLog, 1024);
+        List<BridgeArtifactStore.ArtifactMetadata> listed = store.list("audit", 10);
+
+        assertEquals(List.of("audit.jsonl", "session.json"),
+                listed.stream().map(BridgeArtifactStore.ArtifactMetadata::relativePath).sorted().toList());
+        for (BridgeArtifactStore.ArtifactMetadata metadata : listed) {
+            assertFalse(new String(store.read(metadata.id()).orElseThrow().bytes())
+                    .contains("legacy-audit-must-not-be-listed"));
+        }
     }
 }

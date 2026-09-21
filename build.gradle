@@ -55,6 +55,7 @@ mixin {
 }
 
 repositories {
+    maven { url = 'https://maven.blamejared.com' }
     flatDir {
         name = 'vendoredBaritone'
         dirs 'vendor/baritone'
@@ -63,6 +64,8 @@ repositories {
 
 dependencies {
     minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
+    // Optional API only: never embed JEI or require it in a client without JEI.
+    compileOnly fg.deobf('mezz.jei:jei-1.18.2:9.7.2.1001:api')
 
     annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
 
@@ -77,6 +80,7 @@ dependencies {
 }
 
 tasks.named('test').configure {
+    systemProperty 'log4j.configurationFile', file('src/test/resources/log4j2-test.xml').absolutePath
     useJUnitPlatform()
 }
 
@@ -226,6 +230,23 @@ tasks.register('verifyMixinPackaging') {
                 }
             }
             def mouseMappings = refmap.mappings?.get('com/hoyin1600p/cma/mixin/MouseHandlerInvoker')
+            if (!config.client.contains('BackgroundInputConstantsMixin')) {
+                throw new GradleException('CMA mixin config is missing scoped InputConstants modifier polling')
+            }
+            def keyPollTarget = refmap.mappings?.get('com/hoyin1600p/cma/mixin/BackgroundInputConstantsMixin')?.get('isKeyDown')
+            if (!(keyPollTarget instanceof String) || !keyPollTarget.contains('InputConstants;m_') || !keyPollTarget.endsWith('(JI)Z')) {
+                throw new GradleException('CMA production refmap is missing InputConstants.isKeyDown(JI)Z')
+            }
+            if (!config.client.contains('MouseHandlerHoverMixin')) {
+                throw new GradleException('CMA mixin config is missing MouseHandlerHoverMixin')
+            }
+            def hoverMappings = refmap.mappings?.get('com/hoyin1600p/cma/mixin/MouseHandlerHoverMixin')
+            ['xpos', 'ypos'].each { method ->
+                def target = hoverMappings?.get(method)
+                if (!(target instanceof String) || !target.contains('MouseHandler;m_') || !target.endsWith('()D')) {
+                    throw new GradleException("CMA production refmap is missing MouseHandler.${method}")
+                }
+            }
             def scrollTarget = mouseMappings?.get('onScroll')
             if (!(scrollTarget instanceof String) || !(scrollTarget ==~ /m_\d+_\(JDD\)V/)) {
                 throw new GradleException('CMA production refmap is missing the obfuscated MouseHandler.onScroll(JDD)V target')

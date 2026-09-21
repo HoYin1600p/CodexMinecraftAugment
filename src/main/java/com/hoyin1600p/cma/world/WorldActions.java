@@ -426,16 +426,12 @@ public final class WorldActions {
 
     public static ControlAction inspectBlocks(String selector, int radius, int limit) {
         validateInspection(radius, limit, CmaConfig.WORLD_MAX_BLOCK_SCAN_RADIUS.get());
-        boolean tagSelector = selector != null && selector.startsWith("#");
-        ResourceLocation requestedId = tagSelector
-                ? ResourceLocation.parse(selector.substring(1))
-                : WorldInspector.parseSelector(selector);
-        Block requestedBlock = requestedId == null ? null : Optional.ofNullable(ForgeRegistries.BLOCKS.getValue(requestedId))
-                .filter(ignored -> !tagSelector)
-                .orElseGet(() -> null);
-        if (!tagSelector && requestedId != null && requestedBlock == null) {
-            throw new IllegalArgumentException("Unknown block ID: " + requestedId);
+        BlockScanSelector compiled = BlockScanSelector.parse(selector);
+        if (compiled.kind() == BlockScanSelector.Kind.EXACT && !ForgeRegistries.BLOCKS.containsKey(compiled.id())) {
+            throw new IllegalArgumentException("Unknown block ID: " + compiled.id());
         }
+        var requestedTag = compiled.kind() == BlockScanSelector.Kind.TAG
+                ? net.minecraft.tags.TagKey.create(net.minecraft.core.Registry.BLOCK_REGISTRY, compiled.id()) : null;
 
         return new DescribedAction(
                 "world.inspect.blocks",
@@ -493,7 +489,12 @@ public final class WorldActions {
                                 }
                                 scanned++;
                                 BlockState state = currentLevel.getBlockState(pos);
-                                if (!WorldInspector.matchesSelector(state, selector)) {
+                                boolean matches = switch (compiled.kind()) {
+                                    case NON_AIR -> !state.isAir();
+                                    case TAG -> state.is(requestedTag);
+                                    case EXACT, NAMESPACE -> compiled.matchesId(ForgeRegistries.BLOCKS.getKey(state.getBlock()));
+                                };
+                                if (!matches) {
                                     continue;
                                 }
 

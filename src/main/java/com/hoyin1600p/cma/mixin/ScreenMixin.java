@@ -11,22 +11,22 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class ScreenMixin {
     @Inject(method = "hasShiftDown", at = @At("HEAD"), cancellable = true)
     private static void cma$syntheticShiftDown(CallbackInfoReturnable<Boolean> callback) {
-        if (SyntheticScreenModifiers.shiftDown()) {
-            callback.setReturnValue(true);
+        if (SyntheticScreenModifiers.overridesModifiers() || com.hoyin1600p.cma.control.BackgroundInput.isolated()) {
+            callback.setReturnValue(SyntheticScreenModifiers.shiftDown());
         }
     }
 
     @Inject(method = "hasControlDown", at = @At("HEAD"), cancellable = true)
     private static void cma$syntheticControlDown(CallbackInfoReturnable<Boolean> callback) {
-        if (SyntheticScreenModifiers.controlDown()) {
-            callback.setReturnValue(true);
+        if (SyntheticScreenModifiers.overridesModifiers() || com.hoyin1600p.cma.control.BackgroundInput.isolated()) {
+            callback.setReturnValue(SyntheticScreenModifiers.controlDown());
         }
     }
 
     @Inject(method = "hasAltDown", at = @At("HEAD"), cancellable = true)
     private static void cma$syntheticAltDown(CallbackInfoReturnable<Boolean> callback) {
-        if (SyntheticScreenModifiers.altDown()) {
-            callback.setReturnValue(true);
+        if (SyntheticScreenModifiers.overridesModifiers() || com.hoyin1600p.cma.control.BackgroundInput.isolated()) {
+            callback.setReturnValue(SyntheticScreenModifiers.altDown());
         }
     }
 }

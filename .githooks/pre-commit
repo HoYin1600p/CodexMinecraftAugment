@@ -1,0 +1,3 @@
+#!/bin/sh
+if command -v pwsh >/dev/null 2>&1; then runner=pwsh; else runner=powershell; fi
+exec "$runner" -NoProfile -File scripts/history/Test-CmaPrivatePaths.ps1

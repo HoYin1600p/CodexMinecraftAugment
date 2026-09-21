@@ -15,6 +15,7 @@ import com.hoyin1600p.cma.defense.DefenseService;
 import com.hoyin1600p.cma.inventory.InventoryActions;
 import com.hoyin1600p.cma.observation.ObservationActions;
 import com.hoyin1600p.cma.recipe.RecipeActions;
+import com.hoyin1600p.cma.recipe.JeiActions;
 import com.hoyin1600p.cma.screen.ScreenActions;
 import com.hoyin1600p.cma.state.ClientStateActions;
 import com.hoyin1600p.cma.task.TaskActions;
@@ -42,10 +43,10 @@ public final class ActionCatalog {
                 "agent.context", "state.chat", "state.players", "state.full",
                 "message", "chat", "command", "look", "teleport", "move", "wait", "screenshot",
                 "client.fullscreen", "client.resize", "client.hud", "client.render_distance", "client.video_settings", "client.reload_resources",
-                "client.disconnect",
+                "client.disconnect", "client.quit",
                 "key.press", "key.release", "key.tap", "key.release_all", "input.apply", "mouse.scroll",
-                "ui.click", "ui.scroll", "ui.key", "ui.type",
-                "observe.capture", "observe.click", "observe.click_current", "observe.status",
+                "ui.click", "ui.scroll", "ui.key", "ui.type", "ui.gesture", "ui.replace_text", "input.pulse",
+                "observe.capture", "observe.hover_capture", "observe.click", "observe.click_current", "observe.status",
                 "inventory.inspect", "inventory.select", "inventory.click",
                 "profile.start", "profile.stop", "profile.report", "profile.timed",
                 "diagnostics.snapshot", "diagnostics.bundle", "diagnostics.marker", "diagnostics.threads",
@@ -53,9 +54,11 @@ public final class ActionCatalog {
                 "dh.set", "dh.rebuild",
                 "input.trace", "input.bindings", "input.recent", "input.conflicts",
                 "input.catalog",
+                "screen.open_pause_menu", "screen.open_mod_config",
                 "screen.close", "screen.worlds", "screen.open_world", "screen.enter_world", "screen.servers", "screen.join_server",
                 "task.begin", "task.status", "task.complete", "task.abort",
                 "recipe.search", "recipe.plan", "recipe.craft",
+                "jei.status", "jei.categories", "jei.recipes", "jei.filter", "jei.show",
                 "defense.start", "defense.status", "defense.panic", "defense.stop",
                 "baritone.goto", "baritone.stop", "baritone.policy",
                 "benchmark.status", "benchmark.configure", "benchmark.preflight", "benchmark.run", "benchmark.abort",
@@ -77,6 +80,16 @@ public final class ActionCatalog {
     }
 
     public ControlAction create(String requestedAction, JsonObject args) {
+        try {
+            return createValidated(requestedAction, args);
+        } catch (net.minecraft.ResourceLocationException exception) {
+            // Minecraft's parser exception is a RuntimeException, not an
+            // IllegalArgumentException. Treat malformed user IDs as HTTP 400.
+            throw new IllegalArgumentException("Invalid registry identifier in action arguments", exception);
+        }
+    }
+
+    private ControlAction createValidated(String requestedAction, JsonObject args) {
         String action = requestedAction == null ? "" : requestedAction.toLowerCase(Locale.ROOT);
         JsonObject values = args == null ? new JsonObject() : args;
         return switch (action) {
@@ -108,10 +121,18 @@ public final class ActionCatalog {
                     bool(values, "vsync"), integer(values, "frameLimit"));
             case "client.reload_resources" -> MinecraftActions.reloadResources();
             case "client.disconnect" -> MinecraftActions.disconnect();
+            case "client.quit" -> MinecraftActions.quit();
+            case "jei.status", "jei.categories", "jei.recipes", "jei.filter", "jei.show" -> JeiActions.action(
+                    action.substring(4), optionalString(values, "category", ""), optionalString(values, "item", ""),
+                    optionalString(values, "role", "output"), optionalString(values, "text", ""),
+                    integer(values, "offset", 0), integer(values, "limit", 64), bool(values, "includeHidden", false));
             case "key.press" -> MinecraftActions.setKey(string(values, "key"), true);
             case "key.release" -> MinecraftActions.setKey(string(values, "key"), false);
             case "key.tap" -> MinecraftActions.tapKey(string(values, "key"), integer(values, "ticks", 1));
             case "key.release_all" -> MinecraftActions.releaseInputs();
+            case "input.pulse" -> com.hoyin1600p.cma.control.BackgroundActions.pulse(values);
+            case "ui.gesture" -> com.hoyin1600p.cma.control.BackgroundActions.gesture(com.hoyin1600p.cma.control.GuiGesture.parse(values));
+            case "ui.replace_text" -> com.hoyin1600p.cma.control.BackgroundActions.replaceText(string(values,"text"),longInteger(values,"screenEpoch",-1));
             case "input.apply" -> MinecraftActions.applyInput(
                     booleanMap(values, "keys"), optionalFloat(values, "yaw"), optionalFloat(values, "pitch"),
                     optionalInteger(values, "hotbarSlot"), bool(values, "releaseUnspecified", false));
@@ -126,6 +147,10 @@ public final class ActionCatalog {
                     integer(values, "keyCode"), integer(values, "scanCode", 0), integer(values, "modifiers", 0));
             case "ui.type" -> MinecraftActions.typeScreenText(string(values, "text"));
             case "observe.capture" -> ObservationActions.capture(optionalString(values, "reason", "scenario"));
+            case "observe.hover_capture" -> com.hoyin1600p.cma.observation.HoverCaptureActions.capture(
+                    optionalInteger(values, "menuId"), optionalInteger(values, "slotIndex"),
+                    values.has("x") ? decimal(values, "x") : null, values.has("y") ? decimal(values, "y") : null,
+                    integer(values, "modifiers", 1), integer(values, "settleFrames", 2));
             case "observe.click" -> ObservationActions.clickElement(
                     longInteger(values, "frameId"), string(values, "elementId"), integer(values, "button", 0),
                     integer(values, "modifiers", 0));
@@ -168,11 +193,13 @@ public final class ActionCatalog {
             case "input.conflicts" -> DiagnosticActions.inputConflicts();
             case "input.catalog" -> DiagnosticActions.inputCatalog();
             case "screen.close" -> ScreenActions.close();
+            case "screen.open_pause_menu" -> com.hoyin1600p.cma.screen.MenuActions.pauseMenu();
+            case "screen.open_mod_config" -> com.hoyin1600p.cma.screen.MenuActions.modConfig(string(values, "modId"));
             case "screen.worlds" -> ScreenActions.worlds();
             case "screen.open_world" -> ScreenActions.openWorld(
-                    optionalString(values, "name", ""), optionalInteger(values, "index"));
+                    optionalString(values, "name", ""), optionalInteger(values, "index"),optionalString(values,"folderId",null));
             case "screen.enter_world" -> ScreenActions.enterWorld(
-                    optionalString(values, "name", ""), optionalInteger(values, "index"));
+                    optionalString(values, "name", ""), optionalInteger(values, "index"),optionalString(values,"folderId",null));
             case "screen.servers" -> ScreenActions.servers();
             case "screen.join_server" -> ScreenActions.joinServer(
                     optionalString(values, "name", ""), optionalString(values, "address", ""),
@@ -279,7 +306,32 @@ public final class ActionCatalog {
         if (args.has("compareCycles")) settings.put("compareCycles", args.get("compareCycles").getAsInt());
         if (args.has("frameCsv")) settings.put("frameCsv", args.get("frameCsv").getAsBoolean());
         if (args.has("forceSpectator")) settings.put("forceSpectator", args.get("forceSpectator").getAsBoolean());
+        if (args.has("reportScreenshots")) settings.put("reportScreenshots", args.get("reportScreenshots").getAsBoolean());
+        if (args.has("speedLadder")) settings.put("speedLadder", numberList(args, "speedLadder"));
+        if (args.has("renderDistanceLadder")) settings.put("renderDistanceLadder", integerList(args, "renderDistanceLadder"));
+        if (args.has("factoryState")) settings.put("factoryState", args.get("factoryState").getAsString());
+        if (args.has("worldSnapshotId")) settings.put("worldSnapshotId", args.get("worldSnapshotId").getAsString());
+        if (args.has("hitchThresholdMs")) settings.put("hitchThresholdMs", args.get("hitchThresholdMs").getAsDouble());
+        if (args.has("maxHitches")) settings.put("maxHitches", args.get("maxHitches").getAsInt());
+        if (args.has("baselineFile")) settings.put("baselineFile", args.get("baselineFile").getAsString());
+        if (args.has("independentVariables")) {
+            List<String> variables = new java.util.ArrayList<>();
+            args.getAsJsonArray("independentVariables").forEach(value -> variables.add(value.getAsString()));
+            settings.put("independentVariables", variables);
+        }
         return settings;
+    }
+
+    private static List<Double> numberList(JsonObject args, String key) {
+        List<Double> values = new java.util.ArrayList<>();
+        args.getAsJsonArray(key).forEach(value -> values.add(value.getAsDouble()));
+        return values;
+    }
+
+    private static List<Integer> integerList(JsonObject args, String key) {
+        List<Integer> values = new java.util.ArrayList<>();
+        args.getAsJsonArray(key).forEach(value -> values.add(value.getAsInt()));
+        return values;
     }
 
     private static BenchmarkGuard.Requirements benchmarkRequirements(JsonObject args) {

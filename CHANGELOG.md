@@ -1,5 +1,101 @@
 # Changelog
 
+## 0.18.1-dev / skill 1.5.2
+
+- Fix normal synthetic Shift-clicks for container slots that poll InputConstants,
+  including AE2's player-inventory path. Scope both modifier helper/polling routes
+  to the game thread/window and restore them on exit; no OS input or companion needed.
+- Add compiled `namespace:*` selectors to bounded loaded-block inspection; reject
+  malformed globs and normalize Minecraft registry-ID parser errors to validation
+  failures rather than HTTP 500s.
+- Label guarded inventory clicks as vanilla menu-packet dispatch, not proof of a
+  custom screen action or item transfer. Live AE2 acceptance remains pending.
+
+## Skill 1.5.1 / companion 0.1.1 (CMA JAR unchanged)
+
+- Make normal CMA the default; use Minecraft Control only for demonstrated gaps
+  before separately authorized last-resort Windows control.
+- Retain the original private limitation report even when fallback succeeds;
+  release/detach and return to normal CMA after the gap operation.
+- Advertise the routing rule in MCP initialization and entry-tool descriptions;
+  verify those actual protocol responses in the smoke test.
+
+## 0.18.0-dev — Minecraft Control candidate
+
+- Add opt-in server-owned background leases, bounded input, physical takeover,
+  clipboard isolation and runtime-scoped lost-focus pause suppression.
+- Add `input.pulse`, guarded `ui.gesture` and clipboard-free `ui.replace_text`.
+- Add a separate .NET 10 MCP/broker companion with exact instance identity,
+  same-user IPC, bounded jobs, private per-attachment evidence/reports,
+  selected-HWND capture and optional preview/takeover UI.
+- Preserve explicit desktop escalation and strict benchmark boundaries. This is
+  an unreleased candidate, not universal GLFW/minimized/mod-adapter qualification.
+
+## Skill 1.4.5 (CMA JAR unchanged)
+
+- Require immediate private filing of encountered CMA workflow/capability/verification gaps, including failed fallbacks and issues worked around or fixed in the same task.
+- Add a verified shadow-workspace reporter independent of stable-release availability and Windows usage; keep sanitized upstream classification and approved public submissions separate.
+- Require an explicit finish-time gap review and verify current-session reports before archiving. Chat-only disclosure is not filing.
+
+## 0.17.4-dev (unreleased)
+
+- Add `observe.hover_capture` for bounded virtual GUI hover with Shift/Control/Alt held through complete rendered frames and full-resolution PNG readback.
+- Guard synchronized menu slots and item changes, reject covering overlays, clean up on cancellation/reset/logout/timeout, and keep screenshots in the private shadow runtime without OS input.
+- Document the live-schema gate and require visual inspection before claiming tooltip content; native GLFW polling is not emulated.
+
+## 0.17.3-dev (unreleased)
+
+- Add focus-independent `screen.open_pause_menu` using normal Minecraft pause-menu logic, with next-tick verification.
+- Add `screen.open_mod_config` for exact Forge-registered mod configuration factories, explicit unsupported results, safe parent screens and cancellation restoration.
+- Preserve custom screens instead of discarding them; document the existing observed-button route for mods such as BuildScape that do not register a Forge config factory.
+
+## 0.17.2-dev (unreleased)
+
+- Reject incomplete/unsampled benchmarks and warmed cold-clone reuse; fix render-distance ladder guards and bounded focus recovery.
+- Isolate measured work from routine observations, automatic profiling and defense; move file fingerprints and final aggregation/reports off the client thread; bound frame memory.
+- Align GPU samples by frame ID, compute Student-t intervals for actual sample counts, distinguish unobserved instrumentation, and support explicit file/mod baseline differences.
+- Run reset cleanup on the client thread, revoke stale bridge admission leases, retain controller ownership through bounded plan cleanup, and clean up failed actions.
+- Refuse missing explicit crafting recipes and cap diagnostic log-tail reads.
+- Authenticate private stable-release checks, pin updates to the checked tag/manifest, sanitize gap drafts again before submission, verify private-history retention, and add pre-commit/pre-push private-path guards.
+- Route all CMA runtime/history/screenshots and operational support output to the verified external shadow workspace. Add an explicit copy/hash/metadata-verified migration; repository-local history is superseded.
+
+## 0.17.1-dev (unreleased)
+
+- Add standalone `client.quit`: save/disconnect, acknowledge, then request normal Minecraft shutdown; never force-kill and never claim process-exit verification.
+- Add optional public-API JEI category/recipe visibility inspection, hidden-entry labeling, filter text, and normal recipe-screen opening. Minecraft recipe search no longer claims JEI equivalence.
+- Route screen clicks, keys, text, and scrolling through Forge screen pre/post events so mod overlays receive synthetic GUI input.
+- Keep new agent evidence and archives in a verified external Codex shadow workspace; retain existing product action-history behavior.
+
+## 0.17.0-dev
+
+- Expand native benchmarking into render-sweep, warm-streaming, cold-generation, chunk-boundary-churn, Create-simulation, and mixed worst-case profiles with route segments and stationary phases.
+- Add speed/render-distance ladders, explicit cache/snapshot/factory workload classification, cold-pass validity rules, deterministic environment fingerprints, and render-distance restoration.
+- Add dormant packet, chunk, mesh/upload/readiness, client-tick, solid/translucent, entity, block-entity, particle, OpenGL GPU-time, allocation, integrated-server, process, VRAM, and coarse Create telemetry with explicit capability gaps.
+- Add per-segment frame/CPU/GPU statistics, confidence intervals, spatial hitch/camera records, cautious bottleneck-candidate findings, a combined load timeline, deep HTML tables, and compressed telemetry spreadsheets.
+- Narrow the CMA Codex skill so incidental Vault Hunters work, unrelated mod coding, mixin merging, particle/asset/model work, and offline JAR/source inspection no longer activate CMA workflows.
+
+## 0.16.1-dev
+
+- Generate a self-contained HTML report for every native benchmark with executive metrics, deterministic remarks, SVG graphs, spreadsheet-style condition/trial/telemetry tables, environment details, and artifact references.
+- Capture bounded route and condition screenshots only during unmeasured preload/warmup phases, embed them in the HTML, and retain standalone JPEG artifacts.
+- Compare single-condition runs automatically against the newest prior result with the same profile, mode, and route hash, while keeping changes within +/-2% informational.
+- Return the HTML report path alongside the JSON result path and keep report generation dormant outside benchmark finalization.
+
+## 0.16.0-dev
+
+- Replace the optional VH Benchmark adapter with a dormant benchmark engine built directly into CMA.
+- Fly the deterministic six-point spectator route continuously through preload, warmup, and measured trials while recording primitive frame intervals, client render CPU time, GC deltas, heap/chunk/entity context, and environment metadata.
+- Preserve balanced VRO ABBA and exact-count comparison modes, while keeping ordinary flight and Spark diagnostic modes independent of any separate benchmark mod.
+- Restart interrupted preloads/trials after stable focus recovery, and restore player position, abilities, game mode, and VRO state on completion, cancellation, reset, or logout.
+- Write JSON, summary CSV, and optional compressed raw-frame CSV results to the external per-instance CMA runtime and expose them through the authenticated benchmark artifact category.
+
+## 0.15.1-dev
+
+- Retain completed CMA action audits inside each local checkout under the Git-ignored `.cma-local-history/` tree.
+- Register stopped package-managed instances to write directly to their installing checkout while retaining a safe external-runtime fallback.
+- Import existing external audits at skill start and finish without deleting originals, extending prefix-compatible history and preserving divergent imports separately.
+- Make package validation reject missing ignore protection or any tracked private-history path.
+
 ## 0.15.0-dev
 
 - Add authenticated native plans that execute complete multi-step jobs inside the Minecraft client instead of requiring an agent round trip for every action.

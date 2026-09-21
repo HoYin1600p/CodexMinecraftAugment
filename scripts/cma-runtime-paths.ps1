@@ -30,7 +30,26 @@ function Get-CmaInstanceRuntimeDirectory {
     } finally {
         $sha.Dispose()
     }
-    return Join-Path (Join-Path (Get-CmaRuntimeRoot) 'instances') $key
+    $runtimeRoot = Get-CmaRuntimeRoot
+    $pointer = Join-Path $GameRoot 'config/cma/shadow-runtime-root.txt'
+    if ((Test-Path -LiteralPath $pointer -PathType Leaf) -and (Get-Item -LiteralPath $pointer).Length -le 16384) {
+        . (Join-Path $PSScriptRoot 'cma-shadow-paths.ps1')
+        $expected = Get-CmaOperationalDirectory -Name 'client-runtime'
+        $configured = (Get-Content -LiteralPath $pointer -Raw).Trim()
+        if ([IO.Path]::GetFullPath($configured) -eq [IO.Path]::GetFullPath($expected)) {
+            $legacyRegistry = Join-Path (Join-Path (Join-Path $runtimeRoot 'instances') $key) 'runtime/bridge-instance.json'
+            $legacyRunning = $false
+            if (Test-Path -LiteralPath $legacyRegistry -PathType Leaf) {
+                try {
+                    $legacy = Get-Content -LiteralPath $legacyRegistry -Raw | ConvertFrom-Json
+                    $legacyRunning = $legacy.gameRoot -eq [IO.Path]::GetFullPath($GameRoot) -and
+                        $null -ne (Get-Process -Id ([int]$legacy.processId) -ErrorAction SilentlyContinue)
+                } catch { $legacyRunning = $false }
+            }
+            if (-not $legacyRunning) { $runtimeRoot = $expected }
+        }
+    }
+    return Join-Path (Join-Path $runtimeRoot 'instances') $key
 }
 
 function Get-CmaRuntimeRegistryPath {

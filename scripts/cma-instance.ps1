@@ -24,7 +24,8 @@ $prism = Join-Path $PSScriptRoot 'prism-codex.ps1'
 $fastSession = Join-Path $PSScriptRoot 'cma-fast-session.ps1'
 if ([string]::IsNullOrWhiteSpace($PrismRoot)) { $PrismRoot = Join-Path $env:APPDATA 'PrismLauncher' }
 if ([string]::IsNullOrWhiteSpace($RuntimeDirectory)) {
-    $RuntimeDirectory = Join-Path $repositoryRoot 'instance-runtime'
+    . (Join-Path $PSScriptRoot 'cma-shadow-paths.ps1')
+    $RuntimeDirectory = Get-CmaOperationalDirectory -Name 'instance-runtime'
 }
 $dateDirectory = Join-Path ([System.IO.Path]::GetFullPath($RuntimeDirectory)) ([DateTime]::UtcNow.ToString('yyyy-MM-dd'))
 $eventPath = Join-Path $dateDirectory 'events.jsonl'

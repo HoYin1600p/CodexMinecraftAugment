@@ -13,6 +13,8 @@ if (-not (Test-CmaOfficialRemote -RepositoryRoot $root -Manifest $manifest)) {
     throw 'Repository origin does not match an official remote in the package manifest.'
 }
 
+$null = & (Join-Path $root 'scripts/history/Test-CmaPrivatePaths.ps1') -RepositoryRoot $root
+
 $jarPath = Join-Path $root ([string]$manifest.mod.jarPath)
 if ([System.IO.Path]::GetFileName($jarPath) -match '-slim\.jar$') { throw 'Package manifest points to a slim JAR.' }
 if (-not (Test-Path -LiteralPath $jarPath -PathType Leaf)) { throw "Package JAR is missing: $jarPath" }

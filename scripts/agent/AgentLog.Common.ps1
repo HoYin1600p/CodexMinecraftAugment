@@ -5,7 +5,45 @@ function Get-CmaRepositoryRoot {
 }
 
 function Get-CmaEvidenceRoot {
-    return Join-Path (Get-CmaRepositoryRoot) '.cma-agent-evidence'
+    return Join-Path (Get-CmaShadowWorkspace) 'logs\agent-evidence'
+}
+
+function Get-CmaShadowWorkspace {
+    param([string]$RepositoryRoot = '')
+    $root = if ($RepositoryRoot) { (Resolve-Path -LiteralPath $RepositoryRoot).Path } else { Get-CmaRepositoryRoot }
+    $remote = (& git -C $root remote get-url origin 2>$null | Out-String).Trim()
+    $identity = $remote -replace '\.git$', ''
+    if ($identity -match '^git@([^:]+):(.+)$') { $identity = 'https://' + $Matches[1] + '/' + $Matches[2] }
+    if ($identity -match '^https?://') {
+        $uri = [UriBuilder]::new($identity)
+        $uri.UserName = ''; $uri.Password = ''; $uri.Query = ''; $uri.Fragment = ''
+        $identity = $uri.Uri.AbsoluteUri.TrimEnd('/')
+    }
+    $name = if ($remote) { ($identity -split '/')[-1] } else { Split-Path $root -Leaf }
+    if ($name -notmatch '^[A-Za-z0-9._-]+$') { throw 'Remote repository name cannot safely name a shadow workspace.' }
+    $base = if ($env:CMA_CODEX_WORKSPACES_ROOT) { $env:CMA_CODEX_WORKSPACES_ROOT } else { "E:\Git Repo's\Codex Workspaces" }
+    if (-not (Test-Path -LiteralPath $base -PathType Container)) { throw 'External Codex workspace root is unavailable. Set CMA_CODEX_WORKSPACES_ROOT to an external directory.' }
+    $workspace = Join-Path $base $name
+    for ($ancestor = [IO.Path]::GetFullPath($workspace); $ancestor; $ancestor = Split-Path -Parent $ancestor) {
+        if (Test-Path -LiteralPath (Join-Path $ancestor '.git')) { throw 'A shadow workspace cannot live inside a Git repository.' }
+        if ((Test-Path -LiteralPath $ancestor) -and ((Get-Item -LiteralPath $ancestor -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw 'Shadow workspace ancestors must not be symlinks or junctions.'
+        }
+    }
+    $markerPath = Join-Path $workspace 'workspace-identity.json'
+    $normalized = [IO.Path]::GetFullPath($root).Replace('\', '/').TrimEnd('/').ToLowerInvariant()
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { $hash = ([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($normalized)))).Replace('-', '').ToLowerInvariant() } finally { $sha.Dispose() }
+    if (Test-Path -LiteralPath $markerPath) {
+        $marker = Get-Content -LiteralPath $markerPath -Raw | ConvertFrom-Json
+        if ($marker.repositoryName -cne $name -or $marker.remoteIdentity -cne $identity -or
+            (-not $identity -and $marker.normalizedGitRootSha256 -ne $hash)) { throw 'Shadow workspace identity collision; choose a distinct external workspace.' }
+    } else {
+        if (Test-Path -LiteralPath $workspace) { throw 'Existing shadow workspace has no identity marker; verify it before use.' }
+        [IO.Directory]::CreateDirectory($workspace) | Out-Null
+        Write-CmaUtf8Text -Path $markerPath -Text (@{ repositoryName=$name; remoteIdentity=$identity; normalizedGitRootSha256=$hash } | ConvertTo-Json)
+    }
+    return $workspace
 }
 
 function Get-CmaActiveSessionFile {
@@ -64,6 +102,11 @@ function Get-CmaActiveSession {
     }
 
     $state = Get-Content -LiteralPath $stateFile -Raw | ConvertFrom-Json
+    $expected = [IO.Path]::GetFullPath((Join-Path (Join-Path (Get-CmaEvidenceRoot) 'work') ([string]$state.sessionId)))
+    if ([string]$state.sessionId -notmatch '^[A-Za-z0-9._-]+$' -or
+            [IO.Path]::GetFullPath([string]$state.sessionDirectory) -ne $expected) {
+        throw 'Active evidence session points outside its exact external work directory.'
+    }
     if (-not (Test-Path -LiteralPath $state.sessionDirectory -PathType Container)) {
         throw "Active CMA session directory is missing: $($state.sessionDirectory)"
     }

@@ -54,6 +54,8 @@ public final class RecipeService {
             if (exact.isPresent()) {
                 return exact.get();
             }
+            throw new IllegalArgumentException("Requested recipe " + recipeId
+                    + " is not loaded or does not produce " + itemId + "; refusing a different recipe");
         }
         int gridWidth = minecraft.player.containerMenu instanceof RecipeBookMenu<?> menu ? menu.getGridWidth() : 0;
         int gridHeight = minecraft.player.containerMenu instanceof RecipeBookMenu<?> menu ? menu.getGridHeight() : 0;

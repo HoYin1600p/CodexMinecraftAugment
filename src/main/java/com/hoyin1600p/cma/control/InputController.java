@@ -52,4 +52,9 @@ public final class InputController {
         }
         return Collections.unmodifiableSet(keys);
     }
+
+    public boolean virtualKeyDown(int code) {
+        return controlled.stream().anyMatch(key -> key.isDown() &&
+                key.getKey().getType() == com.mojang.blaze3d.platform.InputConstants.Type.KEYSYM && key.getKey().getValue() == code);
+    }
 }

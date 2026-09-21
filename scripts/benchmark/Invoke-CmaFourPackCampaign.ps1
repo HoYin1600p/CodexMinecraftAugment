@@ -16,7 +16,8 @@ $ErrorActionPreference = 'Stop'
 
 $repositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 if ([string]::IsNullOrWhiteSpace($RuntimeDirectory)) {
-    $RuntimeDirectory = Join-Path $repositoryRoot 'campaign-runtime/four-pack-vro-20260802-hardened'
+    . (Join-Path $PSScriptRoot '../cma-shadow-paths.ps1')
+    $RuntimeDirectory = Join-Path (Get-CmaOperationalDirectory -Name 'campaign-runtime') 'four-pack-vro-20260802-hardened'
 }
 $RuntimeDirectory = [System.IO.Path]::GetFullPath($RuntimeDirectory)
 $statePath = Join-Path $RuntimeDirectory 'state.json'
@@ -670,8 +671,8 @@ function Invoke-Benchmark {
     $preflight = Invoke-CmaAction $Instance 'benchmark.preflight' $guard 1200 180 -MaintainFocus
     Write-CampaignEvent 'benchmark.preflight' "$($Instance.name) deterministic preflight passed." $preflight.data
     $statusResult = Invoke-CmaAction $Instance 'benchmark.status' ([ordered]@{}) 1200 180
-    if ([int]$statusResult.data.apiVersion -lt 2) {
-        throw "$($Instance.name) loaded VH Benchmark API $($statusResult.data.apiVersion), expected API 2."
+    if (-not [bool]$statusResult.data.native -or [int]$statusResult.data.apiVersion -lt 3) {
+        throw "$($Instance.name) does not expose the native CMA benchmark API 3."
     }
     $null = Invoke-CmaAction $Instance 'benchmark.configure' ([ordered]@{
         speed = 12.0

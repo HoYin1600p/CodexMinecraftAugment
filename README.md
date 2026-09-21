@@ -1,5 +1,10 @@
 # Codex Minecraft Augment (CMA)
 
+Minecraft Control development candidate: optional Windows MCP companion, server-owned
+background input leases, bounded GUI gestures, private per-chat evidence and
+selected-window capture. [Setup and qualification](docs/MINECRAFT_CONTROL.md).
+Desktop input remains a visible last resort; strict benchmarks keep their existing workflow.
+
 CMA is a client-only Minecraft Forge automation and diagnostics mod. It provides a queued Minecraft-side control API intended for deterministic visual testing, profiling, debugging, and player/client automation.
 
 For the complete project scope, operating procedures, exact command and scenario
@@ -8,10 +13,11 @@ and agent handoff instructions, read the
 [CMA Agent Handbook](CMA_AGENT_HANDBOOK.md).
 
 Repository work uses the discoverable [`cma-work` skill](.agents/skills/cma-work/SKILL.md).
-It performs a lightweight combined skill/mod update check and owns the mandatory
-evidence workflow without requiring every agent to load this entire handbook.
+It performs a lightweight combined skill/mod update check, retains private action
+history in the local clone, and owns the mandatory evidence workflow without
+requiring every agent to load this entire handbook.
 
-This repository contains the Minecraft control, local observation, semantic world-interaction, embedded navigation, diagnostics, render-stack adapters, local scenario engine, and an authenticated loopback HTTP bridge. Version `0.15.0-dev` adds durable in-client plans with heartbeat journals, progress/deadline monitoring, bounded recovery, live-state verification, and blocking bridge waits. See [Autonomous Control Workflow](docs/AUTONOMOUS_CONTROL.md).
+This repository contains Minecraft control, local observation, semantic world interaction, embedded navigation, diagnostics, render-stack adapters, native deterministic benchmarking, a local scenario engine, and an authenticated loopback HTTP bridge. Version `0.17.0-dev` expands benchmarking into workload-specific suites, load ladders, deep client/server/Create/GPU telemetry, spatial hitch analysis, and richer HTML/CSV reports. See [Autonomous Control Workflow](docs/AUTONOMOUS_CONTROL.md) and [Native CMA benchmark suite](docs/NATIVE_BENCHMARK.md).
 
 ## Platform
 
@@ -32,7 +38,7 @@ This repository contains the Minecraft control, local observation, semantic worl
 - Capture explicitly named screenshots from Minecraft's framebuffer.
 - Start and stop Spark client profiles and capture the resulting report URL.
 - Capture client, world, player, memory, chunk, entity, window, and frame diagnostics.
-- Queue multi-tick actions, cancel requests, retain structured results, and write a JSONL audit trail.
+- Queue multi-tick actions, cancel requests, retain structured results, and write a private per-clone JSONL audit trail that Git excludes from publication.
 - Execute a semantic action to completion with one long-polled CLI call and request compact agent context before planning.
 - Read bounded incoming chat, online players, or combined client state without a framebuffer capture.
 - Inspect open screens and publish semantic widget text, bounds, state, focus, values, and stable element IDs.
@@ -57,7 +63,7 @@ This repository contains the Minecraft control, local observation, semantic worl
 - Inspect Oculus shader and Distant Horizons state, toggle/reload/select shaders, update shader options, toggle DH, and invoke the custom nearby DH rebuild command.
 - Trace Forge key events at high and low priority and report conflicting Minecraft key mappings.
 - Run strict local JSON scenarios with waits, assertions, cleanup, and state restoration.
-- Configure, run, await, abort, and retrieve results from optional VH Benchmark 0.2.1+ installations, including exact-count comparisons with 0.2.2+.
+- Run CMA-native render, warm/cold chunk, boundary-churn, Create-simulation, and mixed stress profiles with load ladders; frame/CPU/GPU/server/chunk/Create/process telemetry; spatial hitch analysis; optional Spark diagnosis; VRO comparisons; and self-contained HTML/CSV reports.
 - Accept authenticated, idempotent protocol-v1 actions over bounded HTTP on IPv4 loopback.
 - Require local runtime arming for state-changing bridge actions and independently gate multiplayer control.
 - Operate the bridge through a short-lived repository CLI without exposing its token on the command line.
@@ -157,6 +163,12 @@ The `/cma` client command is a local adapter over the same API used by the authe
 /cma benchmark flight <profile> [runs]
 /cma benchmark compare <profile> [cycles]
 /cma benchmark compare-exact <profile> [trialsPerCondition]
+/cma benchmark render-sweep <profile> [runs]
+/cma benchmark warm-streaming <profile> [runs]
+/cma benchmark cold-generation <profile> [runs]
+/cma benchmark boundary-churn <profile> [runs]
+/cma benchmark create-simulation <profile> [runs]
+/cma benchmark mixed-worst-case <profile> [runs]
 /cma benchmark diagnose <profile>
 /cma benchmark route <profile> <file>
 /cma benchmark abort
@@ -207,20 +219,20 @@ After first launch, CMA uses:
 config/cma/cma-client.toml
 config/cma/scenarios/
 config/cma/bridge-token.txt
-<external-runtime>/audit.jsonl
+<shadow-workspace>/logs/client-runtime/instances/<game-root-sha256>/audit.jsonl
 <external-runtime>/observations/latest.json
 <external-runtime>/observations/latest.jpg
 <external-runtime>/observations/history/
 <external-runtime>/diagnostics/
 <external-runtime>/session.json
 <external-runtime>/plans/
+<external-runtime>/benchmarks/
 <external-runtime>/runtime/bridge-instance.json
 controller-runtime/inbox/
 controller-runtime/processed/
 controller-runtime/failed/
 controller-runtime/observations/
 controller-runtime/logs/
-vhbm/results/
 controller-runtime/state.json
 controller-runtime/plans/inbox/
 controller-runtime/plans/processed/
@@ -228,12 +240,23 @@ controller-runtime/plans/failed/
 controller-runtime/plans/runs/<run-id>/
 orchestrator-runtime/runs/<run-id>/
 fast-session-runtime/<session-id>/
-screenshots/<requested-name>.png
+<external-runtime>/screenshots/<requested-name>.png
 ```
 
-High-churn output is deliberately stored outside the Minecraft game directory so
+Completed-action audits for package-managed instances are written directly under
+the verified shadow workspace's `logs/client-runtime/` tree. That external tree
+must never be staged or published, and remains on the local machine without an
+automatic deletion policy. The installer writes an instance-local pointer only
+after an authorized stopped-instance install/update; until then CMA falls back to
+legacy external runtime storage and the skill imports that audit into the shadow workspace.
+
+Other high-churn output is deliberately stored outside the Minecraft game directory so
 launch optimizers and resource fingerprints do not mistake diagnostics for asset
-configuration changes. On Windows, `<external-runtime>` defaults to
+configuration changes. Registered CMA instances use
+`<shadow-workspace>/logs/client-runtime/instances/<game-root-sha256>` for all CMA
+runtime data, including screenshots, observations, benchmark reports and audits.
+Operational `*-runtime/` paths above are relative to `<shadow-workspace>/logs/`.
+Unregistered/older clients use the legacy fallback; on Windows it defaults to
 `%LOCALAPPDATA%/CodexMinecraftAugment/runtime/instances/<game-root-sha256>`.
 Linux uses `$XDG_STATE_HOME/codex-minecraft-augment` when available and otherwise
 `~/.local/state/codex-minecraft-augment`. Set `CMA_RUNTIME_ROOT` for both the client
@@ -244,7 +267,8 @@ The `controller-runtime/` paths are created in the external controller workspace
 which defaults to the repository root when the controller is launched from there.
 They are not part of the Minecraft instance.
 
-The audit file contains completed request IDs, sources, action descriptions, statuses, timestamps, messages, and result data.
+The private audit file contains completed request IDs, sources, action descriptions,
+statuses, timestamps, messages, and result data.
 
 `latest.json` is the observation commit marker. It identifies `latest.jpg`, includes the image SHA-256, and contains the screen, player, mouse, viewport, widget, reason, and capture-performance data associated with that image. Readers should verify the hash and retry if the image is replaced during a read.
 
@@ -282,10 +306,10 @@ features are documented in [the audit](docs/CODEX_CLIENT_CONTROL_AUDIT.md).
 The complete reobfuscated JAR is written to:
 
 ```text
-build/libs/CodexMinecraftAugment-0.15.0-dev.jar
+build/libs/CodexMinecraftAugment-0.16.1-dev.jar
 ```
 
-`CodexMinecraftAugment-0.15.0-dev-slim.jar` omits the embedded Baritone runtime and is not the JAR to install.
+`CodexMinecraftAugment-0.16.1-dev-slim.jar` omits the embedded Baritone runtime and is not the JAR to install.
 
 ## Design Documents
 

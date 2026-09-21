@@ -2,6 +2,11 @@
 
 The repository is the canonical package. The repo skill lives at `.agents/skills/cma-work`; a managed user copy makes it available outside the repository. The skill is never embedded in the mod JAR.
 
+Minecraft Control is an optional separate Windows companion, not part of the JAR.
+Track its version/protocol independently. A development-only companion entry is
+not a remote release; never invent a download URL. Building/installing the mod
+does not authorize MCP registration or overwriting Codex configuration.
+
 ## Local policy
 
 Package preferences are machine-local. The onboarding question is:
@@ -23,6 +28,17 @@ Track the repository package, user-installed skill, JAR on disk for each configu
 5. Synchronize the managed user skill.
 6. If policy is `automatic`, update configured stopped instances; if `ask`, request approval first.
 7. Never replace a running client's JAR. Record it as pending.
-8. Verify exactly one complete CMA JAR and retain the prior artifact backup.
+8. Register the stopped instance to write completed-action audits directly under
+   the verified shadow workspace's `logs/client-runtime/` tree and import its legacy central
+   audit without deleting the original.
+9. Verify exactly one complete CMA JAR and retain the prior artifact backup.
 
 Use `scripts/package/Set-CmaPackagePreference.ps1`, `Get-CmaPackageStatus.ps1`, `Update-CmaPackage.ps1`, `Install-CmaSkill.ps1`, and `Install-CmaJar.ps1`. The tracked `updates/manifest.json` and `updates/feed.jsonl` are authoritative for package compatibility and new agent-facing knowledge.
+
+Stable checks use authenticated GitHub CLI access when available and distinguish
+`no_stable_release`, `missing_manifest_asset`, and `unavailable`. None proves that
+the local package is latest stable; do not switch channels or publish a release
+implicitly. Runtime/history registration verifies the external workspace identity;
+install the repository privacy hooks with `scripts/history/Install-CmaPrivacyHooks.ps1`
+without replacing unrelated existing hooks. A missing/invalid runtime registration
+uses legacy external storage for the next verified history sync, never the checkout.

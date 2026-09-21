@@ -1,5 +1,104 @@
 # Codex Minecraft Augment Agent Handbook
 
+## 0.18.1-dev block scans and synthetic modifier correction
+
+`world.inspect.blocks` accepts an exact block ID, `#namespace:tag`, `namespace:*`
+(such as `ae2:*`), or `*` for non-air. It compiles the selector once; the loaded-only
+scan, per-tick budget, radius and nearest-result limits remain unchanged. Other
+glob forms receive argument errors. This namespace syntax is specific to block
+inspection, not entity/harvest selectors. Invalid Minecraft registry identifiers
+at action admission are validation errors rather than internal HTTP failures.
+
+Normal synthetic GUI clicks and held-hover captures now supply modifier state to
+both `Screen` helpers and `InputConstants.isKeyDown`, scoped to Minecraft's own
+window/thread. This fixes the path used by vanilla container slots and AE2 player
+slots; no background companion lease or native key is required. Explicit zero
+modifier scopes keep host modifiers out of those two paths, while non-modifier
+keys and direct native GLFW polling remain outside this override. Scope exit,
+exceptions, cancellation and expired hover leases restore polling naturally.
+
+`inventory.click` remains the guarded vanilla menu-packet route, not a custom UI
+handler. Its result includes `dispatchRoute=vanilla_menu_packet`,
+`verificationRequired=true`, and `customScreenHandlerInvoked=false`. For AE2
+custom UI behavior, use observed `ui.click` with the needed modifiers, then verify
+carried/inventory/server state. Dispatch success is not transfer/crafting proof.
+These fixes have automated regression coverage; live AE2 deployment/acceptance
+must be recorded separately.
+
+Minecraft Control development candidate: see [implementation and supported modes](docs/MINECRAFT_CONTROL.md)
+and the [design](docs/MINECRAFT_CONTROL_DESIGN.md). The separate companion uses
+server-owned leases and opt-in background input. Do not infer installation or live
+acceptance from source availability. Desktop control remains a scoped last resort;
+neither tool availability nor the design grants instance or desktop authority.
+
+Control routing is **normal CMA first, Minecraft Control only for a demonstrated
+gap, Windows control last**. File the original normal-CMA limitation privately
+even if the companion succeeds. Keep fallback sessions bounded to that operation,
+verify cleanup, and return to normal CMA. Skill 1.5.1 and companion 0.1.1 expose
+this rule to agents; MCP registration is opt-in and never launches the game.
+
+## Skill 1.4.5 mandatory limitation filing
+
+Encountered CMA workflow failures, missing capabilities, unverifiable required
+results and necessary Windows fallbacks require an immediate private report via
+`scripts/limitations/Report-CmaWorkflowGap.ps1`, not merely a chat disclosure.
+No stable release, skipped updates, failed fallbacks or successful workarounds
+excuse filing. Reports remain in shadow `logs/workflow-gaps/<session>/<id>.json`.
+Finish requires `-GapReview no_gaps` or `reported` and verifies current-session
+records. Public submissions and latest-stable classification remain separate.
+See `docs/AGENT_SKILL_AND_UPDATES.md` for the reporting contract.
+
+## Unreleased 0.17.4 held-hover capture
+
+Use `observe.hover_capture` after inspecting the current inventory to capture a
+held-Shift tooltip. Supply synchronized `menuId` + `slotIndex`, or observed GUI
+`x` + `y`; default `modifiers=1` means Shift regardless of the sneak binding.
+The action holds virtual hover/Screen helpers through two complete render frames
+and PNG readback, then releases them. Optional `settleFrames` is 2..60 and
+`modifiers` is 0..7 (Shift=1, Control=2, Alt=4). Screen/menu/item/size changes,
+overlays, cancellation, reset, logout and a ten-second deadline fail safely.
+No native OS input is changed. Direct GLFW modifier polling is not emulated.
+Inspect the returned private `screenshots` PNG before claiming tooltip contents;
+`captured=true` is explicitly not visual verification. See `docs/BRIDGE.md` for
+the contract. Require the action in the running schema before use.
+
+## Unreleased 0.17.2 audit hardening
+
+See `docs/NATIVE_BENCHMARK.md` for validity, cold-clone provenance, isolated
+measurement, GPU frame alignment, Student-t intervals and explicit baseline
+differences. `preparing`/`writing` are nonterminal background-I/O states; incomplete
+routes are invalid and cannot be successful baselines. Optional hook absence is
+unverified instrumentation, not measured zero cost.
+
+Reset acknowledges HTTP 202 with cleanup pending on the client thread. Plans retain
+controller ownership through `CANCELLING`/`CLEANING_UP`; inspect terminal cleanup
+evidence before starting conflicting work. Exact recipe IDs never silently fall
+back. See `docs/ORCHESTRATION.md` and `docs/BRIDGE.md` for these contracts.
+
+New operational paths below (`controller-runtime/`, `orchestrator-runtime/`,
+`prism-runtime/`, `fast-session-runtime/`, `instance-runtime/`) are relative to
+`<shadow-workspace>/logs/`, not the source checkout. Agent archives live under
+`<shadow-workspace>/artifacts/agent-archives/YYYY-MM-DD/`. Product action audits
+now live in `<shadow-workspace>/logs/client-runtime/`; Git hooks and verified external
+registration guard them. See `docs/AGENT_SKILL_AND_UPDATES.md` for privacy and stable-release
+checks. Repository changes alone do not install a JAR or publish a stable release.
+
+## Unreleased 0.17.3 semantic menu actions
+
+- `screen.open_pause_menu` requires a loaded world and no current screen (or an already-open PauseScreen). It uses normal Minecraft pause logic without keyboard injection and verifies the same PauseScreen on the following client tick.
+- `screen.open_mod_config` requires exact `modId` and a Pause, Title or Forge Mods parent screen. It opens only a registered Forge config factory and verifies the exact returned screen. Missing mods, absent factories and screen replacement are explicit failures. It does not overwrite custom screens or invoke arbitrary Java classes.
+- Both are authenticated mutations with normal arming/multiplayer gates but no OS-focus requirement. Cancellation restores the previous screen only while the action still owns its new screen. A config screen's normal parent is Forge Mods, which returns to the original parent.
+- BuildScape provides a custom `B` pause-menu button, not a registered Forge config factory. Open Pause, observe that button and use CMA's observed click route. A `config_unavailable` response is expected for such integrations.
+
+## Unreleased 0.17.1 runtime additions
+
+- `client.quit` is a standalone authenticated mutation: leave/save the world, return a shutdown-request acknowledgement, then call normal Minecraft shutdown after two seconds. Verify the exact process exits before JAR replacement. It never force-kills. `client.disconnect` remains a standalone leave-world action; neither belongs inside a native plan or scenario.
+- `jei.status` reports optional runtime availability. `jei.categories` pages actual JEI categories; `jei.recipes` requires an exact `category` and pages its recipes. Both accept `offset` (0..1000000), `limit` (1..512), optional `item`, `role` (`input`, `output`, `catalyst`), and `includeHidden` (default false). Hidden entries are explicitly labeled; no hidden recipes are unhidden or registered by CMA.
+- `jei.filter` sets `text` through JEI's runtime API. `jei.show` opens either a `category` or an `item` focus with `role`. Item focus uses a default item stack; it is not an arbitrary NBT/subtype query. Custom JEI recipes may have no registry ID or vanilla ingredient representation. JEI remains optional and is not bundled.
+- `recipe.search` reads only Minecraft RecipeManager and returns `jeiEquivalent: false`. For JEI cache/visibility tests, use the JEI actions and inspect their explicit visibility fields.
+- `ui.click`, `ui.key`, `ui.type`, and `ui.scroll` now dispatch Forge screen pre/vanilla/post events, including mod overlay consumers, using GUI-scaled coordinates. This is screen input, not OS keyboard/mouse injection.
+- New agent support evidence and archives use the identity-verified external Codex shadow workspace. Existing private product action history is unchanged.
+
 This is the exhaustive operating reference for Codex Minecraft Augment (CMA).
 Agents start with the repository-owned `cma-work` skill and load only the handbook
 sections relevant to the task; a full read is reserved for an explicit audit.
@@ -36,14 +135,14 @@ must be corrected in the same commit as the implementation.
 | --- | --- |
 | Full name | Codex Minecraft Augment |
 | Short name | CMA |
-| Current version | `0.15.0-dev` |
+| Current version | `0.18.1-dev` |
 | Mod ID | `cma` |
 | Minecraft | `1.18.2` |
 | Forge | `40.3.11` or a compatible newer Forge 40 release |
 | Java target | Java 17 bytecode |
 | Logical side | Client only |
 | Repository | `E:\Git Repo's\CodexMinecraftAugment` |
-| Complete artifact | `libs/CodexMinecraftAugment-0.15.0-dev.jar` |
+| Complete artifact | `libs/CodexMinecraftAugment-0.18.1-dev.jar` |
 | Main command | `/cma` |
 
 CMA is a client-side automation, observation, diagnostics, profiling, and test
@@ -56,8 +155,8 @@ video streamer, or general-purpose scripting runtime.
 
 ## 2. Current scope and status
 
-Version 0.15.0-dev implements the Minecraft control system, second external bridge,
-durable external orchestration layer, optional VH Benchmark automation, semantic
+Version 0.18.1-dev implements the Minecraft control system, second external bridge,
+durable external orchestration layer, native deterministic benchmarking, semantic
 inventory/container control, fast Prism session startup, atomic composite input,
 bounded lightweight client-state reads, and native in-client plans with heartbeat,
 verification, recovery, and stall escalation. It
@@ -89,7 +188,7 @@ The implemented feature groups are:
 - Frame, JVM, thread, mod, input, render-stack, and OpenGL diagnostics.
 - Spark client profile orchestration and report URL correlation.
 - Optional Oculus and Distant Horizons control/status adapters.
-- Optional VH Benchmark 0.2.1+ control, exact completion tracking, result retrieval, and 0.2.2+ exact-count comparisons.
+- Native deterministic spectator benchmarking, exact completion tracking, frame/CPU/GC/context telemetry, Spark diagnosis, result retrieval, and balanced VRO comparisons.
 - Deterministic JSON scenarios with waits, assertions, cleanup, and state restore.
 - Bounded authenticated HTTP submission, idempotency, polling, cancellation, reset,
   runtime arming, and a short-lived PowerShell CLI.
@@ -199,8 +298,8 @@ From the repository root:
 The build produces:
 
 ```text
-build/libs/CodexMinecraftAugment-0.15.0-dev.jar
-build/libs/CodexMinecraftAugment-0.15.0-dev-slim.jar
+build/libs/CodexMinecraftAugment-0.18.1-dev.jar
+build/libs/CodexMinecraftAugment-0.18.1-dev-slim.jar
 ```
 
 Install the first file. The `-slim` file is a development artifact and does not
@@ -209,7 +308,7 @@ contain Baritone.
 The repository also keeps a canonical complete copy in:
 
 ```text
-libs/CodexMinecraftAugment-0.15.0-dev.jar
+libs/CodexMinecraftAugment-0.18.1-dev.jar
 ```
 
 After a release-worthy change, copy the newly built complete JAR to `libs/`, verify
@@ -227,7 +326,7 @@ explicitly skips the update check. A running client is never modified.
 1. Close the Minecraft client for the target instance.
 2. Open the instance's `.minecraft/mods/` directory.
 3. Preserve or disable the previous CMA JAR.
-4. Copy `CodexMinecraftAugment-0.15.0-dev.jar` into `mods/`.
+4. Copy `CodexMinecraftAugment-0.18.1-dev.jar` into `mods/`.
 5. Confirm there is only one active CMA JAR.
 6. Confirm there is no separate Baritone JAR. CMA contains Baritone.
 7. Launch through Prism so the instance's Java executable and JVM arguments apply.
@@ -255,10 +354,11 @@ config/cma/bridge-token.txt
 ```
 
 Also resolve the instance's external CMA runtime through
-`scripts/cma-runtime-paths.ps1`, then verify `audit.jsonl`, `session.json`, and the
-`observations/` directory exist there. CMA deliberately keeps high-churn evidence
-outside the Minecraft game directory so launch optimizers do not interpret it as
-changing asset configuration.
+`scripts/cma-runtime-paths.ps1`, then verify `session.json` and the `observations/`
+directory exist there. For a package-managed instance, verify its completed-action
+audit under `<shadow-workspace>/logs/client-runtime/instances/<game-root-sha256>/audit.jsonl`.
+CMA keeps both locations outside the source repository and Minecraft game directory
+so launch optimizers do not interpret evidence as changing asset configuration.
 
 ## 5. Mental model: requests, actions, and results
 
@@ -624,15 +724,15 @@ and allocation profiling depend on platform support. Spark is useful for CPU sta
 sampling. It does not explain framebuffer corruption, shader output, or GPU-only
 cost by itself.
 
-### 6.11 VH Benchmark automation
+### 6.11 Native CMA benchmarking
 
-These commands use an optional reflection adapter and require VH Benchmark 0.2.1
-or newer. CMA has no hard dependency on VH Benchmark.
+These commands use CMA's dormant native benchmark engine. No separate VH Benchmark
+mod is required. The engine samples and moves the player only while a run is active.
 
 #### `/cma benchmark status`
 
-Returns API version, enabled/running state, completion sequence, session settings,
-last result path, and any result-write error.
+Returns native API version, running state, completion sequence, session settings,
+last JSON result path, last HTML report path, and any result-write error.
 
 #### `/cma benchmark flight <profile> [runs]`
 
@@ -646,38 +746,64 @@ three cycles.
 
 #### `/cma benchmark compare-exact <profile> [trialsPerCondition]`
 
-Requires VH Benchmark 0.2.2 or newer. Runs a balanced comparison with exactly the
-requested number of VRO-enabled and VRO-disabled trials. For five trials per
+Runs a balanced comparison with exactly the requested number of VRO-enabled and
+VRO-disabled trials. VRO Compare Mode support is required. For five trials per
 condition, the order is `ABBA ABBA BA`; this retains local counterbalancing without
 silently doubling the requested sample count.
 
+#### Workload-specific suite commands
+
+`/cma benchmark render-sweep <profile> [runs]`, `warm-streaming`,
+`cold-generation`, `boundary-churn`, `create-simulation`, and
+`mixed-worst-case` select deterministic routes for visual rendering, warm chunk
+streaming, one-shot cloned-world generation, fringe chunk churn, stationary/orbiting
+Create workloads, and combined stress respectively. Cold generation requires zero
+preloads, one trial, and an explicit world snapshot identity. Warm streaming requires
+at least one preload. See `docs/NATIVE_BENCHMARK.md` for workload preparation and
+interpretation.
+
 #### `/cma benchmark diagnose <profile>`
 
-Runs VH Benchmark's separate Spark diagnostic mode. Do not compare its FPS directly
+Runs CMA's isolated Spark diagnostic mode. Do not compare its FPS directly
 with unprofiled runs because sampling overhead is intentional.
 
 #### `/cma benchmark route <profile> <file>`
 
-Runs a route under `.minecraft/config/vhbm/routes` and waits for completion.
+Runs a JSON route under `.minecraft/config/cma/benchmark-routes` and waits for completion.
 
 #### `/cma benchmark abort`
 
-Aborts active benchmark work and preserves valid results according to VH
-Benchmark's own stop rules.
+Aborts active benchmark work, retains completed trials, and restores the player and
+any changed VRO state.
 
 Scenarios and external plans also expose `benchmark.configure`, which accepts
 optional `speed`, `preloadRuns`, `warmupTicks`, `maxTrialTicks`, `compareCycles`,
-`frameCsv`, and `forceSpectator`. `benchmark.run` accepts `mode`, `profile`,
+`frameCsv`, `forceSpectator`, `reportScreenshots`, `speedLadder`,
+`renderDistanceLadder`, `factoryState`, `worldSnapshotId`, `hitchThresholdMs`, and
+`maxHitches`. Screenshots are captured only
+during unmeasured preload/warmup phases and default on. `benchmark.run` accepts `mode`, `profile`,
 optional `count`, `routeFile`, `timeoutTicks`, `disableAfter`, and the deterministic
 guard fields documented in the command table. `benchmark.preflight` validates the
 same guard without starting a run. Supported modes
-are `flight`, `compare`, `compare-exact`, `diagnose`, and `route`. It waits for a
-new completion sequence, returns the exact result path, and defaults to returning
-VH Benchmark to dormant mode afterward. A run is rejected unless its player,
+are `flight`, `compare`, `compare-exact`, `diagnose`, `route`, `render-sweep`,
+`warm-streaming`, `cold-generation`, `boundary-churn`, `create-simulation`, and
+`mixed-worst-case`. It waits for a
+new completion sequence and returns the exact result path. The native sampler is
+always dormant afterward; `disableAfter` remains accepted for plan compatibility.
+A run is rejected unless its player,
 dimension, game mode, noon time, daylight rule, weather, render distance, VSync,
 frame limit, focus, shader/DH isolation, and render heartbeat match the requested
-contract. Sustained focus loss, changed conditions, or stalled progress aborts the
-run instead of producing a usable result.
+contract. Focus or GUI interruptions discard and restart the affected pass after 40
+stable ticks. Other changed conditions or stalled progress abort the run instead of
+producing a usable result. CMA writes JSON, summary CSV, optional compressed raw-frame
+CPU/GPU CSV, compressed periodic telemetry CSV, bounded JPEGs, and a self-contained HTML report under the external per-instance
+runtime's `benchmarks/` directory. The report contains executive cards, deterministic
+findings, confidence intervals, frame and combined-load SVG graphs, per-segment and
+deep-telemetry tables, a spatial hitch/camera map, embedded screenshots, capability
+coverage, environment details, and prior matching-run or within-run comparison deltas. It has no network
+dependencies. Prior-run matching requires the same profile, mode, route hash,
+condition, benchmark settings, and measured mod/render/JVM environment; changes
+within +/-2% remain informational.
 
 ### 6.12 Diagnostics
 
@@ -1433,6 +1559,9 @@ The following names and argument keys are exact.
 | `ui.scroll` | `x`, `y`, `amount` | Raw screen scroll. |
 | `ui.key` | `keyCode`, optional `scanCode`, optional `modifiers` | Raw screen key event; optional values default to 0. |
 | `ui.type` | `text` | Type into focused screen field. |
+| `input.pulse` | `keys`, optional `ticks=1` | Hold 1..16 logical bindings for at most 40 ticks/two seconds; release on completion/cancel. |
+| `ui.gesture` | `kind`, `points`, `screenEpoch`, optional `ticks`, `button`, `modifiers` | Bounded hover/click/double_click/drag with GUI coordinates and fresh target validation. |
+| `ui.replace_text` | `text`, `screenEpoch` | Replace the focused editable vanilla EditBox without using the host clipboard; verify actual text. |
 | `observe.capture` | optional `reason` | Publish JSON/JPEG observation. |
 | `observe.click` | `frameId`, `elementId`, optional `button`, `modifiers` | Stale-safe semantic widget click with optional scoped modifier mask. |
 | `observe.click_current` | `elementId`, optional `button`, `modifiers` | Resolve and click a stable ID on the live screen without an exact-frame dependency. |
@@ -1480,10 +1609,10 @@ The following names and argument keys are exact.
 | `baritone.goto` | integer `x`, `y`, `z`, optional `radius`, `maximumFallbackRadius` | Conservative navigation with a reported bounded near-goal fallback. |
 | `baritone.stop` | none | Stop navigation. |
 | `baritone.policy` | none | Reapply/report policy. |
-| `benchmark.status` | none | Read VH Benchmark structured status. |
-| `benchmark.configure` | optional `speed`, `preloadRuns`, `warmupTicks`, `maxTrialTicks`, `compareCycles`, `frameCsv`, `forceSpectator` | Configure the current benchmark session. |
+| `benchmark.status` | none | Read native CMA benchmark structured status. |
+| `benchmark.configure` | optional `speed`, `preloadRuns`, `warmupTicks`, `maxTrialTicks`, `compareCycles`, `frameCsv`, `forceSpectator`, `reportScreenshots`, `speedLadder`, `renderDistanceLadder`, `factoryState`, `worldSnapshotId`, `hitchThresholdMs`, `maxHitches` | Configure the current benchmark session, load ladder, reproducibility labels, hitch capture, and unmeasured report screenshots. |
 | `benchmark.preflight` | optional deterministic guard fields | Validate benchmark conditions without starting measurement. Defaults require overworld spectator mode, noon +/- 20 ticks, daylight cycle off, clear weather, 32 chunks, VSync off, frame limit 260+, focused Minecraft, shaders/DH off, and a live render heartbeat. |
-| `benchmark.run` | `mode`, `profile`, optional `count`, `routeFile`, `timeoutTicks`, `disableAfter`, deterministic guard fields | Start, guard, await, and correlate an autonomous benchmark result; `compare-exact` requires VH Benchmark 0.2.2+. |
+| `benchmark.run` | `mode`, `profile`, optional `count`, `routeFile`, `timeoutTicks`, `disableAfter`, deterministic guard fields | Start, guard, await, and correlate a native benchmark result; VRO is required only for `compare` and `compare-exact`. |
 | `benchmark.abort` | none | Abort active benchmark work. |
 | `world.checkpoint.save` | `name` | Save process-local pose. |
 | `world.checkpoint.list` | none | List checkpoints. |
@@ -1555,11 +1684,10 @@ starting point. Validate before running.
 
 Use `examples/orchestration/vro-benchmark-matrix.json` as the starting point for
 repeatable mod-performance work. The plan verifies the world and required mods,
-applies explicit session-only VH Benchmark settings, waits for stable frames,
+applies explicit session-only native benchmark settings, waits for stable frames,
 runs exactly five VRO-enabled and five VRO-disabled trials in balanced order,
 records the exact result path in the CMA action result, and performs abort/input
-cleanup. The benchmark action defaults to
-`disableAfter=true`, so VH Benchmark returns to its no-sampling dormant state.
+cleanup. The sampler returns to its no-sampling dormant state after every run.
 
 For the retained four-instance Prism campaign, use
 `scripts/benchmark/Invoke-CmaFourPackCampaign.ps1` and follow
@@ -1656,8 +1784,12 @@ OS or JVM can terminate before a final STOPPED write for many reasons.
 
 ### 10.7 Audit log
 
-`<external-runtime>/audit.jsonl` contains one JSON object per completed request with request
-ID, source, action description, status, timestamps, message, and result data.
+`<shadow-workspace>/logs/client-runtime/instances/<game-root-sha256>/audit.jsonl` contains
+one JSON object per completed request with request ID, source, action description,
+status, timestamps, message, and result data. Package installation writes the
+instance-local history pointer only while the client is stopped. An unregistered or
+invalid pointer falls back to `<external-runtime>/audit.jsonl`; the skill imports
+that legacy audit into the shadow workspace at task start and finish without deleting it.
 Bridge actions use `bridge:<client-request-uuid>` as their explicit source identity.
 The external controller separately retains submissions, responses, bridge events,
 and reconnect behavior in its own daily JSONL.
@@ -1671,7 +1803,7 @@ version 0.14.0 defaults and accepted ranges.
 
 | Setting | Default | Range/purpose |
 | --- | --- | --- |
-| `auditLogEnabled` | `true` | Append completed actions to the external per-instance JSONL audit. |
+| `auditLogEnabled` | `true` | Append completed actions to the private per-clone JSONL audit, or the external fallback when unregistered. |
 | `resultHistoryLimit` | `256` | 16 through 4,096 retained results. |
 | `maxActionTicks` | `144000` | 20 through 1,728,000 global action limit. |
 | `hudIndicator` | `true` | Show green top-right status while CMA controls the client. |
@@ -1831,7 +1963,7 @@ Inspect artifacts:
 
 ```powershell
 Get-ChildItem build\libs
-Get-FileHash build\libs\CodexMinecraftAugment-0.15.0-dev.jar -Algorithm SHA256
+Get-FileHash build\libs\CodexMinecraftAugment-0.18.1-dev.jar -Algorithm SHA256
 ```
 
 The build verifies the pinned embedded Baritone artifact and rejects a complete
@@ -1845,8 +1977,8 @@ approved artifact boundaries, size limits, and binary HTTP transfer.
 After the build passes and the user wants an installable checkpoint:
 
 ```powershell
-Copy-Item build\libs\CodexMinecraftAugment-0.15.0-dev.jar libs\CodexMinecraftAugment-0.15.0-dev.jar -Force
-Get-FileHash build\libs\CodexMinecraftAugment-0.15.0-dev.jar, libs\CodexMinecraftAugment-0.15.0-dev.jar -Algorithm SHA256
+Copy-Item build\libs\CodexMinecraftAugment-0.18.1-dev.jar libs\CodexMinecraftAugment-0.18.1-dev.jar -Force
+Get-FileHash build\libs\CodexMinecraftAugment-0.18.1-dev.jar, libs\CodexMinecraftAugment-0.18.1-dev.jar -Algorithm SHA256
 ```
 
 Hashes must match. Use safe native PowerShell file operations and do not replace a
@@ -1952,9 +2084,8 @@ a world framebuffer or composite target is stale.
 - Checkpoints are not persisted across process restarts.
 - State restoration cannot undo arbitrary server/world mutations.
 - Optional Oculus/DH integration is sensitive to upstream API/version changes.
-- Optional VH Benchmark integration requires automation API version 1 from VH
-  Benchmark 0.2.1 or newer; `compare-exact` additionally requires 0.2.2 or newer,
-  and older builds remain safely unavailable.
+- VRO comparison modes require a VRO build that exposes Compare Mode; flight,
+  custom-route, and Spark diagnostic modes do not require a separate benchmark mod.
 - Spark CPU profiles do not diagnose GPU rendering output.
 - The still-image heartbeat may miss very short visual corruption.
 - Unit tests do not replace in-game Forge and render-stack tests.
@@ -1968,13 +2099,14 @@ a world framebuffer or composite target is stale.
 
 ## 16. External bridge boundary
 
-CMA 0.15.0-dev hosts authenticated protocol-v1 HTTP on `127.0.0.1`. The short-lived
+CMA 0.18.1-dev hosts authenticated protocol-v1 HTTP on `127.0.0.1`. The short-lived
 `scripts/cma-cli.ps1` handles one-shot operations and
 `scripts/cma-controller.ps1` provides optional durable continuous operation.
 Implemented properties are:
 
 - Random per-install 256-bit bearer token stored under `config/cma`.
-- High-churn audit, observation, diagnostic, session, native-plan, and runtime-registry output stored under the external per-instance CMA runtime.
+- Completed-action audit retained under the installing clone's external shadow runtime tree, with safe legacy external-runtime fallback and import.
+- High-churn observation, diagnostic, session, native-plan, and runtime-registry output stored under the external per-instance CMA runtime.
 - Disabled-by-default listener and local-only runtime arm/disarm.
 - Independent default-off multiplayer state-changing control.
 - Versioned strict requests and allowlisted `ActionCatalog` dispatch.
@@ -1987,7 +2119,7 @@ Implemented properties are:
   control work, and observation commits.
 - SHA-correlated observation metadata/JPEG transfer.
 - Opaque-ID indexing and bounded download from diagnostics, screenshots,
-  observation history, approved VH Benchmark results, audit JSONL, and session
+  observation history, approved native benchmark results, audit JSONL, and session
   state only.
 - Persistent controller inbox, processed/failed retention, cursor state,
   observation archive, reconnect handling, and daily JSONL activity log.
@@ -2158,11 +2290,13 @@ original.
 
 ### 18.6 Archive layout and retention
 
-Active evidence is staged under the Git-ignored `.cma-agent-evidence/` directory.
-Closing produces:
+New active evidence is staged under `<shadow-workspace>/logs/agent-evidence/work/`.
+The shadow workspace is external and identity-verified; configure the external base
+with `CMA_CODEX_WORKSPACES_ROOT` when the configured default is unavailable.
+Existing repository-local support material is not migrated automatically. Closing produces:
 
 ```text
-agent-archives/
+<shadow-workspace>/artifacts/agent-archives/
   2026-07-23/
     2026-07-23T01-34-05.116Z-openai-codex-purpose.zip
   index.jsonl
@@ -2186,6 +2320,12 @@ logs, mod inventories, and large binary dumps. They remain locally retained besi
 the repository. The small `AGENTS.md` Change Fingerprints table is committed and
 points to the corresponding session ID.
 
+CMA's in-instance completed-action history is separately retained under
+`<shadow-workspace>/logs/client-runtime/instances/<game-root-sha256>/audit.jsonl`. This
+external tree must never be staged, committed,
+packaged, attached to an issue, or uploaded to GitHub. This applies to the owner's
+history and every downstream clone. It has no automatic deletion policy.
+
 No automatic retention limit or deletion is applied. If storage policy is changed,
 the deletion must itself be a logged session and a new fingerprint must identify
 every removed archive and its last known hash.
@@ -2208,7 +2348,7 @@ the repository itself changed.
 ### 18.8 Failure and recovery
 
 If an agent or process exits before closing, do not delete
-`.cma-agent-evidence/active-session.json`. The next agent must inspect it, record a
+`<shadow-workspace>/logs/agent-evidence/active-session.json`. The next agent must inspect it, record a
 recovery note, preserve the existing work directory as an artifact or finish the
 session with outcome `partial`, and only then start a new session.
 
@@ -2237,8 +2377,17 @@ SHA-256, and requires exactly one active complete CMA JAR afterward. If skill an
 versions differ, agents use only the intersection of the installed JAR and the live
 bridge schema rather than assuming a newly documented action exists.
 
-When an agent actually must use Windows control because CMA cannot complete an
-operation, it records a sanitized structured item with
+Every task start and finish lightly synchronizes legacy external `audit.jsonl` files
+into the current clone's verified shadow workspace. Package installation registers
+each stopped instance so new completed actions write there directly. Existing
+history is preserved; an explicitly authorized migration copies and verifies it
+before removing repository originals. Divergent files are retained as private imports.
+
+Every encountered CMA workflow limitation first requires a private, verified report
+with `scripts/limitations/Report-CmaWorkflowGap.ps1`, even without Windows usage or
+stable-release proof. Finish requires an explicit current-session gap review.
+When Windows control was actually necessary and used, and the newest checked stable
+CMA still cannot complete the operation, the agent also records a sanitized item with
 `scripts/limitations/Report-CmaWindowsControlGap.ps1`. The stable unavoidable cases
 are listed in `limitations/known-windows-control.md`. Remote contributors prepare a
 GitHub issue with `Submit-CmaWindowsControlGap.ps1`; network submission requires

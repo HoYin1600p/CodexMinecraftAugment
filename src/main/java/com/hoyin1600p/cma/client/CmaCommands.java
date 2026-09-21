@@ -259,6 +259,12 @@ public final class CmaCommands {
         benchmark.then(benchmarkRunCommand("flight", "runs", 100));
         benchmark.then(benchmarkRunCommand("compare", "cycles", 20));
         benchmark.then(benchmarkRunCommand("compare-exact", "trialsPerCondition", 20));
+        benchmark.then(benchmarkRunCommand("render-sweep", "runs", 100));
+        benchmark.then(benchmarkRunCommand("warm-streaming", "runs", 100));
+        benchmark.then(benchmarkRunCommand("cold-generation", "runs", 1));
+        benchmark.then(benchmarkRunCommand("boundary-churn", "runs", 100));
+        benchmark.then(benchmarkRunCommand("create-simulation", "runs", 100));
+        benchmark.then(benchmarkRunCommand("mixed-worst-case", "runs", 100));
         benchmark.then(Commands.literal("diagnose")
                 .then(Commands.argument("profile", StringArgumentType.word())
                         .executes(context -> enqueue(context, BenchmarkActions.run(

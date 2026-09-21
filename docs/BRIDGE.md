@@ -1,5 +1,59 @@
 # CMA Loopback Bridge Protocol
 
+## Unreleased 0.17.4 held-hover capture
+
+`observe.hover_capture` holds a virtual pointer and Screen modifier helpers through
+rendering, then captures a full-resolution PNG. It is an authenticated mutation
+with normal arming/multiplayer gates, requires a rendered screen with no covering
+overlay, and does not require OS focus or move native input.
+
+Arguments: synchronized `menuId` + `slotIndex` (nonempty active slot), OR GUI-scaled
+`x` + `y` (optional `menuId` guard). `modifiers` defaults to Shift `1`; supported
+bits are Shift=1, Control=2, Alt=4, combined range 0..7. `settleFrames` defaults to
+2, range 2..60; there is a ten-second deadline including PNG writing. The exact
+screen, menu, selected stack and window dimensions must remain unchanged.
+Creative/custom screens whose menu is not the synchronized player menu require
+observed coordinates without `menuId`; a player slot index must not be reused as
+a creative-screen slot index. Coordinate mode guards the screen/menu identity,
+not the hovered item stack.
+
+Result includes `filename`, `artifactCategory: "screenshots"`, target coordinates,
+menu/slot IDs (-1 when absent), modifier mask and complete `renderedFrames` count.
+Retrieve the PNG through the authenticated artifact endpoint. `captured: true`
+and `tooltipContentVerified: false` deliberately distinguish image capture from
+visual verification. Cancellation, reset, logout, invalidation and deadline release
+owned overrides; release also occurs immediately after pixel readback. A cancelled
+or timed-out write can still leave a private screenshot artifact.
+
+This is not `key.sneak`, which may be rebound. It supports Minecraft's Screen
+modifier helpers, not direct native GLFW polling; physical modifiers are not
+suppressed. Screenshot events that could redirect the image are intentionally
+bypassed, keeping output in the approved shadow-runtime screenshot directory.
+
+## Unreleased 0.17.3 semantic menu entry
+
+`screen.open_pause_menu` opens and verifies PauseScreen from gameplay without
+simulated Escape input. `screen.open_mod_config` accepts exact `modId` and uses
+Forge's registered config factory from Pause, Title or Mods. Both are mutations,
+require normal bridge authorization, and report `verified`, `screenClass` and
+`previousScreen`. Failures include a structured `reason`; unsupported factories
+return `config_unavailable`. Custom screens are not discarded. Neither action
+requires native keyboard focus. Verification occurs on the next client tick;
+cancellation restores only a screen still owned by that action.
+
+## Unreleased 0.17.1 additions
+
+`client.quit` is a mutating standalone action. It leaves/saves the world before
+acknowledging `shutdownRequested: true, processExitVerified: false`, then requests
+normal shutdown after two seconds. The caller must verify process exit. Use it
+after plans/scenarios complete, not as a nested step. No force-kill fallback exists.
+
+The optional `jei.status`, `jei.categories`, and `jei.recipes` actions are read-only.
+`jei.filter` and `jei.show` are mutations subject to arming/multiplayer gates.
+Categories/recipes are paginated and report visibility, including explicitly
+requested hidden entries. The live schema documents all arguments. RecipeManager
+search is not JEI visibility evidence. GUI input includes Forge screen hooks.
+
 ## Status
 
 CMA implements protocol version 1 over authenticated HTTP/1.1 on IPv4
@@ -8,14 +62,15 @@ started. Version 0.7.0 adds bounded cursor events, complete action schemas,
 SHA-correlated observation transfer, approved artifact downloads, and an optional
 persistent controller.
 
-Version 0.15.0-dev adds native in-client plans, durable heartbeat journals,
+Version 0.15.1-dev adds private per-clone action-audit retention and legacy-audit
+synchronization. Version 0.15.0-dev adds native in-client plans, durable heartbeat journals,
 blocking status waits, and per-plan event cursors. Version 0.14.0 adds atomic composite input and lightweight bounded chat,
 player-list, and combined client-state reads. Version 0.13.0 preserved an
 explicitly configured automatic arm across safe singleplayer logout so title-screen
 control remains available. Version 0.9.2
 restored that arm after singleplayer login transitions. Version 0.9.1 added the default-off automatic arm
-option for isolated test instances. Version 0.9.0 added optional autonomous VH Benchmark
-orchestration while preserving the repository-owned orchestration
+option for isolated test instances. Version 0.9.0 added autonomous benchmark
+orchestration; version 0.16.0 moved the benchmark engine into CMA while preserving the repository-owned orchestration
 client. It does not broaden the bridge network or filesystem authority.
 
 The bridge exists inside the Minecraft client. `scripts/cma-cli.ps1` is a
@@ -110,12 +165,17 @@ The result distinguishes process discovery, authentication, running state, armed
 state, lifecycle phase, current screen, and player presence. A bridge may be
 healthy but intentionally disarmed; that is not a transport failure.
 
-The live registry, audit/session records, observations, diagnostic bundles, and
-native-plan journals are stored in CMA's external per-instance runtime rather than
-inside `.minecraft/config`. Repository scripts resolve that directory through
-`scripts/cma-runtime-paths.ps1`. Set `CMA_RUNTIME_ROOT` in both the Prism client and
-the invoking shell only when a non-default central root is required. The bridge
-token remains instance-local at `config/cma/bridge-token.txt`.
+The live registry, session records, observations, diagnostic bundles, and native-plan
+journals are stored in CMA's external per-instance runtime rather than inside
+`.minecraft/config`. Repository scripts resolve that directory through
+`scripts/cma-runtime-paths.ps1`. Package-managed instances write completed-action
+audits to the installing clone's verified shadow workspace at
+`logs/client-runtime/instances/<game-root-sha256>/audit.jsonl`; the skill also imports
+legacy external audits without deleting the source. Set `CMA_RUNTIME_ROOT` in both
+the Prism client and the invoking shell only when a non-default central root is
+required. Registered clients use that same shadow tree for CMA screenshots and all
+other runtime artifacts. The bridge token and runtime/history pointers remain instance-local
+under `config/cma`.
 
 Set the token path once for the current PowerShell process:
 
@@ -244,7 +304,9 @@ Run the controller in a dedicated PowerShell process:
   -Workspace '.\controller-runtime'
 ```
 
-The default workspace is the Git-ignored `controller-runtime/` directory:
+The default workspace is `<shadow-workspace>/logs/controller-runtime/`, resolved
+through the verified external workspace marker. The following paths are relative
+to `<shadow-workspace>/logs/`; an explicit `-Workspace` overrides this default:
 
 ```text
 controller-runtime/
@@ -374,8 +436,13 @@ Returns recent CMA results. Limit is 1 through 256.
 
 ### `POST /v1/reset`
 
-Calls gateway cancellation for all queued/active work and releases CMA-owned input
-through the existing control service. It is deliberately available while disarmed.
+Returns HTTP 202 with `accepted=true`, `completed=false`. Queue cancellation is
+requested immediately; input release and auxiliary cleanup run on the client thread.
+Mutation admission is blocked while reset is pending. It remains available while
+disarmed. Observe action/plan terminal results and cleanup evidence before proceeding.
+Disarm, reset and logout revoke admission epochs; re-arming does not revive an old
+queued mutation. A standalone disconnect/quit admitted before its own logout may
+finish saving; explicit cancellation still applies.
 
 ### `GET /v1/events?after=0&limit=64&waitMillis=1000`
 
@@ -421,8 +488,9 @@ Indexes recent regular files under one approved root and returns metadata plus a
 opaque 64-hex artifact ID. Symbolic links are not followed. The audit category only
 permits `audit.jsonl` and `session.json`.
 
-The `benchmarks` category is restricted to JSON, CSV, gzip, and HTML files under
-`.minecraft/vhbm/results`. It does not expose route files or arbitrary game files.
+The `benchmarks` category is restricted to JSON, CSV, gzip, HTML, and generated JPEG files under
+the external per-instance CMA runtime's `benchmarks/` directory. It does not expose
+custom route files or arbitrary game files.
 
 ### `GET /v1/artifacts/{artifactId}`
 
@@ -433,7 +501,7 @@ does not exceed `maxArtifactBytes`. There is no path argument.
 
 | Code | Meaning |
 | --- | --- |
-| 200 | Successful query, cancellation, or reset. |
+| 200 | Successful query or cancellation acknowledgement. |
 | 202 | Action accepted or idempotently replayed. |
 | 400 | Invalid HTTP, JSON, field, argument, query, UUID, or timeout. |
 | 401 | Missing or invalid bearer token. |

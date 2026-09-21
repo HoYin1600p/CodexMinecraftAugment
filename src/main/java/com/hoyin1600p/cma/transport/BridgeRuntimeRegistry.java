@@ -66,6 +66,8 @@ final class BridgeRuntimeRegistry {
             data.put("updatedAt", Instant.now().toString());
             data.put("processActive", processActive);
             data.put("processId", ProcessHandle.current().pid());
+            data.put("processStartedAt", ProcessHandle.current().info().startInstant().map(Instant::toString).orElse(""));
+            data.put("controlSession", control == null ? Map.of() : control.controlSession());
             data.put("instanceId", instanceId());
             data.put("gameRoot", gameDirectory.toString());
             data.put("runtimeDirectory", runtimeDirectory().toString());

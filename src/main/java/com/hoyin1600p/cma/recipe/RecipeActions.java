@@ -28,7 +28,7 @@ public final class RecipeActions {
                     "count", recipes.size(),
                     "recipes", recipes,
                     "source", "minecraft_recipe_manager",
-                    "jeiEquivalent", true
+                    "jeiEquivalent", false
             ));
         });
     }

@@ -63,7 +63,8 @@ if ($ResolveRepositoryOnly) {
 }
 
 $agentRoot = Join-Path $RepositoryRoot 'scripts\agent'
-$activeSession = Join-Path $RepositoryRoot '.cma-agent-evidence\active-session.json'
+. (Join-Path $agentRoot 'AgentLog.Common.ps1')
+$activeSession = Get-CmaActiveSessionFile
 if (-not (Test-Path -LiteralPath $activeSession -PathType Leaf)) {
     & (Join-Path $agentRoot 'Start-CmaAgentSession.ps1') -Agent $Agent -Purpose $Purpose
 }
@@ -76,5 +77,6 @@ if ($SkipUpdateCheck) {
     $command = ".\scripts\package\Update-CmaPackage.ps1 -Operation auto -RepositoryRoot '$escapedRoot'"
 }
 & $wrapper -Command $command -WorkingDirectory $RepositoryRoot
+& $wrapper -Command '.\scripts\history\Sync-CmaLocalAuditHistory.ps1' -WorkingDirectory $RepositoryRoot
 & $wrapper -Command 'git status --short --branch' -WorkingDirectory $RepositoryRoot
 & $wrapper -Command '.\scripts\agent\Get-CmaAgentSession.ps1' -WorkingDirectory $RepositoryRoot

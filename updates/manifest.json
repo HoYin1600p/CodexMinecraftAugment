@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "sequence": 1,
-  "packageVersion": "0.15.0-dev+skill.1",
-  "publishedAt": "2026-08-31T00:00:00Z",
+  "sequence": 13,
+  "packageVersion": "0.18.1-dev+skill.13",
+  "publishedAt": "2026-09-09T23:59:25Z",
   "officialRemotes": [
     "https://github.com/HoYin1600p/CodexMinecraftAugment.git",
     "git@github.com:HoYin1600p/CodexMinecraftAugment.git"
@@ -11,19 +11,29 @@
   "releaseManifestAsset": "cma-package-manifest.json",
   "feedPath": "updates/feed.jsonl",
   "mod": {
-    "version": "0.15.0-dev",
-    "jarPath": "libs/CodexMinecraftAugment-0.15.0-dev.jar",
-    "sha256": "be61d9fb825ef2bbe96b0714cc93479651079ecb95e4a97a53bb584d1053db1a"
+    "version": "0.18.1-dev",
+    "jarPath": "libs/CodexMinecraftAugment-0.18.1-dev.jar",
+    "sha256": "825b85aad4c0cb53316112daf3b5add6a773ada9c5857b897f4c460ab55b01d5"
   },
   "skill": {
     "name": "cma-work",
-    "version": "1.0.0",
+    "version": "1.5.2",
     "path": ".agents/skills/cma-work",
-    "sha256": "1f9f726824822bc7e08d19dea1250c70ebd1085038d075003fee64e0117399ad"
+    "sha256": "0579cae11b7f25a8ac51d22e55e570db84305fb999834e3b31d44a7d5914a935"
+  },
+  "companion": {
+    "version": "0.1.1",
+    "platform": "win-x64",
+    "availability": "development-only",
+    "artifactPath": "companion/build/MinecraftControl-0.1.1-win-x64.zip",
+    "sha256": "daa4626abea56c4dda36f9a799f472ee258a938ea97c9ac3b132acb6ebdc2250",
+    "requiredControlProtocol": 1,
+    "minimumModVersion": "0.18.0-dev",
+    "signed": false
   },
   "compatibility": {
     "minimumModVersion": "0.14.0",
-    "recommendedModVersion": "0.15.0-dev",
+    "recommendedModVersion": "0.18.1-dev",
     "liveSchemaIsAuthoritative": true
   }
 }

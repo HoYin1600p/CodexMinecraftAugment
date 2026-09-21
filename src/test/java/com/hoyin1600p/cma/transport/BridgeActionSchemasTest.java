@@ -21,6 +21,12 @@ class BridgeActionSchemasTest {
         assertNotNull(schemas.get("benchmark.run"));
         assertTrue(schemas.readOnlyActions().contains("benchmark.status"));
         assertFalse(schemas.readOnlyActions().contains("benchmark.run"));
+        assertFalse(schemas.readOnlyActions().contains("client.quit"));
+        assertTrue(schemas.readOnlyActions().contains("jei.status"));
+        assertTrue(schemas.readOnlyActions().contains("jei.categories"));
+        assertTrue(schemas.readOnlyActions().contains("jei.recipes"));
+        assertFalse(schemas.readOnlyActions().contains("jei.show"));
+        assertFalse(schemas.readOnlyActions().contains("jei.filter"));
         assertTrue(schemas.readOnlyActions().contains("inventory.inspect"));
         assertTrue(schemas.readOnlyActions().contains("state.chat"));
         assertTrue(schemas.readOnlyActions().contains("state.players"));

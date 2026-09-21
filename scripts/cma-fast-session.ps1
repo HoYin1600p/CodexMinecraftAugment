@@ -17,6 +17,7 @@ param(
     [ValidateRange(30, 1800)]
     [int]$WorldTimeoutSeconds = 900,
     [string]$WorldName = '',
+    [string]$WorldFolderId = '',
     [ValidateRange(-1, 2147483647)]
     [int]$WorldIndex = -1,
     [bool]$EnterOnlyWorld = $true,
@@ -70,7 +71,8 @@ if (-not [string]::IsNullOrWhiteSpace($PrismLauncher)) {
     $PrismLauncher = [System.IO.Path]::GetFullPath($PrismLauncher)
 }
 if ([string]::IsNullOrWhiteSpace($RuntimeDirectory)) {
-    $RuntimeDirectory = Join-Path $repositoryRoot 'fast-session-runtime'
+    . (Join-Path $PSScriptRoot 'cma-shadow-paths.ps1')
+    $RuntimeDirectory = Get-CmaOperationalDirectory -Name 'fast-session-runtime'
 }
 $RuntimeDirectory = [System.IO.Path]::GetFullPath($RuntimeDirectory)
 $sessionId = "{0}-{1}" -f [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ'), ([Guid]::NewGuid().ToString('N'))
@@ -323,7 +325,10 @@ function Enter-OnlyWorld {
 
     Assert-ActionFocus 'screen.enter_world'
     $worldSelector = [ordered]@{}
-    if (-not [string]::IsNullOrWhiteSpace($WorldName)) {
+    if (-not [string]::IsNullOrWhiteSpace($WorldFolderId)) {
+        if ($WorldName -or $WorldIndex -ge 0) { throw 'Choose WorldFolderId alone, not WorldName or WorldIndex.' }
+        $worldSelector.folderId = $WorldFolderId
+    } elseif (-not [string]::IsNullOrWhiteSpace($WorldName)) {
         $worldSelector.name = $WorldName
     } elseif ($WorldIndex -ge 0) {
         $worldSelector.index = $WorldIndex

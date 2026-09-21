@@ -23,12 +23,14 @@ if ([string]::IsNullOrWhiteSpace($PrismRoot)) { $PrismRoot = Join-Path $env:APPD
 $resolved = (& (Join-Path $root 'scripts\prism-codex.ps1') resolve -Instance $InstanceName -PrismRoot $PrismRoot) | ConvertFrom-Json
 $instance = $resolved.instance
 if ($instance.running) { throw "Refusing to replace CMA while '$($instance.name)' is running (PID $($instance.processId))." }
+$historyScript = Join-Path $root 'scripts\history\Register-CmaInstanceHistory.ps1'
 $mods = Join-Path ([string]$instance.gameRoot) 'mods'
 $existing = @(Get-ChildItem -LiteralPath $mods -File -ErrorAction SilentlyContinue |
     Where-Object { $_.Name -match '^CodexMinecraftAugment-.*\.jar(?:\.disabled)?$' })
 $enabled = @($existing | Where-Object { $_.Name -match '\.jar$' -and $_.Name -notmatch '\.disabled$' })
 if ($enabled.Count -eq 1 -and (Get-FileHash -LiteralPath $enabled[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant() -eq $sourceHash) {
-    [ordered]@{ installed = $false; current = $true; instance = $instance.name; path = $enabled[0].FullName; sha256 = $sourceHash } |
+    $history = (& $historyScript -GameRoot ([string]$instance.gameRoot) -RepositoryRoot $root -DryRun:$DryRun) | ConvertFrom-Json
+    [ordered]@{ installed = $false; current = $true; instance = $instance.name; path = $enabled[0].FullName; sha256 = $sourceHash; history = $history } |
         ConvertTo-Json -Depth 20
     return
 }
@@ -36,7 +38,8 @@ if ($enabled.Count -eq 1 -and (Get-FileHash -LiteralPath $enabled[0].FullName -A
 $destination = Join-Path $mods $jar.Name
 $backup = Join-Path $mods ('.cma-backups\' + [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ'))
 if ($DryRun) {
-    [ordered]@{ installed = $false; dryRun = $true; current = $false; instance = $instance.name; source = $jar.FullName; destination = $destination; backup = $backup; existing = @($existing | ForEach-Object { $_.FullName }) } |
+    $history = (& $historyScript -GameRoot ([string]$instance.gameRoot) -RepositoryRoot $root -DryRun) | ConvertFrom-Json
+    [ordered]@{ installed = $false; dryRun = $true; current = $false; instance = $instance.name; source = $jar.FullName; destination = $destination; backup = $backup; existing = @($existing | ForEach-Object { $_.FullName }); history = $history } |
         ConvertTo-Json -Depth 20
     return
 }
@@ -63,5 +66,6 @@ try {
     throw
 }
 
-[ordered]@{ installed = $true; current = $true; instance = $instance.name; path = $destination; backup = $backup; sha256 = $sourceHash } |
+$history = (& $historyScript -GameRoot ([string]$instance.gameRoot) -RepositoryRoot $root) | ConvertFrom-Json
+[ordered]@{ installed = $true; current = $true; instance = $instance.name; path = $destination; backup = $backup; sha256 = $sourceHash; history = $history } |
     ConvertTo-Json -Depth 20

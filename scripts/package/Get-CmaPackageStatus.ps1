@@ -7,6 +7,7 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'CmaPackage.Common.ps1')
+. (Join-Path $PSScriptRoot 'CmaRelease.Common.ps1')
 
 $root = Get-CmaRepositoryRoot -RepositoryRoot $RepositoryRoot
 $manifest = Get-CmaPackageManifest -RepositoryRoot $root
@@ -29,16 +30,14 @@ if ($FetchRemote) {
                 if ($LASTEXITCODE -ne 0) { throw 'Remote development manifest is unavailable.' }
                 $remoteManifest = ($remoteJson -join "`n") | ConvertFrom-Json
             } else {
-                $headers = @{ 'User-Agent' = 'CodexMinecraftAugment-Package-Updater' }
-                $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/HoYin1600p/CodexMinecraftAugment/releases/latest' -Headers $headers
-                $asset = @($release.assets | Where-Object { $_.name -eq [string]$manifest.releaseManifestAsset }) | Select-Object -First 1
-                if ($null -eq $asset) { throw 'Latest stable release does not include the CMA package manifest asset.' }
-                $remoteManifest = Invoke-RestMethod -Uri ([string]$asset.browser_download_url) -Headers $headers
-                if (-not $remoteManifest.PSObject.Properties['releaseTag']) {
-                    $remoteManifest | Add-Member -NotePropertyName releaseTag -NotePropertyValue ([string]$release.tag_name)
-                }
+                $releasePackage = Get-CmaStableReleasePackage -ManifestAsset ([string]$manifest.releaseManifestAsset)
+                $remoteManifest = $releasePackage.manifest
+                $remoteStatus = $releasePackage.status
+                $remoteError = $releasePackage.error
             }
-            $remoteStatus = if ([int]$remoteManifest.sequence -gt [int]$manifest.sequence) { 'update_available' } else { 'current' }
+            if ($null -ne $remoteManifest) {
+                $remoteStatus = if ([int]$remoteManifest.sequence -gt [int]$manifest.sequence) { 'update_available' } else { 'current' }
+            }
         } catch {
             $remoteStatus = 'unavailable'
             $remoteError = $_.Exception.Message
@@ -69,6 +68,8 @@ $newEntries = @(Get-CmaFeedEntries -Path (Join-Path $root ([string]$manifest.fee
     remoteStatus = $remoteStatus
     remoteSequence = if ($null -eq $remoteManifest) { 0 } else { [int]$remoteManifest.sequence }
     remoteError = $remoteError
+    remoteReleaseTag = if ($null -ne $remoteManifest -and $remoteManifest.PSObject.Properties['releaseTag']) { [string]$remoteManifest.releaseTag } else { '' }
+    remoteModSha256 = if ($null -ne $remoteManifest) { [string]$remoteManifest.mod.sha256 } else { '' }
     newEntries = $newEntries
     onboardingQuestion = if ([string]::IsNullOrWhiteSpace([string]$config.jarInstallPolicy)) { 'When a verified CMA update is available, should Codex install the matching mod JAR automatically when Minecraft is closed, or ask you each time?' } else { '' }
 } | ConvertTo-Json -Depth 30

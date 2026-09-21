@@ -81,7 +81,8 @@ $manifest = [ordered]@{
 Write-CmaUtf8Text -Path (Join-Path $session.sessionDirectory 'manifest.json') `
     -Text ($manifest | ConvertTo-Json -Depth 10)
 
-$dateDirectory = Join-Path $repository (Join-Path 'agent-archives' $ended.ToString('yyyy-MM-dd'))
+$archiveRoot = Join-Path (Get-CmaShadowWorkspace) 'artifacts\agent-archives'
+$dateDirectory = Join-Path $archiveRoot $ended.ToString('yyyy-MM-dd')
 [System.IO.Directory]::CreateDirectory($dateDirectory) | Out-Null
 $archivePath = Join-Path $dateDirectory ($session.sessionId + '.zip')
 if (Test-Path -LiteralPath $archivePath) {
@@ -114,15 +115,16 @@ $indexRecord = [ordered]@{
     agent = $session.agent
     purpose = $session.purpose
     outcome = $Outcome
-    archive = Get-CmaRelativePath -BasePath $repository -Path $archivePath
+    archive = Get-CmaRelativePath -BasePath $archiveRoot -Path $archivePath
     bytes = (Get-Item -LiteralPath $archivePath).Length
     sha256 = $archiveHash
     entries = $entryCount
 }
-Add-CmaUtf8Line -Path (Join-Path $repository 'agent-archives\index.jsonl') `
+Add-CmaUtf8Line -Path (Join-Path $archiveRoot 'index.jsonl') `
     -Line ($indexRecord | ConvertTo-Json -Depth 10 -Compress)
 
 Remove-Item -LiteralPath (Get-CmaActiveSessionFile) -Force
+# Get-CmaActiveSession validated this exact child of the external evidence/work root.
 Remove-Item -LiteralPath $session.sessionDirectory -Recurse -Force
 
 Write-Output "Archived CMA agent evidence: $archivePath"

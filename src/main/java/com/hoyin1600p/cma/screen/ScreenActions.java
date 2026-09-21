@@ -32,6 +32,7 @@ public final class ScreenActions {
                 entries.add(Map.of(
                         "index", index,
                         "name", entry.getLevelName(),
+                        "folderId", folderId(entry),
                         "selected", list.getSelected() == entry
                 ));
             }
@@ -43,19 +44,26 @@ public final class ScreenActions {
     }
 
     public static ControlAction openWorld(String name, Integer requestedIndex) {
+        return openWorld(name,requestedIndex,null);
+    }
+    public static ControlAction openWorld(String name, Integer requestedIndex, String folderId) {
         return immediate("screen_open_world", "Open an exact singleplayer world", context -> {
             SelectWorldScreen screen = requireScreen(context, SelectWorldScreen.class);
             WorldSelectionList list = findChild(screen, WorldSelectionList.class);
-            WorldSelectionList.WorldListEntry selected = selectWorld(list, name, requestedIndex);
+            WorldSelectionList.WorldListEntry selected = folderId==null ? selectWorld(list,name,requestedIndex) : selectFolder(list,name,requestedIndex,folderId);
             Map<String, Object> data = new LinkedHashMap<>();
             data.put("index", list.children().indexOf(selected));
             data.put("name", selected.getLevelName());
+            data.put("folderId",folderId(selected));
             selected.joinWorld();
             return ActionOutcome.success("Requested exact singleplayer world", data);
         });
     }
 
     public static ControlAction enterWorld(String name, Integer requestedIndex) {
+        return enterWorld(name,requestedIndex,null);
+    }
+    public static ControlAction enterWorld(String name, Integer requestedIndex, String folderId) {
         return new ControlAction() {
             @Override
             public String type() {
@@ -89,10 +97,11 @@ public final class ScreenActions {
                             if (list.children().isEmpty() && elapsedTicks < 200) {
                                 return null;
                             }
-                            WorldSelectionList.WorldListEntry selected = selectWorldOrOnly(list, name, requestedIndex);
+                            WorldSelectionList.WorldListEntry selected = folderId==null ? selectWorldOrOnly(list,name,requestedIndex) : selectFolder(list,name,requestedIndex,folderId);
                             Map<String, Object> data = new LinkedHashMap<>();
                             data.put("index", list.children().indexOf(selected));
                             data.put("name", selected.getLevelName());
+                            data.put("folderId",folderId(selected));
                             data.put("openedWorldList", requestedWorldList);
                             data.put("elapsedTicks", elapsedTicks);
                             selected.joinWorld();
@@ -209,6 +218,16 @@ public final class ScreenActions {
                 };
             }
         };
+    }
+
+    private static String folderId(WorldSelectionList.WorldListEntry entry) {
+        return ((com.hoyin1600p.cma.mixin.WorldListEntryAccessor)(Object)entry).cma$summary().getLevelId();
+    }
+    private static WorldSelectionList.WorldListEntry selectFolder(WorldSelectionList list,String name,Integer index,String folder) {
+        if (folder.isBlank() || name!=null && !name.isBlank() || index!=null) throw new IllegalArgumentException("Specify folderId alone, not a display name or index");
+        var matches=list.children().stream().filter(entry -> folderId(entry).equals(folder)).toList();
+        if(matches.size()!=1) throw new IllegalArgumentException("Expected one exact world folderId, found "+matches.size());
+        return matches.get(0);
     }
 
     private static WorldSelectionList.WorldListEntry selectWorld(

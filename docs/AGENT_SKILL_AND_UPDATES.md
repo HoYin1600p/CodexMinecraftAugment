@@ -9,6 +9,11 @@ The Git repository is the single canonical package:
 - `updates/feed.jsonl` is an append-only machine-readable change feed.
 - `scripts/package/` validates, configures, checks, installs, and updates the package.
 - `limitations/` stores sanitized capability-gap records and known exemptions.
+- `<shadow-workspace>/logs/workflow-gaps/<session>/<id>.json` stores mandatory
+  private reports of encountered CMA workflow/capability/verification failures.
+- `<shadow-workspace>/logs/client-runtime/` retains private per-instance action
+  audits, observations, screenshots, diagnostics and benchmarks outside the source
+  repository. It is never part of Git, packages or GitHub publication.
 
 The skill is never compiled into the Minecraft JAR. A repository checkout can be
 used directly, while `Install-CmaSkill.ps1` copies a verified skill into the user's
@@ -17,9 +22,11 @@ Codex skill directory for discovery outside the checkout.
 ## Startup and update policy
 
 `Start-CmaWork.ps1` starts or reuses the CMA evidence session, performs the update
-workflow, reports new feed entries, and obtains repository status. It is the normal
-entry point for every CMA task. `-SkipUpdateCheck` is valid only when the user
-explicitly requests it.
+workflow, reports new feed entries, synchronizes legacy action audits into the
+clone's shadow-workspace private history, and obtains repository status. `Finish-CmaWork.ps1` performs
+one final lightweight sync before archiving agent evidence. These are the normal
+entry and exit points for every CMA task. `-SkipUpdateCheck` is valid only when the
+user explicitly requests it and never disables private-history retention.
 
 The local preference file chooses `automatic` or `ask` for JAR installation and a
 `stable` or `development` update channel. The updater accepts only the official CMA
@@ -27,7 +34,10 @@ remote from the manifest, fast-forward updates, matching skill tree fingerprints
 and the expected complete-JAR SHA-256. Skill replacement is automatic after these
 checks. JAR replacement honors the preference, refuses a running client, makes a
 backup, verifies the installed hash, and verifies that only one active non-slim CMA
-JAR remains.
+JAR remains. The installer then registers the stopped instance with the current
+checkout and imports its existing central audit. The history pointer is local to
+that Minecraft instance; moving a checkout requires another verified install/update
+to refresh it.
 
 An agent must not infer capabilities from skill text alone. Before client control,
 it queries the installed client and uses the intersection of the live action schema,
@@ -50,10 +60,29 @@ The stable channel reads the latest GitHub release manifest. The development cha
 reads the tracked manifest from the official remote branch. Update publication must
 also satisfy the repository's public-identity checks.
 
-## Windows-control gaps
+## Mandatory private workflow reports
 
-Windows control is a fallback, not a parallel CMA implementation. Before recording a
-gap, the agent checks live CMA capabilities and the newest stable package and records
+Agents must file encountered CMA limitations without waiting for user prompting,
+including missing verification, failed Windows fallbacks, known exemptions and
+issues worked around or fixed during the task. A chat explanation or evidence note
+alone does not count. Use `scripts/limitations/Report-CmaWorkflowGap.ps1`; record
+expected/actual behavior, attempted routes, observed CMA version, update status,
+fallback outcome and evidence references. It creates and verifies a private JSON
+record bound to the current evidence session. Link repeats with `RelatedReportId`.
+No stable release, a skipped/failed check, or an old JAR does not prevent filing.
+Such reports do not assert confirmed upstream coverage and never go into Git.
+
+`Finish-CmaWork.ps1` requires `-GapReview no_gaps` or `reported` before it will
+archive the session. It verifies current-session reports, rejects contradictory
+declarations and fails closed on malformed records. Agents must disclose filing
+failures and supply report IDs/paths in their final handoff. This enforces an
+explicit review and report existence, not automatic discovery of unreported facts.
+Do not bypass the review using the lower-level evidence-archive script.
+
+## Sanitized Windows-control gaps
+
+Windows control is a fallback, not a parallel CMA implementation. After private filing,
+before classifying a confirmed upstream gap, the agent checks live CMA capabilities and the newest stable package and records
 the safe routes it attempted. The local reporter rejects obvious credentials and
 private absolute paths, then appends a structured JSONL item.
 
@@ -62,3 +91,40 @@ Known unavoidable interactive operations live in
 maintainer implements a CMA route or documents a permanent exemption. Preparing a
 GitHub issue is local; submitting it requires explicit user approval and an
 authenticated GitHub CLI session.
+
+## Audit hardening (0.17.2-dev)
+
+Stable metadata uses authenticated `gh api` when available, with anonymous public
+fallback. `no_stable_release`, `missing_manifest_asset`, and `unavailable` are
+distinct from `current`. Applying an update fetches the exact checked tag and
+verifies its sequence/JAR hash against the checked release manifest; it does not
+silently select a newer release between check and apply. A stable publication must
+include the asset named by `releaseManifestAsset` (`cma-package-manifest.json`)
+from the same commit as the complete JAR. A private prerelease alone does not supply
+the stable channel. No automatic channel switching or release publication occurs.
+
+Install local privacy hooks with `scripts/history/Install-CmaPrivacyHooks.ps1`.
+They reject private history/support paths before commits and pushes (including
+reachable history); existing unrelated hook configurations are not overwritten.
+CI repeats the check as defense in depth. Git hooks are locally bypassable: these
+safeguards cannot stop someone deliberately overriding Git and uploading data.
+
+Runtime/history registration verifies the external shadow workspace identity marker,
+absence of tracked private paths, and safe external paths. Minecraft validates the
+registered marker without spawning Git. An absent/invalid registration falls back
+to legacy external runtime storage; normal skill sync retains those audits in the
+verified shadow workspace later. Repository-local history is no longer supported.
+
+Gap drafts are bounded, structurally checked and sanitized again immediately before
+submission. Private evidence references are rejected. User approval remains required;
+review the generated public draft rather than attaching private audit/evidence logs.
+
+New agent/operational support output defaults to the verified external shadow
+workspace, with `CMA_CODEX_WORKSPACES_ROOT` available for other machines. Explicit
+migration uses `scripts/history/Move-CmaSupportToShadow.ps1 -Apply`: copy, verify
+SHA-256 and file metadata, then remove exact unchanged originals. It never runs
+implicitly at task startup. The earlier repository-local history exception is
+superseded. The installing clone's shadow `logs/client-runtime/instances/<hash>/`
+contains all CMA runtime outputs; Minecraft config/token pointers remain in the
+instance because they are required inputs. Older JARs require a separately authorized
+update before they understand the new runtime pointer.

@@ -10,6 +10,7 @@ public final class CmaConfig {
     public static final ForgeConfigSpec.IntValue MAX_ACTION_TICKS;
     public static final ForgeConfigSpec.BooleanValue CONTROL_HUD_ENABLED;
     public static final ForgeConfigSpec.BooleanValue DEFENSE_ENABLED;
+    public static final ForgeConfigSpec.BooleanValue BACKGROUND_CONTROL_ENABLED;
     public static final ForgeConfigSpec.ConfigValue<String> SPARK_START_COMMAND;
     public static final ForgeConfigSpec.ConfigValue<String> SPARK_STOP_COMMAND;
     public static final ForgeConfigSpec.BooleanValue OBSERVATIONS_ENABLED;
@@ -62,6 +63,8 @@ public final class CmaConfig {
         ForgeConfigSpec.Builder builder = new ForgeConfigSpec.Builder();
 
         builder.push("control");
+        BACKGROUND_CONTROL_ENABLED = builder.comment("Allow explicitly claimed exclusive background control sessions; never sends desktop input.")
+                .define("allowBackgroundControl", false);
         AUDIT_LOG_ENABLED = builder
                 .comment("Write completed control requests to CMA's external per-instance runtime directory.")
                 .define("auditLogEnabled", true);

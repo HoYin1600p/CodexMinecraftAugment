@@ -33,14 +33,51 @@ public final class ControlService implements ControlGateway {
     private final ConcurrentLinkedQueue<ControlRequest> queue = new ConcurrentLinkedQueue<>();
     private final Map<UUID, MutableResult> results = new LinkedHashMap<>();
     private final InputController inputs = new InputController();
+    private final ControlOwnership ownership = new ControlOwnership();
+    private boolean ownershipCleanupStarted;
+    private volatile String ownershipCleanupFailure = "";
+    private volatile java.util.function.BooleanSupplier auxiliaryBusy = () -> false;
     private final AuditLog auditLog = new AuditLog();
     private final List<Consumer<ControlResult>> completionListeners = new CopyOnWriteArrayList<>();
     private volatile IntSupplier emergencyHook = () -> 0;
 
-    private ActiveRequest active;
+    private volatile ActiveRequest active;
+    private final java.util.concurrent.atomic.AtomicBoolean resetPending = new java.util.concurrent.atomic.AtomicBoolean();
+    private final java.util.concurrent.atomic.AtomicBoolean releasePending = new java.util.concurrent.atomic.AtomicBoolean();
+    private volatile boolean resetting;
+    private ControlRequest startingRequest;
+    private volatile UUID protectedLogoutRequest;
+
+    public void requireStandaloneClientLifecycle() {
+        ControlRequest request = startingRequest != null ? startingRequest : active == null ? null : active.request;
+        if (request == null || !(request.action().type().equals("client_disconnect")
+                || request.action().type().equals("client_quit"))) {
+            throw new IllegalStateException("Client disconnect/quit must be a standalone action, not a nested plan or scenario step");
+        }
+    }
+
+    /** Logout must cancel other work, but not the action performing the safe logout itself. */
+    public void runClientLogout(Runnable logout) {
+        requireStandaloneClientLifecycle();
+        UUID previous = protectedLogoutRequest;
+        protectedLogoutRequest = startingRequest != null ? startingRequest.id()
+                : active == null ? null : active.request.id();
+        try {
+            logout.run();
+        } finally {
+            protectedLogoutRequest = previous;
+        }
+    }
 
     @Override
     public synchronized UUID submit(String source, ControlAction action) {
+        return submitOwned(source, action, null, false);
+    }
+
+    @Override
+    public synchronized UUID submitOwned(String source, ControlAction action, String leaseToken, boolean readOnly) {
+        ownership.require(leaseToken, readOnly);
+        action = new OwnedControlAction(action, ownership, leaseToken, readOnly);
         ControlRequest request = ControlRequest.create(source, action);
         results.put(request.id(), MutableResult.queued(request));
         queue.add(request);
@@ -50,12 +87,13 @@ public final class ControlService implements ControlGateway {
 
     @Override
     public synchronized List<UUID> submitBatch(String source, List<? extends ControlAction> actions) {
+        ownership.require(null, false);
         if (actions == null || actions.isEmpty()) {
             return Collections.emptyList();
         }
         List<UUID> ids = new ArrayList<>(actions.size());
         for (ControlAction action : actions) {
-            ControlRequest request = ControlRequest.create(source, action);
+            ControlRequest request = ControlRequest.create(source, new OwnedControlAction(action, ownership, null, false));
             results.put(request.id(), MutableResult.queued(request));
             queue.add(request);
             ids.add(request.id());
@@ -72,6 +110,31 @@ public final class ControlService implements ControlGateway {
         }
 
         ControlContext context = new ControlContext(minecraft, inputs);
+        BackgroundInput.tick(minecraft);
+        if (ownership.releasing() && !ownershipCleanupStarted) {
+            ownershipCleanupStarted = true;
+            cancelAll();
+            try { inputs.releaseAll(); emergencyHook.getAsInt(); }
+            catch (RuntimeException exception) {
+                ownershipCleanupFailure = exception.getClass().getSimpleName();
+                LOGGER.warn("Background ownership cleanup failed", exception);
+            }
+        }
+        if (ownership.releasing() && active == null && queue.isEmpty() && ownershipCleanupFailure.isEmpty()) {
+            BackgroundInput.cleanup(minecraft);
+            ownership.cleanupComplete(); ownershipCleanupStarted = false;
+        }
+        if (resetPending.get()) {
+            resetting = true;
+            resetPending.set(false);
+            try {
+                inputs.releaseAll();
+                emergencyHook.getAsInt();
+            } catch (RuntimeException exception) {
+                LOGGER.warn("Emergency reset cleanup failed", exception);
+            } finally { resetting = false; }
+        }
+        if (releasePending.getAndSet(false)) inputs.releaseAll();
         if (active == null) {
             startNext(context);
         }
@@ -79,37 +142,28 @@ public final class ControlService implements ControlGateway {
             return;
         }
 
-        if (active.cancelRequested) {
-            try {
-                active.execution.cancel(context);
-            } catch (RuntimeException exception) {
-                LOGGER.debug("CMA action cancellation cleanup failed", exception);
-            }
-            finish(active.request.id(), ActionStatus.CANCELLED, "Cancelled", Collections.emptyMap());
-            active = null;
+        if (active.cancelRequested || active.failure != null) {
+            tickCleanup(context);
             return;
         }
 
         active.elapsedTicks++;
         if (active.elapsedTicks > CmaConfig.MAX_ACTION_TICKS.get()) {
-            try {
-                active.execution.cancel(context);
-            } catch (RuntimeException exception) {
-                LOGGER.debug("CMA action timeout cleanup failed", exception);
-            }
-            finish(
-                    active.request.id(),
-                    ActionStatus.FAILED,
-                    "Action exceeded the global timeout of " + CmaConfig.MAX_ACTION_TICKS.get() + " ticks",
-                    Map.of("elapsedTicks", active.elapsedTicks)
-            );
-            active = null;
+            active.failure = new IllegalStateException("Action exceeded the global timeout of "
+                    + CmaConfig.MAX_ACTION_TICKS.get() + " ticks");
+            tickCleanup(context);
             return;
         }
 
         try {
             ActionOutcome outcome = active.execution.tick(context);
             if (outcome != null) {
+                if (!outcome.success()) {
+                    active.failure = new IllegalStateException(outcome.message());
+                    active.failureData.putAll(outcome.data());
+                    tickCleanup(context);
+                    return;
+                }
                 finish(
                         active.request.id(),
                         outcome.success() ? ActionStatus.SUCCEEDED : ActionStatus.FAILED,
@@ -120,9 +174,43 @@ public final class ControlService implements ControlGateway {
             }
         } catch (Exception exception) {
             LOGGER.warn("CMA action {} failed", active.request.action().type(), exception);
-            finish(active.request.id(), ActionStatus.FAILED, exception.toString(), exceptionData(exception));
-            active = null;
+            active.failure = exception;
+            tickCleanup(context);
         }
+    }
+
+    private void tickCleanup(ControlContext context) {
+        ActiveRequest request = active;
+        boolean complete = false;
+        try {
+            if (!request.cleanupStarted) {
+                request.cleanupStarted = true;
+                request.execution.cancel(context);
+            }
+            ActionOutcome cleanup = request.execution.cancellationTick(context);
+            complete = cleanup != null;
+            if (cleanup != null) {
+                if (!cleanup.success() && ownership.releasing()) ownershipCleanupFailure = "Action cleanup failed";
+                request.failureData.put("cleanup", Map.of("success", cleanup.success(),
+                        "message", cleanup.message(), "data", cleanup.data()));
+            }
+        } catch (Exception exception) {
+            if (ownership.releasing()) ownershipCleanupFailure = "Action cleanup threw an exception";
+            request.failureData.put("cleanupError", exception.toString());
+            complete = true;
+        } finally {
+            inputs.releaseAll();
+        }
+        if (!complete && ++request.cleanupTicks < 1200) return;
+        if (!complete) {
+            if (ownership.releasing()) ownershipCleanupFailure = "Action cleanup deadline exceeded";
+            request.failureData.put("cleanupIncomplete", true);
+            request.failureData.put("cleanupError", "Cleanup exceeded its 1200 tick safety deadline");
+        }
+        if (request.failure != null) request.failureData.putAll(exceptionData(request.failure));
+        finish(request.request.id(), request.failure == null ? ActionStatus.CANCELLED : ActionStatus.FAILED,
+                request.failure == null ? "Cancelled after cleanup" : request.failure.toString(), request.failureData);
+        active = null;
     }
 
     private void startNext(ControlContext context) {
@@ -136,14 +224,23 @@ public final class ControlService implements ControlGateway {
                 }
                 state.status = ActionStatus.RUNNING;
                 state.startedAt = Instant.now();
+                active = new ActiveRequest(request, null);
             }
             try {
+                startingRequest = request;
                 ActionExecution execution = request.action().start(context);
-                active = new ActiveRequest(request, execution);
+                active.execution = java.util.Objects.requireNonNull(execution, "Action returned no execution");
                 return;
             } catch (Exception exception) {
                 LOGGER.warn("Unable to start CMA action {}", request.action().type(), exception);
-                finish(request.id(), ActionStatus.FAILED, exception.toString(), exceptionData(exception));
+                Map<String, Object> data = new LinkedHashMap<>(exceptionData(exception));
+                inputs.releaseAll();
+                try { emergencyHook.getAsInt(); }
+                catch (RuntimeException cleanup) { data.put("cleanupError", cleanup.toString()); }
+                finish(request.id(), ActionStatus.FAILED, exception.toString(), data);
+                active = null;
+            } finally {
+                startingRequest = null;
             }
         }
     }
@@ -162,6 +259,7 @@ public final class ControlService implements ControlGateway {
     }
 
     private void finish(UUID id, ActionStatus status, String message, Map<String, Object> data) {
+        if (BackgroundInput.onGameThread()) BackgroundInput.refresh(Minecraft.getInstance());
         ControlResult snapshot;
         synchronized (this) {
             MutableResult state = results.get(id);
@@ -199,6 +297,7 @@ public final class ControlService implements ControlGateway {
 
     @Override
     public synchronized boolean cancel(UUID id) {
+        if (id.equals(protectedLogoutRequest)) return false;
         if (active != null && active.request.id().equals(id)) {
             active.cancelRequested = true;
             return true;
@@ -221,8 +320,7 @@ public final class ControlService implements ControlGateway {
     @Override
     public synchronized int cancelAll() {
         int cancelled = 0;
-        if (active != null && !active.cancelRequested) {
-            active.cancelRequested = true;
+        if (active != null && !active.cancelRequested && cancel(active.request.id())) {
             cancelled++;
         }
         List<UUID> queued = new ArrayList<>();
@@ -234,16 +332,21 @@ public final class ControlService implements ControlGateway {
                 cancelled++;
             }
         }
-        inputs.releaseAll();
+        releasePending.set(true);
         return cancelled;
     }
 
     @Override
     public synchronized int emergencyReset() {
+        ownershipCleanupFailure = ""; ownershipCleanupStarted = false;
+        ownership.revoke("emergency_reset");
         int cancelled = cancelAll();
-        int released = inputs.releaseAll();
-        return cancelled + released + emergencyHook.getAsInt();
+        resetPending.set(true);
+        return cancelled;
     }
+
+    @Override
+    public boolean resetPending() { return resetPending.get() || resetting; }
 
     @Override
     public int queuedCount() {
@@ -271,6 +374,34 @@ public final class ControlService implements ControlGateway {
         return inputs;
     }
 
+    public ControlOwnership ownership() { return ownership; }
+
+    @Override public synchronized Map<String,Object> controlSession() {
+        Map<String,Object> value = ownership.snapshot();
+        value.put("supported", true);
+        value.put("enabled", CmaConfig.BACKGROUND_CONTROL_ENABLED.get());
+        value.put("mode", "background-functional");
+        value.put("processId", ProcessHandle.current().pid());
+        value.put("processStartedAt", ProcessHandle.current().info().startInstant().map(Instant::toString).orElse(""));
+        value.put("capabilities", BackgroundCapabilities.all());
+        value.put("observation", BackgroundInput.observation());
+        value.put("cleanupFailure", ownershipCleanupFailure);
+        return value;
+    }
+    @Override public synchronized Map<String,Object> claimControl(String ownerId, String requestId) {
+        if (!CmaConfig.BACKGROUND_CONTROL_ENABLED.get()) throw new IllegalStateException("Background control is disabled; enable control.allowBackgroundControl locally");
+        if (resetPending() || (!ownership.occupied() && (isControlling() || auxiliaryBusy.getAsBoolean()))) throw new IllegalStateException("Existing client work must finish before claiming control");
+        return ownership.claim(ownerId, requestId);
+    }
+    @Override public synchronized Map<String,Object> renewControl(String token) { return ownership.renew(token); }
+    @Override public synchronized Map<String,Object> releaseControl(String token) {
+        ownership.release(token, "owner_release"); return ownership.snapshot();
+    }
+    @Override public boolean controlLeaseValid(String token) {
+        if (token == null || token.isEmpty()) return !ownership.occupied();
+        return ownership.valid(token);
+    }
+
     public void setCompletionListener(Consumer<ControlResult> listener) {
         completionListeners.clear();
         addCompletionListener(listener);
@@ -285,6 +416,7 @@ public final class ControlService implements ControlGateway {
     public void setEmergencyHook(IntSupplier hook) {
         emergencyHook = hook == null ? () -> 0 : hook;
     }
+    public void setAuxiliaryBusy(java.util.function.BooleanSupplier busy) { auxiliaryBusy = busy; }
 
     private void notifyCompletion(ControlResult result) {
         for (Consumer<ControlResult> listener : completionListeners) {
@@ -316,8 +448,12 @@ public final class ControlService implements ControlGateway {
 
     private static final class ActiveRequest {
         private final ControlRequest request;
-        private final ActionExecution execution;
-        private boolean cancelRequested;
+        private ActionExecution execution;
+        private volatile boolean cancelRequested;
+        private Exception failure;
+        private final Map<String, Object> failureData = new LinkedHashMap<>();
+        private boolean cleanupStarted;
+        private int cleanupTicks;
         private int elapsedTicks;
 
         private ActiveRequest(ControlRequest request, ActionExecution execution) {

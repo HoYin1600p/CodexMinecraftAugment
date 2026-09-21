@@ -2,11 +2,13 @@ package com.hoyin1600p.cma;
 
 import com.hoyin1600p.cma.api.ControlGateway;
 import com.hoyin1600p.cma.baritone.BaritoneIntegration;
+import com.hoyin1600p.cma.benchmark.NativeBenchmarkService;
 import com.hoyin1600p.cma.client.CmaCommands;
 import com.hoyin1600p.cma.client.CmaKeys;
 import com.hoyin1600p.cma.client.ControlHud;
 import com.hoyin1600p.cma.config.CmaConfig;
 import com.hoyin1600p.cma.control.ControlService;
+import com.hoyin1600p.cma.control.ClientShutdown;
 import com.hoyin1600p.cma.control.FrameMonitor;
 import com.hoyin1600p.cma.control.SparkMonitor;
 import com.hoyin1600p.cma.diagnostic.DiagnosticsService;
@@ -41,6 +43,7 @@ public final class CodexMinecraftAugment {
     private static final ControlService CONTROL = new ControlService();
     private static final FrameMonitor FRAME_MONITOR = new FrameMonitor();
     private static final SparkMonitor SPARK_MONITOR = new SparkMonitor();
+    private static final NativeBenchmarkService BENCHMARK = new NativeBenchmarkService(Minecraft.getInstance());
     private static final ObservationService OBSERVATIONS = new ObservationService();
     private static final BaritoneIntegration BARITONE = new BaritoneIntegration();
     private static final CheckpointStore CHECKPOINTS = new CheckpointStore();
@@ -56,10 +59,14 @@ public final class CodexMinecraftAugment {
         ModLoadingContext.get().registerConfig(ModConfig.Type.CLIENT, CmaConfig.SPEC, "cma/cma-client.toml");
         FMLJavaModLoadingContext.get().getModEventBus().addListener(this::onClientSetup);
         MinecraftForge.EVENT_BUS.register(this);
+        com.hoyin1600p.cma.control.BackgroundInput.install(CONTROL);
         CONTROL.setCompletionListener(OBSERVATIONS::actionCompleted);
         CONTROL.addCompletionListener(BRIDGE::actionCompleted);
         CONTROL.setEmergencyHook(CodexMinecraftAugment::resetAuxiliaryControl);
+        CONTROL.setAuxiliaryBusy(() -> DEFENSE.isActive() || TASKS.isActive() || BENCHMARK.isRunning() || BARITONE.isPathing());
         OBSERVATIONS.addCompletionListener(BRIDGE::observationCompleted);
+        OBSERVATIONS.addCompletionListener(snapshot ->
+                BENCHMARK.observationCompleted(snapshot, OBSERVATIONS.outputDirectory()));
     }
 
     public static ControlGateway gateway() {
@@ -76,6 +83,10 @@ public final class CodexMinecraftAugment {
 
     public static SparkMonitor sparkMonitor() {
         return SPARK_MONITOR;
+    }
+
+    public static NativeBenchmarkService benchmark() {
+        return BENCHMARK;
     }
 
     public static ObservationService observations() {
@@ -147,13 +158,19 @@ public final class CodexMinecraftAugment {
             }
         }
         CONTROL.clientTick();
-        DEFENSE.clientTick(Minecraft.getInstance(), CONTROL.inputs());
+        BENCHMARK.clientTick();
+        if (!com.hoyin1600p.cma.benchmark.BenchmarkIsolation.owned() && !com.hoyin1600p.cma.control.BackgroundInput.isolated()) {
+            DEFENSE.clientTick(Minecraft.getInstance(), CONTROL.inputs());
+        }
         OBSERVATIONS.clientTick(Minecraft.getInstance());
         DIAGNOSTICS.clientTick(Minecraft.getInstance());
         BRIDGE.clientTick(Minecraft.getInstance(), CONTROL);
+        ClientShutdown.tick(Minecraft.getInstance());
     }
 
     private static int resetAuxiliaryControl() {
+        com.hoyin1600p.cma.observation.HoverCaptureActions.reset();
+        ClientShutdown.cancel();
         int affected = BARITONE.stop() ? 1 : 0;
         Minecraft minecraft = Minecraft.getInstance();
         if (DEFENSE.isActive()) {
@@ -164,12 +181,23 @@ public final class CodexMinecraftAugment {
             TASKS.abort(minecraft, "emergency reset");
             affected++;
         }
+        if (BENCHMARK.isRunning()) {
+            BENCHMARK.abort("Emergency reset");
+            affected++;
+        }
         return affected;
     }
 
     @SubscribeEvent
     public void onRenderTick(TickEvent.RenderTickEvent event) {
+        if (event.phase == TickEvent.Phase.START) {
+            com.hoyin1600p.cma.observation.HoverCaptureActions.renderStart();
+            BENCHMARK.renderStart();
+        }
         if (event.phase == TickEvent.Phase.END) {
+            com.hoyin1600p.cma.control.BackgroundInput.render(Minecraft.getInstance());
+            com.hoyin1600p.cma.observation.HoverCaptureActions.renderEnd();
+            BENCHMARK.renderEnd();
             FRAME_MONITOR.frameRendered();
             DIAGNOSTICS.renderTickEnd();
             OBSERVATIONS.renderTickEnd(Minecraft.getInstance());
@@ -209,6 +237,7 @@ public final class CodexMinecraftAugment {
 
     @SubscribeEvent
     public void onLogout(ClientPlayerNetworkEvent.LoggedOutEvent event) {
+        com.hoyin1600p.cma.observation.HoverCaptureActions.reset();
         CONTROL.emergencyReset();
         CLIENT_STATE.clearChat();
         BARITONE.stop();
@@ -217,6 +246,9 @@ public final class CodexMinecraftAugment {
         }
         if (TASKS.isActive()) {
             TASKS.abort(Minecraft.getInstance(), "client logout");
+        }
+        if (BENCHMARK.isRunning()) {
+            BENCHMARK.abort("Client logout");
         }
         BRIDGE.onLogout();
     }

@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
+import java.nio.file.Files;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -29,5 +30,49 @@ final class CmaRuntimePathsTest {
         assertTrue(first.startsWith(runtimeRoot.toAbsolutePath().normalize().resolve("instances")));
         assertFalse(first.startsWith(firstGame.toAbsolutePath().normalize()));
         assertEquals(64, first.getFileName().toString().length());
+    }
+
+    @Test
+    void auditUsesRegisteredRepositoryLocalHistory() throws Exception {
+        Path repository = temporaryDirectory.resolve("checkout");
+        Path game = temporaryDirectory.resolve("instances/first/minecraft");
+        Path shadow = temporaryDirectory.resolve("shadow/CodexMinecraftAugment");
+        Path history = shadow.resolve("logs/client-runtime");
+        Files.createDirectories(repository.resolve("updates"));
+        Files.createDirectories(game.resolve("config/cma"));
+        Files.writeString(repository.resolve("updates/manifest.json"), "{}");
+        Files.writeString(game.resolve(CmaRuntimePaths.REPOSITORY_HISTORY_POINTER), history.toString());
+        Files.createDirectories(history);
+        com.google.gson.JsonObject marker = new com.google.gson.JsonObject();
+        marker.addProperty("repositoryName", "CodexMinecraftAugment");
+        marker.addProperty("remoteIdentity", "https://github.com/HoYin1600p/CodexMinecraftAugment");
+        marker.addProperty("normalizedGitRootSha256", "a".repeat(64));
+        Files.writeString(shadow.resolve("workspace-identity.json"), marker.toString());
+        Files.writeString(game.resolve(CmaRuntimePaths.SHADOW_RUNTIME_POINTER), history.toString());
+
+        Path audit = CmaRuntimePaths.auditLogForGameDirectory(game, temporaryDirectory.resolve("fallback"));
+
+        assertEquals(history.resolve("instances").resolve(CmaRuntimePaths.instanceKey(game)).resolve("audit.jsonl"), audit);
+        assertFalse(audit.startsWith(game));
+        assertEquals(history.resolve("instances").resolve(CmaRuntimePaths.instanceKey(game)), CmaRuntimePaths.forGameDirectory(game));
+        Files.delete(shadow.resolve("workspace-identity.json"));
+        assertEquals(CmaRuntimePaths.forGameDirectory(game, temporaryDirectory.resolve("fallback")).resolve("audit.jsonl"),
+                CmaRuntimePaths.auditLogForGameDirectory(game, temporaryDirectory.resolve("fallback")));
+    }
+
+    @Test
+    void auditRejectsUnverifiedOrInstanceLocalHistoryRoots() throws Exception {
+        Path game = temporaryDirectory.resolve("instances/first/minecraft");
+        Path fallback = temporaryDirectory.resolve("fallback");
+        Files.createDirectories(game.resolve("config/cma"));
+        Files.writeString(
+                game.resolve(CmaRuntimePaths.REPOSITORY_HISTORY_POINTER),
+                game.resolve(".cma-local-history").toString()
+        );
+
+        assertEquals(
+                CmaRuntimePaths.forGameDirectory(game, fallback).resolve("audit.jsonl"),
+                CmaRuntimePaths.auditLogForGameDirectory(game, fallback)
+        );
     }
 }

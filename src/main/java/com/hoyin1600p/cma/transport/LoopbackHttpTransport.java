@@ -63,10 +63,10 @@ public final class LoopbackHttpTransport implements ControlTransport {
     private static final int MAX_HEADER_BYTES = 16 * 1024;
     private static final int MAX_IDEMPOTENCY_RECORDS = 4096;
     private static final Set<String> ACTION_REQUEST_FIELDS = Set.of(
-            "protocolVersion", "requestId", "action", "arguments", "timeoutTicks"
+            "protocolVersion", "requestId", "action", "arguments", "timeoutTicks", "leaseToken", "expectedScreenEpoch"
     );
     private static final Set<String> PLAN_REQUEST_FIELDS = Set.of(
-            "protocolVersion", "planId", "plan"
+            "protocolVersion", "planId", "plan", "leaseToken"
     );
 
     private final BridgeSettings settings;
@@ -78,6 +78,7 @@ public final class LoopbackHttpTransport implements ControlTransport {
     private final BridgeArtifactStore artifacts;
     private final PlanService plans;
     private final BooleanSupplier armed;
+    private final java.util.concurrent.atomic.AtomicLong authorizationEpoch = new java.util.concurrent.atomic.AtomicLong();
     private final BooleanSupplier multiplayerConnected;
     private final Map<UUID, Submission> submissions = new LinkedHashMap<>();
     private final FixedWindowRateLimiter rateLimiter;
@@ -236,15 +237,18 @@ public final class LoopbackHttpTransport implements ControlTransport {
         result.put("artifactTransferAvailable", artifacts != null);
         result.put("nativePlanExecutionAvailable", plans != null);
         if (gateway != null) {
+            result.put("controlSession", gateway.controlSession());
             gateway.active().ifPresent(active -> result.put("active", resultMap(active)));
         }
         return Collections.unmodifiableMap(result);
     }
 
     public synchronized int cancelOutstanding() {
+        authorizationEpoch.incrementAndGet();
         if (gateway == null) {
             return 0;
         }
+        if (Boolean.TRUE.equals(gateway.controlSession().get("supported"))) gateway.emergencyReset();
         int cancelled = 0;
         if (plans != null) {
             cancelled += plans.cancelActive();
@@ -363,6 +367,8 @@ public final class LoopbackHttpTransport implements ControlTransport {
         if (request.method().equals("GET") && path.equals("/v1/status")) {
             return json(200, status());
         }
+        if (path.equals("/v1/control") && request.method().equals("GET")) return json(200, gateway.controlSession());
+        if (path.startsWith("/v1/control/") && request.method().equals("POST")) return controlRoute(request);
         if (request.method().equals("GET") && path.equals("/v1/actions")) {
             Map<String, Object> result = new LinkedHashMap<>();
             result.put("protocolVersion", PROTOCOL_VERSION);
@@ -408,12 +414,14 @@ public final class LoopbackHttpTransport implements ControlTransport {
             return json(200, Map.of("protocolVersion", PROTOCOL_VERSION, "results", results));
         }
         if (request.method().equals("POST") && path.equals("/v1/reset")) {
-            int cancelled = gateway.emergencyReset();
+            int cancelled = cancelOutstanding() + gateway.emergencyReset();
             events.publish("control.reset", Map.of("cancelled", cancelled));
-            return json(200, Map.of(
+            return json(202, Map.of(
                     "protocolVersion", PROTOCOL_VERSION,
+                    "accepted", true,
+                    "completed", false,
                     "cancelled", cancelled,
-                    "message", "Emergency cancellation requested"
+                    "message", "Emergency cancellation requested; client-thread cleanup is pending"
             ));
         }
         if (path.startsWith("/v1/requests/")) {
@@ -495,7 +503,40 @@ public final class LoopbackHttpTransport implements ControlTransport {
         return json(200, Map.of("protocolVersion", PROTOCOL_VERSION, "plan", snapshot));
     }
 
+    private HttpResponse controlRoute(HttpRequest request) throws HttpFailure {
+        JsonObject body = parseObject(request.body());
+        String operation = request.path().substring("/v1/control/".length());
+        rejectUnknownFields(body, operation.equals("claim") ? Set.of("protocolVersion", "ownerId", "requestId")
+                : Set.of("protocolVersion", "leaseToken"));
+        if (requiredInt(body, "protocolVersion") != PROTOCOL_VERSION) throw new HttpFailure(400, "Unsupported protocolVersion");
+        if (!operation.equals("release") && !mutationAuthorized(authorizationEpoch.get())) throw new HttpFailure(423, "Bridge mutation authorization is unavailable");
+        try {
+            return switch (operation) {
+                case "claim" -> json(200, gateway.claimControl(requiredUuid(body, "ownerId").toString(), requiredUuid(body, "requestId").toString()));
+                case "renew" -> json(200, gateway.renewControl(requiredString(body, "leaseToken")));
+                case "release" -> json(202, gateway.releaseControl(requiredString(body, "leaseToken")));
+                default -> throw new HttpFailure(404, "Unknown control operation");
+            };
+        } catch (IllegalStateException | UnsupportedOperationException exception) {
+            throw new HttpFailure(409, exception.getMessage());
+        }
+    }
+
+    private void validateBackgroundAction(String action, JsonObject arguments, String leaseToken) throws HttpFailure {
+        if (leaseToken == null || schemas.readOnlyActions().contains(action)) return;
+        try { com.hoyin1600p.cma.control.BackgroundCapabilities.validate(action, arguments); }
+        catch (IllegalArgumentException exception) { throw new HttpFailure(400, exception.getMessage()); }
+    }
+
+    private boolean mutationAuthorized(long epoch) {
+        return authorizationEpoch.get() == epoch && running && armed.getAsBoolean()
+                && gateway != null && !gateway.resetPending()
+                && (!multiplayerConnected.getAsBoolean() || settings.allowMultiplayerControl());
+    }
+
     private HttpResponse submitPlan(String body) throws HttpFailure {
+        long epoch = authorizationEpoch.get();
+        if (gateway.resetPending()) throw new HttpFailure(409, "Client reset cleanup is pending");
         JsonObject request = parseObject(body);
         rejectUnknownFields(request, PLAN_REQUEST_FIELDS);
         int version = requiredInt(request, "protocolVersion");
@@ -509,11 +550,16 @@ public final class LoopbackHttpTransport implements ControlTransport {
             throw new HttpFailure(403, "Bridge multiplayer control is disabled by configuration");
         }
         UUID planId = requiredUuid(request, "planId");
+        String leaseToken = request.has("leaseToken") ? requiredString(request, "leaseToken") : null;
+        if (!gateway.controlLeaseValid(leaseToken)) throw new HttpFailure(409, "Exclusive controller lease is missing, expired or revoked");
         JsonObject planObject = request.has("plan")
                 ? requireObject(request.get("plan"), "plan") : new JsonObject();
         try {
             PlanDefinition definition = PlanDefinition.parse(planObject);
-            PlanService.Submission submission = plans.submit(planId, definition, GSON.toJson(planObject));
+            for (PlanDefinition.Step step : definition.steps()) validateBackgroundAction(step.action(), step.arguments(), leaseToken);
+            for (PlanDefinition.Step step : definition.cleanup()) validateBackgroundAction(step.action(), step.arguments(), leaseToken);
+            PlanService.Submission submission = plans.submit(planId, definition, GSON.toJson(planObject),
+                    () -> mutationAuthorized(epoch) && gateway.controlLeaseValid(leaseToken), leaseToken);
             return json(202, Map.of(
                     "protocolVersion", PROTOCOL_VERSION,
                     "accepted", true,
@@ -636,6 +682,7 @@ public final class LoopbackHttpTransport implements ControlTransport {
     }
 
     private HttpResponse submit(String body) throws HttpFailure {
+        long epoch = authorizationEpoch.get();
         JsonObject request = parseObject(body);
         rejectUnknownFields(request, ACTION_REQUEST_FIELDS);
         int version = requiredInt(request, "protocolVersion");
@@ -655,6 +702,12 @@ public final class LoopbackHttpTransport implements ControlTransport {
         }
 
         boolean readOnly = schemas.readOnlyActions().contains(actionName);
+        String leaseToken = request.has("leaseToken") ? requiredString(request, "leaseToken") : null;
+        if (!readOnly && !gateway.controlLeaseValid(leaseToken)) throw new HttpFailure(409, "Exclusive controller lease is missing, expired or revoked");
+        validateBackgroundAction(actionName, arguments, leaseToken);
+        Long screenEpoch = request.has("expectedScreenEpoch") ? (long) requiredInt(request,"expectedScreenEpoch") : null;
+        if(leaseToken!=null && actionName.startsWith("ui.") && screenEpoch==null) throw new HttpFailure(400,"Background GUI actions require expectedScreenEpoch");
+        if (!readOnly && gateway.resetPending()) throw new HttpFailure(409, "Client reset cleanup is pending");
         if (!readOnly && !armed.getAsBoolean()) {
             throw new HttpFailure(423, "Bridge is disarmed; arm it locally with /cma bridge arm");
         }
@@ -662,7 +715,7 @@ public final class LoopbackHttpTransport implements ControlTransport {
             throw new HttpFailure(403, "Bridge multiplayer control is disabled by configuration");
         }
 
-        String signature = actionName + '\n' + GSON.toJson(arguments) + '\n' + timeoutTicks;
+        String signature = actionName + '\n' + GSON.toJson(arguments) + '\n' + timeoutTicks + '\n' + screenEpoch;
         synchronized (submissions) {
             Submission existing = submissions.get(requestId);
             if (existing != null) {
@@ -681,7 +734,11 @@ public final class LoopbackHttpTransport implements ControlTransport {
             } catch (IllegalArgumentException | IllegalStateException exception) {
                 throw new HttpFailure(400, exception.getMessage());
             }
-            UUID cmaRequestId = gateway.submit("bridge:" + requestId, new TimedControlAction(action, timeoutTicks));
+            if (!readOnly) action = new AuthorizedControlAction(action, () -> mutationAuthorized(epoch) && gateway.controlLeaseValid(leaseToken));
+            if(screenEpoch!=null) action=new com.hoyin1600p.cma.control.TargetEpochAction(action,screenEpoch);
+            UUID cmaRequestId;
+            try { cmaRequestId = gateway.submitOwned("bridge:" + requestId, new TimedControlAction(action, timeoutTicks), leaseToken, readOnly); }
+            catch (IllegalStateException exception) { throw new HttpFailure(409, exception.getMessage()); }
             Submission submission = new Submission(
                     requestId,
                     cmaRequestId,

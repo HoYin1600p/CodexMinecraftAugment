@@ -13,6 +13,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -26,10 +27,20 @@ public final class BridgeArtifactStore {
     private static final int MAX_SCAN_DEPTH = 8;
 
     private final Map<String, CategoryRoot> roots;
+    private final List<Path> auditFiles;
     private final Map<String, ArtifactRef> indexed = new ConcurrentHashMap<>();
     private final int maxArtifactBytes;
 
     public BridgeArtifactStore(Path gameDirectory, Path runtimeDirectory, int maxArtifactBytes) {
+        this(gameDirectory, runtimeDirectory, runtimeDirectory.resolve("audit.jsonl"), maxArtifactBytes);
+    }
+
+    public BridgeArtifactStore(
+            Path gameDirectory,
+            Path runtimeDirectory,
+            Path auditLog,
+            int maxArtifactBytes
+    ) {
         Path game = gameDirectory.toAbsolutePath().normalize();
         Path runtime = runtimeDirectory.toAbsolutePath().normalize();
         Map<String, CategoryRoot> values = new LinkedHashMap<>();
@@ -37,38 +48,42 @@ public final class BridgeArtifactStore {
                 runtime.resolve("diagnostics"), path -> true
         ));
         values.put("screenshots", new CategoryRoot(
-                game.resolve("screenshots"), path -> true
+                runtime.resolve("screenshots"), path -> true
         ));
         values.put("observations", new CategoryRoot(
                 runtime.resolve("observations").resolve("history"), path -> true
         ));
         values.put("benchmarks", new CategoryRoot(
-                game.resolve("vhbm").resolve("results"),
+                runtime.resolve("benchmarks"),
                 path -> {
                     String filename = path.getFileName().toString().toLowerCase(Locale.ROOT);
                     return filename.endsWith(".json")
                             || filename.endsWith(".csv")
                             || filename.endsWith(".csv.gz")
                             || filename.endsWith(".json.gz")
-                            || filename.endsWith(".html");
-                }
-        ));
-        values.put("audit", new CategoryRoot(
-                runtime,
-                path -> {
-                    String filename = path.getFileName().toString();
-                    return filename.equals("audit.jsonl") || filename.equals("session.json");
+                            || filename.endsWith(".html")
+                            || filename.endsWith(".jpg")
+                            || filename.endsWith(".jpeg");
                 }
         ));
         roots = Collections.unmodifiableMap(values);
+        auditFiles = List.of(
+                auditLog.toAbsolutePath().normalize(),
+                runtime.resolve("session.json")
+        ).stream().distinct().toList();
         this.maxArtifactBytes = maxArtifactBytes;
     }
 
     public Set<String> categories() {
-        return roots.keySet();
+        Set<String> categories = new LinkedHashSet<>(roots.keySet());
+        categories.add("audit");
+        return Collections.unmodifiableSet(categories);
     }
 
     public List<ArtifactMetadata> list(String category, int limit) throws IOException {
+        if (category.equals("audit")) {
+            return listAudit(limit);
+        }
         CategoryRoot categoryRoot = roots.get(category);
         if (categoryRoot == null) {
             throw new IllegalArgumentException("Unknown artifact category: " + category);
@@ -115,6 +130,37 @@ public final class BridgeArtifactStore {
         return Collections.unmodifiableList(result);
     }
 
+    private List<ArtifactMetadata> listAudit(int limit) throws IOException {
+        if (limit < 1 || limit > 512) {
+            throw new IllegalArgumentException("Artifact list limit must be between 1 and 512");
+        }
+        List<Path> paths = auditFiles.stream()
+                .filter(path -> Files.isRegularFile(path, NO_FOLLOW))
+                .sorted(Comparator.comparingLong(BridgeArtifactStore::lastModifiedMillis).reversed())
+                .limit(limit)
+                .toList();
+        List<ArtifactMetadata> result = new ArrayList<>(paths.size());
+        for (Path path : paths) {
+            Path normalized = path.toAbsolutePath().normalize();
+            Path root = normalized.getParent();
+            String relative = normalized.getFileName().toString();
+            String id = artifactId("audit", relative);
+            long bytes = Files.size(normalized);
+            ArtifactMetadata metadata = new ArtifactMetadata(
+                    id,
+                    "audit",
+                    relative,
+                    bytes,
+                    Instant.ofEpochMilli(lastModifiedMillis(normalized)).toString(),
+                    contentType(normalized),
+                    bytes <= maxArtifactBytes
+            );
+            indexed.put(id, new ArtifactRef("audit", root, normalized, metadata));
+            result.add(metadata);
+        }
+        return Collections.unmodifiableList(result);
+    }
+
     public Optional<ArtifactContent> read(String id) throws IOException {
         if (id == null || !id.matches("[A-F0-9]{64}")) {
             throw new IllegalArgumentException("Invalid artifact ID");
@@ -126,10 +172,12 @@ public final class BridgeArtifactStore {
         CategoryRoot categoryRoot = roots.get(reference.category());
         Path root = reference.root().toAbsolutePath().normalize();
         Path path = reference.path().toAbsolutePath().normalize();
-        if (categoryRoot == null
+        boolean approvedAudit = reference.category().equals("audit")
+                && auditFiles.stream().anyMatch(candidate -> candidate.equals(path));
+        if ((!approvedAudit && categoryRoot == null)
                 || !path.startsWith(root)
                 || !Files.isRegularFile(path, NO_FOLLOW)
-                || !categoryRoot.allowed().test(path)) {
+                || (!approvedAudit && !categoryRoot.allowed().test(path))) {
             indexed.remove(id);
             return Optional.empty();
         }

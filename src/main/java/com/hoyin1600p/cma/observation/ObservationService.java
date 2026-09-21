@@ -112,6 +112,7 @@ public final class ObservationService {
     }
 
     public void clientTick(Minecraft minecraft) {
+        if (com.hoyin1600p.cma.benchmark.BenchmarkIsolation.owned()) return;
         if (!CmaConfig.OBSERVATIONS_ENABLED.get()) {
             return;
         }
@@ -146,6 +147,7 @@ public final class ObservationService {
     }
 
     public void renderTickEnd(Minecraft minecraft) {
+        if (com.hoyin1600p.cma.benchmark.BenchmarkIsolation.measuring()) return;
         if (!CmaConfig.OBSERVATIONS_ENABLED.get() || !hasPendingReasons()) {
             return;
         }
@@ -204,6 +206,7 @@ public final class ObservationService {
     }
 
     public synchronized boolean requestCapture(String reason) {
+        if (!com.hoyin1600p.cma.benchmark.BenchmarkIsolation.allowsCapture(reason)) return false;
         if (!CmaConfig.OBSERVATIONS_ENABLED.get()) {
             return false;
         }
@@ -216,6 +219,15 @@ public final class ObservationService {
             recordCoalescedRequest();
         }
         return true;
+    }
+
+    public synchronized void discardRoutineCaptures() {
+        pendingReasons.removeIf(reason -> !reason.startsWith("benchmark:"));
+        scheduledCaptures.clear();
+    }
+
+    public synchronized boolean isCaptureIdle() {
+        return !captureInFlight.get() && pendingReasons.isEmpty();
     }
 
     public void actionCompleted(ControlResult result) {
@@ -327,15 +339,10 @@ public final class ObservationService {
             int modifiers
     ) {
         return SyntheticScreenModifiers.withModifiers(modifiers, () -> {
-            boolean pressed = screen.mouseClicked(x, y, button);
-            if (!pressed) {
-                pressed = target.listener().mouseClicked(x, y, button);
-            }
-            boolean released = screen.mouseReleased(x, y, button);
-            if (!released) {
-                released = target.listener().mouseReleased(x, y, button);
-            }
-            screen.afterMouseAction();
+            boolean pressed = com.hoyin1600p.cma.control.ScreenInputDispatcher.click(screen, x, y, button, true);
+            Screen current = Minecraft.getInstance().screen;
+            boolean released = current != null
+                    && com.hoyin1600p.cma.control.ScreenInputDispatcher.click(current, x, y, button, false);
             return new boolean[]{pressed, released};
         });
     }

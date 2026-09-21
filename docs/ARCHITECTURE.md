@@ -1,5 +1,10 @@
 # Architecture
 
+Planned, not implemented: [Minecraft Control companion design](MINECRAFT_CONTROL_DESIGN.md)
+defines opt-in background input, external MCP ownership, visual control and scoped
+last-resort desktop escalation. Existing behavior below remains authoritative until
+those capabilities are implemented and advertised by the running client.
+
 ## Control Flow
 
 `ControlGateway` is the stable submission boundary. A caller submits a `ControlAction` and receives a UUID immediately. `ControlService` keeps structured state for queued, running, successful, failed, and cancelled requests.
@@ -40,7 +45,18 @@ the caller explicitly opts into an `unverified_dispatch` result.
 
 `InventoryService` reads the synchronized player `AbstractContainerMenu`, classifies ordinary player/crafting/container slots, exposes the selected stack and complete structured/SNBT stack data, and produces NBT-sensitive item/menu fingerprints. `InventoryActions` sends guarded clicks through `MultiPlayerGameMode.handleInventoryMouseClick`; it never edits stacks locally.
 
-`BenchmarkActions` adapts the optional VH Benchmark automation API through a narrow reflection boundary. CMA therefore has no hard dependency on VH Benchmark, while an installed VH Benchmark 0.2.1 or newer can be configured, started, monitored, aborted, and returned to its dormant state through the ordinary action queue. VH Benchmark 0.2.2 adds API v2 exact-count comparisons, which CMA rejects clearly when an older API is present. Completion sequence numbers correlate an action with the exact run it started, and the result path is exposed through the approved artifact index.
+`BenchmarkActions` drives CMA's dormant `NativeBenchmarkService`. The service owns
+the workload-specific spectator route suite, preload/warmup/trial state machine,
+speed/render-distance ladders, primitive frame/CPU sampling, nonblocking GPU queries,
+client/server/chunk/Create/context/GC telemetry, result aggregation, optional Spark
+diagnostic lifecycle, VRO comparison condition switching, and player/config restore.
+Completion sequence numbers correlate an action with the exact run it started, and
+results are written to the external per-instance runtime and exposed through the
+approved artifact index. Finalization also selects a completed matching baseline,
+generates threshold-scoped findings, writes standalone unmeasured screenshots and
+compressed telemetry spreadsheets, and renders a self-contained HTML report with
+inline SVG, images, confidence intervals, segment analysis, and hitch maps. No separate
+benchmark mod is loaded or reflected into.
 
 New actions implement `ControlAction` and create an `ActionExecution`. `ActionExecution.tick` returns `null` while work remains and an `ActionOutcome` when complete. Cancellation cleanup belongs in `ActionExecution.cancel`.
 
@@ -67,7 +83,7 @@ the runtime permanently busy.
 
 `InputController` tracks every key mapping held by CMA. Cancellation, logout, `/cma reset`, and the emergency key binding release all tracked inputs. Multi-tick key actions also release their mapping in cancellation cleanup.
 
-Screen actions call the currently open `Screen` directly. Their coordinates are GUI-scaled coordinates, not raw framebuffer pixels. They fail if no screen is open.
+Screen actions dispatch Forge screen pre-events, the current `Screen`, and post-events in normal handled-event order. Their coordinates are GUI-scaled coordinates, not raw framebuffer pixels. They fail if no screen is open. Optional JEI integration uses its public runtime API through a plugin-installed backend; the core action facade has no JEI class references.
 
 Normal wheel input uses a narrowly scoped Mixin invoker for the private
 `MouseHandler.onScroll` entry point. This preserves vanilla sensitivity,
@@ -91,11 +107,15 @@ The vendored artifact is pinned by SHA-256 and corresponds to an adjacent clean 
 
 ## Observability
 
-Every completed request can be appended to the current instance's external CMA
-runtime `audit.jsonl`. Results contain action data such as command routing,
-screenshot names, diagnostics, or Spark URLs. `CmaRuntimePaths` keys this directory
-by the normalized game-root SHA-256 and keeps volatile CMA evidence outside the
-Minecraft game directory.
+Every completed request can be appended to the clone's verified external shadow
+`logs/client-runtime/instances/<game-root-sha256>/audit.jsonl`. A package-managed
+instance receives instance-local runtime/history pointers after an authorized
+stopped-instance install, update or storage migration. `CmaRuntimePaths` validates
+the shadow identity marker and rejects repository-local or redirected paths;
+otherwise it falls back to legacy external per-instance storage. Results contain
+action data such as command routing, screenshot names, diagnostics, or Spark URLs.
+Observation, diagnostic, session, plan, and bridge-discovery output remains in the
+same shadow runtime so source and Minecraft game roots stay free of volatile CMA evidence.
 
 `FrameMonitor` records a rolling frame-rate estimate, latest frame time, and worst observed frame time. This is intentionally independent of private Minecraft FPS fields and therefore stable under official 1.18.2 mappings.
 

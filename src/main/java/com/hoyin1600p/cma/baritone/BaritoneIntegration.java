@@ -109,6 +109,7 @@ public final class BaritoneIntegration {
         }
         return primary.getPathingBehavior().cancelEverything();
     }
+    public boolean isPathing() { return primary != null && primary.getPathingBehavior().isPathing(); }
 
     public Status status() {
         if (primary == null) {

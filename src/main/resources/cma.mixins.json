@@ -5,7 +5,22 @@
   "compatibilityLevel": "JAVA_17",
   "refmap": "cma.refmap.json",
   "client": [
+    "BlockEntityRenderDispatcherBenchmarkMixin",
+    "ChunkRenderDispatcherBenchmarkMixin",
+    "ClientPacketListenerBenchmarkMixin",
+    "ConnectionBenchmarkMixin",
+    "LevelRendererBenchmarkMixin",
+    "MinecraftBenchmarkMixin",
     "MouseHandlerInvoker",
+    "MouseHandlerHoverMixin",
+    "BackgroundKeyboardMixin",
+    "BackgroundMouseMixin",
+    "BackgroundInputConstantsMixin",
+    "BackgroundFocusMixin",
+    "BackgroundClipboardMixin",
+    "EditBoxAccessor",
+    "WorldListEntryAccessor",
+    "ParticleEngineBenchmarkMixin",
     "ScreenMixin"
   ],
   "injectors": {

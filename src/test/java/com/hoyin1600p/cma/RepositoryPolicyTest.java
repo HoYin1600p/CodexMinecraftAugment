@@ -10,6 +10,15 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RepositoryPolicyTest {
+    @Test
+    void handbookCurrentVersionAndArtifactStayAlignedWithBuild() throws IOException {
+        java.util.Properties properties = new java.util.Properties();
+        try (var reader = Files.newBufferedReader(Path.of("gradle.properties"))) { properties.load(reader); }
+        String version = properties.getProperty("mod_version");
+        String handbook = Files.readString(Path.of("CMA_AGENT_HANDBOOK.md"));
+        assertTrue(handbook.contains("| Current version | `" + version + "` |"));
+        assertTrue(handbook.contains("| Complete artifact | `libs/CodexMinecraftAugment-" + version + ".jar` |"));
+    }
     private static final List<String> REQUIRED_AGENT_SCRIPTS = List.of(
             "scripts/agent/Start-CmaAgentSession.ps1",
             "scripts/agent/Invoke-CmaLoggedCommand.ps1",
@@ -24,6 +33,8 @@ class RepositoryPolicyTest {
             ".agents/skills/cma-work/agents/openai.yaml",
             ".agents/skills/cma-work/scripts/Start-CmaWork.ps1",
             ".agents/skills/cma-work/scripts/Finish-CmaWork.ps1",
+            "scripts/history/Sync-CmaLocalAuditHistory.ps1",
+            "scripts/history/Register-CmaInstanceHistory.ps1",
             "updates/manifest.json",
             "updates/feed.jsonl",
             "limitations/windows-control-gaps.jsonl",
@@ -49,5 +60,7 @@ class RepositoryPolicyTest {
         assertTrue(handbook.contains("Mandatory agent evidence retention"));
         assertTrue(handbook.contains("Agent skill, package updates, and capability gaps"));
         assertTrue(handbook.contains("agent-archives/YYYY-MM-DD"));
+        assertTrue(Files.isRegularFile(Path.of("scripts/history/Test-CmaPrivatePaths.ps1")));
+        assertTrue(handbook.contains("<shadow-workspace>/logs/client-runtime/instances/<game-root-sha256>/audit.jsonl"));
     }
 }

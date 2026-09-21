@@ -52,7 +52,11 @@ public final class BridgeService implements AutoCloseable {
         LOGGER.info("CMA external runtime directory: {}", runtimeDirectory);
         this.tokenStore = new BridgeTokenStore(configDirectory);
         this.artifactStore = new BridgeArtifactStore(
-                game, runtimeDirectory, CmaConfig.BRIDGE_MAX_ARTIFACT_BYTES.get());
+                game,
+                runtimeDirectory,
+                CmaRuntimePaths.auditLogForGameDirectory(game),
+                CmaConfig.BRIDGE_MAX_ARTIFACT_BYTES.get()
+        );
         this.observationAccess = new BridgeObservationAccess(
                 observations::latestSnapshot,
                 observations.outputDirectory(),

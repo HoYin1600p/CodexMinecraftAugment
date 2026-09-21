@@ -18,8 +18,9 @@ import java.nio.file.StandardOpenOption;
 import java.time.Instant;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
-public final class AuditLog {
+public final class AuditLog implements AutoCloseable {
     private static final Logger LOGGER = LogManager.getLogger(CodexMinecraftAugment.MOD_ID + "/audit");
     private static final Gson GSON = new GsonBuilder()
             .disableHtmlEscaping()
@@ -31,7 +32,27 @@ public final class AuditLog {
         thread.setDaemon(true);
         return thread;
     });
-    private final Path path = CmaRuntimePaths.currentInstance().resolve("audit.jsonl");
+    private final Path path;
+
+    public AuditLog() {
+        this(CmaRuntimePaths.currentAuditLog());
+        Runtime.getRuntime().addShutdownHook(new Thread(this::close, "cma-audit-flush"));
+    }
+
+    AuditLog(Path path) { this.path = path; }
+
+    @Override
+    public void close() {
+        writer.shutdown();
+        try {
+            if (!writer.awaitTermination(5, TimeUnit.SECONDS)) {
+                LOGGER.warn("CMA audit shutdown flush timed out; pending records may be incomplete");
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            LOGGER.warn("CMA audit shutdown flush was interrupted");
+        }
+    }
 
     public void append(ControlResult result) {
         writer.execute(() -> {

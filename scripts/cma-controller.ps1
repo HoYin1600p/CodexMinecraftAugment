@@ -47,7 +47,8 @@ if ([string]::IsNullOrWhiteSpace($BaseUrl)) {
 }
 
 if ([string]::IsNullOrWhiteSpace($Workspace)) {
-    $Workspace = Join-Path (Split-Path -Parent $PSScriptRoot) 'controller-runtime'
+    . (Join-Path $PSScriptRoot 'cma-shadow-paths.ps1')
+    $Workspace = Get-CmaOperationalDirectory -Name 'controller-runtime'
 }
 $Workspace = [System.IO.Path]::GetFullPath($Workspace)
 $BaseUrl = $BaseUrl.TrimEnd('/')
