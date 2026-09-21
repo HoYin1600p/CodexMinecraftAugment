@@ -7,8 +7,6 @@ on:
 jobs:
   validate:
     runs-on: windows-latest
-    env:
-      CMA_CODEX_WORKSPACES_ROOT: ${{ runner.temp }}/cma-shadow-workspaces
     steps:
       - uses: actions/checkout@v4
         with:
@@ -18,7 +16,10 @@ jobs:
         run: .\scripts\history\Test-CmaPrivatePaths.ps1 -IncludeHistory
       - name: Prepare external test workspace
         shell: pwsh
-        run: New-Item -ItemType Directory -Path $env:CMA_CODEX_WORKSPACES_ROOT -Force | Out-Null
+        run: |
+          $shadowRoot = Join-Path $env:RUNNER_TEMP 'cma-shadow-workspaces'
+          New-Item -ItemType Directory -Path $shadowRoot -Force | Out-Null
+          "CMA_CODEX_WORKSPACES_ROOT=$shadowRoot" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
