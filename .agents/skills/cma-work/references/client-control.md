@@ -17,6 +17,13 @@ not prove background safety; require the compatible opt-in ownership protocol.
 6. Monitor the plan event cursor in one blocking call. Heartbeat proves liveness, not semantic progress.
 7. Broaden inspection only after `NEEDS_ATTENTION`, terminal failure, or silence beyond the declared deadline plus one heartbeat.
 8. Prefer semantic reads over screenshots. Capture pixels only for visual correctness, rendering failures, or unknown custom screens.
+   Screenshots remain essential for GUI, new-block and render-mod work. Use `screen.inspect` for widgets,
+   `compact=true` on `state.full`/`inventory.inspect`, and `GET /v1/actions?index=true` for discovery.
+   Heartbeat captures are off by default: for visual/render testing (Distant Horizons, VRO, Embeddium,
+   shaders, flicker, corruption, frozen frames, watching a scene) enable them yourself with
+   `observe.heartbeat intervalTicks=100` (shorter for flicker) and turn them off afterwards, without
+   waiting for the user to ask. `cma-native-plan.ps1 run` submits and waits in one call and returns
+   saved `variables`.
 9. Always define input/navigation cleanup and verify completion rather than command dispatch.
 
 For benchmarks, use CMA's native `benchmark.preflight`, `benchmark.configure`, and

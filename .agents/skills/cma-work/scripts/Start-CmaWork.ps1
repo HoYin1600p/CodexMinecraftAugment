@@ -67,6 +67,12 @@ $agentRoot = Join-Path $RepositoryRoot 'scripts\agent'
 $activeSession = Get-CmaActiveSessionFile
 if (-not (Test-Path -LiteralPath $activeSession -PathType Leaf)) {
     & (Join-Path $agentRoot 'Start-CmaAgentSession.ps1') -Agent $Agent -Purpose $Purpose
+} else {
+    # One active session per shadow workspace: never log into another agent's session (Codex vs Claude Code).
+    $active = Get-Content -LiteralPath $activeSession -Raw | ConvertFrom-Json
+    if (-not [string]::Equals([string]$active.agent, $Agent, [StringComparison]::OrdinalIgnoreCase)) {
+        throw "Another agent's CMA evidence session is active ($([string]$active.agent): $([string]$active.sessionId)). Wait until it finishes; do not reuse it."
+    }
 }
 
 $wrapper = Join-Path $agentRoot 'Invoke-CmaLoggedCommand.ps1'

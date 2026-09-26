@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "sequence": 13,
-  "packageVersion": "0.18.1-dev+skill.13",
-  "publishedAt": "2026-09-09T23:59:25Z",
+  "sequence": 14,
+  "packageVersion": "0.18.1-dev+skill.14",
+  "publishedAt": "2026-09-26T15:19:22Z",
   "officialRemotes": [
     "https://github.com/HoYin1600p/CodexMinecraftAugment.git",
     "git@github.com:HoYin1600p/CodexMinecraftAugment.git"
@@ -13,20 +13,20 @@
   "mod": {
     "version": "0.18.1-dev",
     "jarPath": "libs/CodexMinecraftAugment-0.18.1-dev.jar",
-    "sha256": "825b85aad4c0cb53316112daf3b5add6a773ada9c5857b897f4c460ab55b01d5"
+    "sha256": "a74e51993548a354e43e4c278deebed4adae4302f681c057507578cf374fae90"
   },
   "skill": {
     "name": "cma-work",
-    "version": "1.5.2",
+    "version": "1.5.3",
     "path": ".agents/skills/cma-work",
-    "sha256": "0579cae11b7f25a8ac51d22e55e570db84305fb999834e3b31d44a7d5914a935"
+    "sha256": "cbecf0eedb985f161af910ee826b933e1d723d55ec5bf81c03f919897fd449c3"
   },
   "companion": {
     "version": "0.1.1",
     "platform": "win-x64",
     "availability": "development-only",
     "artifactPath": "companion/build/MinecraftControl-0.1.1-win-x64.zip",
-    "sha256": "daa4626abea56c4dda36f9a799f472ee258a938ea97c9ac3b132acb6ebdc2250",
+    "sha256": "6471fda5db7ea68d0980e3402cec07ca49cef6a3d5db5700349b4a19fe122bec",
     "requiredControlProtocol": 1,
     "minimumModVersion": "0.18.0-dev",
     "signed": false
