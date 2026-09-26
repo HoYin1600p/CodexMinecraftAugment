@@ -1575,6 +1575,8 @@ The following names and argument keys are exact.
 | `observe.click` | `frameId`, `elementId`, optional `button`, `modifiers` | Stale-safe semantic widget click with optional scoped modifier mask. |
 | `observe.click_current` | `elementId`, optional `button`, `modifiers` | Resolve and click a stable ID on the live screen without an exact-frame dependency. |
 | `observe.status` | none | Observation state. |
+| `screen.inspect` | optional `actionableOnly` | Semantic widget tree of the open screen (IDs, text, bounds, state, values) in one call, without a framebuffer capture. Use `observe.capture` whenever appearance itself is under test. |
+| `observe.heartbeat` | optional `intervalTicks` (0-72000) | Turn periodic heartbeat captures on for this session (100 = every 5 s), off (0), or back to the config (omit). **Enable it yourself, without being asked, for visual/render testing**: rendering mods (Distant Horizons, VRO, Embeddium, shaders), suspected flicker or corruption, frozen-frame hunting, or watching a scene change over time. Turn it off when that test ends. Cleared on logout. |
 | `inventory.inspect` | none | Read synchronized menu, selected/carried stacks, slots, roles, complete structured/SNBT item data, and NBT-sensitive fingerprint. |
 | `inventory.select` | `item`, optional `preferredHotbarSlot` | Select an item by registry ID and safely swap it into the hotbar when needed. |
 | `inventory.click` | `menuId`, `slotIndex`, `clickType`, optional `button`, `expectedFingerprint`, `expectedItem`, `expectedCount`, `expectedCarriedItem` | Guarded server-authoritative menu click. |
@@ -1844,7 +1846,8 @@ version 0.14.0 defaults and accepted ranges.
 | --- | --- | --- |
 | `enabled` | `true` | Master observation output. |
 | `semanticPollTicks` | `4` | 1 through 1,200. |
-| `heartbeatTicks` | `100` | 0 through 72,000; zero disables heartbeat. |
+| `heartbeatEnabled` | `false` | Periodic captures when nothing changes. Off by default; use `observe.heartbeat` for visual/render test sessions. |
+| `heartbeatTicks` | `100` | 0 through 72,000; interval used when `heartbeatEnabled` is true. |
 | `captureAfterActions` | `true` | Schedule post-action observation. |
 | `postActionDelayTicks` | `2` | 0 through 1,200. |
 | `historyLimit` | `100` | 0 through 10,000 frames. |

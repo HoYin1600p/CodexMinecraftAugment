@@ -15,6 +15,7 @@ public final class CmaConfig {
     public static final ForgeConfigSpec.ConfigValue<String> SPARK_STOP_COMMAND;
     public static final ForgeConfigSpec.BooleanValue OBSERVATIONS_ENABLED;
     public static final ForgeConfigSpec.IntValue OBSERVATION_POLL_TICKS;
+    public static final ForgeConfigSpec.BooleanValue OBSERVATION_HEARTBEAT_ENABLED;
     public static final ForgeConfigSpec.IntValue OBSERVATION_HEARTBEAT_TICKS;
     public static final ForgeConfigSpec.BooleanValue OBSERVE_AFTER_ACTIONS;
     public static final ForgeConfigSpec.IntValue OBSERVATION_POST_ACTION_DELAY_TICKS;
@@ -165,8 +166,14 @@ public final class CmaConfig {
         OBSERVATION_POLL_TICKS = builder
                 .comment("Ticks between checks for screen or widget state changes.")
                 .defineInRange("semanticPollTicks", 4, 1, 1200);
+        OBSERVATION_HEARTBEAT_ENABLED = builder
+                .comment("Take periodic captures even when nothing changes. Off by default: agents capture on demand,",
+                        "and screen changes and completed actions still trigger captures. Turn on (or use the",
+                        "observe.heartbeat action for one session) for visual or render testing: flicker, corruption,",
+                        "frozen-frame hunting, or watching a scene over time.")
+                .define("heartbeatEnabled", false);
         OBSERVATION_HEARTBEAT_TICKS = builder
-                .comment("Capture interval when nothing changes. Set to 0 to disable heartbeat captures.")
+                .comment("Heartbeat capture interval when heartbeatEnabled is true. 0 also disables heartbeat captures.")
                 .defineInRange("heartbeatTicks", 100, 0, 72000);
         OBSERVE_AFTER_ACTIONS = builder
                 .comment("Request an observation after CMA finishes a state-changing action.")

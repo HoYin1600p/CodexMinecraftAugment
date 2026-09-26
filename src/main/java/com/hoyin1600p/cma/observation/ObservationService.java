@@ -92,6 +92,7 @@ public final class ObservationService {
     private boolean pollInitialized;
     private long clientTicks;
 
+    private volatile Integer heartbeatOverrideTicks;
     private volatile long latestCompletedFrameId;
     private volatile ObservationSnapshot latestSnapshot;
     private volatile Registry latestRegistry;
@@ -140,10 +141,28 @@ public final class ObservationService {
             lastPolledInventoryFingerprint = inventoryFingerprint;
         }
 
-        int heartbeatTicks = CmaConfig.OBSERVATION_HEARTBEAT_TICKS.get();
+        int heartbeatTicks = heartbeatTicks();
         if (heartbeatTicks > 0 && clientTicks % heartbeatTicks == 0L) {
             requestCapture("heartbeat");
         }
+    }
+
+    /** Effective heartbeat interval: a session override from {@code observe.heartbeat}, else the config. */
+    public int heartbeatTicks() {
+        Integer override = heartbeatOverrideTicks;
+        if (override != null) {
+            return override;
+        }
+        return CmaConfig.OBSERVATION_HEARTBEAT_ENABLED.get() ? CmaConfig.OBSERVATION_HEARTBEAT_TICKS.get() : 0;
+    }
+
+    public boolean heartbeatOverridden() {
+        return heartbeatOverrideTicks != null;
+    }
+
+    /** Null returns to the configured behaviour. Cleared on logout so it never outlives the test session. */
+    public void overrideHeartbeat(Integer intervalTicks) {
+        heartbeatOverrideTicks = intervalTicks;
     }
 
     public void renderTickEnd(Minecraft minecraft) {

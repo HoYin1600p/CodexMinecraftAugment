@@ -161,6 +161,16 @@ public final class BridgeActionSchemas {
                 range(opt("button", "integer", 0, "Mouse button."), 0, 8),
                 range(opt("modifiers", "integer", 0, "GLFW modifier mask: Shift=1, Control=2, Alt=4, Super=8."), 0, 15));
         add(values, "observe.status", "observation", true, "Read observation service status.");
+        add(values, "screen.inspect", "observation", true,
+                "Read the open screen's semantic widgets (IDs, text, bounds, state, values) without a framebuffer "
+                        + "capture. Use observe.capture when appearance itself must be checked.",
+                opt("actionableOnly", "boolean", false, "Return only widgets with clickable bounds."));
+        add(values, "observe.heartbeat", "observation", true,
+                "Turn periodic heartbeat captures on for visual/render testing (flicker, corruption, frozen frames, "
+                        + "watching a scene over time) or off. Lasts until called without intervalTicks or logout. "
+                        + "Heartbeat is off by default; ordinary testing captures on demand.",
+                range(opt("intervalTicks", "integer", null,
+                        "Capture interval in ticks (100 = 5 s); 0 disables; omit to return to the config."), 0, 72000));
 
         add(values, "inventory.inspect", "inventory", true,
                 "Read the synchronized menu, selected/carried stacks, complete stack NBT, slot roles, and fingerprint.");

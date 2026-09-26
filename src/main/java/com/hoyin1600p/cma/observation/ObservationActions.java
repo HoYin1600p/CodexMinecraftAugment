@@ -69,6 +69,47 @@ public final class ObservationActions {
         );
     }
 
+    /**
+     * Turns periodic heartbeat captures on for visual testing (or off), until {@code reset} or logout.
+     * {@code intervalTicks == null} returns to the configured behaviour.
+     */
+    public static ControlAction heartbeat(Integer intervalTicks) {
+        if (intervalTicks != null && (intervalTicks < 0 || intervalTicks > 72000)) {
+            throw new IllegalArgumentException("intervalTicks must be between 0 and 72000");
+        }
+        return immediate("observe_heartbeat", intervalTicks == null
+                ? "Return observation heartbeat to its configured behaviour"
+                : "Set observation heartbeat to " + intervalTicks + " tick(s)", context -> {
+            ObservationService service = CodexMinecraftAugment.observations();
+            service.overrideHeartbeat(intervalTicks);
+            return ActionOutcome.success(intervalTicks == null ? "Observation heartbeat uses the config"
+                    : intervalTicks == 0 ? "Observation heartbeat disabled for this session"
+                    : "Observation heartbeat enabled for this session", Map.of(
+                    "intervalTicks", service.heartbeatTicks(),
+                    "source", service.heartbeatOverridden() ? "session" : "config"));
+        });
+    }
+
+    /**
+     * Semantic read of the open screen's widgets without a framebuffer capture: one call instead of
+     * observe.capture + observations/latest. Use observe.capture when appearance itself is under test.
+     */
+    public static ControlAction screenInspect(boolean actionableOnly) {
+        return immediate("screen_inspect", "Inspect the current screen's widgets", context -> {
+            WidgetInspector.Inspection inspection = new WidgetInspector().inspect(context.minecraft());
+            java.util.List<ObservationSnapshot.WidgetInfo> widgets = actionableOnly
+                    ? inspection.widgets().stream().filter(ObservationSnapshot.WidgetInfo::actionable).toList()
+                    : inspection.widgets();
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("screen", inspection.screen());
+            data.put("viewport", inspection.viewport());
+            data.put("fingerprint", inspection.fingerprint());
+            data.put("widgetCount", inspection.widgets().size());
+            data.put("widgets", widgets);
+            return ActionOutcome.success("Inspected current screen", data);
+        });
+    }
+
     public static ControlAction status() {
         return immediate("observe_status", "Read observation service status", context ->
                 ActionOutcome.success("Read observation service status", statusData(CodexMinecraftAugment.observations().status())));

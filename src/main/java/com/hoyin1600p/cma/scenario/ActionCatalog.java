@@ -47,6 +47,7 @@ public final class ActionCatalog {
                 "key.press", "key.release", "key.tap", "key.release_all", "input.apply", "mouse.scroll",
                 "ui.click", "ui.scroll", "ui.key", "ui.type", "ui.gesture", "ui.replace_text", "input.pulse",
                 "observe.capture", "observe.hover_capture", "observe.click", "observe.click_current", "observe.status",
+                "observe.heartbeat", "screen.inspect",
                 "inventory.inspect", "inventory.select", "inventory.click",
                 "profile.start", "profile.stop", "profile.report", "profile.timed",
                 "diagnostics.snapshot", "diagnostics.bundle", "diagnostics.marker", "diagnostics.threads",
@@ -162,6 +163,8 @@ public final class ActionCatalog {
             case "observe.click_current" -> ObservationActions.clickCurrentElement(
                     string(values, "elementId"), integer(values, "button", 0), integer(values, "modifiers", 0));
             case "observe.status" -> ObservationActions.status();
+            case "observe.heartbeat" -> ObservationActions.heartbeat(optionalInteger(values, "intervalTicks"));
+            case "screen.inspect" -> ObservationActions.screenInspect(bool(values, "actionableOnly", false));
             case "inventory.inspect" -> InventoryActions.inspect();
             case "inventory.select" -> InventoryActions.select(
                     string(values, "item"), integer(values, "preferredHotbarSlot", 0));

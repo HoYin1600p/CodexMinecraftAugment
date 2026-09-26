@@ -161,6 +161,13 @@ The reference files are verbatim copies of the Codex skill's references. Read
   `mcp --shadow <shadow workspace>` arguments as Codex's `config.toml`).
   Registering it is a separate, explicitly authorized action; never do it on
   your own. If the tools are absent, stay with normal CMA scripts.
+- Screenshots stay essential for GUI, new-block and render-mod work; semantic reads
+  save tokens but never replace looking at the pixels when appearance is under test.
+  Heartbeat captures are off by default: for visual or render testing (Distant
+  Horizons, VRO, Embeddium, shaders, flicker, corruption, frozen frames, watching a
+  scene over time) enable them yourself with `observe.heartbeat intervalTicks=100`
+  (shorter for flicker) and turn them off when that test ends. Do not wait for the
+  user to ask.
 - "Windows control" / desktop input means any desktop-control tool available in
   the Claude session. It remains the last resort with scoped user authority.
 - `gradlew.bat` runs through the logged-command wrapper like any other command.

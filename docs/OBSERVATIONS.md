@@ -48,7 +48,16 @@ fingerprint, so an internal selection change makes an old guarded click stale. U
 - widget text, bounds-related identity, visibility, active state, focus, value, selection, or scroll change
 - completion of a potentially display-changing CMA action
 - explicit `/cma observe` or `/cma observe capture`
-- configurable heartbeat, defaulting to 100 client ticks
+- optional heartbeat, **off by default** (`heartbeatEnabled=false`; interval `heartbeatTicks`, 100 ticks)
+
+Heartbeat captures exist for visual testing, not for ordinary control: agents capture
+on demand (`observe.capture`), and screen changes and completed actions still trigger
+captures. Agents should enable it themselves with `observe.heartbeat intervalTicks=100`
+(or shorter) when testing rendering mods (Distant Horizons, VRO, Embeddium, shaders),
+hunting flicker, corruption or frozen frames, or watching a scene over time, and
+turn it off (`intervalTicks=0`, or omit the argument to return to the config) when
+that test ends. A 5 s still can miss one-frame flicker; use a shorter interval or
+explicit captures around the suspect moment. The override is cleared on logout.
 
 Only one capture is processed at a time. Additional triggers are coalesced by reason and produce a fresh frame after the worker becomes available. CMA does not accumulate a video-style frame backlog.
 
@@ -97,6 +106,7 @@ The defaults are:
 
 ```text
 semanticPollTicks = 4
+heartbeatEnabled = false
 heartbeatTicks = 100
 captureAfterActions = true
 postActionDelayTicks = 2
@@ -105,4 +115,4 @@ maxImageWidth = 1280
 jpegQuality = 0.84
 ```
 
-Set `historyLimit` to `0` to retain only the latest pair. Set `heartbeatTicks` to `0` to disable unchanged-state heartbeat captures.
+Set `historyLimit` to `0` to retain only the latest pair. Set `heartbeatEnabled` to `true` to keep unchanged-state heartbeat captures on permanently for an instance (prefer the per-session `observe.heartbeat` action).

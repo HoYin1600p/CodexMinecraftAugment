@@ -240,6 +240,7 @@ public final class CodexMinecraftAugment {
         com.hoyin1600p.cma.observation.HoverCaptureActions.reset();
         CONTROL.emergencyReset();
         CLIENT_STATE.clearChat();
+        OBSERVATIONS.overrideHeartbeat(null);
         BARITONE.stop();
         if (DEFENSE.isActive()) {
             DEFENSE.stop(Minecraft.getInstance(), CONTROL.inputs(), "client logout");
