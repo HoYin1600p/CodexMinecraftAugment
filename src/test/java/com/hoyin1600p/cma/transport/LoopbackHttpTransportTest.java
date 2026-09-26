@@ -299,6 +299,27 @@ class LoopbackHttpTransportTest {
     }
 
     @Test
+    void concurrentLongPollsDoNotDelayOtherRequests() throws Exception {
+        List<java.util.concurrent.CompletableFuture<HttpResponse<String>>> polls = new ArrayList<>();
+        for (int index = 0; index < 3; index++) {
+            HttpRequest poll = HttpRequest.newBuilder(URI.create(baseUrl + "/v1/events?after=1000000&waitMillis=3000"))
+                    .header("Authorization", "Bearer " + TOKEN)
+                    .GET()
+                    .build();
+            polls.add(client.sendAsync(poll, HttpResponse.BodyHandlers.ofString()));
+        }
+        Thread.sleep(200L);
+        long started = System.nanoTime();
+        var health = send("GET", "/v1/health", null, true);
+        long elapsedMillis = (System.nanoTime() - started) / 1_000_000L;
+        assertEquals(200, health.statusCode());
+        assertTrue(elapsedMillis < 1500L, "health waited " + elapsedMillis + " ms behind long-polls");
+        for (var poll : polls) {
+            assertEquals(200, poll.get().statusCode());
+        }
+    }
+
+    @Test
     void enforcesRequestBodyLimit() throws Exception {
         restart(new BridgeSettings(0, 1024, 16, 1000, 1200, false));
         String oversized = "{\"padding\":\"" + "x".repeat(2048) + "\"}";

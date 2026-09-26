@@ -61,6 +61,7 @@ public final class LoopbackHttpTransport implements ControlTransport {
                     (JsonSerializer<Instant>) (value, type, context) -> new JsonPrimitive(value.toString()))
             .create();
     private static final int MAX_HEADER_BYTES = 16 * 1024;
+    private static final int WORKER_THREADS = 8;
     private static final int MAX_IDEMPOTENCY_RECORDS = 4096;
     private static final Set<String> ACTION_REQUEST_FIELDS = Set.of(
             "protocolVersion", "requestId", "action", "arguments", "timeoutTicks", "leaseToken", "expectedScreenEpoch"
@@ -163,9 +164,11 @@ public final class LoopbackHttpTransport implements ControlTransport {
         }
         this.gateway = Objects.requireNonNull(gateway, "gateway");
 
+        // ThreadPoolExecutor only grows past its core size once the queue is full, so core must equal max.
+        // Otherwise two long-polls (up to maxEventWaitMillis) would queue health, reset and every other request.
         ThreadPoolExecutor executor = new ThreadPoolExecutor(
-                2,
-                4,
+                WORKER_THREADS,
+                WORKER_THREADS,
                 30L,
                 TimeUnit.SECONDS,
                 new ArrayBlockingQueue<>(32),
