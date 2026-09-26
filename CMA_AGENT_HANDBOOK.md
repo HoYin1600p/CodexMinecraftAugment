@@ -429,8 +429,11 @@ Sends ordinary chat through the current connection. This is server-visible.
 Sends an ordinary command and waits up to 20 client ticks for Minecraft feedback.
 Red or known command-error system feedback fails the action. Server feedback or a
 successful Forge client-command handler verifies it. No-feedback server dispatches
-fail as unacknowledged rather than being reported as executed. Supply the command
-without relying on CMA to grant permissions. Example:
+fail as unacknowledged rather than being reported as executed. Forge merges server
+commands into its client dispatcher; CMA treats those as server dispatches, not
+client-handled commands. Client-side parse errors fail, and commands over Minecraft's
+256-character chat limit are rejected before dispatch instead of being truncated.
+Supply the command without relying on CMA to grant permissions. Example:
 
 ```text
 /cma command time set 12000

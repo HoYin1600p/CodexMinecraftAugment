@@ -266,7 +266,11 @@ default, rejection feedback and no-feedback timeouts fail. Set `feedbackTicks`
 between 1 and 100 to change the window. Set `allowUnverified=true` only when a
 known server suppresses command feedback and downstream state explicitly verifies
 the effect; this returns `acknowledgement=unverified_dispatch`, never a false claim
-of server acknowledgement.
+of server acknowledgement. `clientHandled=true` means a client-registered command
+ran locally and nothing was sent to the server; server commands that Forge merges
+into its client dispatcher are forwarded dispatches and must be acknowledged.
+Client-side parse errors fail as `rejected`. Commands longer than 256 characters
+(Minecraft's chat packet limit, which silently truncates) are rejected before dispatch.
 
 `input.apply` is a mutating action. It validates all translation-key names before
 changing state, then applies `keys`, optional `yaw`/`pitch`, and optional zero-based

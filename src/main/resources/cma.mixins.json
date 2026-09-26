@@ -20,6 +20,7 @@
     "BackgroundClipboardMixin",
     "EditBoxAccessor",
     "WorldListEntryAccessor",
+    "LocalPlayerChatMixin",
     "ParticleEngineBenchmarkMixin",
     "ScreenMixin"
   ],
