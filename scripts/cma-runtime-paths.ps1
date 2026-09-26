@@ -56,3 +56,17 @@ function Get-CmaRuntimeRegistryPath {
     param([Parameter(Mandatory = $true)][string]$GameRoot)
     return Join-Path (Get-CmaInstanceRuntimeDirectory -GameRoot $GameRoot) 'runtime/bridge-instance.json'
 }
+
+# Prism starts Java with forward-slash paths (for example instances/<id>/libraries), so compare with
+# normalized separators and require a path boundary so "<id>" does not match "<id> 2".
+function Test-CmaCommandLineUsesPath {
+    param([string]$CommandLine, [string]$Path)
+    if ([string]::IsNullOrWhiteSpace($CommandLine) -or [string]::IsNullOrWhiteSpace($Path)) {
+        return $false
+    }
+    $line = $CommandLine.Replace('/', '\')
+    $target = [System.IO.Path]::GetFullPath($Path).Replace('/', '\').TrimEnd('\')
+    # Java arguments reference files inside the instance, so the directory is followed by a separator, a
+    # closing quote or a classpath ';'. Whitespace is not a boundary: "<id>" must not match "<id> 2".
+    return [regex]::IsMatch($line, '(?i)' + [regex]::Escape($target) + '(?=[\\";]|$)')
+}

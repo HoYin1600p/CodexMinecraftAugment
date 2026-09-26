@@ -144,8 +144,8 @@ function Get-InstanceVersion {
 function Test-InstanceRunning {
     param([string]$InstancePath, [string]$GameRoot, $JavaProcesses)
     foreach ($process in $JavaProcesses) {
-        if ($process.CommandLine.IndexOf($GameRoot, [StringComparison]::OrdinalIgnoreCase) -ge 0 -or
-            $process.CommandLine.IndexOf($InstancePath, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+        if ((Test-CmaCommandLineUsesPath -CommandLine $process.CommandLine -Path $GameRoot) -or
+            (Test-CmaCommandLineUsesPath -CommandLine $process.CommandLine -Path $InstancePath)) {
             return [int]$process.ProcessId
         }
     }
