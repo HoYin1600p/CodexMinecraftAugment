@@ -383,7 +383,7 @@ is in `GET /v1/actions` so frequently polled status stays small.
 
 ### `GET /v1/actions`
 
-With `?index=true`, returns a compact index (about an eighth of the full size): each
+With `?index=true`, returns a compact index (about a quarter of the full size): each
 action's name, category, read-only flag, required argument names and summary. Agents
 should start here and fetch `GET /v1/actions/{action}` for the argument detail of the
 actions they use. Without it, returns all strict action names, the read-only subset,

@@ -60,7 +60,12 @@ public final class CodexMinecraftAugment {
         FMLJavaModLoadingContext.get().getModEventBus().addListener(this::onClientSetup);
         MinecraftForge.EVENT_BUS.register(this);
         com.hoyin1600p.cma.control.BackgroundInput.install(CONTROL);
-        CONTROL.setCompletionListener(OBSERVATIONS::actionCompleted);
+        // Post-action captures are for actions that can change the display; read-only reads never trigger one.
+        CONTROL.setCompletionListener(result -> {
+            if (!CONTROL.readOnlyRequest(result.id())) {
+                OBSERVATIONS.actionCompleted(result);
+            }
+        });
         CONTROL.addCompletionListener(BRIDGE::actionCompleted);
         CONTROL.setEmergencyHook(CodexMinecraftAugment::resetAuxiliaryControl);
         CONTROL.setAuxiliaryBusy(() -> DEFENSE.isActive() || TASKS.isActive() || BENCHMARK.isRunning() || BARITONE.isPathing());

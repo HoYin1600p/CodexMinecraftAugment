@@ -374,6 +374,12 @@ public final class ControlService implements ControlGateway {
         return result == null ? Optional.empty() : Optional.of(result.snapshot());
     }
 
+    /** True when the request was submitted as a read-only bridge action (it cannot change what is displayed). */
+    public synchronized boolean readOnlyRequest(UUID id) {
+        MutableResult result = results.get(id);
+        return result != null && result.request.action() instanceof OwnedControlAction owned && owned.readOnly();
+    }
+
     public synchronized boolean isControlling() {
         return active != null || !queue.isEmpty();
     }
