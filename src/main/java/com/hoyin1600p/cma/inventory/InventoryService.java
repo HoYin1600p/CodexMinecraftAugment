@@ -188,6 +188,71 @@ public final class InventoryService {
         return tag.toString();
     }
 
+    /**
+     * Token-lean view of a snapshot for agents: non-empty slots only, no Java class names or GUI coordinates,
+     * and NBT once (SNBT). The fingerprint, menu ID and slot indexes needed for guarded clicks are kept.
+     */
+    public static Map<String, Object> compact(InventorySnapshot snapshot) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("available", snapshot.available());
+        result.put("menuType", snapshot.menuType());
+        result.put("menuId", snapshot.menuId());
+        result.put("stateId", snapshot.stateId());
+        result.put("fingerprint", snapshot.fingerprint());
+        result.put("selectedHotbarSlot", snapshot.selectedHotbarSlot());
+        if (!isEmpty(snapshot.selectedHotbarStack())) {
+            result.put("selected", compactStack(snapshot.selectedHotbarStack()));
+        }
+        if (!isEmpty(snapshot.carried())) {
+            result.put("carried", compactStack(snapshot.carried()));
+        }
+        List<Map<String, Object>> slots = new ArrayList<>();
+        Map<String, Integer> emptyByRole = new LinkedHashMap<>();
+        for (InventorySnapshot.SlotInfo slot : snapshot.slots()) {
+            if (isEmpty(slot.stack())) {
+                emptyByRole.merge(slot.role(), 1, Integer::sum);
+                continue;
+            }
+            Map<String, Object> value = new LinkedHashMap<>();
+            value.put("slot", slot.menuSlot());
+            value.put("containerSlot", slot.containerSlot());
+            value.put("role", slot.role());
+            if (!slot.active()) {
+                value.put("active", false);
+            }
+            value.putAll(compactStack(slot.stack()));
+            slots.add(value);
+        }
+        result.put("slotCount", snapshot.slots().size());
+        result.put("slots", slots);
+        result.put("emptyByRole", emptyByRole);
+        return result;
+    }
+
+    private static boolean isEmpty(InventorySnapshot.StackInfo stack) {
+        return stack == null || stack.count() <= 0 || "minecraft:air".equals(stack.itemId());
+    }
+
+    private static Map<String, Object> compactStack(InventorySnapshot.StackInfo stack) {
+        Map<String, Object> value = new LinkedHashMap<>();
+        value.put("item", stack.itemId());
+        value.put("count", stack.count());
+        if (stack.maxDamage() > 0) {
+            value.put("damage", stack.damage());
+            value.put("maxDamage", stack.maxDamage());
+        }
+        if (stack.customName()) {
+            value.put("name", stack.name());
+        }
+        if (stack.enchanted()) {
+            value.put("enchanted", true);
+        }
+        if (stack.hasTag()) {
+            value.put("nbt", stack.nbtSnbt());
+        }
+        return value;
+    }
+
     public static Map<String, Integer> playerItemCounts(Minecraft minecraft) {
         Map<String, Integer> counts = new LinkedHashMap<>();
         if (minecraft.player == null) {

@@ -1551,7 +1551,7 @@ The following names and argument keys are exact.
 | `agent.context` | none | Compact player, screen, inventory, crosshair, and next-action planning context. |
 | `state.chat` | optional `afterSequence`, `limit` | Read up to 100 retained incoming chat messages after a sequence cursor. |
 | `state.players` | none | Read current tab-list names, UUIDs, display names, game modes, latency, and local-player marker. |
-| `state.full` | optional `afterSequence`, `chatLimit` | Read compact agent context, synchronized inventory, chat, player list, and controlled keys without framebuffer capture. |
+| `state.full` | optional `afterSequence`, `chatLimit`, `compact` | Read compact agent context, synchronized inventory, chat, player list, and controlled keys without framebuffer capture. `compact=true` uses the compact inventory form (recommended). |
 | `wait` | `ticks` | Wait client ticks. |
 | `screenshot` | optional `name` | Save framebuffer screenshot. |
 | `client.fullscreen` | `enabled` | Set fullscreen state. |
@@ -1580,7 +1580,7 @@ The following names and argument keys are exact.
 | `observe.status` | none | Observation state. |
 | `screen.inspect` | optional `actionableOnly` | Semantic widget tree of the open screen (IDs, text, bounds, state, values) in one call, without a framebuffer capture. Use `observe.capture` whenever appearance itself is under test. |
 | `observe.heartbeat` | optional `intervalTicks` (0-72000) | Turn periodic heartbeat captures on for this session (100 = every 5 s), off (0), or back to the config (omit). **Enable it yourself, without being asked, for visual/render testing**: rendering mods (Distant Horizons, VRO, Embeddium, shaders), suspected flicker or corruption, frozen-frame hunting, or watching a scene change over time. Turn it off when that test ends. Cleared on logout. |
-| `inventory.inspect` | none | Read synchronized menu, selected/carried stacks, slots, roles, complete structured/SNBT item data, and NBT-sensitive fingerprint. |
+| `inventory.inspect` | optional `compact` | Read synchronized menu, selected/carried stacks, slots, roles, complete structured/SNBT item data, and NBT-sensitive fingerprint. `compact=true` (recommended for agents) returns only non-empty slots with SNBT, empty-slot counts by role, and no class names or GUI coordinates; `menuId`, slot indexes and `fingerprint` still support guarded clicks. |
 | `inventory.select` | `item`, optional `preferredHotbarSlot` | Select an item by registry ID and safely swap it into the hotbar when needed. |
 | `inventory.click` | `menuId`, `slotIndex`, `clickType`, optional `button`, `expectedFingerprint`, `expectedItem`, `expectedCount`, `expectedCarriedItem` | Guarded server-authoritative menu click. |
 | `profile.start` | none | Start configured Spark client profile. |

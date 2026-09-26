@@ -161,6 +161,10 @@ The reference files are verbatim copies of the Codex skill's references. Read
   `mcp --shadow <shadow workspace>` arguments as Codex's `config.toml`).
   Registering it is a separate, explicitly authorized action; never do it on
   your own. If the tools are absent, stay with normal CMA scripts.
+- Pass `compact=true` to `state.full` and `inventory.inspect` (`cma-agent.ps1 state
+  -CompactInventory`) unless you need slot GUI coordinates, class names or structured
+  NBT; use `screen.inspect` for widgets, and `cma-native-plan.ps1 run` for one-call plans
+  whose `save` values come back in `plan.variables`.
 - Screenshots stay essential for GUI, new-block and render-mod work; semantic reads
   save tokens but never replace looking at the pixels when appearance is under test.
   Heartbeat captures are off by default: for visual or render testing (Distant

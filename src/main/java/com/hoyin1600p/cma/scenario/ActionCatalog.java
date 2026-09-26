@@ -104,7 +104,8 @@ public final class ActionCatalog {
                     longInteger(values, "afterSequence", 0L), integer(values, "limit", 50));
             case "state.players" -> ClientStateActions.players();
             case "state.full" -> ClientStateActions.full(
-                    longInteger(values, "afterSequence", 0L), integer(values, "chatLimit", 50));
+                    longInteger(values, "afterSequence", 0L), integer(values, "chatLimit", 50),
+                    bool(values, "compact", false));
             case "message" -> MinecraftActions.displayMessage(string(values, "text"));
             case "chat" -> MinecraftActions.sendChat(string(values, "text"));
             case "command" -> MinecraftActions.runCommand(
@@ -165,7 +166,7 @@ public final class ActionCatalog {
             case "observe.status" -> ObservationActions.status();
             case "observe.heartbeat" -> ObservationActions.heartbeat(optionalInteger(values, "intervalTicks"));
             case "screen.inspect" -> ObservationActions.screenInspect(bool(values, "actionableOnly", false));
-            case "inventory.inspect" -> InventoryActions.inspect();
+            case "inventory.inspect" -> InventoryActions.inspect(bool(values, "compact", false));
             case "inventory.select" -> InventoryActions.select(
                     string(values, "item"), integer(values, "preferredHotbarSlot", 0));
             case "inventory.click" -> InventoryActions.click(

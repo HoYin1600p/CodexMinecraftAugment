@@ -10,6 +10,9 @@ import java.util.Map;
 import java.util.Set;
 
 public final class BridgeActionSchemas {
+    private static final String COMPACT_INVENTORY = "Recommended for agents: only non-empty slots (slot, role, item, count, "
+            + "damage, custom name, SNBT), empty slots counted by role, no class names or GUI coordinates. "
+            + "menuId, slot indexes and fingerprint still support guarded inventory.click.";
     private final Map<String, ActionSchema> schemas;
     private final Set<String> readOnlyActions;
 
@@ -53,7 +56,8 @@ public final class BridgeActionSchemas {
         add(values, "state.full", "state", true,
                 "Read combined screen, player, crosshair, inventory, chat, player-list, and controlled-input state without a framebuffer capture.",
                 min(opt("afterSequence", "integer", 0, "Last consumed chat sequence."), 0),
-                range(opt("chatLimit", "integer", 50, "Maximum messages returned."), 1, 100));
+                range(opt("chatLimit", "integer", 50, "Maximum messages returned."), 1, 100),
+                opt("compact", "boolean", false, COMPACT_INVENTORY));
 
         add(values, "message", "communication", false, "Display a client-only message.",
                 req("text", "string", "Message text."));
@@ -173,7 +177,8 @@ public final class BridgeActionSchemas {
                         "Capture interval in ticks (100 = 5 s); 0 disables; omit to return to the config."), 0, 72000));
 
         add(values, "inventory.inspect", "inventory", true,
-                "Read the synchronized menu, selected/carried stacks, complete stack NBT, slot roles, and fingerprint.");
+                "Read the synchronized menu, selected/carried stacks, complete stack NBT, slot roles, and fingerprint.",
+                opt("compact", "boolean", false, COMPACT_INVENTORY));
         add(values, "inventory.select", "inventory", false,
                 "Select an item by registry ID, moving it into a requested hotbar slot when necessary.",
                 req("item", "string", "Item registry ID."),

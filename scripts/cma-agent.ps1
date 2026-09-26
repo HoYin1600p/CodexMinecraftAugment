@@ -12,6 +12,7 @@ param(
     [ValidateRange(1, 100)][int]$Limit = 50,
     [ValidateRange(1, 1728000)][int]$TimeoutTicks = 1200,
     [ValidateRange(1, 3600)][int]$WallTimeoutSeconds = 180,
+    [switch]$CompactInventory,
     [string]$PrismRoot = ''
 )
 
@@ -78,6 +79,7 @@ switch ($Operation) {
         $arguments = [ordered]@{
             afterSequence = $AfterSequence
             chatLimit = $Limit
+            compact = [bool]$CompactInventory
         } | ConvertTo-Json -Compress
         & $cli invoke -BaseUrl $baseUrl -TokenFile $tokenFile -Action 'state.full' `
             -ArgumentsJson $arguments -TimeoutTicks 200 -WallTimeoutSeconds 30 -Compact

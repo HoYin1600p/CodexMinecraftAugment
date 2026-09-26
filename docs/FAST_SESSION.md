@@ -107,7 +107,8 @@ For freeform agent requests:
    actions. Never reuse assumed bindings from another instance. The printed report
    only summarises it (`hotkeys.bindings` count and `hotkeys.resultPath`); the full
    catalog is in that result file, or query `input.bindings` / `input.catalog`.
-3. Begin planning with `cma-agent.ps1 state`, retain its chat `nextSequence`, and
+3. Begin planning with `cma-agent.ps1 state -CompactInventory` (or `compact=true` on
+   `state.full` / `inventory.inspect`), retain its chat `nextSequence`, and
    use `chat` or `players` for smaller later refreshes. Use `inventory.inspect` or
    a small-radius world inspection when that narrower state is sufficient. Do not
    capture a screenshot merely to read slots, chat, player presence, or pose.
