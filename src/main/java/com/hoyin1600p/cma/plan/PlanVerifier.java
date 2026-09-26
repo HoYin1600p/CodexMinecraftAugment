@@ -1,7 +1,13 @@
 package com.hoyin1600p.cma.plan;
 
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
+import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
+import com.google.gson.JsonSerializer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.item.ItemStack;
@@ -12,6 +18,12 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 public final class PlanVerifier {
+    /** Matches the bridge's result serialization so plan paths address the same JSON agents receive. */
+    private static final Gson TREE = new GsonBuilder()
+            .registerTypeAdapter(java.time.Instant.class,
+                    (JsonSerializer<java.time.Instant>) (value, type, context) -> new JsonPrimitive(value.toString()))
+            .create();
+
     private PlanVerifier() {
     }
 
@@ -103,17 +115,39 @@ public final class PlanVerifier {
         Object actual = valueAt(outcome, path);
         JsonElement expected = rule.get("equals");
         String actualText = actual == null ? "null" : String.valueOf(actual);
-        String expectedText = expected == null || expected.isJsonNull() ? "null" : expected.getAsString();
+        String expectedText = expected == null || expected.isJsonNull() ? "null"
+                : expected.isJsonPrimitive() ? expected.getAsString() : expected.toString();
         return booleanResult(expectedText.equals(actualText), expectedText, actualText);
     }
 
+    /**
+     * Resolves a dotted path against action result data as agents see it over the bridge: nested maps, records
+     * and other serialized objects are traversed by field name, and lists or arrays by numeric index.
+     */
     static Object valueAt(Map<String, Object> root, String path) {
         Object current = root;
         for (String part : path.split("\\.")) {
-            if (!(current instanceof Map<?, ?> map)) {
+            if (current instanceof Map<?, ?> map) {
+                current = map.get(part);
+                continue;
+            }
+            JsonElement tree = current == null ? null
+                    : current instanceof JsonElement element ? element : TREE.toJsonTree(current);
+            if (tree instanceof JsonObject object) {
+                current = object.get(part);
+            } else if (tree instanceof JsonArray array && part.matches("\\d{1,6}")
+                    && Integer.parseInt(part) < array.size()) {
+                current = array.get(Integer.parseInt(part));
+            } else {
                 return null;
             }
-            current = map.get(part);
+        }
+        if (current instanceof JsonNull) {
+            return null;
+        }
+        if (current instanceof JsonPrimitive primitive) {
+            return primitive.isString() ? primitive.getAsString()
+                    : primitive.isBoolean() ? primitive.getAsBoolean() : primitive.getAsNumber();
         }
         return current;
     }

@@ -196,6 +196,9 @@ Verification types are `action.success`, `player.alive`, `player.position`,
 `result.field`. `when` uses the same predicate format before starting a step.
 `save` maps variable names to result paths such as `data.itemCount`; later arguments
 may use exact typed `${name}` substitution or embed primitive variables in text.
+Paths address the result JSON as the bridge returns it, including nested objects
+such as `data.inventory.menuId` and zero-based list indexes such as
+`data.inventory.slots.0.item`.
 An exact `${name}` value preserves the complete JSON value and type. Interpolation
 inside a larger string uses primitive variables only and always produces a string.
 
