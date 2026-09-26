@@ -570,7 +570,18 @@ public final class LoopbackHttpTransport implements ControlTransport {
             throw new HttpFailure(409, exception.getMessage());
         } catch (IllegalArgumentException | IllegalStateException exception) {
             throw new HttpFailure(400, exception.getMessage());
+        } catch (UnsupportedOperationException | ClassCastException | net.minecraft.ResourceLocationException exception) {
+            throw new HttpFailure(400, invalidArgumentsMessage("plan", exception));
         }
+    }
+
+    static String invalidArgumentsMessage(String subject, RuntimeException exception) {
+        String detail = exception.getMessage() == null || exception.getMessage().isBlank()
+                ? exception.getClass().getSimpleName() : exception.getMessage();
+        if (exception instanceof IllegalArgumentException || exception instanceof IllegalStateException) {
+            return detail;
+        }
+        return "Invalid arguments for " + subject + " (" + exception.getClass().getSimpleName() + "): " + detail;
     }
 
     private HttpResponse events(String query) throws HttpFailure {
@@ -731,8 +742,10 @@ public final class LoopbackHttpTransport implements ControlTransport {
             ControlAction action;
             try {
                 action = catalog.create(actionName, arguments);
-            } catch (IllegalArgumentException | IllegalStateException exception) {
-                throw new HttpFailure(400, exception.getMessage());
+            } catch (RuntimeException exception) {
+                // Argument construction is validation: malformed IDs (ResourceLocationException) or wrongly
+                // typed JSON values (UnsupportedOperationException, ClassCastException) are caller errors.
+                throw new HttpFailure(400, invalidArgumentsMessage(actionName, exception));
             }
             if (!readOnly) action = new AuthorizedControlAction(action, () -> mutationAuthorized(epoch) && gateway.controlLeaseValid(leaseToken));
             if(screenEpoch!=null) action=new com.hoyin1600p.cma.control.TargetEpochAction(action,screenEpoch);

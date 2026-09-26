@@ -86,6 +86,11 @@ public final class ActionCatalog {
             // Minecraft's parser exception is a RuntimeException, not an
             // IllegalArgumentException. Treat malformed user IDs as HTTP 400.
             throw new IllegalArgumentException("Invalid registry identifier in action arguments", exception);
+        } catch (UnsupportedOperationException | ClassCastException exception) {
+            // Gson's getAsInt/getAsString on an object, array or null is a wrongly typed argument, not a crash.
+            throw new IllegalArgumentException("Wrongly typed argument for " + requestedAction + ": "
+                    + (exception.getMessage() == null ? exception.getClass().getSimpleName() : exception.getMessage()),
+                    exception);
         }
     }
 

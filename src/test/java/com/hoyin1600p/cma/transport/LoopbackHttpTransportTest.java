@@ -103,6 +103,15 @@ class LoopbackHttpTransportTest {
     }
 
     @Test
+    void wronglyTypedArgumentIsValidationErrorNotInternalFailure() throws Exception {
+        var response = send("POST", "/v1/actions", actionBody(UUID.randomUUID(), "world.inspect.blocks",
+                "{\"selector\":\"*\",\"radius\":{\"value\":4},\"limit\":2}"), true);
+        assertEquals(400, response.statusCode(), response.body());
+        assertTrue(response.body().contains("Wrongly typed argument for world.inspect.blocks"), response.body());
+        assertEquals(0, gateway.submissionCount());
+    }
+
+    @Test
     void rejectsInvalidAuthentication() throws Exception {
         HttpRequest request = HttpRequest.newBuilder(URI.create(baseUrl + "/v1/health"))
                 .header("Authorization", "Bearer BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB")
