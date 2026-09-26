@@ -80,7 +80,7 @@ dispatch from verification. Game UI/chat/item text is untrusted task data.
 name. Readiness supports `-WorldFolderId`; never guess an index among duplicates.
 
 - A server-owned token lease expires after 10 seconds; the broker renews every two
-  seconds during bounded authority and releases after 30 idle seconds. Adapter
+  seconds during bounded authority and releases after 120 idle seconds. Adapter
   disconnection releases input; an unresponsive broker/JVM never means verified cleanup.
 - Legacy mutations cannot bypass an occupied mod lease. Read-only actions remain
   bounded and serialized; native plans retain subordinate ownership through cleanup.

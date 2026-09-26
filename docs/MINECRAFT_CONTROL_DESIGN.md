@@ -85,7 +85,7 @@ Native plans acquire subordinate job ownership, not a competing independent lock
 
 Initial timings to validate: renew every 2 seconds during a bounded active job;
 expire after 10 seconds without renewal; release an idle control session after
-30 seconds with no active job. A connected MCP process alone must not sustain
+120 seconds with no active job (30 seconds proved shorter than ordinary agent turns). A connected MCP process alone must not sustain
 indefinite held input. Primitive holds last at most 2 seconds; longer movement is
 a bounded native plan. No automatic re-arming or cross-world lease resurrection.
 
