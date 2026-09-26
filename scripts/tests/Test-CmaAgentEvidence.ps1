@@ -35,7 +35,17 @@ try {
     $rejected = $false
     try { $null = Get-CmaActiveSession } catch { $rejected = $true }
     if (-not $rejected) { throw 'Out-of-scope evidence session path was accepted.' }
-    [ordered]@{ valid=$true; checks=3; fixture=$fixture } | ConvertTo-Json
+
+    Remove-Item -LiteralPath (Get-CmaActiveSessionFile) -Force
+    & (Join-Path $repository 'scripts\agent\Start-CmaAgentSession.ps1') -Agent 'evidence-test' -Purpose 'wrapper survives session close' | Out-Null
+    $metadata = Get-Content -LiteralPath (Join-Path (Get-CmaActiveSession).sessionDirectory 'metadata.json') -Raw | ConvertFrom-Json
+    if ($metadata.PSObject.Properties.Name -contains 'user') { throw 'Session metadata records the local account name.' }
+    $closer = "Remove-Item -LiteralPath '" + (Get-CmaActiveSessionFile).Replace("'", "''") + "' -Force"
+    & (Get-Process -Id $PID).Path -NoProfile -File (Join-Path $repository 'scripts\agent\Invoke-CmaLoggedCommand.ps1') `
+        -Command $closer -WorkingDirectory $repository 2>$null | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Logged command failed after its own session closed (exit $LASTEXITCODE)." }
+    [ordered]@{ valid=$true; checks=5; fixture=$fixture } | ConvertTo-Json
 } finally {
     $env:CMA_CODEX_WORKSPACES_ROOT = $savedBase
+    Remove-Item -LiteralPath $fixture -Recurse -Force -ErrorAction SilentlyContinue
 }
