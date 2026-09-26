@@ -19,6 +19,8 @@ import java.util.List;
 import java.util.Map;
 
 public final class ScreenActions {
+    private static final int MAX_PARENT_SCREENS_CLOSED = 4;
+
     private ScreenActions() {
     }
 
@@ -199,19 +201,34 @@ public final class ScreenActions {
                 }
                 return new ActionExecution() {
                     private int elapsedTicks;
+                    private int parentsClosed;
 
                     @Override
                     public ActionOutcome tick(ControlContext tickContext) {
                         elapsedTicks++;
-                        if (tickContext.minecraft().screen == null) {
+                        Screen current = tickContext.minecraft().screen;
+                        if (current == null) {
                             return ActionOutcome.success("Closed current screen", Map.of(
                                     "closed", true,
                                     "previousScreen", before.getClass().getName(),
                                     "elapsedTicks", elapsedTicks
                             ));
                         }
+                        // Screens such as JEI's recipe view or nested config screens return to their parent on
+                        // close. Close that chain like repeated Escape presses, within a small bound. Never answer
+                        // a confirmation dialog (for example unsaved changes) on the caller's behalf.
+                        if (current != before && parentsClosed < MAX_PARENT_SCREENS_CLOSED
+                                && !(current instanceof net.minecraft.client.gui.screens.ConfirmScreen)) {
+                            parentsClosed++;
+                            current.onClose();
+                            if (tickContext.minecraft().screen == current) {
+                                tickContext.minecraft().setScreen(null);
+                            }
+                            return null;
+                        }
                         if (elapsedTicks >= 10) {
-                            return ActionOutcome.failure("Current screen did not close");
+                            return ActionOutcome.failure("Current screen did not close; still open: "
+                                    + current.getClass().getName());
                         }
                         return null;
                     }
