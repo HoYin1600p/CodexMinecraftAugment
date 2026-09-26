@@ -50,8 +50,8 @@ public final class AgentActions {
         if (player == null || minecraft.level == null) {
             data.put("worldReady", false);
             data.put("recommendedActions", minecraft.screen instanceof net.minecraft.client.gui.screens.worldselection.SelectWorldScreen
-                    ? List.of("screen.worlds", "screen.open_world", "screen.enter_world")
-                    : List.of("observe.capture", "screen.enter_world"));
+                    ? List.of("screen.worlds", "screen.enter_world", "screen.inspect")
+                    : List.of("screen.enter_world", "screen.inspect", "state.full"));
             return Map.copyOf(data);
         }
 
@@ -77,20 +77,22 @@ public final class AgentActions {
         data.put("itemCounts", InventoryService.playerItemCounts(minecraft));
         data.put("crosshair", WorldInspector.crosshair(minecraft, true));
 
+        // Task-neutral semantic next steps. observe.capture stays the route whenever appearance is under test.
         List<String> recommendations = new ArrayList<>();
         if (minecraft.screen != null) {
+            recommendations.add("screen.inspect");
+            if (minecraft.screen instanceof net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?>) {
+                recommendations.add("inventory.inspect");
+            }
+            recommendations.add("observe.click_current");
             recommendations.add("screen.close");
-            recommendations.add("inventory.inspect");
-            recommendations.add("recipe.plan");
-            recommendations.add("recipe.craft");
         } else {
-            recommendations.add("world.find.nearest");
-            recommendations.add("baritone.goto");
-            recommendations.add("world.aim.block");
-            recommendations.add("world.mine.block");
-            recommendations.add("world.harvest.tree");
-            recommendations.add("inventory.select");
+            recommendations.add("state.full");
+            recommendations.add("world.inspect.crosshair");
+            recommendations.add("world.inspect.blocks");
+            recommendations.add("inventory.inspect");
         }
+        recommendations.add("observe.capture");
         data.put("recommendedActions", List.copyOf(recommendations));
         return Map.copyOf(data);
     }
