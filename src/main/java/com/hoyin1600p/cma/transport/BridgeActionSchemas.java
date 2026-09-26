@@ -411,12 +411,12 @@ public final class BridgeActionSchemas {
         add(values, "world.inspect.crosshair", "world", true, "Inspect the current crosshair target.");
         add(values, "world.inspect.blocks", "world", true, "Scan loaded blocks around the player.",
                 opt("selector", "string", "*", "Exact block ID, #namespace:tag, namespace:* (such as ae2:*), or * for non-air blocks. Other glob syntax is rejected."),
-                min(req("radius", "integer", "Loaded-block radius."), 0),
-                range(opt("limit", "integer", 256, "Maximum records."), 1, 4096));
+                min(req("radius", "integer", "Loaded-block radius; capped by the client's worldInteraction.maxBlockScanRadius config (default 32)."), 0),
+                range(opt("limit", "integer", 256, "Maximum records; capped by the client's worldInteraction.maxInspectionResults config (default 256)."), 1, 4096));
         add(values, "world.inspect.entities", "world", true, "Scan loaded entities around the player.",
                 opt("selector", "string", "*", "Registry ID or wildcard."),
-                min(req("radius", "number", "Loaded-entity radius."), 0),
-                range(opt("limit", "integer", 256, "Maximum records."), 1, 4096));
+                min(req("radius", "number", "Loaded-entity radius; capped by the client's worldInteraction.maxEntityRadius config (default 128)."), 0),
+                range(opt("limit", "integer", 256, "Maximum records; capped by the client's worldInteraction.maxInspectionResults config (default 256)."), 1, 4096));
         add(values, "world.find.nearest", "world", true, "Find the nearest loaded block matching an ID or tag.",
                 opt("selector", "string", "#minecraft:logs", "Block ID, tag prefixed with #, or wildcard."),
                 range(opt("radius", "integer", 16, "Loaded search radius."), 1, 128));
