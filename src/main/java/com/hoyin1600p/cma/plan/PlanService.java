@@ -39,6 +39,27 @@ import java.util.UUID;
 public final class PlanService {
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
     private static final int MAX_RETAINED_RUNS = 256;
+    /**
+     * Journal appends happen on every step event and heartbeat, from the client thread. One ordered daemon writer
+     * keeps that disk I/O out of the tick loop (and out of benchmark frame timings), like {@code AuditLog}.
+     */
+    private static final java.util.concurrent.ExecutorService JOURNAL_WRITER =
+            java.util.concurrent.Executors.newSingleThreadExecutor(runnable -> {
+                Thread thread = new Thread(runnable, "cma-plan-journal");
+                thread.setDaemon(true);
+                return thread;
+            });
+
+    static {
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            JOURNAL_WRITER.shutdown();
+            try {
+                JOURNAL_WRITER.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }, "cma-plan-journal-flush"));
+    }
 
     private final ControlGateway gateway;
     private final ActionCatalog catalog;
@@ -727,13 +748,21 @@ public final class PlanService {
             global.put("planSequence", event.sequence());
             global.putAll(event.data());
             bridgeEvents.publish(type, global);
-            try {
-                Files.writeString(journalDirectory.resolve("events.jsonl"), GSON.toJson(event) + System.lineSeparator(),
-                        StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
-            } catch (IOException exception) {
-                CodexMinecraftAugment.diagnostics().marker("Unable to append CMA plan journal: " + exception);
-            }
+            String line = GSON.toJson(event) + System.lineSeparator();
+            writeJournal(() -> Files.writeString(journalDirectory.resolve("events.jsonl"), line,
+                    StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND),
+                    "Unable to append CMA plan journal: ");
             notifyAll();
+        }
+
+        private void writeJournal(JournalWrite write, String failurePrefix) {
+            JOURNAL_WRITER.execute(() -> {
+                try {
+                    write.run();
+                } catch (IOException exception) {
+                    CodexMinecraftAugment.diagnostics().marker(failurePrefix + exception);
+                }
+            });
         }
 
         private synchronized void terminal(PlanStatus terminalStatus, String terminalMessage) {
@@ -746,12 +775,10 @@ public final class PlanService {
             publish("plan." + terminalStatus.name().toLowerCase(Locale.ROOT), Map.of(
                     "status", terminalStatus.name(), "message", message,
                     "currentStepId", currentStepId, "stepIndex", stepIndex, "attempt", attempt));
-            try {
-                Files.writeString(journalDirectory.resolve("summary.json"), GSON.toJson(snapshot()),
-                        StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
-            } catch (IOException exception) {
-                CodexMinecraftAugment.diagnostics().marker("Unable to write CMA plan summary: " + exception);
-            }
+            String summary = GSON.toJson(snapshot());
+            writeJournal(() -> Files.writeString(journalDirectory.resolve("summary.json"), summary,
+                    StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING),
+                    "Unable to write CMA plan summary: ");
         }
 
         private synchronized Snapshot snapshot() {
@@ -788,6 +815,11 @@ public final class PlanService {
 
     private static String instant(Instant value) {
         return value == null ? "" : value.toString();
+    }
+
+    @FunctionalInterface
+    private interface JournalWrite {
+        void run() throws IOException;
     }
 
     public record Snapshot(UUID planId, String name, PlanStatus status, UUID cmaRequestId,
