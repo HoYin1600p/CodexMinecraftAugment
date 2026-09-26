@@ -2,6 +2,7 @@ package com.hoyin1600p.cma.benchmark;
 
 import com.hoyin1600p.cma.CodexMinecraftAugment;
 import com.hoyin1600p.cma.config.CmaConfig;
+import com.hoyin1600p.cma.control.CommandDispatch;
 import com.hoyin1600p.cma.observation.ObservationSnapshot;
 import net.minecraft.SharedConstants;
 import net.minecraft.client.Minecraft;
@@ -13,7 +14,6 @@ import net.minecraft.network.chat.TextComponent;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.Vec3;
-import net.minecraftforge.client.ClientCommandHandler;
 import net.minecraftforge.fml.ModList;
 
 import java.io.IOException;
@@ -793,9 +793,10 @@ public final class NativeBenchmarkService {
     }
 
     private void dispatchCommand(String command) {
-        String normalized = command.startsWith("/") ? command : "/" + command;
-        if (!ClientCommandHandler.sendMessage(normalized) && minecraft.player != null) {
-            minecraft.player.chat(normalized);
+        if (minecraft.player == null) return;
+        CommandDispatch.Result dispatch = CommandDispatch.dispatch(minecraft.player, CommandDispatch.normalize(command));
+        if (dispatch.clientError() != null) {
+            CodexMinecraftAugment.diagnostics().marker("Benchmark command rejected: " + dispatch.clientError());
         }
     }
 

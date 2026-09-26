@@ -12,6 +12,7 @@ final class OwnedControlAction implements ControlAction {
         this.delegate=delegate; this.ownership=ownership; this.token=token; this.readOnly=readOnly;
     }
     public String type() { return delegate.type(); }
+    boolean readOnly() { return readOnly; }
     public String describe() { return delegate.describe(); }
     public ActionExecution start(ControlContext context) throws Exception {
         ownership.require(token,readOnly);

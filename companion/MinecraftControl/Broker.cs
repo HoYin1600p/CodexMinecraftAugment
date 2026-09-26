@@ -5,6 +5,8 @@ using System.Text.Json.Nodes;
 namespace MinecraftControl;
 
 public sealed class Broker(PrivateStore store) {
+    // Agent turns routinely take longer than 30 s; the authority limit still bounds the whole session.
+    private const int IdleReleaseSeconds=120;
     private readonly ConcurrentDictionary<string,Session> sessions=new();
     public async Task<JsonObject> Call(string connection,string operation,JsonObject args,CancellationToken ct) {
         Session? session=null;
@@ -136,7 +138,7 @@ public sealed class Broker(PrivateStore store) {
             sessions[id]=session;
             _=Maintain(session);
             return new JsonObject {["sessionId"]=id,["mode"]=mode,["instanceKey"]=key,["bootId"]=bridge.Boot,
-                ["control"]=state,["authoritySeconds"]=session.AuthoritySeconds,["evidenceSession"]=id,["idleReleaseSeconds"]=30};
+                ["control"]=state,["authoritySeconds"]=session.AuthoritySeconds,["evidenceSession"]=id,["idleReleaseSeconds"]=IdleReleaseSeconds};
         } catch(Exception ex) {
             if(session.Token!=null) {try {await Stop(session,CancellationToken.None);}catch {}}
             var report=store.Gap(id,purpose,"Attach to the exact client using negotiated ownership",SafeError(ex),"attach");
@@ -214,7 +216,7 @@ public sealed class Broker(PrivateStore store) {
             while(sessions.ContainsKey(s.Id)) {
                 await Task.Delay(2000);
                 if(s.Token==null) return;
-                if(Stopwatch.GetElapsedTime(s.Started).TotalSeconds>s.AuthoritySeconds || s.ActiveJob==null && Stopwatch.GetElapsedTime(s.LastUse).TotalSeconds>30) {
+                if(Stopwatch.GetElapsedTime(s.Started).TotalSeconds>s.AuthoritySeconds || s.ActiveJob==null && Stopwatch.GetElapsedTime(s.LastUse).TotalSeconds>IdleReleaseSeconds) {
                     await Stop(s,CancellationToken.None); return;
                 }
                 if(!s.Bridge.ProcessMatches()) throw new InvalidOperationException("Attached client process changed");

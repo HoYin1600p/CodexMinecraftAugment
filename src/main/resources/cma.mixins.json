@@ -20,6 +20,11 @@
     "BackgroundClipboardMixin",
     "EditBoxAccessor",
     "WorldListEntryAccessor",
+    "LocalPlayerChatMixin",
+    "KeyMappingAccessor",
+    "FontTextCaptureMixin",
+    "ItemRendererCaptureMixin",
+    "ScreenTooltipCaptureMixin",
     "ParticleEngineBenchmarkMixin",
     "ScreenMixin"
   ],

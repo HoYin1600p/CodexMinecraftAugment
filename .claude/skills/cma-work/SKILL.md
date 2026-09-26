@@ -1,0 +1,263 @@
+---
+name: cma-work
+description: Develop or release CMA itself, install or update it, launch or ready a CMA client, or use CMA for in-game control, observation, diagnostics, and benchmarking. Do not invoke merely because a Minecraft or Vault Hunters instance contains CMA; exclude unrelated mod coding, mixin merging, assets, particles, models, and offline JAR or source inspection.
+metadata:
+  skill-version: "1.5.2"
+  package-sequence: "13"
+  agent: "claude-code"
+  derived-from: ".agents/skills/cma-work (see UPSTREAM.json)"
+---
+
+# CMA work (Claude Code edition)
+
+This is the Claude Code copy of the repository-owned Codex skill
+`.agents/skills/cma-work`. Every rule of the Codex skill applies unchanged; the
+sections marked **Claude Code** only explain how to satisfy those rules with
+Claude Code's tools and on the `claude` branch. Where they seem to conflict,
+the stricter reading wins.
+
+Use the repository and the running client's live schema as authority. Keep work reconstructable without loading the entire handbook for ordinary tasks.
+
+## Scope gate
+
+Invoke this skill only when at least one of these is the requested task:
+
+- change, test, package, install, update, release, or diagnose CMA itself;
+- launch, stop, ready, or inspect a Minecraft client through CMA's operating workflow;
+- use CMA to control or observe the game, run a benchmark, or perform a requested in-game task.
+
+CMA being installed in an instance is incidental, not a trigger. Vault Hunters work is not automatically CMA work. Ordinary development in another mod—including mixin merging, particles, textures, models, source or JAR inspection, build fixes, and offline data analysis—does not use this skill unless the user also asks to launch or control the client through CMA. Do not start an evidence session, update check, local-history sync, or CMA reference load for an out-of-scope task. If CMA becomes necessary later, invoke the skill at that point.
+
+## Claude Code: environment and branch preflight
+
+Claude Code must run natively on Windows with the CMA **Claude worktree** as the
+project directory (normally `E:\Git Repo's\CodexMinecraftAugment-claude`,
+branch `claude`). A Linux VM, WSL or cloud sandbox cannot run the PowerShell
+scripts, reach the loopback bridge, or launch Prism; do not attempt CMA work there.
+
+Claude Code's Bash tool is Git Bash. Run every CMA PowerShell script as
+`pwsh -NoProfile -File <script> ...` (fall back to `powershell` only if `pwsh`
+is missing), from the worktree root. When the session also offers a native
+PowerShell tool, prefer it: CMA commands are PowerShell and the repository path
+contains an apostrophe (`Git Repo's`), which is easy to mis-quote in Bash.
+Each tool call starts in the session's project directory, so prefix commands with
+`Set-Location -LiteralPath '<worktree>'` (PowerShell) or `cd "<worktree>"` (Bash)
+when the session was not opened in the worktree.
+
+Before the startup command, and without other inspection:
+
+1. `git branch --show-current` must print `claude`. Never commit to `main`,
+   never switch this worktree to `main`, and never push, merge into `main`,
+   or publish without explicit user authorization.
+2. `git diff --quiet main -- .agents/skills/cma-work updates/manifest.json updates/feed.jsonl`
+   must succeed. The package updater run by startup installs this branch's
+   `.agents` skill into the managed user skill shared with Codex, so a
+   stale or divergent copy here would overwrite Codex's installation. If it
+   differs, stop and ask the user to authorize merging `main` into `claude` first.
+3. Read `.claude/skills/cma-work/UPSTREAM.json`. If its `skillSha256` differs from
+   `skill.sha256` in `updates/manifest.json`, the Codex skill changed: after
+   startup, update this Claude copy (verbatim references/scripts plus any new
+   rules in this file) before other work, and record it as a `change` event.
+4. Check `logs/agent-evidence/active-session.json` in the shadow workspace via
+   `pwsh -NoProfile -File scripts/agent/Get-CmaAgentSession.ps1` (an error
+   saying there is no active session means none is open). If an active
+   session exists for a different agent (for example Codex), do not reuse it:
+   the evidence system supports one active session per shadow workspace. Tell
+   the user and wait until that session is finished (known limitation; see the
+   private workflow-gap reports).
+
+Keep `.agents/skills/cma-work`, `updates/manifest.json`, `updates/feed.jsonl`
+and `libs/` identical to `main` unless the user explicitly authorizes a
+Claude-side package release. Skill-only changes for Claude go in
+`.claude/skills/cma-work`; package, skill and JAR releases are made from `main`
+after Codex imports the feature through the branch-sync log.
+
+## Start first
+
+Before inspecting or changing anything except this file, the repository root `CLAUDE.md`
+and `AGENTS.md`, and the preflight above, run:
+
+```powershell
+pwsh -NoProfile -File .\.claude\skills\cma-work\scripts\Start-CmaWork.ps1 `
+  -Agent 'Claude Code' `
+  -Purpose '<specific task>'
+```
+
+This starts or reuses the mandatory evidence session, checks the verified package/update feed once, synchronizes legacy CMA action audits into this clone's shadow workspace, and records the result. Pass `-SkipUpdateCheck` only when the user explicitly asks to skip the CMA update check for the current task. Never infer a skip; skipping the update check does not skip private-history retention.
+
+**Claude Code:** on the `claude` branch a development-channel update performs
+`git merge --ff-only origin/main`. If it reports that the update did not
+fast-forward, `main` has moved ahead: do not force anything; report it and use
+the branch-sync procedure below (merge `main` into `claude` only with user approval).
+The package state and learned feed sequence are machine-wide and shared with
+Codex; mention any `learnedEntries` in the handoff so they are not lost to the user.
+
+If startup returns a non-empty `onboardingQuestion`, ask it before any JAR deployment
+and save the answer with `scripts/package/Set-CmaPackagePreference.ps1`. Do not choose
+an installation policy for the user. (**Claude Code:** the question text names
+Codex; the policy is shared by every agent on this machine, so ask it as written
+and explain that it applies to Claude as well.)
+
+After startup, run every terminal command through `scripts/agent/Invoke-CmaLoggedCommand.ps1`. Record non-command sources, decisions, edits, and tests with `Write-CmaAgentEvent.ps1`. Retain material evidence with `Add-CmaAgentArtifact.ps1`.
+
+**Claude Code** mapping of that rule:
+
+- Every Bash tool call after startup is
+  `pwsh -NoProfile -File scripts/agent/Invoke-CmaLoggedCommand.ps1 -Command '<PowerShell command>' -WorkingDirectory .`
+  (the `-Command` text is PowerShell, not bash). The only exceptions are the
+  logging scripts themselves (`Write-CmaAgentEvent.ps1`, `Add-CmaAgentArtifact.ps1`,
+  `Get-CmaAgentSession.ps1`) and the finish script.
+- Quoting: in Bash, `'...Repo''s...'` is **not** an escaped quote; Bash joins
+  the pieces into `Repos` and the command silently targets the wrong path. When
+  the `-Command` text contains `'`, pass it through a quoted heredoc so Bash
+  leaves it untouched:
+  `CMD=$(cat <<'EOF'` / *PowerShell text* / `EOF` / `)` and then
+  `-Command "$CMD"`. With the native PowerShell tool, put the text in a
+  single-quoted here-string (`$cmd = @'` … `'@`) and pass `-Command $cmd`.
+  The wrapper propagates non-zero exits (native exit codes and `throw`).
+- The same logging rule applies to the native PowerShell tool: after startup,
+  every PowerShell tool call that runs a command also goes through the wrapper.
+- Claude Code's command guard may refuse any PowerShell command whose text contains
+  the file-deletion cmdlet name when the working path is `Git Repo's` (it misreads the
+  apostrophe path as protected), even inside a string. Delete only files this session
+  created, after verifying their hash, with `[System.IO.File]::Delete(<path>)`, and
+  avoid the cmdlet name in report text.
+- Read, Grep and Glob tool use on material that informs a decision is a
+  non-command source: record it with `Write-CmaAgentEvent.ps1 -Type source`.
+- Every Edit/Write tool change to a repository file is recorded with
+  `-Type change` naming the file and purpose; tests with `-Type test`; decisions
+  with `-Type decision`; the final summary with `-Type handoff`.
+- Subagents or background tasks inherit all of these rules; pass them on
+  explicitly and record their results as events.
+
+All generated CMA support/runtime data uses the verified external Codex shadow
+workspace, including action audits, screenshots, benchmarks, agent evidence and
+archives. Nothing private is retained inside the source repository.
+
+**Claude Code:** the shadow workspace is shared with Codex and resolved by the
+repository scripts from the `origin` remote name, so both worktrees use
+`E:\Git Repo's\Codex Workspaces\CodexMinecraftAugment` (or
+`$env:CMA_CODEX_WORKSPACES_ROOT`). Write any Claude-created notes, transcripts,
+scratch files, reports and captures there too, never in the repository, and do
+not add a `.claude/` settings file, local memory or transcript to Git
+(`.claude/skills/cma-work` is the only tracked Claude material).
+
+## Route the task
+
+- For repository edits, builds, tests, commits, or releases, read [repository-work.md](references/repository-work.md).
+- For Minecraft control, diagnostics, observations, plans, or Prism work, read [client-control.md](references/client-control.md).
+- Only when normal CMA cannot perform or verify the required operation, read [minecraft-control.md](references/minecraft-control.md) before using the fallback companion tools.
+- For installation, update policy, compatibility, or package synchronization, read [updates-and-installation.md](references/updates-and-installation.md).
+- On any encountered CMA workflow gap, failed capability, missing verification, or Windows fallback, read [windows-control.md](references/windows-control.md).
+
+Do not read every reference by default. Read the full `CMA_AGENT_HANDBOOK.md` only for an exhaustive documentation audit or when a selected reference points to a specific handbook section that the task changes.
+
+The reference files are verbatim copies of the Codex skill's references. Read
+"Codex" in them as "the active agent", and apply these **Claude Code** notes:
+
+- Minecraft Control tools appear in Claude Code as
+  `mcp__minecraft-control__minecraft_*` only if the user has registered the
+  companion in Claude Code (`claude mcp add ...` with the same executable and
+  `mcp --shadow <shadow workspace>` arguments as Codex's `config.toml`).
+  Registering it is a separate, explicitly authorized action; never do it on
+  your own. If the tools are absent, stay with normal CMA scripts.
+- Discover actions with `GET /v1/actions?index=true` and fetch
+  `/v1/actions/{name}` only for actions you will use; avoid the full schema dump.
+- Pass `compact=true` to `state.full` and `inventory.inspect` (`cma-agent.ps1 state
+  -CompactInventory`) unless you need slot GUI coordinates, class names or structured
+  NBT; use `screen.inspect` for widgets (`includeText=true` also reads text, item icons and
+  tooltips that mod screens draw without widgets), and `cma-native-plan.ps1 run` for one-call plans
+  whose `save` values come back in `plan.variables`.
+- Screenshots stay essential for GUI, new-block and render-mod work; semantic reads
+  save tokens but never replace looking at the pixels when appearance is under test.
+  Heartbeat captures are off by default: for visual or render testing (Distant
+  Horizons, VRO, Embeddium, shaders, flicker, corruption, frozen frames, watching a
+  scene over time) enable them yourself with `observe.heartbeat intervalTicks=100`
+  (shorter for flicker) and turn them off when that test ends. Do not wait for the
+  user to ask.
+- "Windows control" / desktop input means any desktop-control tool available in
+  the Claude session. It remains the last resort with scoped user authority.
+- `gradlew.bat` runs through the logged-command wrapper like any other command.
+
+## Non-negotiable boundaries
+
+- Do not modify, launch, stop, or update a Prism instance unless the user authorized that instance work.
+- Use normal CMA first: authenticated semantic actions, native plans, repository/Prism scripts and live schemas. Minecraft Control is a gap-filling fallback, not an alternative default or convenience wrapper. File the demonstrated normal-CMA gap before using it when safe; record successful workarounds too. Only consider scoped Windows control when neither normal CMA nor the compatible companion can do the job. Return to normal CMA after verified companion cleanup.
+- Treat client actions as server-visible player actions; respect permissions and the multiplayer mutation gate.
+- Preserve the conservative Baritone defaults. Destructive behavior must be explicit, narrow, verified, and cleaned up.
+- Never expose the bridge token or add arbitrary shell, filesystem, or reflection access to the bridge/action catalog.
+- Release owned input, stop navigation, and run declared cleanup on every exit path.
+- Install only the complete CMA JAR, never the `-slim` JAR or a second Baritone JAR.
+- Never replace a JAR used by a running client. A disk update does not change the version already loaded in memory.
+- Keep CMA audits and runtime artifacts under `<shadow-workspace>/logs/client-runtime/`. Never stage, commit, package, publish, or submit private history or evidence.
+- Do not discard a dirty tree, local commits, user files, or unreviewed evidence.
+- **Claude Code:** work only on the `claude` branch in the Claude worktree;
+  never modify the `main` checkout, Codex's configuration, or Codex's managed skill directly.
+
+## Capability and update rule
+
+At the first use in each evidence session, inspect the compact package manifest and new update-feed entries unless the user explicitly skipped the check. Apply verified updates according to local policy. The running bridge schema is authoritative while Minecraft is open; otherwise use the installed JAR hash and package manifest. Use only the intersection of skill knowledge and installed/running CMA capabilities.
+
+Before classifying a Windows-control event as a confirmed upstream gap, prove that the latest checked stable CMA still lacks the capability. This classification gate never blocks the mandatory private report below.
+
+## Mandatory gap reporting
+
+If a CMA task encounters an unavailable/broken capability, workflow blockage,
+unverifiable required result, or necessary Windows fallback, file a private report
+with `scripts/limitations/Report-CmaWorkflowGap.ps1` as soon as identified, after
+urgent input cleanup if needed. Do not wait for the user to ask. Telling the user,
+writing only an evidence note, or finding a workaround does not count as filing.
+Report even if Windows control was not used, failed, or was a known exemption;
+even if the issue is fixed during the task; and even if updates were skipped,
+unavailable, deferred, or no stable release exists. Record that uncertainty honestly.
+Do not manufacture gaps for hypothetical features, unrelated mod bugs, or corrected
+agent typos. Link repeat findings to an existing report rather than re-investigating.
+
+Verify the reporter returns `filed=true` and retain its ID/path for the final handoff.
+All reports stay in the CMA shadow workspace, never Git. Public issue submission
+still needs explicit approval. If filing fails, disclose the reporting blocker;
+do not claim a report was filed or a gap-bearing task is fully complete.
+
+## Claude Code: cross-agent branch sync
+
+Codex develops on `main`; Claude develops on `claude`. Both use one append-only
+log in the shared shadow workspace (`logs/branch-sync/feature-log.jsonl`) through
+`<shadow>/artifacts/branch-sync/branch_sync.py`; read its `README.md` once per session.
+
+```powershell
+$bs = Join-Path (& { . .\scripts\agent\AgentLog.Common.ps1; Get-CmaShadowWorkspace }) 'artifacts\branch-sync\branch_sync.py'
+python $bs pending --agent claude
+python $bs drift --repo . --mine claude --theirs main
+```
+
+1. Right after startup, run `pending` and `drift` (through the logged-command
+   wrapper) and tell the user what Codex landed on `main` that `claude` lacks.
+   Import it only when the current task covers it or the user asks, preferring
+   `git merge main` (with approval) over re-implementation.
+2. After each commit on `claude` that adds or changes behaviour, scripts, skill
+   rules, documented contracts or packaging, `record` it (`--agent claude
+   --branch claude --commit <sha> --repo . --title --summary --path ...
+   --evidence-session <id>`). Use `--not-portable` for Claude-only adapter work.
+3. After importing a Codex feature, `port --feature <id>` with the new commit;
+   if it should not be imported, `decline` it with a reason.
+4. List pending and newly recorded items in the final handoff.
+
+## Finish
+
+Use proportionate verification. Runtime, Java, Gradle, resource, mixin, or packaging changes require `gradlew.bat clean build`; skill/docs/log-only changes require the skill/package validators and focused script tests. Update the handbook only where behavior or operating contracts changed, append the change fingerprint, and state what was not tested in-game.
+
+Before finishing, review encountered gaps. `-GapReview no_gaps` explicitly attests
+that none occurred; use `-GapReview reported` when they did. The finish script
+rejects missing review, missing current-session reports, contradictory no-gap
+claims, and malformed reports. Do not bypass it with the lower-level close script.
+It then performs one last lightweight audit-history sync and closes the session:
+
+```powershell
+pwsh -NoProfile -File .\.claude\skills\cma-work\scripts\Finish-CmaWork.ps1 `
+  -Outcome complete `
+  -GapReview no_gaps `
+  -Summary '<changes, tests, commit/push, JAR, deployment state, and branch-sync records>'
+```
+
+**Claude Code:** fingerprint rows use the agent name `Claude Code`. Before the
+finish script, complete the branch-sync step for every commit made in this session.

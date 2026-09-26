@@ -266,7 +266,13 @@ default, rejection feedback and no-feedback timeouts fail. Set `feedbackTicks`
 between 1 and 100 to change the window. Set `allowUnverified=true` only when a
 known server suppresses command feedback and downstream state explicitly verifies
 the effect; this returns `acknowledgement=unverified_dispatch`, never a false claim
-of server acknowledgement.
+of server acknowledgement. `clientHandled=true` means a client-registered command
+ran locally and nothing was sent to the server; server commands that Forge merges
+into its client dispatcher are forwarded dispatches and must be acknowledged.
+Client-side parse errors fail as `rejected`. A `FAILED` result from an action that
+reported its own failure carries that action's message and data; `exceptionType`
+and `stackTrace` are present only when an action threw an unexpected exception. Commands longer than 256 characters
+(Minecraft's chat packet limit, which silently truncates) are rejected before dispatch.
 
 `input.apply` is a mutating action. It validates all translation-key names before
 changing state, then applies `keys`, optional `yaw`/`pitch`, and optional zero-based
@@ -372,14 +378,25 @@ Authenticated process-level liveness response.
 ### `GET /v1/status`
 
 Returns running, armed, multiplayer gate, address, token fingerprint, queue depth,
-limits, current action, and read-only action list. It never returns the token.
+limits, and current action. It never returns the token. The read-only action list
+is in `GET /v1/actions` so frequently polled status stays small.
 
 ### `GET /v1/actions`
 
-Returns all strict action names, the read-only subset, and complete machine-readable
-schemas. Each schema includes category, safety classification, summary, arguments,
-required/default state, numeric bounds, and enum values. The
-`additionalArgumentsIgnored` field documents current `ActionCatalog` behavior.
+With `?index=true`, returns a compact index (about a quarter of the full size): each
+action's name, category, read-only flag, required argument names and summary. Agents
+should start here and fetch `GET /v1/actions/{action}` for the argument detail of the
+actions they use. Without it, returns all strict action names, the read-only subset,
+and complete machine-readable schemas. Each schema includes category, safety classification, summary, arguments,
+required/default state, numeric bounds, and enum values.
+
+The schema is enforced for every action, whether it arrives through `POST /v1/actions`,
+a native plan step or a scenario: unknown argument names, missing required arguments,
+wrong JSON types (for example `"4"` or `4.5` for an integer, `"yes"` for a boolean),
+out-of-range numbers and unlisted enum values are rejected with HTTP 400 and a message
+naming the argument and the accepted names. Absent optional arguments receive the
+published default. `additionalArgumentsIgnored` is `false`. Every `ui.*` action accepts
+`screenEpoch`, which background-lease plan steps require.
 
 ### `GET /v1/actions/{action}`
 

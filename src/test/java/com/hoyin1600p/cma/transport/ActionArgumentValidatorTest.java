@@ -1,0 +1,95 @@
+package com.hoyin1600p.cma.transport;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.hoyin1600p.cma.scenario.ActionCatalog;
+import org.junit.jupiter.api.Test;
+
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class ActionArgumentValidatorTest {
+    private static BridgeActionSchemas.ActionSchema schema(String name) {
+        return BridgeActionSchemas.definitionsByName().get(name);
+    }
+
+    private static JsonObject json(String text) {
+        return JsonParser.parseString(text).getAsJsonObject();
+    }
+
+    private static String rejection(String action, String arguments) {
+        return assertThrows(IllegalArgumentException.class,
+                () -> ActionArgumentValidator.validate(schema(action), json(arguments))).getMessage();
+    }
+
+    @Test
+    void rejectsMisspeltArguments() {
+        String message = rejection("world.inspect.blocks", "{\"radius\":4,\"limt\":5}");
+        assertTrue(message.contains("Unknown argument 'limt'"), message);
+        assertTrue(message.contains("limit"), message);
+    }
+
+    @Test
+    void rejectsTheKeyPressTicksMistakeFoundInRetainedPlans() {
+        assertTrue(rejection("key.press", "{\"key\":\"key.jump\",\"ticks\":5}").contains("'ticks'"));
+    }
+
+    @Test
+    void rejectsMissingRequiredWrongTypesAndRanges() {
+        assertTrue(rejection("world.inspect.blocks", "{}").contains("Missing required argument 'radius'"));
+        assertTrue(rejection("world.inspect.blocks", "{\"radius\":\"4\"}").contains("must be an integer"));
+        assertTrue(rejection("world.inspect.blocks", "{\"radius\":4.5}").contains("must be an integer"));
+        assertTrue(rejection("world.inspect.blocks", "{\"radius\":-1}").contains("at least 0"));
+        assertTrue(rejection("command", "{\"command\":\"/time query day\",\"allowUnverified\":\"yes\"}")
+                .contains("true or false"));
+        assertTrue(rejection("world.walk.cardinal", "{\"distance\":1,\"direction\":\"up\"}").contains("one of"));
+    }
+
+    @Test
+    void acceptsIntegralNumbersCaseInsensitiveEnumsAndFillsDefaults() {
+        JsonObject result = ActionArgumentValidator.validate(schema("world.inspect.blocks"), json("{\"radius\":4.0}"));
+        assertEquals(256, result.get("limit").getAsInt());
+        assertEquals("*", result.get("selector").getAsString());
+        ActionArgumentValidator.validate(schema("world.walk.cardinal"), json("{\"distance\":1,\"direction\":\"NORTH\"}"));
+    }
+
+    @Test
+    void guiActionsAcceptScreenEpochForBackgroundPlans() {
+        ActionArgumentValidator.validate(schema("ui.click"), json("{\"x\":10,\"y\":20,\"screenEpoch\":3}"));
+        assertFalse(schema("ui.click").additionalArgumentsIgnored());
+    }
+
+    @Test
+    void everySchemaActionHasAnImplementation() {
+        ActionCatalog catalog = new ActionCatalog();
+        for (BridgeActionSchemas.ActionSchema schema : BridgeActionSchemas.definitionsByName().values()) {
+            JsonObject sample = new JsonObject();
+            for (BridgeActionSchemas.ArgumentSchema argument : schema.arguments()) {
+                if (!argument.required()) continue;
+                double low = argument.minimum() == null ? 0 : argument.minimum();
+                switch (argument.type()) {
+                    case "integer", "number" -> sample.addProperty(argument.name(), Math.max(1, (long) Math.ceil(low)));
+                    case "boolean" -> sample.addProperty(argument.name(), false);
+                    case "uuid" -> sample.addProperty(argument.name(), UUID.randomUUID().toString());
+                    case "object" -> sample.add(argument.name(), new JsonObject());
+                    case "array" -> sample.add(argument.name(), new JsonArray());
+                    default -> sample.addProperty(argument.name(),
+                            argument.enumValues().isEmpty() ? "minecraft:stone" : argument.enumValues().get(0));
+                }
+            }
+            try {
+                catalog.create(schema.name(), sample);
+            } catch (IllegalArgumentException exception) {
+                assertFalse(String.valueOf(exception.getMessage()).startsWith("Unknown scenario action"),
+                        schema.name() + " has a schema but no implementation");
+            } catch (Throwable ignored) {
+                // Client-state dependent construction is outside this unit test.
+            }
+        }
+    }
+}

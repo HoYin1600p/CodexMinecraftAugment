@@ -188,6 +188,71 @@ public final class InventoryService {
         return tag.toString();
     }
 
+    /**
+     * Token-lean view of a snapshot for agents: non-empty slots only, no Java class names or GUI coordinates,
+     * and NBT once (SNBT). The fingerprint, menu ID and slot indexes needed for guarded clicks are kept.
+     */
+    public static Map<String, Object> compact(InventorySnapshot snapshot) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("available", snapshot.available());
+        result.put("menuType", snapshot.menuType());
+        result.put("menuId", snapshot.menuId());
+        result.put("stateId", snapshot.stateId());
+        result.put("fingerprint", snapshot.fingerprint());
+        result.put("selectedHotbarSlot", snapshot.selectedHotbarSlot());
+        if (!isEmpty(snapshot.selectedHotbarStack())) {
+            result.put("selected", compactStack(snapshot.selectedHotbarStack()));
+        }
+        if (!isEmpty(snapshot.carried())) {
+            result.put("carried", compactStack(snapshot.carried()));
+        }
+        List<Map<String, Object>> slots = new ArrayList<>();
+        Map<String, Integer> emptyByRole = new LinkedHashMap<>();
+        for (InventorySnapshot.SlotInfo slot : snapshot.slots()) {
+            if (isEmpty(slot.stack())) {
+                emptyByRole.merge(slot.role(), 1, Integer::sum);
+                continue;
+            }
+            Map<String, Object> value = new LinkedHashMap<>();
+            value.put("slot", slot.menuSlot());
+            value.put("containerSlot", slot.containerSlot());
+            value.put("role", slot.role());
+            if (!slot.active()) {
+                value.put("active", false);
+            }
+            value.putAll(compactStack(slot.stack()));
+            slots.add(value);
+        }
+        result.put("slotCount", snapshot.slots().size());
+        result.put("slots", slots);
+        result.put("emptyByRole", emptyByRole);
+        return result;
+    }
+
+    private static boolean isEmpty(InventorySnapshot.StackInfo stack) {
+        return stack == null || stack.count() <= 0 || "minecraft:air".equals(stack.itemId());
+    }
+
+    private static Map<String, Object> compactStack(InventorySnapshot.StackInfo stack) {
+        Map<String, Object> value = new LinkedHashMap<>();
+        value.put("item", stack.itemId());
+        value.put("count", stack.count());
+        if (stack.maxDamage() > 0) {
+            value.put("damage", stack.damage());
+            value.put("maxDamage", stack.maxDamage());
+        }
+        if (stack.customName()) {
+            value.put("name", stack.name());
+        }
+        if (stack.enchanted()) {
+            value.put("enchanted", true);
+        }
+        if (stack.hasTag()) {
+            value.put("nbt", stack.nbtSnbt());
+        }
+        return value;
+    }
+
     public static Map<String, Integer> playerItemCounts(Minecraft minecraft) {
         Map<String, Integer> counts = new LinkedHashMap<>();
         if (minecraft.player == null) {
@@ -215,23 +280,57 @@ public final class InventoryService {
         }
     }
 
+    /**
+     * The same value as {@code inspect(minecraft).fingerprint()} without building slot records or structured NBT.
+     * Observation polling calls this several times per second while a container screen is open.
+     */
+    public static String fingerprint(Minecraft minecraft) {
+        LocalPlayer player = minecraft.player;
+        if (player == null) {
+            return "";
+        }
+        AbstractContainerMenu menu = player.containerMenu;
+        ItemStack carried = menu.getCarried();
+        StringBuilder value = fingerprintHeader(menu, stackIdentity(carried));
+        for (int menuSlot = 0; menuSlot < menu.slots.size(); menuSlot++) {
+            Slot slot = menu.slots.get(menuSlot);
+            appendFingerprintSlot(value, menuSlot, slot.getContainerSlot(),
+                    classifyRole(player.getInventory(), slot), safely(slot::isActive), stackIdentity(slot.getItem()));
+        }
+        return sha256Hex(value);
+    }
+
     private static String fingerprint(
             AbstractContainerMenu menu,
             ItemStack carried,
             List<InventorySnapshot.SlotInfo> slots
     ) {
-        StringBuilder value = new StringBuilder(menu.getClass().getName())
+        StringBuilder value = fingerprintHeader(menu, stackIdentity(carried));
+        for (InventorySnapshot.SlotInfo slot : slots) {
+            appendFingerprintSlot(value, slot.menuSlot(), slot.containerSlot(), slot.role(), slot.active(),
+                    stackIdentity(slot.stack()));
+        }
+        return sha256Hex(value);
+    }
+
+    private static StringBuilder fingerprintHeader(AbstractContainerMenu menu, String carriedIdentity) {
+        return new StringBuilder(menu.getClass().getName())
                 .append('|').append(menu.containerId)
                 .append('|').append(menu.getStateId())
-                .append('|').append(stackIdentity(carried));
-        for (InventorySnapshot.SlotInfo slot : slots) {
-            value.append('\n')
-                    .append(slot.menuSlot()).append('|')
-                    .append(slot.containerSlot()).append('|')
-                    .append(slot.role()).append('|')
-                    .append(slot.active()).append('|')
-                    .append(stackIdentity(slot.stack()));
-        }
+                .append('|').append(carriedIdentity);
+    }
+
+    private static void appendFingerprintSlot(StringBuilder value, int menuSlot, int containerSlot, String role,
+                                              boolean active, String stackIdentity) {
+        value.append('\n')
+                .append(menuSlot).append('|')
+                .append(containerSlot).append('|')
+                .append(role).append('|')
+                .append(active).append('|')
+                .append(stackIdentity);
+    }
+
+    private static String sha256Hex(StringBuilder value) {
         try {
             return HexFormat.of().formatHex(
                     MessageDigest.getInstance("SHA-256").digest(value.toString().getBytes(StandardCharsets.UTF_8))
@@ -241,14 +340,27 @@ public final class InventoryService {
         }
     }
 
+    /** Identity of a live stack, equal to {@code stackIdentity(describe(stack))} without the structured NBT copy. */
     private static String stackIdentity(ItemStack stack) {
-        return stackIdentity(describe(stack));
+        if (stack == null || stack.isEmpty()) {
+            return stackIdentity(InventorySnapshot.StackInfo.empty());
+        }
+        ResourceLocation key = ForgeRegistries.ITEMS.getKey(stack.getItem());
+        CompoundTag tag = stack.getTag();
+        return stackIdentity(key == null ? "unknown" : key.toString(), stack.getCount(), stack.getDamageValue(),
+                stack.getHoverName().getString(), stack.hasCustomHoverName(), stack.isEnchanted(), tag != null,
+                tag == null ? "" : tag.toString());
     }
 
     private static String stackIdentity(InventorySnapshot.StackInfo stack) {
-        return stack.itemId() + '|' + stack.count() + '|' + stack.damage() + '|'
-                + stack.name() + '|' + stack.customName() + '|' + stack.enchanted() + '|'
-                + stack.hasTag() + '|' + stack.nbtSnbt();
+        return stackIdentity(stack.itemId(), stack.count(), stack.damage(), stack.name(), stack.customName(),
+                stack.enchanted(), stack.hasTag(), stack.nbtSnbt());
+    }
+
+    static String stackIdentity(String itemId, int count, int damage, String name, boolean customName,
+                                boolean enchanted, boolean hasTag, String nbtSnbt) {
+        return itemId + '|' + count + '|' + damage + '|' + name + '|' + customName + '|' + enchanted + '|'
+                + hasTag + '|' + nbtSnbt;
     }
 
     private static boolean safely(BooleanSupplier operation) {

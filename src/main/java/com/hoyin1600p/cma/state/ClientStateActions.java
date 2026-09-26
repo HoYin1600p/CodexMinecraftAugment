@@ -31,9 +31,14 @@ public final class ClientStateActions {
     }
 
     public static ControlAction full(long afterSequence, int chatLimit) {
+        return full(afterSequence, chatLimit, false);
+    }
+
+    public static ControlAction full(long afterSequence, int chatLimit, boolean compact) {
         return readOnly("state_full", "Read combined client state without framebuffer capture", context -> {
             Map<String, Object> data = new LinkedHashMap<>(AgentActions.snapshotData(context.minecraft()));
-            data.put("inventory", InventoryService.inspect(context.minecraft()));
+            var inventory = InventoryService.inspect(context.minecraft());
+            data.put("inventory", compact ? InventoryService.compact(inventory) : inventory);
             data.put("chat", CodexMinecraftAugment.clientState()
                     .chatAfter(Math.max(0L, afterSequence), chatLimit));
             data.put("players", CodexMinecraftAugment.clientState().onlinePlayers(context.minecraft()));

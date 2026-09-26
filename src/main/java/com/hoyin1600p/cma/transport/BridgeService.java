@@ -181,7 +181,7 @@ public final class BridgeService implements AutoCloseable {
     public void clientTick(Minecraft minecraft, ControlService control) {
         BridgeRuntimeRegistry registry = runtimeRegistry;
         if (registry != null) {
-            registry.tick(minecraft, control, status());
+            registry.tick(minecraft, control, this::status);
         }
     }
 

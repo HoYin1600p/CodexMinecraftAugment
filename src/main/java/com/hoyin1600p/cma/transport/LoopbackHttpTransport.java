@@ -61,6 +61,7 @@ public final class LoopbackHttpTransport implements ControlTransport {
                     (JsonSerializer<Instant>) (value, type, context) -> new JsonPrimitive(value.toString()))
             .create();
     private static final int MAX_HEADER_BYTES = 16 * 1024;
+    private static final int WORKER_THREADS = 8;
     private static final int MAX_IDEMPOTENCY_RECORDS = 4096;
     private static final Set<String> ACTION_REQUEST_FIELDS = Set.of(
             "protocolVersion", "requestId", "action", "arguments", "timeoutTicks", "leaseToken", "expectedScreenEpoch"
@@ -163,9 +164,11 @@ public final class LoopbackHttpTransport implements ControlTransport {
         }
         this.gateway = Objects.requireNonNull(gateway, "gateway");
 
+        // ThreadPoolExecutor only grows past its core size once the queue is full, so core must equal max.
+        // Otherwise two long-polls (up to maxEventWaitMillis) would queue health, reset and every other request.
         ThreadPoolExecutor executor = new ThreadPoolExecutor(
-                2,
-                4,
+                WORKER_THREADS,
+                WORKER_THREADS,
                 30L,
                 TimeUnit.SECONDS,
                 new ArrayBlockingQueue<>(32),
@@ -232,7 +235,7 @@ public final class LoopbackHttpTransport implements ControlTransport {
         result.put("oldestEventSequence", events.oldestSequence());
         result.put("latestEventSequence", events.latestSequence());
         result.put("tokenFingerprint", BridgeTokenStore.fingerprint(token));
-        result.put("readOnlyActions", schemas.readOnlyActions().stream().sorted().toList());
+        // readOnlyActions lives in GET /v1/actions (and ?index=true); status stays small for frequent polling.
         result.put("observationTransferAvailable", observations != null);
         result.put("artifactTransferAvailable", artifacts != null);
         result.put("nativePlanExecutionAvailable", plans != null);
@@ -370,8 +373,24 @@ public final class LoopbackHttpTransport implements ControlTransport {
         if (path.equals("/v1/control") && request.method().equals("GET")) return json(200, gateway.controlSession());
         if (path.startsWith("/v1/control/") && request.method().equals("POST")) return controlRoute(request);
         if (request.method().equals("GET") && path.equals("/v1/actions")) {
+            Map<String, String> parameters = queryParameters(request.query(), Set.of("index"));
             Map<String, Object> result = new LinkedHashMap<>();
             result.put("protocolVersion", PROTOCOL_VERSION);
+            if ("true".equalsIgnoreCase(parameters.getOrDefault("index", "false"))) {
+                // Compact discovery: one line per action; fetch /v1/actions/{name} for argument detail.
+                result.put("actions", schemas.all().stream().map(schema -> {
+                    Map<String, Object> entry = new LinkedHashMap<>();
+                    entry.put("name", schema.name());
+                    entry.put("category", schema.category());
+                    entry.put("readOnly", schema.readOnly());
+                    entry.put("required", schema.arguments().stream()
+                            .filter(BridgeActionSchemas.ArgumentSchema::required)
+                            .map(BridgeActionSchemas.ArgumentSchema::name).toList());
+                    entry.put("summary", schema.summary());
+                    return entry;
+                }).toList());
+                return json(200, result);
+            }
             result.put("actions", catalog.actionNames().stream().sorted().toList());
             result.put("readOnlyActions", schemas.readOnlyActions().stream().sorted().toList());
             result.put("schemas", schemas.all());
@@ -570,7 +589,18 @@ public final class LoopbackHttpTransport implements ControlTransport {
             throw new HttpFailure(409, exception.getMessage());
         } catch (IllegalArgumentException | IllegalStateException exception) {
             throw new HttpFailure(400, exception.getMessage());
+        } catch (UnsupportedOperationException | ClassCastException | net.minecraft.ResourceLocationException exception) {
+            throw new HttpFailure(400, invalidArgumentsMessage("plan", exception));
         }
+    }
+
+    static String invalidArgumentsMessage(String subject, RuntimeException exception) {
+        String detail = exception.getMessage() == null || exception.getMessage().isBlank()
+                ? exception.getClass().getSimpleName() : exception.getMessage();
+        if (exception instanceof IllegalArgumentException || exception instanceof IllegalStateException) {
+            return detail;
+        }
+        return "Invalid arguments for " + subject + " (" + exception.getClass().getSimpleName() + "): " + detail;
     }
 
     private HttpResponse events(String query) throws HttpFailure {
@@ -731,8 +761,10 @@ public final class LoopbackHttpTransport implements ControlTransport {
             ControlAction action;
             try {
                 action = catalog.create(actionName, arguments);
-            } catch (IllegalArgumentException | IllegalStateException exception) {
-                throw new HttpFailure(400, exception.getMessage());
+            } catch (RuntimeException exception) {
+                // Argument construction is validation: malformed IDs (ResourceLocationException) or wrongly
+                // typed JSON values (UnsupportedOperationException, ClassCastException) are caller errors.
+                throw new HttpFailure(400, invalidArgumentsMessage(actionName, exception));
             }
             if (!readOnly) action = new AuthorizedControlAction(action, () -> mutationAuthorized(epoch) && gateway.controlLeaseValid(leaseToken));
             if(screenEpoch!=null) action=new com.hoyin1600p.cma.control.TargetEpochAction(action,screenEpoch);

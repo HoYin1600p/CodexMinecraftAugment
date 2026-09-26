@@ -103,6 +103,29 @@ class LoopbackHttpTransportTest {
     }
 
     @Test
+    void wronglyTypedArgumentIsValidationErrorNotInternalFailure() throws Exception {
+        var response = send("POST", "/v1/actions", actionBody(UUID.randomUUID(), "world.inspect.blocks",
+                "{\"selector\":\"*\",\"radius\":{\"value\":4},\"limit\":2}"), true);
+        assertEquals(400, response.statusCode(), response.body());
+        assertTrue(response.body().contains("Argument 'radius' for world.inspect.blocks must be an integer"),
+                response.body());
+        assertEquals(0, gateway.submissionCount());
+    }
+
+    @Test
+    void servesCompactActionIndexAndSmallStatus() throws Exception {
+        var index = send("GET", "/v1/actions?index=true", null, true);
+        var full = send("GET", "/v1/actions", null, true);
+        assertEquals(200, index.statusCode(), index.body());
+        assertTrue(index.body().contains("\"name\":\"state.full\""), index.body());
+        assertFalse(index.body().contains("\"schemas\""));
+        assertTrue(index.body().length() * 3 < full.body().length(),
+                "index " + index.body().length() + " vs full " + full.body().length());
+        assertFalse(send("GET", "/v1/status", null, true).body().contains("readOnlyActions"));
+        assertEquals(400, send("GET", "/v1/actions?bogus=1", null, true).statusCode());
+    }
+
+    @Test
     void rejectsInvalidAuthentication() throws Exception {
         HttpRequest request = HttpRequest.newBuilder(URI.create(baseUrl + "/v1/health"))
                 .header("Authorization", "Bearer BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB")
@@ -287,6 +310,27 @@ class LoopbackHttpTransportTest {
         completion.join();
 
         assertEquals("SUCCEEDED", response.getAsJsonObject("result").get("status").getAsString());
+    }
+
+    @Test
+    void concurrentLongPollsDoNotDelayOtherRequests() throws Exception {
+        List<java.util.concurrent.CompletableFuture<HttpResponse<String>>> polls = new ArrayList<>();
+        for (int index = 0; index < 3; index++) {
+            HttpRequest poll = HttpRequest.newBuilder(URI.create(baseUrl + "/v1/events?after=1000000&waitMillis=3000"))
+                    .header("Authorization", "Bearer " + TOKEN)
+                    .GET()
+                    .build();
+            polls.add(client.sendAsync(poll, HttpResponse.BodyHandlers.ofString()));
+        }
+        Thread.sleep(200L);
+        long started = System.nanoTime();
+        var health = send("GET", "/v1/health", null, true);
+        long elapsedMillis = (System.nanoTime() - started) / 1_000_000L;
+        assertEquals(200, health.statusCode());
+        assertTrue(elapsedMillis < 1500L, "health waited " + elapsedMillis + " ms behind long-polls");
+        for (var poll : polls) {
+            assertEquals(200, poll.get().statusCode());
+        }
     }
 
     @Test

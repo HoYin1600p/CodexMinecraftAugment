@@ -429,8 +429,11 @@ Sends ordinary chat through the current connection. This is server-visible.
 Sends an ordinary command and waits up to 20 client ticks for Minecraft feedback.
 Red or known command-error system feedback fails the action. Server feedback or a
 successful Forge client-command handler verifies it. No-feedback server dispatches
-fail as unacknowledged rather than being reported as executed. Supply the command
-without relying on CMA to grant permissions. Example:
+fail as unacknowledged rather than being reported as executed. Forge merges server
+commands into its client dispatcher; CMA treats those as server dispatches, not
+client-handled commands. Client-side parse errors fail, and commands over Minecraft's
+256-character chat limit are rejected before dispatch instead of being truncated.
+Supply the command without relying on CMA to grant permissions. Example:
 
 ```text
 /cma command time set 12000
@@ -497,6 +500,12 @@ The bridge/scenario form also accepts optional `modifiers`. Use the GLFW bit mas
 Shift `1`, Control `2`, Alt `4`, Super `8`, adding values for combinations. The
 modifier exists only during that click. `key.press` operates Minecraft key mappings
 and cannot make custom GUI code using `Screen.hasShiftDown()` see native Shift.
+
+`key.tap`, `key.press` and `key.release` act on the exact named mapping (a tap
+queues one click on that mapping even when another binding shares its key) and,
+like a real key press with no screen open, post Forge `InputEvent.KeyInputEvent`
+for keyboard-bound mappings, so mods that react to key events instead of polling
+the mapping also see the input. The event carries the mapping's Forge key modifier.
 
 #### `/cma ui scroll <x> <y> <amount>`
 
@@ -1077,6 +1086,9 @@ $planId = $submit.plan.planId
 .\scripts\cma-native-plan.ps1 events -PlanId $planId `
   -AfterSequence 0 -WaitMillis 25000
 .\scripts\cma-native-plan.ps1 cancel -PlanId $planId
+
+# Submit and wait in one process; prints the terminal snapshot with saved variables.
+.\scripts\cma-native-plan.ps1 run -PlanPath '.\examples\orchestration\native-plan-example.json' -Compact
 ```
 
 The returned identifier is `plan.planId`, not `plan.id`. A structurally invalid
@@ -1539,7 +1551,7 @@ The following names and argument keys are exact.
 | `agent.context` | none | Compact player, screen, inventory, crosshair, and next-action planning context. |
 | `state.chat` | optional `afterSequence`, `limit` | Read up to 100 retained incoming chat messages after a sequence cursor. |
 | `state.players` | none | Read current tab-list names, UUIDs, display names, game modes, latency, and local-player marker. |
-| `state.full` | optional `afterSequence`, `chatLimit` | Read compact agent context, synchronized inventory, chat, player list, and controlled keys without framebuffer capture. |
+| `state.full` | optional `afterSequence`, `chatLimit`, `compact` | Read compact agent context, synchronized inventory, chat, player list, and controlled keys without framebuffer capture. `compact=true` uses the compact inventory form (recommended). |
 | `wait` | `ticks` | Wait client ticks. |
 | `screenshot` | optional `name` | Save framebuffer screenshot. |
 | `client.fullscreen` | `enabled` | Set fullscreen state. |
@@ -1566,7 +1578,9 @@ The following names and argument keys are exact.
 | `observe.click` | `frameId`, `elementId`, optional `button`, `modifiers` | Stale-safe semantic widget click with optional scoped modifier mask. |
 | `observe.click_current` | `elementId`, optional `button`, `modifiers` | Resolve and click a stable ID on the live screen without an exact-frame dependency. |
 | `observe.status` | none | Observation state. |
-| `inventory.inspect` | none | Read synchronized menu, selected/carried stacks, slots, roles, complete structured/SNBT item data, and NBT-sensitive fingerprint. |
+| `screen.inspect` | optional `actionableOnly`, `includeText`, `frames` (1-5), `overlays` | Semantic widget tree of the open screen (IDs, text, bounds, state, values) in one call, without a framebuffer capture. `includeText=true` also returns `text`: every string (`font`), item icon (`item`, registry ID and count) and tooltip line (`tooltip`) drawn during the next rendered frame(s), with GUI positions, so labels, tabs and panels that mod screens draw without widgets are readable. Overlays (JEI's ingredient list and bookmarks, and anything other mods draw after the screen) are excluded unless `overlays=true`; `overlayEntriesOmitted` counts what was left out. `textCapture` is `complete`, `truncated` (500 entries), `no_font_calls` (a mod replaced the font renderer) or `no_frame` (nothing rendered, for example a minimized window). Use `observe.capture` whenever appearance itself is under test. |
+| `observe.heartbeat` | optional `intervalTicks` (0-72000) | Turn periodic heartbeat captures on for this session (100 = every 5 s), off (0), or back to the config (omit). **Enable it yourself, without being asked, for visual/render testing**: rendering mods (Distant Horizons, VRO, Embeddium, shaders), suspected flicker or corruption, frozen-frame hunting, or watching a scene change over time. Turn it off when that test ends. Cleared on logout. |
+| `inventory.inspect` | optional `compact` | Read synchronized menu, selected/carried stacks, slots, roles, complete structured/SNBT item data, and NBT-sensitive fingerprint. `compact=true` (recommended for agents) returns only non-empty slots with SNBT, empty-slot counts by role, and no class names or GUI coordinates; `menuId`, slot indexes and `fingerprint` still support guarded clicks. |
 | `inventory.select` | `item`, optional `preferredHotbarSlot` | Select an item by registry ID and safely swap it into the hotbar when needed. |
 | `inventory.click` | `menuId`, `slotIndex`, `clickType`, optional `button`, `expectedFingerprint`, `expectedItem`, `expectedCount`, `expectedCarriedItem` | Guarded server-authoritative menu click. |
 | `profile.start` | none | Start configured Spark client profile. |
@@ -1835,7 +1849,8 @@ version 0.14.0 defaults and accepted ranges.
 | --- | --- | --- |
 | `enabled` | `true` | Master observation output. |
 | `semanticPollTicks` | `4` | 1 through 1,200. |
-| `heartbeatTicks` | `100` | 0 through 72,000; zero disables heartbeat. |
+| `heartbeatEnabled` | `false` | Periodic captures when nothing changes. Off by default; use `observe.heartbeat` for visual/render test sessions. |
+| `heartbeatTicks` | `100` | 0 through 72,000; interval used when `heartbeatEnabled` is true. |
 | `captureAfterActions` | `true` | Schedule post-action observation. |
 | `postActionDelayTicks` | `2` | 0 through 1,200. |
 | `historyLimit` | `100` | 0 through 10,000 frames. |

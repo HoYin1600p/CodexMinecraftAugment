@@ -36,8 +36,12 @@ without requiring framebuffer capture.
 Public command actions retain their starting chat cursor, dispatch through the
 normal Forge/server path, and remain active for a bounded feedback window. Red or
 known command-error system messages fail the action. Server acknowledgement or a
-successful client-command handler verifies it; no-feedback dispatches fail unless
-the caller explicitly opts into an `unverified_dispatch` result.
+successful client-registered command verifies it; no-feedback dispatches fail unless
+the caller explicitly opts into an `unverified_dispatch` result. `CommandDispatch`
+runs Forge's client dispatcher itself and uses a `LocalPlayer.chat` probe to tell a
+local client command from a server command that Forge forwarded, because
+`ClientCommandHandler.sendMessage` returns true for both and posts local parse
+errors to the chat GUI where no chat event records them.
 
 `BaritoneActions` adapts the complete embedded Baritone runtime to the same queued action model. CMA uses only Baritone's supported `baritone.api` package. Navigation completion, failure, timeout, and cancellation become ordinary `ActionOutcome` results, while Baritone remains responsible for path calculation and movement execution.
 

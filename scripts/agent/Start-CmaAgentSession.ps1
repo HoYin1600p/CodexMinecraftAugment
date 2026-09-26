@@ -36,7 +36,6 @@ $metadata = [ordered]@{
     branch = $branch
     startingCommit = $commit
     machine = $env:COMPUTERNAME
-    user = $env:USERNAME
     processId = $PID
     powerShellVersion = $PSVersionTable.PSVersion.ToString()
 }

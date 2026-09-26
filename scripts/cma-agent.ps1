@@ -12,6 +12,7 @@ param(
     [ValidateRange(1, 100)][int]$Limit = 50,
     [ValidateRange(1, 1728000)][int]$TimeoutTicks = 1200,
     [ValidateRange(1, 3600)][int]$WallTimeoutSeconds = 180,
+    [switch]$CompactInventory,
     [string]$PrismRoot = ''
 )
 
@@ -24,18 +25,49 @@ if ([string]::IsNullOrWhiteSpace($PrismRoot)) {
 }
 $prism = Join-Path $PSScriptRoot 'prism-codex.ps1'
 $cli = Join-Path $PSScriptRoot 'cma-cli.ps1'
-$resolved = (& $prism resolve -Instance $InstanceName -PrismRoot $PrismRoot) | ConvertFrom-Json
-$gameRoot = [string]$resolved.instance.gameRoot
+. (Join-Path $PSScriptRoot 'cma-shadow-paths.ps1')
+
+# Resolving an instance scans every Prism instance and running Java process, so remember the game root per
+# instance name. A cached root is used only while its runtime registry names a live process; otherwise the
+# instance is resolved afresh before failing.
+$cachePath = Join-Path (Get-CmaOperationalDirectory -Name 'prism-runtime') 'agent-resolve-cache.json'
+$cacheKey = ($PrismRoot + '|' + $InstanceName).ToLowerInvariant()
+$cache = [ordered]@{}
+try {
+    if (Test-Path -LiteralPath $cachePath -PathType Leaf) {
+        (Get-Content -LiteralPath $cachePath -Raw | ConvertFrom-Json).PSObject.Properties |
+            ForEach-Object { $cache[$_.Name] = [string]$_.Value }
+    }
+} catch {
+    $cache = [ordered]@{}
+}
+
+function Get-LiveRegistry([string]$root) {
+    if ([string]::IsNullOrWhiteSpace($root)) { return $null }
+    $file = Get-CmaRuntimeRegistryPath -GameRoot $root
+    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { return $null }
+    $value = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
+    if ($null -eq (Get-Process -Id ([int]$value.processId) -ErrorAction SilentlyContinue)) { return $null }
+    return $value
+}
+
+$gameRoot = if ($cache.Contains($cacheKey)) { $cache[$cacheKey] } else { '' }
+$registry = Get-LiveRegistry $gameRoot
+if ($null -eq $registry) {
+    $resolved = (& $prism resolve -Instance $InstanceName -PrismRoot $PrismRoot) | ConvertFrom-Json
+    $gameRoot = [string]$resolved.instance.gameRoot
+    $registryFile = Get-CmaRuntimeRegistryPath -GameRoot $gameRoot
+    if (-not (Test-Path -LiteralPath $registryFile -PathType Leaf)) {
+        throw "CMA runtime registry is unavailable for '$InstanceName'. Launch the instance first."
+    }
+    $registry = Get-LiveRegistry $gameRoot
+    if ($null -eq $registry) {
+        throw "The CMA runtime registry for '$InstanceName' is stale. Launch the instance first."
+    }
+    $cache[$cacheKey] = $gameRoot
+    try { $cache | ConvertTo-Json | Set-Content -LiteralPath $cachePath -Encoding utf8NoBOM } catch { }
+}
 $tokenFile = Join-Path $gameRoot 'config/cma/bridge-token.txt'
-$registryFile = Get-CmaRuntimeRegistryPath -GameRoot $gameRoot
-if (-not (Test-Path -LiteralPath $registryFile -PathType Leaf)) {
-    throw "CMA runtime registry is unavailable for '$InstanceName'. Launch the instance first."
-}
-$registry = Get-Content -LiteralPath $registryFile -Raw | ConvertFrom-Json
-$process = Get-Process -Id ([int]$registry.processId) -ErrorAction SilentlyContinue
-if ($null -eq $process) {
-    throw "The CMA runtime registry for '$InstanceName' is stale. Launch the instance first."
-}
 $baseUrl = "http://$([string]$registry.bridge.address)"
 
 switch ($Operation) {
@@ -47,6 +79,7 @@ switch ($Operation) {
         $arguments = [ordered]@{
             afterSequence = $AfterSequence
             chatLimit = $Limit
+            compact = [bool]$CompactInventory
         } | ConvertTo-Json -Compress
         & $cli invoke -BaseUrl $baseUrl -TokenFile $tokenFile -Action 'state.full' `
             -ArgumentsJson $arguments -TimeoutTicks 200 -WallTimeoutSeconds 30 -Compact

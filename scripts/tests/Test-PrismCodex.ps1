@@ -111,6 +111,14 @@ try {
         throw 'Prism interface did not retain its JSONL event log.'
     }
 
+    $prismStyleLine = 'C:/Java/bin/javaw.exe -cp "' + ($instancePath.Replace('\', '/')) + '/libraries/a.jar;x.jar" -javaagent:unsup.jar'
+    if (-not (Test-CmaCommandLineUsesPath -CommandLine $prismStyleLine -Path $instancePath)) {
+        throw 'Running-instance detection missed a forward-slash Prism command line.'
+    }
+    if (Test-CmaCommandLineUsesPath -CommandLine $prismStyleLine.Replace('cma-remastered-id', 'cma-remastered-id 2') -Path $instancePath) {
+        throw 'Running-instance detection matched a different instance with the same name prefix.'
+    }
+
     Write-Output 'CMA Prism interface test passed.'
 } finally {
     if ($null -eq $previousCmaRuntimeRoot) {

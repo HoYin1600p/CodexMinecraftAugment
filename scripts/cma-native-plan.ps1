@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true, Position = 0)]
-    [ValidateSet('submit', 'status', 'wait', 'events', 'cancel', 'list')]
+    [ValidateSet('submit', 'run', 'status', 'wait', 'events', 'cancel', 'list')]
     [string]$Operation,
     [string]$PlanPath = '',
     [string]$PlanId = '',
@@ -51,9 +51,17 @@ function Assert-PlanId {
     }
 }
 
+function Wait-PlanTerminal {
+    do {
+        $snapshot = Invoke-PlanRequest GET "/v1/plans/$PlanId`?waitMillis=$WaitMillis"
+        $status = [string]$snapshot.plan.status
+    } while ($status -notin @('SUCCEEDED', 'FAILED', 'CANCELLED', 'NEEDS_ATTENTION'))
+    return $snapshot
+}
+
 switch ($Operation) {
-    'submit' {
-        if ([string]::IsNullOrWhiteSpace($PlanPath)) { throw 'PlanPath is required for submit.' }
+    { $_ -in 'submit', 'run' } {
+        if ([string]::IsNullOrWhiteSpace($PlanPath)) { throw "PlanPath is required for $Operation." }
         $resolvedPlan = (Resolve-Path -LiteralPath $PlanPath).Path
         $plan = Get-Content -LiteralPath $resolvedPlan -Raw | ConvertFrom-Json
         if ([string]::IsNullOrWhiteSpace($PlanId)) { $PlanId = [Guid]::NewGuid().ToString() }
@@ -61,6 +69,8 @@ switch ($Operation) {
         $body = [ordered]@{ protocolVersion = 1; planId = $PlanId; plan = $plan } |
             ConvertTo-Json -Depth 50 -Compress
         $result = Invoke-PlanRequest POST '/v1/plans' $body
+        # run: one process submits and returns only the terminal snapshot (status, message, saved variables).
+        if ($Operation -eq 'run') { $result = Wait-PlanTerminal }
     }
     'status' {
         Assert-PlanId
@@ -68,10 +78,7 @@ switch ($Operation) {
     }
     'wait' {
         Assert-PlanId
-        do {
-            $result = Invoke-PlanRequest GET "/v1/plans/$PlanId`?waitMillis=$WaitMillis"
-            $status = [string]$result.plan.status
-        } while ($status -notin @('SUCCEEDED', 'FAILED', 'CANCELLED', 'NEEDS_ATTENTION'))
+        $result = Wait-PlanTerminal
     }
     'events' {
         Assert-PlanId

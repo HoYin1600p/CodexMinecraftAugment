@@ -82,6 +82,19 @@ if (-not [string]::IsNullOrEmpty($stderr)) {
     [Console]::Error.Write($stderr)
 }
 
+# A command such as Finish-CmaWork can close and archive this session. Do not fail the
+# command afterwards or write its end record into a different session.
+$sessionStillActive = $false
+try {
+    $sessionStillActive = ([string](Get-CmaActiveSession).sessionId -eq [string]$session.sessionId)
+} catch {
+    $sessionStillActive = $false
+}
+if (-not $sessionStillActive) {
+    [Console]::Error.WriteLine("CMA evidence session $($session.sessionId) closed during this command; its end record was not added to the archived session.")
+    exit $exitCode
+}
+
 $header = [ordered]@{
     schemaVersion = 1
     commandId = $id

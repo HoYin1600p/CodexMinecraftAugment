@@ -29,6 +29,13 @@ import java.util.function.IntSupplier;
 
 public final class ControlService implements ControlGateway {
     private static final Logger LOGGER = LogManager.getLogger("cma/control");
+    /** Constant for the process lifetime; querying ProcessHandle.info() is an OS call. */
+    private static final String PROCESS_STARTED_AT =
+            ProcessHandle.current().info().startInstant().map(Instant::toString).orElse("");
+
+    public static String processStartedAt() {
+        return PROCESS_STARTED_AT;
+    }
 
     private final ConcurrentLinkedQueue<ControlRequest> queue = new ConcurrentLinkedQueue<>();
     private final Map<UUID, MutableResult> results = new LinkedHashMap<>();
@@ -160,6 +167,7 @@ public final class ControlService implements ControlGateway {
             if (outcome != null) {
                 if (!outcome.success()) {
                     active.failure = new IllegalStateException(outcome.message());
+                    active.outcomeFailure = true;
                     active.failureData.putAll(outcome.data());
                     tickCleanup(context);
                     return;
@@ -207,9 +215,13 @@ public final class ControlService implements ControlGateway {
             request.failureData.put("cleanupIncomplete", true);
             request.failureData.put("cleanupError", "Cleanup exceeded its 1200 tick safety deadline");
         }
-        if (request.failure != null) request.failureData.putAll(exceptionData(request.failure));
+        // An action that returned a failed outcome is an ordinary result, not a crash: report its own message and
+        // data. Only real exceptions carry the exception type and stack trace.
+        if (request.failure != null && !request.outcomeFailure) request.failureData.putAll(exceptionData(request.failure));
+        String message = request.failure == null ? "Cancelled after cleanup"
+                : request.outcomeFailure ? request.failure.getMessage() : request.failure.toString();
         finish(request.request.id(), request.failure == null ? ActionStatus.CANCELLED : ActionStatus.FAILED,
-                request.failure == null ? "Cancelled after cleanup" : request.failure.toString(), request.failureData);
+                message, request.failureData);
         active = null;
     }
 
@@ -362,6 +374,12 @@ public final class ControlService implements ControlGateway {
         return result == null ? Optional.empty() : Optional.of(result.snapshot());
     }
 
+    /** True when the request was submitted as a read-only bridge action (it cannot change what is displayed). */
+    public synchronized boolean readOnlyRequest(UUID id) {
+        MutableResult result = results.get(id);
+        return result != null && result.request.action() instanceof OwnedControlAction owned && owned.readOnly();
+    }
+
     public synchronized boolean isControlling() {
         return active != null || !queue.isEmpty();
     }
@@ -382,7 +400,7 @@ public final class ControlService implements ControlGateway {
         value.put("enabled", CmaConfig.BACKGROUND_CONTROL_ENABLED.get());
         value.put("mode", "background-functional");
         value.put("processId", ProcessHandle.current().pid());
-        value.put("processStartedAt", ProcessHandle.current().info().startInstant().map(Instant::toString).orElse(""));
+        value.put("processStartedAt", processStartedAt());
         value.put("capabilities", BackgroundCapabilities.all());
         value.put("observation", BackgroundInput.observation());
         value.put("cleanupFailure", ownershipCleanupFailure);
@@ -451,6 +469,7 @@ public final class ControlService implements ControlGateway {
         private ActionExecution execution;
         private volatile boolean cancelRequested;
         private Exception failure;
+        private boolean outcomeFailure;
         private final Map<String, Object> failureData = new LinkedHashMap<>();
         private boolean cleanupStarted;
         private int cleanupTicks;

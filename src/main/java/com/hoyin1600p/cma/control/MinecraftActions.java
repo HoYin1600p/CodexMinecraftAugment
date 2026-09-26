@@ -19,7 +19,6 @@ import net.minecraft.network.chat.TranslatableComponent;
 import net.minecraft.network.chat.TextComponent;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
-import net.minecraftforge.client.ClientCommandHandler;
 import org.lwjgl.glfw.GLFW;
 
 import java.time.Instant;
@@ -69,10 +68,8 @@ public final class MinecraftActions {
                 LocalPlayer player = requirePlayer(context.minecraft());
                 ClientStateService state = CodexMinecraftAugment.clientState();
                 long startingSequence = state.latestChatSequence();
-                boolean clientHandled = ClientCommandHandler.sendMessage(normalized);
-                if (!clientHandled) {
-                    player.chat(normalized);
-                }
+                CommandDispatch.Result dispatch = CommandDispatch.dispatch(player, normalized);
+                boolean clientHandled = dispatch.clientHandled();
 
                 return new ActionExecution() {
                     private final List<ClientStateService.ChatRecord> feedback = new ArrayList<>();
@@ -82,6 +79,10 @@ public final class MinecraftActions {
                     @Override
                     public ActionOutcome tick(ControlContext tickContext) {
                         elapsedTicks++;
+                        if (dispatch.clientError() != null) {
+                            return new ActionOutcome(false, "Minecraft rejected the command: " + dispatch.clientError(),
+                                    commandResult(normalized, true, false, "rejected", elapsedTicks, feedback));
+                        }
                         ClientStateService.ChatBatch batch = state.chatAfter(cursor, 100);
                         cursor = batch.nextSequence();
                         feedback.addAll(batch.messages());
@@ -134,6 +135,7 @@ public final class MinecraftActions {
         return immediate("set_key", (down ? "Press " : "Release ") + translationKey, context -> {
             KeyMapping mapping = requireKey(context.inputs(), translationKey);
             context.inputs().set(mapping, down);
+            context.inputs().fireKeyInput(mapping, down ? GLFW.GLFW_PRESS : GLFW.GLFW_RELEASE);
             return ActionOutcome.success(
                     down ? "Pressed key binding" : "Released key binding",
                     Map.of("key", mapping.getName(), "down", down)
@@ -157,14 +159,15 @@ public final class MinecraftActions {
                     public ActionOutcome tick(ControlContext tickContext) {
                         if (!started) {
                             started = true;
-                            tickContext.inputs().click(mapping);
                             tickContext.inputs().set(mapping, true);
+                            tickContext.inputs().click(mapping);
+                            tickContext.inputs().fireKeyInput(mapping, GLFW.GLFW_PRESS);
                         }
                         elapsed++;
                         if (elapsed < duration && (!BackgroundInput.isolated() || System.nanoTime() < deadline)) {
                             return null;
                         }
-                        tickContext.inputs().set(mapping, false);
+                        release(tickContext);
                         return ActionOutcome.success(
                                 "Tapped key binding",
                                 Map.of("key", mapping.getName(), "holdTicks", duration)
@@ -173,7 +176,14 @@ public final class MinecraftActions {
 
                     @Override
                     public void cancel(ControlContext cancelContext) {
-                        cancelContext.inputs().set(mapping, false);
+                        if (started) {
+                            release(cancelContext);
+                        }
+                    }
+
+                    private void release(ControlContext releaseContext) {
+                        releaseContext.inputs().set(mapping, false);
+                        releaseContext.inputs().fireKeyInput(mapping, GLFW.GLFW_RELEASE);
                     }
                 };
             }
@@ -747,19 +757,16 @@ public final class MinecraftActions {
     }
 
     private static String normalizeCommand(String command) {
-        if (command == null || command.isBlank()) {
-            throw new IllegalArgumentException("Command cannot be blank");
-        }
-        String trimmed = command.trim();
-        return trimmed.startsWith("/") ? trimmed : "/" + trimmed;
+        return CommandDispatch.normalize(command);
     }
 
     private static ActionOutcome executeCommand(ControlContext context, String normalizedCommand) {
         LocalPlayer player = requirePlayer(context.minecraft());
-        boolean clientHandled = ClientCommandHandler.sendMessage(normalizedCommand);
-        if (!clientHandled) {
-            player.chat(normalizedCommand);
+        CommandDispatch.Result dispatch = CommandDispatch.dispatch(player, normalizedCommand);
+        if (dispatch.clientError() != null) {
+            return ActionOutcome.failure("Minecraft rejected the command: " + dispatch.clientError());
         }
+        boolean clientHandled = dispatch.clientHandled();
         return ActionOutcome.success(
                 clientHandled ? "Executed monitored client command" : "Dispatched monitored server command",
                 Map.of("command", normalizedCommand, "clientHandled", clientHandled)

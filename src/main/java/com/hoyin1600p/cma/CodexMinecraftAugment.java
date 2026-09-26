@@ -60,7 +60,12 @@ public final class CodexMinecraftAugment {
         FMLJavaModLoadingContext.get().getModEventBus().addListener(this::onClientSetup);
         MinecraftForge.EVENT_BUS.register(this);
         com.hoyin1600p.cma.control.BackgroundInput.install(CONTROL);
-        CONTROL.setCompletionListener(OBSERVATIONS::actionCompleted);
+        // Post-action captures are for actions that can change the display; read-only reads never trigger one.
+        CONTROL.setCompletionListener(result -> {
+            if (!CONTROL.readOnlyRequest(result.id())) {
+                OBSERVATIONS.actionCompleted(result);
+            }
+        });
         CONTROL.addCompletionListener(BRIDGE::actionCompleted);
         CONTROL.setEmergencyHook(CodexMinecraftAugment::resetAuxiliaryControl);
         CONTROL.setAuxiliaryBusy(() -> DEFENSE.isActive() || TASKS.isActive() || BENCHMARK.isRunning() || BARITONE.isPathing());
@@ -204,6 +209,23 @@ public final class CodexMinecraftAugment {
         }
     }
 
+    // Rendered-text capture window for screen.inspect includeText: open before any handler draws the screen and
+    // close after every other mod's post-draw overlay (for example JEI) has rendered.
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public void onScreenDrawStart(net.minecraftforge.client.event.ScreenEvent.DrawScreenEvent.Pre event) {
+        com.hoyin1600p.cma.observation.RenderedTextRecorder.screenDrawStart();
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST, receiveCanceled = true)
+    public void onScreenContentDrawn(net.minecraftforge.client.event.ScreenEvent.DrawScreenEvent.Post event) {
+        com.hoyin1600p.cma.observation.RenderedTextRecorder.screenContentDrawn();
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST, receiveCanceled = true)
+    public void onScreenDrawEnd(net.minecraftforge.client.event.ScreenEvent.DrawScreenEvent.Post event) {
+        com.hoyin1600p.cma.observation.RenderedTextRecorder.screenDrawEnd();
+    }
+
     @SubscribeEvent
     public void onRenderOverlay(RenderGameOverlayEvent.Post event) {
         CONTROL_HUD.render(event);
@@ -240,6 +262,7 @@ public final class CodexMinecraftAugment {
         com.hoyin1600p.cma.observation.HoverCaptureActions.reset();
         CONTROL.emergencyReset();
         CLIENT_STATE.clearChat();
+        OBSERVATIONS.overrideHeartbeat(null);
         BARITONE.stop();
         if (DEFENSE.isActive()) {
             DEFENSE.stop(Minecraft.getInstance(), CONTROL.inputs(), "client logout");

@@ -10,11 +10,21 @@ import java.util.Map;
 import java.util.Set;
 
 public final class BridgeActionSchemas {
+    private static final String COMPACT_INVENTORY = "Recommended for agents: only non-empty slots (slot, role, item, count, "
+            + "damage, custom name, SNBT), empty slots counted by role, no class names or GUI coordinates. "
+            + "menuId, slot indexes and fingerprint still support guarded inventory.click.";
+    /** The single declaration of action names, arguments, types, ranges and defaults. */
+    private static final Map<String, ActionSchema> DEFINITIONS = Collections.unmodifiableMap(definitions());
+
     private final Map<String, ActionSchema> schemas;
     private final Set<String> readOnlyActions;
 
+    public static Map<String, ActionSchema> definitionsByName() {
+        return DEFINITIONS;
+    }
+
     public BridgeActionSchemas(ActionCatalog catalog) {
-        Map<String, ActionSchema> values = definitions();
+        Map<String, ActionSchema> values = new LinkedHashMap<>(DEFINITIONS);
         if (!values.keySet().equals(catalog.actionNames())) {
             Set<String> missing = new java.util.LinkedHashSet<>(catalog.actionNames());
             missing.removeAll(values.keySet());
@@ -53,7 +63,8 @@ public final class BridgeActionSchemas {
         add(values, "state.full", "state", true,
                 "Read combined screen, player, crosshair, inventory, chat, player-list, and controlled-input state without a framebuffer capture.",
                 min(opt("afterSequence", "integer", 0, "Last consumed chat sequence."), 0),
-                range(opt("chatLimit", "integer", 50, "Maximum messages returned."), 1, 100));
+                range(opt("chatLimit", "integer", 50, "Maximum messages returned."), 1, 100),
+                opt("compact", "boolean", false, COMPACT_INVENTORY));
 
         add(values, "message", "communication", false, "Display a client-only message.",
                 req("text", "string", "Message text."));
@@ -161,9 +172,26 @@ public final class BridgeActionSchemas {
                 range(opt("button", "integer", 0, "Mouse button."), 0, 8),
                 range(opt("modifiers", "integer", 0, "GLFW modifier mask: Shift=1, Control=2, Alt=4, Super=8."), 0, 15));
         add(values, "observe.status", "observation", true, "Read observation service status.");
+        add(values, "screen.inspect", "observation", true,
+                "Read the open screen's semantic widgets (IDs, text, bounds, state, values) without a framebuffer "
+                        + "capture. Use observe.capture when appearance itself must be checked.",
+                opt("actionableOnly", "boolean", false, "Return only widgets with clickable bounds."),
+                opt("includeText", "boolean", false, "Also return text, item icons and tooltips drawn by the screen "
+                        + "(labels, tabs and panels that mod screens draw without widgets), with GUI positions. "
+                        + "Waits for the next rendered frame(s). Appearance still needs observe.capture."),
+                range(opt("frames", "integer", 1, "Rendered frames to merge when includeText is true."), 1, 5),
+                opt("overlays", "boolean", false, "With includeText, also record what other mods draw over the "
+                        + "screen afterwards (for example JEI's ingredient list, often hundreds of item entries)."));
+        add(values, "observe.heartbeat", "observation", true,
+                "Turn periodic heartbeat captures on for visual/render testing (flicker, corruption, frozen frames, "
+                        + "watching a scene over time) or off. Lasts until called without intervalTicks or logout. "
+                        + "Heartbeat is off by default; ordinary testing captures on demand.",
+                range(opt("intervalTicks", "integer", null,
+                        "Capture interval in ticks (100 = 5 s); 0 disables; omit to return to the config."), 0, 72000));
 
         add(values, "inventory.inspect", "inventory", true,
-                "Read the synchronized menu, selected/carried stacks, complete stack NBT, slot roles, and fingerprint.");
+                "Read the synchronized menu, selected/carried stacks, complete stack NBT, slot roles, and fingerprint.",
+                opt("compact", "boolean", false, COMPACT_INVENTORY));
         add(values, "inventory.select", "inventory", false,
                 "Select an item by registry ID, moving it into a requested hotbar slot when necessary.",
                 req("item", "string", "Item registry ID."),
@@ -411,12 +439,12 @@ public final class BridgeActionSchemas {
         add(values, "world.inspect.crosshair", "world", true, "Inspect the current crosshair target.");
         add(values, "world.inspect.blocks", "world", true, "Scan loaded blocks around the player.",
                 opt("selector", "string", "*", "Exact block ID, #namespace:tag, namespace:* (such as ae2:*), or * for non-air blocks. Other glob syntax is rejected."),
-                min(req("radius", "integer", "Loaded-block radius."), 0),
-                range(opt("limit", "integer", 256, "Maximum records."), 1, 4096));
+                min(req("radius", "integer", "Loaded-block radius; capped by the client's worldInteraction.maxBlockScanRadius config (default 32)."), 0),
+                range(opt("limit", "integer", 256, "Maximum records; capped by the client's worldInteraction.maxInspectionResults config (default 256)."), 1, 4096));
         add(values, "world.inspect.entities", "world", true, "Scan loaded entities around the player.",
                 opt("selector", "string", "*", "Registry ID or wildcard."),
-                min(req("radius", "number", "Loaded-entity radius."), 0),
-                range(opt("limit", "integer", 256, "Maximum records."), 1, 4096));
+                min(req("radius", "number", "Loaded-entity radius; capped by the client's worldInteraction.maxEntityRadius config (default 128)."), 0),
+                range(opt("limit", "integer", 256, "Maximum records; capped by the client's worldInteraction.maxInspectionResults config (default 256)."), 1, 4096));
         add(values, "world.find.nearest", "world", true, "Find the nearest loaded block matching an ID or tag.",
                 opt("selector", "string", "#minecraft:logs", "Block ID, tag prefixed with #, or wildcard."),
                 range(opt("radius", "integer", 16, "Loaded search radius."), 1, 128));
@@ -476,13 +504,19 @@ public final class BridgeActionSchemas {
             String summary,
             ArgumentSchema... arguments
     ) {
+        List<ArgumentSchema> declared = new ArrayList<>(List.of(arguments));
+        // Background-lease plans must carry the observed screen epoch inside every GUI step.
+        if (name.startsWith("ui.") && declared.stream().noneMatch(argument -> argument.name().equals("screenEpoch"))) {
+            declared.add(min(opt("screenEpoch", "integer", null,
+                    "Observed screen epoch; required for GUI steps in background-lease plans."), 0));
+        }
         ActionSchema previous = values.put(name, new ActionSchema(
                 name,
                 category,
                 readOnly,
                 summary,
-                List.of(arguments),
-                true,
+                List.copyOf(declared),
+                false,
                 focusRequirement(name)
         ));
         if (previous != null) {

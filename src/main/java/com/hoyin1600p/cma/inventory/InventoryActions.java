@@ -20,10 +20,15 @@ public final class InventoryActions {
     }
 
     public static ControlAction inspect() {
-        return immediate("inventory_inspect", "Inspect synchronized inventory and container slots", context ->
-                ActionOutcome.success("Inspected inventory and container slots", Map.of(
-                        "inventory", InventoryService.inspect(context.minecraft())
-                )));
+        return inspect(false);
+    }
+
+    public static ControlAction inspect(boolean compact) {
+        return immediate("inventory_inspect", "Inspect synchronized inventory and container slots", context -> {
+            InventorySnapshot snapshot = InventoryService.inspect(context.minecraft());
+            return ActionOutcome.success("Inspected inventory and container slots", Map.of(
+                    "inventory", compact ? InventoryService.compact(snapshot) : snapshot));
+        });
     }
 
     public static ControlAction select(String itemId, int preferredHotbarSlot) {
