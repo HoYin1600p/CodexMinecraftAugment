@@ -1086,6 +1086,9 @@ $planId = $submit.plan.planId
 .\scripts\cma-native-plan.ps1 events -PlanId $planId `
   -AfterSequence 0 -WaitMillis 25000
 .\scripts\cma-native-plan.ps1 cancel -PlanId $planId
+
+# Submit and wait in one process; prints the terminal snapshot with saved variables.
+.\scripts\cma-native-plan.ps1 run -PlanPath '.\examples\orchestration\native-plan-example.json' -Compact
 ```
 
 The returned identifier is `plan.planId`, not `plan.id`. A structurally invalid

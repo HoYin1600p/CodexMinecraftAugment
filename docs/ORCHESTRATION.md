@@ -55,6 +55,10 @@ $planId = $submit.plan.planId
 .\scripts\cma-native-plan.ps1 wait -PlanId $planId
 ```
 
+When nothing needs to happen between submission and completion, use one process:
+`.\scripts\cma-native-plan.ps1 run -PlanPath <plan.json> -Compact` submits the plan and
+prints only its terminal snapshot, including saved `variables`.
+
 The submit response stores the UUID at `plan.planId`, not `plan.id`. One quiet
 `wait` process can block until completion. Use `events` with `-AfterSequence` for
 heartbeats and incremental findings. Native
