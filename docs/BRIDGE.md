@@ -388,8 +388,15 @@ action's name, category, read-only flag, required argument names and summary. Ag
 should start here and fetch `GET /v1/actions/{action}` for the argument detail of the
 actions they use. Without it, returns all strict action names, the read-only subset,
 and complete machine-readable schemas. Each schema includes category, safety classification, summary, arguments,
-required/default state, numeric bounds, and enum values. The
-`additionalArgumentsIgnored` field documents current `ActionCatalog` behavior.
+required/default state, numeric bounds, and enum values.
+
+The schema is enforced for every action, whether it arrives through `POST /v1/actions`,
+a native plan step or a scenario: unknown argument names, missing required arguments,
+wrong JSON types (for example `"4"` or `4.5` for an integer, `"yes"` for a boolean),
+out-of-range numbers and unlisted enum values are rejected with HTTP 400 and a message
+naming the argument and the accepted names. Absent optional arguments receive the
+published default. `additionalArgumentsIgnored` is `false`. Every `ui.*` action accepts
+`screenEpoch`, which background-lease plan steps require.
 
 ### `GET /v1/actions/{action}`
 

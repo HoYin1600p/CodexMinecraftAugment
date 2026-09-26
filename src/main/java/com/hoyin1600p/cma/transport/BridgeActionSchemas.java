@@ -13,11 +13,18 @@ public final class BridgeActionSchemas {
     private static final String COMPACT_INVENTORY = "Recommended for agents: only non-empty slots (slot, role, item, count, "
             + "damage, custom name, SNBT), empty slots counted by role, no class names or GUI coordinates. "
             + "menuId, slot indexes and fingerprint still support guarded inventory.click.";
+    /** The single declaration of action names, arguments, types, ranges and defaults. */
+    private static final Map<String, ActionSchema> DEFINITIONS = Collections.unmodifiableMap(definitions());
+
     private final Map<String, ActionSchema> schemas;
     private final Set<String> readOnlyActions;
 
+    public static Map<String, ActionSchema> definitionsByName() {
+        return DEFINITIONS;
+    }
+
     public BridgeActionSchemas(ActionCatalog catalog) {
-        Map<String, ActionSchema> values = definitions();
+        Map<String, ActionSchema> values = new LinkedHashMap<>(DEFINITIONS);
         if (!values.keySet().equals(catalog.actionNames())) {
             Set<String> missing = new java.util.LinkedHashSet<>(catalog.actionNames());
             missing.removeAll(values.keySet());
@@ -491,13 +498,19 @@ public final class BridgeActionSchemas {
             String summary,
             ArgumentSchema... arguments
     ) {
+        List<ArgumentSchema> declared = new ArrayList<>(List.of(arguments));
+        // Background-lease plans must carry the observed screen epoch inside every GUI step.
+        if (name.startsWith("ui.") && declared.stream().noneMatch(argument -> argument.name().equals("screenEpoch"))) {
+            declared.add(min(opt("screenEpoch", "integer", null,
+                    "Observed screen epoch; required for GUI steps in background-lease plans."), 0));
+        }
         ActionSchema previous = values.put(name, new ActionSchema(
                 name,
                 category,
                 readOnly,
                 summary,
-                List.of(arguments),
-                true,
+                List.copyOf(declared),
+                false,
                 focusRequirement(name)
         ));
         if (previous != null) {

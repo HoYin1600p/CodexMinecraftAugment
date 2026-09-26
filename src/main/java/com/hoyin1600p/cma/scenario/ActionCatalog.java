@@ -35,54 +35,25 @@ import java.util.Set;
 import java.util.UUID;
 
 public final class ActionCatalog {
-    private static final Set<String> ACTIONS;
-
-    static {
-        Set<String> actions = new LinkedHashSet<>();
-        Collections.addAll(actions,
-                "agent.context", "state.chat", "state.players", "state.full",
-                "message", "chat", "command", "look", "teleport", "move", "wait", "screenshot",
-                "client.fullscreen", "client.resize", "client.hud", "client.render_distance", "client.video_settings", "client.reload_resources",
-                "client.disconnect", "client.quit",
-                "key.press", "key.release", "key.tap", "key.release_all", "input.apply", "mouse.scroll",
-                "ui.click", "ui.scroll", "ui.key", "ui.type", "ui.gesture", "ui.replace_text", "input.pulse",
-                "observe.capture", "observe.hover_capture", "observe.click", "observe.click_current", "observe.status",
-                "observe.heartbeat", "screen.inspect",
-                "inventory.inspect", "inventory.select", "inventory.click",
-                "profile.start", "profile.stop", "profile.report", "profile.timed",
-                "diagnostics.snapshot", "diagnostics.bundle", "diagnostics.marker", "diagnostics.threads",
-                "render.status", "shader.set", "shader.reload", "shader.select", "shader.option",
-                "dh.set", "dh.rebuild",
-                "input.trace", "input.bindings", "input.recent", "input.conflicts",
-                "input.catalog",
-                "screen.open_pause_menu", "screen.open_mod_config",
-                "screen.close", "screen.worlds", "screen.open_world", "screen.enter_world", "screen.servers", "screen.join_server",
-                "task.begin", "task.status", "task.complete", "task.abort",
-                "recipe.search", "recipe.plan", "recipe.craft",
-                "jei.status", "jei.categories", "jei.recipes", "jei.filter", "jei.show",
-                "defense.start", "defense.status", "defense.panic", "defense.stop",
-                "baritone.goto", "baritone.stop", "baritone.policy",
-                "benchmark.status", "benchmark.configure", "benchmark.preflight", "benchmark.run", "benchmark.abort",
-                "world.checkpoint.save", "world.checkpoint.list", "world.checkpoint.delete",
-                "world.checkpoint.clear", "world.checkpoint.return", "world.turn", "world.look",
-                "world.aim.block", "world.aim.entity", "world.mine.block", "world.walk.forward", "world.walk.cardinal",
-                "world.inspect.crosshair", "world.inspect.blocks", "world.inspect.entities",
-                "world.find.nearest", "world.find.connected", "world.harvest.tree",
-                "world.use.block", "world.use.entity", "world.attack.entity",
-                "wait.world", "wait.screen", "wait.stable_frames",
-                "assert.mod", "assert.shader", "assert.dh", "assert.dimension", "assert.screen",
-                "assert.not_frozen"
-        );
-        ACTIONS = Collections.unmodifiableSet(actions);
-    }
+    /** Action names come from the schema definitions, the single declaration of every action. */
+    private static final Set<String> ACTIONS =
+            com.hoyin1600p.cma.transport.BridgeActionSchemas.definitionsByName().keySet();
 
     public Set<String> actionNames() {
         return ACTIONS;
     }
 
     public ControlAction create(String requestedAction, JsonObject args) {
+        String name = requestedAction == null ? "" : requestedAction.toLowerCase(Locale.ROOT);
+        com.hoyin1600p.cma.transport.BridgeActionSchemas.ActionSchema schema =
+                com.hoyin1600p.cma.transport.BridgeActionSchemas.definitionsByName().get(name);
+        if (schema == null) {
+            throw new IllegalArgumentException("Unknown scenario action: " + requestedAction);
+        }
+        // Every entry point (bridge, native plans, scenarios) is held to the published schema.
+        JsonObject validated = com.hoyin1600p.cma.transport.ActionArgumentValidator.validate(schema, args);
         try {
-            return createValidated(requestedAction, args);
+            return createValidated(name, validated);
         } catch (net.minecraft.ResourceLocationException exception) {
             // Minecraft's parser exception is a RuntimeException, not an
             // IllegalArgumentException. Treat malformed user IDs as HTTP 400.
