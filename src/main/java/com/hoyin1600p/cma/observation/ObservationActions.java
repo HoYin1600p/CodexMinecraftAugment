@@ -95,19 +95,65 @@ public final class ObservationActions {
      * observe.capture + observations/latest. Use observe.capture when appearance itself is under test.
      */
     public static ControlAction screenInspect(boolean actionableOnly) {
-        return immediate("screen_inspect", "Inspect the current screen's widgets", context -> {
-            WidgetInspector.Inspection inspection = new WidgetInspector().inspect(context.minecraft());
-            java.util.List<ObservationSnapshot.WidgetInfo> widgets = actionableOnly
-                    ? inspection.widgets().stream().filter(ObservationSnapshot.WidgetInfo::actionable).toList()
-                    : inspection.widgets();
-            Map<String, Object> data = new LinkedHashMap<>();
-            data.put("screen", inspection.screen());
-            data.put("viewport", inspection.viewport());
-            data.put("fingerprint", inspection.fingerprint());
-            data.put("widgetCount", inspection.widgets().size());
-            data.put("widgets", widgets);
-            return ActionOutcome.success("Inspected current screen", data);
-        });
+        return screenInspect(actionableOnly, false, 1);
+    }
+
+    /**
+     * With {@code includeText}, also records the text, item icons and tooltips drawn during the next
+     * {@code frames} renders of the open screen (labels and tabs that mod screens draw without widgets).
+     */
+    public static ControlAction screenInspect(boolean actionableOnly, boolean includeText, int frames) {
+        return new DescribedAction("screen_inspect", "Inspect the current screen's widgets"
+                + (includeText ? " and rendered text" : "")) {
+            @Override
+            public ActionExecution start(ControlContext context) {
+                if (includeText && com.hoyin1600p.cma.benchmark.BenchmarkIsolation.owned()) {
+                    throw new IllegalStateException("Rendered text capture is unavailable during a benchmark");
+                }
+                if (includeText) {
+                    if (context.minecraft().screen == null) {
+                        throw new IllegalStateException("No Minecraft screen is open");
+                    }
+                    RenderedTextRecorder.arm(frames);
+                }
+                return new ActionExecution() {
+                    private int ticks;
+
+                    @Override
+                    public ActionOutcome tick(ControlContext tickContext) {
+                        ticks++;
+                        if (includeText && !RenderedTextRecorder.complete() && ticks < 20) {
+                            return null;
+                        }
+                        Map<String, Object> data = widgetData(tickContext, actionableOnly);
+                        if (includeText) {
+                            boolean rendered = RenderedTextRecorder.complete();
+                            data.putAll(RenderedTextRecorder.data(RenderedTextRecorder.take(), rendered));
+                        }
+                        return ActionOutcome.success("Inspected current screen", data);
+                    }
+
+                    @Override
+                    public void cancel(ControlContext cancelContext) {
+                        RenderedTextRecorder.cancel();
+                    }
+                };
+            }
+        };
+    }
+
+    private static Map<String, Object> widgetData(ControlContext context, boolean actionableOnly) {
+        WidgetInspector.Inspection inspection = new WidgetInspector().inspect(context.minecraft());
+        java.util.List<ObservationSnapshot.WidgetInfo> widgets = actionableOnly
+                ? inspection.widgets().stream().filter(ObservationSnapshot.WidgetInfo::actionable).toList()
+                : inspection.widgets();
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("screen", inspection.screen());
+        data.put("viewport", inspection.viewport());
+        data.put("fingerprint", inspection.fingerprint());
+        data.put("widgetCount", inspection.widgets().size());
+        data.put("widgets", widgets);
+        return data;
     }
 
     public static ControlAction status() {

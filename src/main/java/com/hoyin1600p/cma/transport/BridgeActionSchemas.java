@@ -175,7 +175,11 @@ public final class BridgeActionSchemas {
         add(values, "screen.inspect", "observation", true,
                 "Read the open screen's semantic widgets (IDs, text, bounds, state, values) without a framebuffer "
                         + "capture. Use observe.capture when appearance itself must be checked.",
-                opt("actionableOnly", "boolean", false, "Return only widgets with clickable bounds."));
+                opt("actionableOnly", "boolean", false, "Return only widgets with clickable bounds."),
+                opt("includeText", "boolean", false, "Also return text, item icons and tooltips drawn by the screen "
+                        + "(labels, tabs and panels that mod screens draw without widgets), with GUI positions. "
+                        + "Waits for the next rendered frame(s). Appearance still needs observe.capture."),
+                range(opt("frames", "integer", 1, "Rendered frames to merge when includeText is true."), 1, 5));
         add(values, "observe.heartbeat", "observation", true,
                 "Turn periodic heartbeat captures on for visual/render testing (flicker, corruption, frozen frames, "
                         + "watching a scene over time) or off. Lasts until called without intervalTicks or logout. "

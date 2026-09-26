@@ -209,6 +209,18 @@ public final class CodexMinecraftAugment {
         }
     }
 
+    // Rendered-text capture window for screen.inspect includeText: open before any handler draws the screen and
+    // close after every other mod's post-draw overlay (for example JEI) has rendered.
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public void onScreenDrawStart(net.minecraftforge.client.event.ScreenEvent.DrawScreenEvent.Pre event) {
+        com.hoyin1600p.cma.observation.RenderedTextRecorder.screenDrawStart();
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST, receiveCanceled = true)
+    public void onScreenDrawEnd(net.minecraftforge.client.event.ScreenEvent.DrawScreenEvent.Post event) {
+        com.hoyin1600p.cma.observation.RenderedTextRecorder.screenDrawEnd();
+    }
+
     @SubscribeEvent
     public void onRenderOverlay(RenderGameOverlayEvent.Post event) {
         CONTROL_HUD.render(event);

@@ -22,6 +22,9 @@
     "WorldListEntryAccessor",
     "LocalPlayerChatMixin",
     "KeyMappingAccessor",
+    "FontTextCaptureMixin",
+    "ItemRendererCaptureMixin",
+    "ScreenTooltipCaptureMixin",
     "ParticleEngineBenchmarkMixin",
     "ScreenMixin"
   ],
