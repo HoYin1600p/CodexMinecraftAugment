@@ -32,6 +32,7 @@ public final class RenderedTextRecorder {
     private static int tooltipDepth;
     private static boolean truncated;
     private static int fontCalls;
+    private static int overlayEntriesOmitted;
     private static final List<Entry> ENTRIES = new ArrayList<>();
     private static final Set<String> SEEN = new HashSet<>();
 
@@ -41,7 +42,11 @@ public final class RenderedTextRecorder {
     public record Entry(String source, String text, int x, int y, int color) {
     }
 
-    public record Capture(List<Entry> entries, int framesRecorded, boolean truncated, int fontCalls) {
+    public record Capture(List<Entry> entries, int framesRecorded, boolean truncated, int fontCalls,
+                          int overlayEntriesOmitted) {
+        public Capture(List<Entry> entries, int framesRecorded, boolean truncated, int fontCalls) {
+            this(entries, framesRecorded, truncated, fontCalls, 0);
+        }
     }
 
     /** Starts a new capture of the next {@code frames} screen renders, discarding any previous one. */
@@ -61,6 +66,7 @@ public final class RenderedTextRecorder {
         framesRecorded = 0;
         truncated = false;
         fontCalls = 0;
+        overlayEntriesOmitted = 0;
         tooltipDepth = 0;
     }
 
@@ -76,7 +82,7 @@ public final class RenderedTextRecorder {
     public static synchronized Capture take() {
         List<Entry> sorted = new ArrayList<>(ENTRIES);
         sorted.sort(Comparator.comparingInt(Entry::y).thenComparingInt(Entry::x));
-        Capture capture = new Capture(List.copyOf(sorted), framesRecorded, truncated, fontCalls);
+        Capture capture = new Capture(List.copyOf(sorted), framesRecorded, truncated, fontCalls, overlayEntriesOmitted);
         cancel();
         ENTRIES.clear();
         SEEN.clear();
@@ -141,6 +147,10 @@ public final class RenderedTextRecorder {
         if (source.equals("font") || source.equals("tooltip")) fontCalls++;
         String trimmed = text.strip();
         if (trimmed.isEmpty()) return;
+        if (!includeOverlays && drawnByOverlay()) {
+            overlayEntriesOmitted++;
+            return;
+        }
         Vector4f position = new Vector4f(x, y, 0.0F, 1.0F);
         if (pose != null) position.transform(pose);
         // Use the model-view stack top, not the last applied matrix: renderers such as JEI push a translation and
@@ -157,6 +167,18 @@ public final class RenderedTextRecorder {
         ENTRIES.add(new Entry(source, trimmed, guiX, guiY, color & 0xFFFFFF));
     }
 
+    /**
+     * Item-list overlays that draw inside the screen's own render pass (JEI's ingredient list and bookmarks draw
+     * from the background event), so they cannot be cut off by event order. Only walked while recording.
+     */
+    private static final List<String> OVERLAY_PACKAGES = List.of("mezz.jei.common.gui.overlay.", "mezz.jei.gui.overlay.");
+    private static final StackWalker STACK = StackWalker.getInstance();
+
+    private static boolean drawnByOverlay() {
+        return STACK.walk(frames -> frames.anyMatch(frame ->
+                OVERLAY_PACKAGES.stream().anyMatch(frame.getClassName()::startsWith)));
+    }
+
     /** Result fields for screen.inspect. */
     public static Map<String, Object> data(Capture capture, boolean frameRendered) {
         Map<String, Object> data = new LinkedHashMap<>();
@@ -164,6 +186,9 @@ public final class RenderedTextRecorder {
                 : capture.truncated() ? "truncated"
                 : capture.fontCalls() == 0 ? "no_font_calls" : "complete");
         data.put("text", capture.entries());
+        if (capture.overlayEntriesOmitted() > 0) {
+            data.put("overlayEntriesOmitted", capture.overlayEntriesOmitted());
+        }
         return data;
     }
 }
