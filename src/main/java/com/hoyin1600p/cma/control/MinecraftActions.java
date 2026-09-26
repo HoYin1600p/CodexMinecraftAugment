@@ -135,6 +135,7 @@ public final class MinecraftActions {
         return immediate("set_key", (down ? "Press " : "Release ") + translationKey, context -> {
             KeyMapping mapping = requireKey(context.inputs(), translationKey);
             context.inputs().set(mapping, down);
+            context.inputs().fireKeyInput(mapping, down ? GLFW.GLFW_PRESS : GLFW.GLFW_RELEASE);
             return ActionOutcome.success(
                     down ? "Pressed key binding" : "Released key binding",
                     Map.of("key", mapping.getName(), "down", down)
@@ -158,14 +159,15 @@ public final class MinecraftActions {
                     public ActionOutcome tick(ControlContext tickContext) {
                         if (!started) {
                             started = true;
-                            tickContext.inputs().click(mapping);
                             tickContext.inputs().set(mapping, true);
+                            tickContext.inputs().click(mapping);
+                            tickContext.inputs().fireKeyInput(mapping, GLFW.GLFW_PRESS);
                         }
                         elapsed++;
                         if (elapsed < duration && (!BackgroundInput.isolated() || System.nanoTime() < deadline)) {
                             return null;
                         }
-                        tickContext.inputs().set(mapping, false);
+                        release(tickContext);
                         return ActionOutcome.success(
                                 "Tapped key binding",
                                 Map.of("key", mapping.getName(), "holdTicks", duration)
@@ -174,7 +176,14 @@ public final class MinecraftActions {
 
                     @Override
                     public void cancel(ControlContext cancelContext) {
-                        cancelContext.inputs().set(mapping, false);
+                        if (started) {
+                            release(cancelContext);
+                        }
+                    }
+
+                    private void release(ControlContext releaseContext) {
+                        releaseContext.inputs().set(mapping, false);
+                        releaseContext.inputs().fireKeyInput(mapping, GLFW.GLFW_RELEASE);
                     }
                 };
             }

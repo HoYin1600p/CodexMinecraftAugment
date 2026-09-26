@@ -21,6 +21,7 @@
     "EditBoxAccessor",
     "WorldListEntryAccessor",
     "LocalPlayerChatMixin",
+    "KeyMappingAccessor",
     "ParticleEngineBenchmarkMixin",
     "ScreenMixin"
   ],

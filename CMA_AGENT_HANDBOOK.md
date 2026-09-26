@@ -501,6 +501,12 @@ Shift `1`, Control `2`, Alt `4`, Super `8`, adding values for combinations. The
 modifier exists only during that click. `key.press` operates Minecraft key mappings
 and cannot make custom GUI code using `Screen.hasShiftDown()` see native Shift.
 
+`key.tap`, `key.press` and `key.release` act on the exact named mapping (a tap
+queues one click on that mapping even when another binding shares its key) and,
+like a real key press with no screen open, post Forge `InputEvent.KeyInputEvent`
+for keyboard-bound mappings, so mods that react to key events instead of polling
+the mapping also see the input. The event carries the mapping's Forge key modifier.
+
 #### `/cma ui scroll <x> <y> <amount>`
 
 Dispatches a scroll event at the GUI position. Positive and negative directions
