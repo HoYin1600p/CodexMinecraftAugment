@@ -37,7 +37,12 @@ scripts, reach the loopback bridge, or launch Prism; do not attempt CMA work the
 
 Claude Code's Bash tool is Git Bash. Run every CMA PowerShell script as
 `pwsh -NoProfile -File <script> ...` (fall back to `powershell` only if `pwsh`
-is missing), from the worktree root.
+is missing), from the worktree root. When the session also offers a native
+PowerShell tool, prefer it: CMA commands are PowerShell and the repository path
+contains an apostrophe (`Git Repo's`), which is easy to mis-quote in Bash.
+Each tool call starts in the session's project directory, so prefix commands with
+`Set-Location -LiteralPath '<worktree>'` (PowerShell) or `cd "<worktree>"` (Bash)
+when the session was not opened in the worktree.
 
 Before the startup command, and without other inspection:
 
@@ -102,6 +107,16 @@ After startup, run every terminal command through `scripts/agent/Invoke-CmaLogge
   (the `-Command` text is PowerShell, not bash). The only exceptions are the
   logging scripts themselves (`Write-CmaAgentEvent.ps1`, `Add-CmaAgentArtifact.ps1`,
   `Get-CmaAgentSession.ps1`) and the finish script.
+- Quoting: in Bash, `'...Repo''s...'` is **not** an escaped quote; Bash joins
+  the pieces into `Repos` and the command silently targets the wrong path. When
+  the `-Command` text contains `'`, pass it through a quoted heredoc so Bash
+  leaves it untouched:
+  `CMD=$(cat <<'EOF'` / *PowerShell text* / `EOF` / `)` and then
+  `-Command "$CMD"`. With the native PowerShell tool, put the text in a
+  single-quoted here-string (`$cmd = @'` … `'@`) and pass `-Command $cmd`.
+  The wrapper propagates non-zero exits (native exit codes and `throw`).
+- The same logging rule applies to the native PowerShell tool: after startup,
+  every PowerShell tool call that runs a command also goes through the wrapper.
 - Read, Grep and Glob tool use on material that informs a decision is a
   non-command source: record it with `Write-CmaAgentEvent.ps1 -Type source`.
 - Every Edit/Write tool change to a repository file is recorded with
