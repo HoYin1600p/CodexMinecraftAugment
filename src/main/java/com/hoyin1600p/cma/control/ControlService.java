@@ -29,6 +29,13 @@ import java.util.function.IntSupplier;
 
 public final class ControlService implements ControlGateway {
     private static final Logger LOGGER = LogManager.getLogger("cma/control");
+    /** Constant for the process lifetime; querying ProcessHandle.info() is an OS call. */
+    private static final String PROCESS_STARTED_AT =
+            ProcessHandle.current().info().startInstant().map(Instant::toString).orElse("");
+
+    public static String processStartedAt() {
+        return PROCESS_STARTED_AT;
+    }
 
     private final ConcurrentLinkedQueue<ControlRequest> queue = new ConcurrentLinkedQueue<>();
     private final Map<UUID, MutableResult> results = new LinkedHashMap<>();
@@ -382,7 +389,7 @@ public final class ControlService implements ControlGateway {
         value.put("enabled", CmaConfig.BACKGROUND_CONTROL_ENABLED.get());
         value.put("mode", "background-functional");
         value.put("processId", ProcessHandle.current().pid());
-        value.put("processStartedAt", ProcessHandle.current().info().startInstant().map(Instant::toString).orElse(""));
+        value.put("processStartedAt", processStartedAt());
         value.put("capabilities", BackgroundCapabilities.all());
         value.put("observation", BackgroundInput.observation());
         value.put("cleanupFailure", ownershipCleanupFailure);
