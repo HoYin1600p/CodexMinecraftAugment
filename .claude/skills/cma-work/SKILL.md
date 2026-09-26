@@ -165,7 +165,8 @@ The reference files are verbatim copies of the Codex skill's references. Read
   `/v1/actions/{name}` only for actions you will use; avoid the full schema dump.
 - Pass `compact=true` to `state.full` and `inventory.inspect` (`cma-agent.ps1 state
   -CompactInventory`) unless you need slot GUI coordinates, class names or structured
-  NBT; use `screen.inspect` for widgets, and `cma-native-plan.ps1 run` for one-call plans
+  NBT; use `screen.inspect` for widgets (`includeText=true` also reads text, item icons and
+  tooltips that mod screens draw without widgets), and `cma-native-plan.ps1 run` for one-call plans
   whose `save` values come back in `plan.variables`.
 - Screenshots stay essential for GUI, new-block and render-mod work; semantic reads
   save tokens but never replace looking at the pixels when appearance is under test.

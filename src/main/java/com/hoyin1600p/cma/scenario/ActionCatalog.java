@@ -137,7 +137,7 @@ public final class ActionCatalog {
             case "observe.status" -> ObservationActions.status();
             case "observe.heartbeat" -> ObservationActions.heartbeat(optionalInteger(values, "intervalTicks"));
             case "screen.inspect" -> ObservationActions.screenInspect(bool(values, "actionableOnly", false),
-                    bool(values, "includeText", false), integer(values, "frames", 1));
+                    bool(values, "includeText", false), integer(values, "frames", 1), bool(values, "overlays", false));
             case "inventory.inspect" -> InventoryActions.inspect(bool(values, "compact", false));
             case "inventory.select" -> InventoryActions.select(
                     string(values, "item"), integer(values, "preferredHotbarSlot", 0));

@@ -61,6 +61,22 @@ explicit captures around the suspect moment. The override is cleared on logout.
 
 Only one capture is processed at a time. Additional triggers are coalesced by reason and produce a fresh frame after the worker becomes available. CMA does not accumulate a video-style frame backlog.
 
+## Rendered Text (`screen.inspect includeText=true`)
+
+Widgets only cover `Screen.children()` and renderables. Many mod screens draw
+labels, tabs, stat panels, item icons and tooltips directly. With
+`includeText=true`, `screen.inspect` records everything the open screen draws during
+the next 1-5 frames (from Forge `DrawScreenEvent.Pre` at highest priority to the
+screen's own content; with `overlays=true` until `Post` at lowest priority, so overlays
+other mods draw afterwards, such as JEI's ingredient list, are included) through HEAD-only hooks on
+`Font.drawInternal`, `ItemRenderer.renderGuiItem` and `Screen.renderTooltipInternal`.
+Each entry has `source` (`font`, `item` or `tooltip`), `text` (item entries are the
+registry ID plus `xN` count), GUI `x`/`y` (model-view and pose transforms applied),
+and RGB `color`. Entries are de-duplicated (shadows, repeated frames), sorted top to
+bottom, and bounded to 500. Nothing is recorded unless armed, and never during a
+benchmark. This reads what was drawn, not how it looks: use `observe.capture` for
+appearance.
+
 ## Semantic Widgets
 
 The inspector walks `Screen.children()`, additional renderable controls, and nested public container children. It recognizes:

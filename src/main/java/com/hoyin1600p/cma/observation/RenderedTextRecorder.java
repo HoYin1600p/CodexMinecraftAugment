@@ -26,6 +26,7 @@ public final class RenderedTextRecorder {
     public static final int MAX_ENTRIES = 500;
 
     private static volatile boolean recording;
+    private static boolean includeOverlays;
     private static int framesRequested;
     private static int framesRecorded;
     private static int tooltipDepth;
@@ -45,6 +46,15 @@ public final class RenderedTextRecorder {
 
     /** Starts a new capture of the next {@code frames} screen renders, discarding any previous one. */
     public static synchronized void arm(int frames) {
+        arm(frames, false);
+    }
+
+    /**
+     * @param overlays also record what other mods draw in their post-draw handlers (for example JEI's ingredient
+     *                 list, which adds hundreds of item entries to every screen)
+     */
+    public static synchronized void arm(int frames, boolean overlays) {
+        includeOverlays = overlays;
         ENTRIES.clear();
         SEEN.clear();
         framesRequested = Math.max(1, Math.min(5, frames));
@@ -76,6 +86,13 @@ public final class RenderedTextRecorder {
     /** Screen draw started (Forge DrawScreenEvent.Pre, highest priority). */
     public static synchronized void screenDrawStart() {
         recording = framesRequested > 0 && framesRecorded < framesRequested;
+    }
+
+    /** The screen itself has drawn (DrawScreenEvent.Post, highest priority); other mods' overlays follow. */
+    public static synchronized void screenContentDrawn() {
+        if (!includeOverlays) {
+            screenDrawEnd();
+        }
     }
 
     /** Screen draw finished, including other mods' post handlers (DrawScreenEvent.Post, lowest priority). */
@@ -126,7 +143,9 @@ public final class RenderedTextRecorder {
         if (trimmed.isEmpty()) return;
         Vector4f position = new Vector4f(x, y, 0.0F, 1.0F);
         if (pose != null) position.transform(pose);
-        position.transform(RenderSystem.getModelViewMatrix());
+        // Use the model-view stack top, not the last applied matrix: renderers such as JEI push a translation and
+        // call renderGuiItem(stack, 0, 0) before applying it.
+        position.transform(RenderSystem.getModelViewStack().last().pose());
         int guiX = Math.round(position.x());
         int guiY = Math.round(position.y());
         // Shadowed text and multi-frame captures repeat the same string at the same place.

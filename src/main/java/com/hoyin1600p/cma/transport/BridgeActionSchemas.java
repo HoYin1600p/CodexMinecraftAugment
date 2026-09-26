@@ -179,7 +179,9 @@ public final class BridgeActionSchemas {
                 opt("includeText", "boolean", false, "Also return text, item icons and tooltips drawn by the screen "
                         + "(labels, tabs and panels that mod screens draw without widgets), with GUI positions. "
                         + "Waits for the next rendered frame(s). Appearance still needs observe.capture."),
-                range(opt("frames", "integer", 1, "Rendered frames to merge when includeText is true."), 1, 5));
+                range(opt("frames", "integer", 1, "Rendered frames to merge when includeText is true."), 1, 5),
+                opt("overlays", "boolean", false, "With includeText, also record what other mods draw over the "
+                        + "screen afterwards (for example JEI's ingredient list, often hundreds of item entries)."));
         add(values, "observe.heartbeat", "observation", true,
                 "Turn periodic heartbeat captures on for visual/render testing (flicker, corruption, frozen frames, "
                         + "watching a scene over time) or off. Lasts until called without intervalTicks or logout. "

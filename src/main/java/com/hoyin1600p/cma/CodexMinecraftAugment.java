@@ -216,6 +216,11 @@ public final class CodexMinecraftAugment {
         com.hoyin1600p.cma.observation.RenderedTextRecorder.screenDrawStart();
     }
 
+    @SubscribeEvent(priority = EventPriority.HIGHEST, receiveCanceled = true)
+    public void onScreenContentDrawn(net.minecraftforge.client.event.ScreenEvent.DrawScreenEvent.Post event) {
+        com.hoyin1600p.cma.observation.RenderedTextRecorder.screenContentDrawn();
+    }
+
     @SubscribeEvent(priority = EventPriority.LOWEST, receiveCanceled = true)
     public void onScreenDrawEnd(net.minecraftforge.client.event.ScreenEvent.DrawScreenEvent.Post event) {
         com.hoyin1600p.cma.observation.RenderedTextRecorder.screenDrawEnd();

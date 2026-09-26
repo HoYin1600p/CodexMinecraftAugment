@@ -95,26 +95,27 @@ public final class ObservationActions {
      * observe.capture + observations/latest. Use observe.capture when appearance itself is under test.
      */
     public static ControlAction screenInspect(boolean actionableOnly) {
-        return screenInspect(actionableOnly, false, 1);
+        return screenInspect(actionableOnly, false, 1, false);
     }
 
     /**
      * With {@code includeText}, also records the text, item icons and tooltips drawn during the next
      * {@code frames} renders of the open screen (labels and tabs that mod screens draw without widgets).
      */
-    public static ControlAction screenInspect(boolean actionableOnly, boolean includeText, int frames) {
+    public static ControlAction screenInspect(boolean actionableOnly, boolean includeText, int frames,
+                                             boolean overlays) {
         return new DescribedAction("screen_inspect", "Inspect the current screen's widgets"
                 + (includeText ? " and rendered text" : "")) {
             @Override
             public ActionExecution start(ControlContext context) {
                 if (includeText && com.hoyin1600p.cma.benchmark.BenchmarkIsolation.owned()) {
-                    throw new IllegalStateException("Rendered text capture is unavailable during a benchmark");
+                    return ignored -> ActionOutcome.failure("Rendered text capture is unavailable during a benchmark");
                 }
                 if (includeText) {
                     if (context.minecraft().screen == null) {
-                        throw new IllegalStateException("No Minecraft screen is open");
+                        return ignored -> ActionOutcome.failure("No Minecraft screen is open");
                     }
-                    RenderedTextRecorder.arm(frames);
+                    RenderedTextRecorder.arm(frames, overlays);
                 }
                 return new ActionExecution() {
                     private int ticks;
