@@ -123,7 +123,7 @@ public final class ObservationService {
         if (!pollInitialized || clientTicks % pollTicks == 0L) {
             Inspection inspection = inspector.inspect(minecraft);
             String inventoryFingerprint = minecraft.screen instanceof AbstractContainerScreen<?>
-                    ? InventoryService.inspect(minecraft).fingerprint()
+                    ? InventoryService.fingerprint(minecraft)
                     : "";
             if (!pollInitialized) {
                 pollInitialized = true;
