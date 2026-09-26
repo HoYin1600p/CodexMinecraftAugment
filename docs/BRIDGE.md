@@ -269,7 +269,9 @@ the effect; this returns `acknowledgement=unverified_dispatch`, never a false cl
 of server acknowledgement. `clientHandled=true` means a client-registered command
 ran locally and nothing was sent to the server; server commands that Forge merges
 into its client dispatcher are forwarded dispatches and must be acknowledged.
-Client-side parse errors fail as `rejected`. Commands longer than 256 characters
+Client-side parse errors fail as `rejected`. A `FAILED` result from an action that
+reported its own failure carries that action's message and data; `exceptionType`
+and `stackTrace` are present only when an action threw an unexpected exception. Commands longer than 256 characters
 (Minecraft's chat packet limit, which silently truncates) are rejected before dispatch.
 
 `input.apply` is a mutating action. It validates all translation-key names before

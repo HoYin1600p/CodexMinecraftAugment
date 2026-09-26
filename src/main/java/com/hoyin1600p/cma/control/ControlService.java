@@ -167,6 +167,7 @@ public final class ControlService implements ControlGateway {
             if (outcome != null) {
                 if (!outcome.success()) {
                     active.failure = new IllegalStateException(outcome.message());
+                    active.outcomeFailure = true;
                     active.failureData.putAll(outcome.data());
                     tickCleanup(context);
                     return;
@@ -214,9 +215,13 @@ public final class ControlService implements ControlGateway {
             request.failureData.put("cleanupIncomplete", true);
             request.failureData.put("cleanupError", "Cleanup exceeded its 1200 tick safety deadline");
         }
-        if (request.failure != null) request.failureData.putAll(exceptionData(request.failure));
+        // An action that returned a failed outcome is an ordinary result, not a crash: report its own message and
+        // data. Only real exceptions carry the exception type and stack trace.
+        if (request.failure != null && !request.outcomeFailure) request.failureData.putAll(exceptionData(request.failure));
+        String message = request.failure == null ? "Cancelled after cleanup"
+                : request.outcomeFailure ? request.failure.getMessage() : request.failure.toString();
         finish(request.request.id(), request.failure == null ? ActionStatus.CANCELLED : ActionStatus.FAILED,
-                request.failure == null ? "Cancelled after cleanup" : request.failure.toString(), request.failureData);
+                message, request.failureData);
         active = null;
     }
 
@@ -458,6 +463,7 @@ public final class ControlService implements ControlGateway {
         private ActionExecution execution;
         private volatile boolean cancelRequested;
         private Exception failure;
+        private boolean outcomeFailure;
         private final Map<String, Object> failureData = new LinkedHashMap<>();
         private boolean cleanupStarted;
         private int cleanupTicks;
