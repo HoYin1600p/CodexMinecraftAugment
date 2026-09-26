@@ -530,7 +530,13 @@ try {
         launched = $launched
         steps = $sequenceResults.Count
     }
-    $report | ConvertTo-Json -Depth 50
+    # The complete key-mapping catalog (often >100 KB) stays in the result file; print a summary so agents do not
+    # load every binding into context on each readiness check.
+    $printed = [ordered]@{}
+    foreach ($entry in $report.GetEnumerator()) { $printed[$entry.Key] = $entry.Value }
+    $bindingCount = if ($hotkeyResult.status -eq 'SUCCEEDED' -and $hotkeyResult.data.PSObject.Properties['bindings']) { @($hotkeyResult.data.bindings).Count } else { 0 }
+    $printed.hotkeys = [ordered]@{ bindings = $bindingCount; resultPath = $resultPath; detail = 'Full catalog is in resultPath (hotkeys.bindings) or via input.catalog / input.bindings.' }
+    $printed | ConvertTo-Json -Depth 50
 } catch {
     $overall.Stop()
     $failure = [ordered]@{
