@@ -235,7 +235,7 @@ public final class LoopbackHttpTransport implements ControlTransport {
         result.put("oldestEventSequence", events.oldestSequence());
         result.put("latestEventSequence", events.latestSequence());
         result.put("tokenFingerprint", BridgeTokenStore.fingerprint(token));
-        result.put("readOnlyActions", schemas.readOnlyActions().stream().sorted().toList());
+        // readOnlyActions lives in GET /v1/actions (and ?index=true); status stays small for frequent polling.
         result.put("observationTransferAvailable", observations != null);
         result.put("artifactTransferAvailable", artifacts != null);
         result.put("nativePlanExecutionAvailable", plans != null);
@@ -373,8 +373,24 @@ public final class LoopbackHttpTransport implements ControlTransport {
         if (path.equals("/v1/control") && request.method().equals("GET")) return json(200, gateway.controlSession());
         if (path.startsWith("/v1/control/") && request.method().equals("POST")) return controlRoute(request);
         if (request.method().equals("GET") && path.equals("/v1/actions")) {
+            Map<String, String> parameters = queryParameters(request.query(), Set.of("index"));
             Map<String, Object> result = new LinkedHashMap<>();
             result.put("protocolVersion", PROTOCOL_VERSION);
+            if ("true".equalsIgnoreCase(parameters.getOrDefault("index", "false"))) {
+                // Compact discovery: one line per action; fetch /v1/actions/{name} for argument detail.
+                result.put("actions", schemas.all().stream().map(schema -> {
+                    Map<String, Object> entry = new LinkedHashMap<>();
+                    entry.put("name", schema.name());
+                    entry.put("category", schema.category());
+                    entry.put("readOnly", schema.readOnly());
+                    entry.put("required", schema.arguments().stream()
+                            .filter(BridgeActionSchemas.ArgumentSchema::required)
+                            .map(BridgeActionSchemas.ArgumentSchema::name).toList());
+                    entry.put("summary", schema.summary());
+                    return entry;
+                }).toList());
+                return json(200, result);
+            }
             result.put("actions", catalog.actionNames().stream().sorted().toList());
             result.put("readOnlyActions", schemas.readOnlyActions().stream().sorted().toList());
             result.put("schemas", schemas.all());

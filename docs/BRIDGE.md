@@ -378,12 +378,16 @@ Authenticated process-level liveness response.
 ### `GET /v1/status`
 
 Returns running, armed, multiplayer gate, address, token fingerprint, queue depth,
-limits, current action, and read-only action list. It never returns the token.
+limits, and current action. It never returns the token. The read-only action list
+is in `GET /v1/actions` so frequently polled status stays small.
 
 ### `GET /v1/actions`
 
-Returns all strict action names, the read-only subset, and complete machine-readable
-schemas. Each schema includes category, safety classification, summary, arguments,
+With `?index=true`, returns a compact index (about an eighth of the full size): each
+action's name, category, read-only flag, required argument names and summary. Agents
+should start here and fetch `GET /v1/actions/{action}` for the argument detail of the
+actions they use. Without it, returns all strict action names, the read-only subset,
+and complete machine-readable schemas. Each schema includes category, safety classification, summary, arguments,
 required/default state, numeric bounds, and enum values. The
 `additionalArgumentsIgnored` field documents current `ActionCatalog` behavior.
 

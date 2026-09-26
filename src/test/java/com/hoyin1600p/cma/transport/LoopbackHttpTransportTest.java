@@ -112,6 +112,19 @@ class LoopbackHttpTransportTest {
     }
 
     @Test
+    void servesCompactActionIndexAndSmallStatus() throws Exception {
+        var index = send("GET", "/v1/actions?index=true", null, true);
+        var full = send("GET", "/v1/actions", null, true);
+        assertEquals(200, index.statusCode(), index.body());
+        assertTrue(index.body().contains("\"name\":\"state.full\""), index.body());
+        assertFalse(index.body().contains("\"schemas\""));
+        assertTrue(index.body().length() * 3 < full.body().length(),
+                "index " + index.body().length() + " vs full " + full.body().length());
+        assertFalse(send("GET", "/v1/status", null, true).body().contains("readOnlyActions"));
+        assertEquals(400, send("GET", "/v1/actions?bogus=1", null, true).statusCode());
+    }
+
+    @Test
     void rejectsInvalidAuthentication() throws Exception {
         HttpRequest request = HttpRequest.newBuilder(URI.create(baseUrl + "/v1/health"))
                 .header("Authorization", "Bearer BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB")

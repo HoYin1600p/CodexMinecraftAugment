@@ -161,6 +161,8 @@ The reference files are verbatim copies of the Codex skill's references. Read
   `mcp --shadow <shadow workspace>` arguments as Codex's `config.toml`).
   Registering it is a separate, explicitly authorized action; never do it on
   your own. If the tools are absent, stay with normal CMA scripts.
+- Discover actions with `GET /v1/actions?index=true` and fetch
+  `/v1/actions/{name}` only for actions you will use; avoid the full schema dump.
 - Pass `compact=true` to `state.full` and `inventory.inspect` (`cma-agent.ps1 state
   -CompactInventory`) unless you need slot GUI coordinates, class names or structured
   NBT; use `screen.inspect` for widgets, and `cma-native-plan.ps1 run` for one-call plans
