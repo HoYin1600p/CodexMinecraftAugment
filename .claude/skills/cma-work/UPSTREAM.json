@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "upstreamSkillPath": ".agents/skills/cma-work",
+  "skillVersion": "1.5.2",
+  "packageSequence": 13,
+  "skillSha256": "0579cae11b7f25a8ac51d22e55e570db84305fb999834e3b31d44a7d5914a935",
+  "verbatimCopies": [
+    "references/client-control.md",
+    "references/minecraft-control.md",
+    "references/repository-work.md",
+    "references/updates-and-installation.md",
+    "references/windows-control.md",
+    "scripts/Start-CmaWork.ps1",
+    "scripts/Finish-CmaWork.ps1"
+  ],
+  "adaptedFiles": ["SKILL.md"],
+  "notes": "skillSha256 is updates/manifest.json skill.sha256 of the Codex skill this copy was derived from. When it changes, re-copy verbatimCopies byte-for-byte and carry every new or changed rule into SKILL.md, keeping the Claude Code sections."
+}
