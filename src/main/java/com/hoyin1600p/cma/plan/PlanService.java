@@ -39,6 +39,8 @@ import java.util.UUID;
 public final class PlanService {
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
     private static final int MAX_RETAINED_RUNS = 256;
+    /** Bound on saved outputs returned in snapshots so a plan cannot turn every poll into a large response. */
+    private static final int MAX_OUTPUT_CHARS = 16_384;
     /**
      * Journal appends happen on every step event and heartbeat, from the client thread. One ordered daemon writer
      * keeps that disk I/O out of the tick loop (and out of benchmark frame timings), like {@code AuditLog}.
@@ -600,6 +602,7 @@ public final class PlanService {
                 Object value = PlanVerifier.valueAt(result, entry.getValue().getAsString());
                 if (value != null) {
                     variables.put(entry.getKey(), GSON.toJsonTree(value));
+                    run.saveOutput(entry.getKey(), variables.get(entry.getKey()));
                 }
             }
         }
@@ -725,6 +728,19 @@ public final class PlanService {
         private int stepIndex = -1;
         private int attempt;
         private String message = "Plan accepted";
+        /** Values captured by step {@code save} rules, returned so a plan can report what it observed. */
+        private final Map<String, JsonElement> outputs = new LinkedHashMap<>();
+        private int outputChars;
+
+        private synchronized void saveOutput(String name, JsonElement value) {
+            String json = GSON.toJson(value);
+            if (!outputs.containsKey(name) && outputChars + json.length() > MAX_OUTPUT_CHARS) {
+                publish("plan.output_truncated", Map.of("name", name, "maximumChars", MAX_OUTPUT_CHARS));
+                return;
+            }
+            JsonElement previous = outputs.put(name, value.deepCopy());
+            outputChars += json.length() - (previous == null ? 0 : GSON.toJson(previous).length());
+        }
 
         private PlanRun(UUID id, PlanDefinition definition, String signature, Path journalDirectory) {
             this.id = id;
@@ -782,9 +798,12 @@ public final class PlanService {
         }
 
         private synchronized Snapshot snapshot() {
+            JsonObject variables = new JsonObject();
+            outputs.forEach((name, value) -> variables.add(name, value.deepCopy()));
             return new Snapshot(id, definition.name(), status, cmaRequestId, currentStepId, stepIndex,
                     definition.steps().size(), attempt, message, acceptedAt.toString(), instant(startedAt),
-                    updatedAt.toString(), instant(finishedAt), events.latestSequence(), journalDirectory.toString());
+                    updatedAt.toString(), instant(finishedAt), events.latestSequence(), journalDirectory.toString(),
+                    variables);
         }
 
         private synchronized Snapshot awaitTerminal(long waitMillis) {
@@ -825,7 +844,8 @@ public final class PlanService {
     public record Snapshot(UUID planId, String name, PlanStatus status, UUID cmaRequestId,
                            String currentStepId, int stepIndex, int totalSteps, int attempt,
                            String message, String acceptedAt, String startedAt, String updatedAt,
-                           String finishedAt, long latestEventSequence, String journalPath) {
+                           String finishedAt, long latestEventSequence, String journalPath,
+                           JsonObject variables) {
     }
 
     public record Submission(Snapshot snapshot, boolean idempotentReplay) {

@@ -198,7 +198,11 @@ Verification types are `action.success`, `player.alive`, `player.position`,
 may use exact typed `${name}` substitution or embed primitive variables in text.
 Paths address the result JSON as the bridge returns it, including nested objects
 such as `data.inventory.menuId` and zero-based list indexes such as
-`data.inventory.slots.0.item`.
+`data.inventory.slots.0.item`. Saved values are also returned in the plan snapshot
+(`plan.variables`, from `GET /v1/plans/{id}` and the terminal wait), so a plan
+submitted up front can report what it observed without extra calls. Saved outputs
+are bounded to 16 KB per plan; a value that would exceed it is skipped and a
+`plan.output_truncated` event is published. Save only what the caller needs.
 An exact `${name}` value preserves the complete JSON value and type. Interpolation
 inside a larger string uses primitive variables only and always produces a string.
 
