@@ -2,8 +2,8 @@
 name: cma-work
 description: Develop or release CMA itself, install or update it, launch or ready a CMA client, or use CMA for in-game control, observation, diagnostics, and benchmarking. Do not invoke merely because a Minecraft or Vault Hunters instance contains CMA; exclude unrelated mod coding, mixin merging, assets, particles, models, and offline JAR or source inspection.
 metadata:
-  skill-version: "1.5.2"
-  package-sequence: "13"
+  skill-version: "1.5.4"
+  package-sequence: "15"
   agent: "claude-code"
   derived-from: ".agents/skills/cma-work (see UPSTREAM.json)"
 ---
@@ -73,6 +73,18 @@ Claude-side package release. Skill-only changes for Claude go in
 after Codex imports the feature through the branch-sync log.
 
 ## Start first
+
+Evidence is scoped to the checkout and agent context. Codex uses `CODEX_THREAD_ID`
+automatically. Other agents sharing one checkout must set a unique, stable
+`CMA_SESSION_CONTEXT` for the task and pass it to every command process. Do not use
+another agent's selector. For legacy-session recovery or concurrency details, read
+[`docs/agent/EVIDENCE_CONCURRENCY.md`](../../../docs/agent/EVIDENCE_CONCURRENCY.md)
+in the resolved repository; an installed skill copy must use that repository path.
+
+**Claude Code:** the Claude worktree is its own checkout, so its evidence never
+mixes with Codex's `main` checkout. If Claude ever works in a checkout another
+agent also uses, set `CMA_SESSION_CONTEXT` to a unique value such as
+`claude-code-<task>` before startup and keep it for every command of that task.
 
 Before inspecting or changing anything except this file, the repository root `CLAUDE.md`
 and `AGENTS.md`, and the preflight above, run:

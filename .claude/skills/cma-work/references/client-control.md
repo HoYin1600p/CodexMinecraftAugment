@@ -17,6 +17,13 @@ not prove background safety; require the compatible opt-in ownership protocol.
 6. Monitor the plan event cursor in one blocking call. Heartbeat proves liveness, not semantic progress.
 7. Broaden inspection only after `NEEDS_ATTENTION`, terminal failure, or silence beyond the declared deadline plus one heartbeat.
 8. Prefer semantic reads over screenshots. Capture pixels only for visual correctness, rendering failures, or unknown custom screens.
+   Screenshots remain essential for GUI, new-block and render-mod work. Use `screen.inspect` for widgets,
+   `compact=true` on `state.full`/`inventory.inspect`, and `GET /v1/actions?index=true` for discovery.
+   Heartbeat captures are off by default: for visual/render testing (Distant Horizons, VRO, Embeddium,
+   shaders, flicker, corruption, frozen frames, watching a scene) enable them yourself with
+   `observe.heartbeat intervalTicks=100` (shorter for flicker) and turn them off afterwards, without
+   waiting for the user to ask. `cma-native-plan.ps1 run` submits and waits in one call and returns
+   saved `variables`.
 9. Always define input/navigation cleanup and verify completion rather than command dispatch.
 
 For benchmarks, use CMA's native `benchmark.preflight`, `benchmark.configure`, and
@@ -35,6 +42,21 @@ are unavailable frames, not zero cost. Treat generated
 findings as deterministic threshold summaries; use raw telemetry before claiming root cause.
 
 The running client's `/v1/actions` response is the action authority. Do not attempt a capability merely because a newer skill or repository version documents it.
+
+On 0.18.2-dev+, read the current `screenEpoch` from `screen.inspect`, `state.full`,
+or `observe.status` before epoch-guarded GUI actions; never reuse it after a screen
+transition. Gameplay key presses/taps are refused behind blocking screens or
+overlays; input release remains available. Sophisticated Storage's open crafting
+tab exposes validated dynamic slot IDs and `slotCoverage`; inspect those IDs,
+never infer offsets, and stop if coverage disables clicks. See
+`docs/agent/SOPHISTICATED_INVENTORY.md` in the resolved repository.
+
+Use fast-session `-MenuOnly` for readiness without automatic world entry. It does
+not leave an existing world or suppress explicitly supplied run actions. Startup
+diagnostics distinguish an owned updater prompt, bridge setup, and fresh launch
+failure; they never approve an updater, dismiss dialogs, or kill a client. Stop
+for the user's decision when an updater needs attention; see
+`docs/agent/STARTUP_DIAGNOSTICS.md` for evidence and attribution limits.
 
 On CMA 0.17.4-dev+, use `observe.hover_capture` for held-Shift tooltip evidence.
 Inspect the inventory first; prefer its synchronized `menuId` + `slotIndex`, or use
