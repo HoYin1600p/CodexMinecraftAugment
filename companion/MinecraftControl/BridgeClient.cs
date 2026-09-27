@@ -75,10 +75,12 @@ public sealed class BridgeClient:IDisposable {
         }
         using var response=await http.GetAsync(route,HttpCompletionOption.ResponseHeadersRead,ct);
         if(!response.IsSuccessStatusCode) throw new BridgeFailure((int)response.StatusCode);
+        LastImageFrameId=null;
         var bytes=await ReadBounded(response,16_777_216,ct);
-        LastImageFrameId=response.Headers.TryGetValues("X-CMA-Frame-ID",out var frames)?frames.Single():null;
         if(response.Headers.TryGetValues("X-CMA-Image-SHA256",out var hashes) && !Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)).Equals(hashes.Single(),StringComparison.OrdinalIgnoreCase)) throw new IOException("Image integrity verification failed");
         _=ImageMime(bytes);
+        // Only a verified image may publish its frame ID for correlation.
+        LastImageFrameId=response.Headers.TryGetValues("X-CMA-Frame-ID",out var frames)?frames.Single():null;
         return bytes;
     }
     public static string ImageMime(byte[] bytes) {

@@ -1,6 +1,14 @@
 [CmdletBinding()]
 param()
 
+# The mock bridge and fast-session script need PowerShell 7 APIs (SHA256.HashData, Convert.ToHexString).
+if ($PSVersionTable.PSEdition -ne 'Core') {
+    $pwsh = Get-Command pwsh -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($null -eq $pwsh) { throw 'Test-CmaFastSession requires PowerShell 7 (pwsh) on PATH; it was not found.' }
+    & $pwsh.Source -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath
+    exit $LASTEXITCODE
+}
+
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
@@ -88,6 +96,29 @@ try {
     }
     if (-not (Test-Path -LiteralPath $report.logPath -PathType Leaf)) {
         throw "Fast session did not retain its JSONL event log: $($report.logPath)"
+    }
+
+    $menuReport = (& $fastScript ready `
+        -InstanceName 'Mock CMA' `
+        -GameRoot $gameRoot `
+        -Port $port `
+        -RuntimeDirectory $runtimePath `
+        -MenuOnly) | ConvertFrom-Json
+    if ($menuReport.status -ne 'SUCCEEDED' -or -not $menuReport.menuOnly -or $menuReport.launched) {
+        throw 'MenuOnly readiness did not succeed at the current menu.'
+    }
+    $menuSession = Get-Content -LiteralPath $menuReport.logPath | ForEach-Object { $_ | ConvertFrom-Json }
+    if (@($menuSession | Where-Object { $_.type -eq 'action.submit' -and $_.message -in @('screen.enter_world', 'wait.world') }).Count -ne 0) {
+        throw 'MenuOnly attempted to enter a world.'
+    }
+    foreach ($conflict in @(@{ WorldName = 'World' }, @{ WorldIndex = 0 }, @{ WorldFolderId = 'world' }, @{ EnterOnlyWorld = $true })) {
+        $rejected = $false
+        try {
+            & $fastScript ready -InstanceName 'Mock CMA' -GameRoot $gameRoot -Port $port -RuntimeDirectory $runtimePath -MenuOnly @conflict | Out-Null
+        } catch {
+            $rejected = $_.Exception.Message -match 'MenuOnly cannot be combined'
+        }
+        if (-not $rejected) { throw "MenuOnly accepted a conflicting world selector: $($conflict.Keys -join ',')" }
     }
     Write-Output "CMA fast-session mock test passed: $($report.sessionId)"
 } finally {

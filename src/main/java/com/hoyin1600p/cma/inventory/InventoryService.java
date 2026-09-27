@@ -53,16 +53,18 @@ public final class InventoryService {
         }
 
         ItemStack carried = menu.getCarried();
-        List<InventorySnapshot.SlotInfo> slots = new ArrayList<>(menu.slots.size());
-        for (int menuSlot = 0; menuSlot < menu.slots.size(); menuSlot++) {
-            Slot slot = menu.slots.get(menuSlot);
+        SophisticatedCraftingSlots.Resolution extras = SophisticatedCraftingSlots.resolve(menu);
+        List<MenuSlot> menuSlots = menuSlots(menu, player.getInventory(), extras);
+        List<InventorySnapshot.SlotInfo> slots = new ArrayList<>(menuSlots.size());
+        for (MenuSlot entry : menuSlots) {
+            Slot slot = entry.slot();
             Container container = slot.container;
             slots.add(new InventorySnapshot.SlotInfo(
-                    menuSlot,
+                    entry.menuSlot(),
                     slot.getContainerSlot(),
-                    classifyRole(player.getInventory(), slot),
+                    entry.role(),
                     slot.getClass().getName(),
-                    container.getClass().getName(),
+                    container == null ? "none" : container.getClass().getName(),
                     slot.x,
                     slot.y,
                     safely(slot::isActive),
@@ -72,7 +74,8 @@ public final class InventoryService {
             ));
         }
 
-        String fingerprint = fingerprint(menu, carried, slots);
+        InventorySnapshot.SlotCoverage coverage = extras.coverage();
+        String fingerprint = fingerprint(menu, carried, slots, coverage);
         return new InventorySnapshot(
                 true,
                 screenClass,
@@ -84,8 +87,37 @@ public final class InventoryService {
                 describe(player.getInventory().getSelected()),
                 describe(carried),
                 List.copyOf(slots),
-                fingerprint
+                fingerprint,
+                coverage
         );
+    }
+
+    private record MenuSlot(int menuSlot, Slot slot, String role) {
+    }
+
+    /**
+     * Base {@code menu.slots} in order with their resolved wire IDs, then validated adapter slots by ascending ID;
+     * shared by inspect, fingerprint and click so listed and clicked IDs always name the same slot.
+     */
+    private static List<MenuSlot> menuSlots(AbstractContainerMenu menu, Inventory inventory,
+                                            SophisticatedCraftingSlots.Resolution extras) {
+        List<MenuSlot> result = new ArrayList<>(extras.base().size() + extras.slots().size());
+        for (SophisticatedCraftingSlots.BaseSlot entry : extras.base()) {
+            result.add(new MenuSlot(entry.menuSlot(), entry.slot(), classifyRole(inventory, entry.slot())));
+        }
+        for (SophisticatedCraftingSlots.ExtraSlot extra : extras.slots()) {
+            result.add(new MenuSlot(extra.menuSlot(), extra.slot(), extra.role()));
+        }
+        return result;
+    }
+
+    /**
+     * The slot a guarded click with this wire ID reaches: a base menu slot, or a visible adapter-validated extra slot.
+     * Returns {@code null} for any other ID, hidden tab slots, or menus whose ID mapping failed validation, so clicks
+     * never reach unvalidated indexes.
+     */
+    static Slot clickableSlot(AbstractContainerMenu menu, int slotIndex) {
+        return SophisticatedCraftingSlots.resolve(menu).slotFor(slotIndex);
     }
 
     private static String classifyRole(Inventory inventory, Slot slot) {
@@ -226,6 +258,14 @@ public final class InventoryService {
         result.put("slotCount", snapshot.slots().size());
         result.put("slots", slots);
         result.put("emptyByRole", emptyByRole);
+        InventorySnapshot.SlotCoverage coverage = snapshot.slotCoverage();
+        if (coverage != null && coverage.applicable()) {
+            result.put("slotCoverage", Map.of(
+                    "adapter", coverage.adapter(),
+                    "status", coverage.status(),
+                    "reason", coverage.reason(),
+                    "extraSlots", coverage.extraSlots()));
+        }
         return result;
     }
 
@@ -291,26 +331,40 @@ public final class InventoryService {
         }
         AbstractContainerMenu menu = player.containerMenu;
         ItemStack carried = menu.getCarried();
+        SophisticatedCraftingSlots.Resolution extras = SophisticatedCraftingSlots.resolve(menu);
         StringBuilder value = fingerprintHeader(menu, stackIdentity(carried));
-        for (int menuSlot = 0; menuSlot < menu.slots.size(); menuSlot++) {
-            Slot slot = menu.slots.get(menuSlot);
-            appendFingerprintSlot(value, menuSlot, slot.getContainerSlot(),
-                    classifyRole(player.getInventory(), slot), safely(slot::isActive), stackIdentity(slot.getItem()));
+        for (MenuSlot entry : menuSlots(menu, player.getInventory(), extras)) {
+            Slot slot = entry.slot();
+            appendFingerprintSlot(value, entry.menuSlot(), slot.getContainerSlot(),
+                    entry.role(), safely(slot::isActive), stackIdentity(slot.getItem()));
         }
+        appendFingerprintCoverage(value, extras.coverage());
         return sha256Hex(value);
     }
 
     private static String fingerprint(
             AbstractContainerMenu menu,
             ItemStack carried,
-            List<InventorySnapshot.SlotInfo> slots
+            List<InventorySnapshot.SlotInfo> slots,
+            InventorySnapshot.SlotCoverage coverage
     ) {
         StringBuilder value = fingerprintHeader(menu, stackIdentity(carried));
         for (InventorySnapshot.SlotInfo slot : slots) {
             appendFingerprintSlot(value, slot.menuSlot(), slot.containerSlot(), slot.role(), slot.active(),
                     stackIdentity(slot.stack()));
         }
+        appendFingerprintCoverage(value, coverage);
         return sha256Hex(value);
+    }
+
+    /** Menus without adapter coverage keep their previous fingerprint; covered menus also hash the coverage state. */
+    static void appendFingerprintCoverage(StringBuilder value, InventorySnapshot.SlotCoverage coverage) {
+        if (coverage.applicable()) {
+            value.append("\ncoverage|")
+                    .append(coverage.adapter()).append('|')
+                    .append(coverage.status()).append('|')
+                    .append(coverage.extraSlots());
+        }
     }
 
     private static StringBuilder fingerprintHeader(AbstractContainerMenu menu, String carriedIdentity) {

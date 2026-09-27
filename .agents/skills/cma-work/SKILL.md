@@ -2,8 +2,8 @@
 name: cma-work
 description: Develop or release CMA itself, install or update it, launch or ready a CMA client, or use CMA for in-game control, observation, diagnostics, and benchmarking. Do not invoke merely because a Minecraft or Vault Hunters instance contains CMA; exclude unrelated mod coding, mixin merging, assets, particles, models, and offline JAR or source inspection.
 metadata:
-  skill-version: "1.5.2"
-  package-sequence: "13"
+  skill-version: "1.5.4"
+  package-sequence: "15"
 ---
 
 # CMA work
@@ -21,6 +21,13 @@ Invoke this skill only when at least one of these is the requested task:
 CMA being installed in an instance is incidental, not a trigger. Vault Hunters work is not automatically CMA work. Ordinary development in another mod—including mixin merging, particles, textures, models, source or JAR inspection, build fixes, and offline data analysis—does not use this skill unless the user also asks to launch or control the client through CMA. Do not start an evidence session, update check, local-history sync, or CMA reference load for an out-of-scope task. If CMA becomes necessary later, invoke the skill at that point.
 
 ## Start first
+
+Evidence is scoped to the checkout and agent context. Codex uses `CODEX_THREAD_ID`
+automatically. Other agents sharing one checkout must set a unique, stable
+`CMA_SESSION_CONTEXT` for the task and pass it to every command process. Do not use
+another agent's selector. For legacy-session recovery or concurrency details, read
+[`docs/agent/EVIDENCE_CONCURRENCY.md`](../../../docs/agent/EVIDENCE_CONCURRENCY.md)
+in the resolved repository; an installed skill copy must use that repository path.
 
 Before inspecting or changing anything except this file and the repository root `AGENTS.md`, run:
 

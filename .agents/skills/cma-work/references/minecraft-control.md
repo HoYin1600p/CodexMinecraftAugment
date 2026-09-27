@@ -24,6 +24,10 @@ read only the needed live action schema and use their capability intersection.
 Use `minecraft_observe` plus one `minecraft_wait` for semantic state, retaining
 the control screen epoch. `minecraft_act` uses a UUID request ID and deadline.
 GUI mutations require that epoch; plan GUI steps carry their own `screenEpoch`.
+Pass `arguments` and `plan` as actual JSON objects, not JSON-encoded strings.
+Companion 0.1.2 validates this at the MCP boundary and fixes image wire encoding;
+safe setup errors identify the missing prerequisite without exposing credentials.
+Updating a JAR does not update or re-register an already running companion.
 Prefer semantic inventory/JEI/world actions before coordinates. `input.pulse`
 provides bounded logical holds, `ui.gesture` bounded hover/click/drag, and
 `ui.replace_text` clipboard-free replacement of an editable focused vanilla field.
@@ -42,7 +46,7 @@ The mod enforces one mutating owner across chats, scripts and plans. Do not retr
 an uncertain mutation under a new ID; query/wait for the original job. Another
 chat's session IDs are unusable. Takeover, world changes, expiry and disconnect
 require verified cleanup and a fresh attach, only if the task still authorizes it.
-Idle leases release after 30 seconds; primitive holds last at most two seconds.
+Idle leases release after 120 seconds; primitive holds last at most two seconds.
 
 Each attachment records independent evidence in the verified shadow workspace.
 Automatic runtime reports and `minecraft_report_gap` use the private workflow

@@ -20,9 +20,9 @@ function Assert-ReportThrows([scriptblock]$Action, [string]$Message) {
 try {
     $env:CMA_CODEX_WORKSPACES_ROOT = $fixture
     $isolated = Get-CmaShadowWorkspace
-    $session = @{sessionId='workflow-test'; agent='regression'; sessionDirectory=(Join-Path (Get-CmaEvidenceRoot) 'work\workflow-test')}
-    [IO.Directory]::CreateDirectory($session.sessionDirectory) | Out-Null
-    Write-CmaUtf8Text -Path (Get-CmaActiveSessionFile) -Text ($session | ConvertTo-Json)
+    # Use the real lifecycle so the fixture carries the same ownership binding as production.
+    & (Join-Path $repository 'scripts\agent\Start-CmaAgentSession.ps1') -Agent 'regression' -Purpose 'workflow reporting fixture' | Out-Null
+    $session = Get-CmaActiveSession
     Assert-ReportThrows { Assert-CmaWorkflowGapReview } 'Missing review was accepted.'
     Assert-ReportThrows { Assert-CmaWorkflowGapReview -GapReview reported } 'Missing reports were accepted.'
     Assert-ReportThrows { Assert-CmaWorkflowGapReview -GapReview typo } 'Unknown review value was accepted.'

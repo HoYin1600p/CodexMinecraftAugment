@@ -65,13 +65,24 @@ public static class BrokerHost {
         }
         async Task Handle(JsonObject message) {
             var reply=new JsonObject {["id"]=message["id"]?.DeepClone()};
-            try {reply["result"]=await broker.Call(connection,Broker.Required(message,"operation"),message["arguments"]?.AsObject()??new(),lifetime.Token);}
+            try {reply["result"]=await broker.Call(connection,Broker.Required(message,"operation"),Broker.OptionalObject(message,"arguments")??new(),lifetime.Token);}
             catch(ArgumentException ex) {reply["error"]=ex.Message;reply["code"]="invalid_arguments";}
             catch(Exception ex) {reply["error"]="Companion could not complete the operation ("+ex.GetType().Name+")";reply["code"]="needs_attention";}
             try {await PipeFraming.Write(pipe,reply,writer,lifetime.Token);}catch {lifetime.Cancel();}
             finally {pending.Release();}
         }
     }
+}
+// Setup diagnostics are allowlisted: only these fixed codes and texts may reach stderr, never raw exception text.
+public sealed class CompanionSetupException:Exception {
+    public string Code {get;}
+    private CompanionSetupException(string code,string recovery):base(recovery) {Code=code;}
+    public static CompanionSetupException BrokerBuildMismatch()=>new("broker_build_mismatch",
+        "A different Minecraft Control build already owns this user's broker for this shadow workspace, so this adapter was rejected and nothing was stopped. "+
+        "Detach or stop existing Minecraft Control sessions, then close the MCP clients or adapters still using the other build. "+
+        "The idle broker exits on its own about 30 seconds after its last adapter disconnects; then retry. Do not kill the broker while a session may hold a game lease.");
+    public static CompanionSetupException BrokerUnavailable()=>new("broker_unavailable",
+        "The per-user Minecraft Control broker could not be started or reached. Verify the companion build and shadow workspace, then retry. Nothing was stopped.");
 }
 public sealed class PipeClient: IAsyncDisposable {
     private readonly NamedPipeClientStream pipe;
@@ -87,7 +98,8 @@ public sealed class PipeClient: IAsyncDisposable {
                 await pipe.ConnectAsync(250);var client=new PipeClient(pipe);
                 var hello=await client.Call("hello",new());
                 if(hello["result"]?["buildId"]?.ToString()!=typeof(Broker).Assembly.ManifestModule.ModuleVersionId.ToString()) {
-                    await client.DisposeAsync();throw new InvalidOperationException("A different companion build is running. Finish existing sessions and close their adapters; the idle broker exits within 30 seconds.");
+                    // Reject rather than share a broker across builds; never stop the other broker.
+                    await client.DisposeAsync();throw CompanionSetupException.BrokerBuildMismatch();
                 }
                 return client;
             }
@@ -96,10 +108,10 @@ public sealed class PipeClient: IAsyncDisposable {
                 var start=new ProcessStartInfo(Environment.ProcessPath!) {UseShellExecute=false,CreateNoWindow=true,WindowStyle=ProcessWindowStyle.Hidden};
                 if(Path.GetFileNameWithoutExtension(Environment.ProcessPath!).Equals("dotnet",StringComparison.OrdinalIgnoreCase)) start.ArgumentList.Add(Assembly.GetExecutingAssembly().Location);
                 start.ArgumentList.Add("broker");start.ArgumentList.Add("--shadow");start.ArgumentList.Add(store.Root);
-                using var child=Process.Start(start)??throw new IOException("Could not start the per-user broker");
+                using var child=Process.Start(start)??throw CompanionSetupException.BrokerUnavailable();
             }
         }
-        throw new IOException("Minecraft Control broker is unavailable");
+        throw CompanionSetupException.BrokerUnavailable();
     }
     public async Task<JsonObject> Call(string operation,JsonObject args,CancellationToken ct=default) {
         lifetime.Token.ThrowIfCancellationRequested();

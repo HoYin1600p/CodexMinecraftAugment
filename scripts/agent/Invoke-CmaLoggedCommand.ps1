@@ -53,6 +53,11 @@ $startInfo.UseShellExecute = $false
 $startInfo.CreateNoWindow = $true
 $startInfo.RedirectStandardOutput = $true
 $startInfo.RedirectStandardError = $true
+# Child commands resolve the same evidence context and shadow root as this wrapper.
+foreach ($name in 'CMA_SESSION_CONTEXT', 'CODEX_THREAD_ID', 'CMA_LEGACY_SESSION_ID', 'CMA_CODEX_WORKSPACES_ROOT') {
+    $value = [Environment]::GetEnvironmentVariable($name)
+    if (-not [string]::IsNullOrEmpty($value)) { $startInfo.EnvironmentVariables[$name] = $value }
+}
 $process = New-Object System.Diagnostics.Process
 $process.StartInfo = $startInfo
 
