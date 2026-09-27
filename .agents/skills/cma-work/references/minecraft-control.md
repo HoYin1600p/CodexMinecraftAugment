@@ -24,6 +24,10 @@ read only the needed live action schema and use their capability intersection.
 Use `minecraft_observe` plus one `minecraft_wait` for semantic state, retaining
 the control screen epoch. `minecraft_act` uses a UUID request ID and deadline.
 GUI mutations require that epoch; plan GUI steps carry their own `screenEpoch`.
+Pass `arguments` and `plan` as actual JSON objects, not JSON-encoded strings.
+Companion 0.1.2 validates this at the MCP boundary and fixes image wire encoding;
+safe setup errors identify the missing prerequisite without exposing credentials.
+Updating a JAR does not update or re-register an already running companion.
 Prefer semantic inventory/JEI/world actions before coordinates. `input.pulse`
 provides bounded logical holds, `ui.gesture` bounded hover/click/drag, and
 `ui.replace_text` clipboard-free replacement of an editable focused vanilla field.

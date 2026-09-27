@@ -7,7 +7,13 @@ param(
 . (Join-Path $PSScriptRoot 'AgentLog.Common.ps1')
 $ErrorActionPreference = 'Stop'
 
+$activeFile = Get-CmaActiveSessionFile
 $session = Get-CmaActiveSession
+$linked = @(Get-ChildItem -LiteralPath $session.sessionDirectory -Recurse -Force |
+    Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint })
+if ($linked.Count -gt 0) {
+    throw "Refusing to archive evidence containing a symlink or junction: $($linked[0].FullName)"
+}
 $repository = Get-CmaRepositoryRoot
 $ended = [DateTimeOffset]::UtcNow
 
@@ -65,7 +71,10 @@ Get-Content -LiteralPath (Join-Path $session.sessionDirectory 'events.jsonl') | 
 Write-CmaUtf8Text -Path (Join-Path $session.sessionDirectory 'timeline.md') `
     -Text ($timelineLines -join [Environment]::NewLine)
 
-$manifestFiles = Get-ChildItem -LiteralPath $session.sessionDirectory -File -Recurse | Sort-Object FullName | ForEach-Object {
+$manifestPath = Join-Path $session.sessionDirectory 'manifest.json'
+# A retried close must not record the previous attempt's manifest.json inside the new one.
+$manifestFiles = Get-ChildItem -LiteralPath $session.sessionDirectory -File -Recurse |
+    Where-Object { $_.FullName -ne $manifestPath } | Sort-Object FullName | ForEach-Object {
     [ordered]@{
         path = Get-CmaRelativePath -BasePath $session.sessionDirectory -Path $_.FullName
         bytes = $_.Length
@@ -78,15 +87,16 @@ $manifest = [ordered]@{
     generatedAtUtc = [DateTimeOffset]::UtcNow.ToString('o')
     files = @($manifestFiles)
 }
-Write-CmaUtf8Text -Path (Join-Path $session.sessionDirectory 'manifest.json') `
+Write-CmaUtf8Text -Path $manifestPath `
     -Text ($manifest | ConvertTo-Json -Depth 10)
 
 $archiveRoot = Join-Path (Get-CmaShadowWorkspace) 'artifacts\agent-archives'
 $dateDirectory = Join-Path $archiveRoot $ended.ToString('yyyy-MM-dd')
 [System.IO.Directory]::CreateDirectory($dateDirectory) | Out-Null
 $archivePath = Join-Path $dateDirectory ($session.sessionId + '.zip')
-if (Test-Path -LiteralPath $archivePath) {
-    throw "Refusing to overwrite existing agent evidence archive: $archivePath"
+for ($attempt = 1; Test-Path -LiteralPath $archivePath; $attempt++) {
+    # Keep any archive from an earlier failed close (or any other file) and retry under a new name.
+    $archivePath = Join-Path $dateDirectory ($session.sessionId + '.retry-' + $attempt + '.zip')
 }
 
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -123,10 +133,15 @@ $indexRecord = [ordered]@{
 Add-CmaUtf8Line -Path (Join-Path $archiveRoot 'index.jsonl') `
     -Line ($indexRecord | ConvertTo-Json -Depth 10 -Compress)
 
-Remove-Item -LiteralPath (Get-CmaActiveSessionFile) -Force
-# Get-CmaActiveSession validated this exact child of the external evidence/work root.
-Remove-Item -LiteralPath $session.sessionDirectory -Recurse -Force
+# Release only this context's pointer, and only while it still names the archived session.
+if ([string](Read-CmaSessionPointer -Path $activeFile).sessionId -ne [string]$session.sessionId) {
+    throw "Evidence pointer changed during close; leaving it and $($session.sessionDirectory) intact."
+}
+# Removing the pointer is the last step, so any earlier failure leaves a retryable session. The
+# original evidence stays in its private work directory; nothing is deleted after archival.
+Remove-Item -LiteralPath $activeFile -Force
 
 Write-Output "Archived CMA agent evidence: $archivePath"
+Write-Output "Original evidence retained: $($session.sessionDirectory)"
 Write-Output "SHA256: $archiveHash"
 Write-Output "Entries: $entryCount"

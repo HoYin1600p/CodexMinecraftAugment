@@ -5,7 +5,7 @@ public record TargetEpochAction(ControlAction delegate, long screenEpoch) implem
     public String type() {return delegate.type();}
     public String describe() {return delegate.describe();}
     public ActionExecution start(ControlContext context) throws Exception {
-        if(BackgroundInput.screenEpoch()!=screenEpoch || context.minecraft().getOverlay()!=null) throw new IllegalStateException("Stale screen epoch or covering overlay; observe again before acting");
+        if(BackgroundInput.currentScreenEpoch(context.minecraft())!=screenEpoch || context.minecraft().getOverlay()!=null) throw new IllegalStateException("Stale screen epoch or covering overlay; observe again before acting");
         return delegate.start(context);
     }
 }
