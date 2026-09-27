@@ -37,6 +37,34 @@ even if the companion succeeds. Keep fallback sessions bounded to that operation
 verify cleanup, and return to normal CMA. Skill 1.5.1 and companion 0.1.1 expose
 this rule to agents; MCP registration is opt-in and never launches the game.
 
+## Vault Hunters integration
+
+Optional `vault.*` actions for testing Vault Hunters (`the_vault`); the full
+contract, output examples and version notes are in [docs/VAULT.md](docs/VAULT.md).
+Vault classes are resolved through a fixed allowlist on first use; there is no
+generic reflection and no compile dependency. `vault.status` always succeeds and
+reports `available`, a `reason`, `capabilities` and `missingCapabilities`.
+
+- Reads (read-only, client-synced data, work in multiplayer): `vault.status`,
+  `vault.state` (level, theme, start, clock and time left, modifiers, objective tree,
+  cake, player region and discovered room, live stats; `integrated=true` adds the
+  server-resolved room template ID in singleplayer), `vault.cake` (position,
+  distance, count/target, pending region, `ready`/`generating`/`complete`/`none`),
+  `vault.room.scan` (`regionX`/`regionZ`, `radiusRegions` 0..2, `limit` 1..512,
+  `kinds`: chests, spawners, doors, pylons, monoliths, cakes, crates, coins) and
+  `vault.modifiers.available` (`filter`, `offset`, `limit`).
+- Singleplayer-only read: `vault.template_cache` (`limit` 1..256).
+- Singleplayer-only mutations (integrated server; otherwise they fail with "vault
+  writes require a singleplayer world; server-side testing is not supported yet"):
+  `vault.time.add` (`seconds` ±86400, not 0), `vault.time.set` (`seconds` 0..86400),
+  `vault.time.hold` (`enabled`), `vault.modifier.add` (`id`, `stacks` 1..100,
+  `display`), `vault.modifier.remove` (`id`, optional `stacks`),
+  `vault.objective.complete`, `vault.exit` (`complete`, default true) and
+  `vault.teleport` (`target` cake, start, pos with `x`/`y`/`z`, or region with
+  `regionX`/`regionZ`).
+- Forced completion bypasses objective side effects; `vault.exit` skips the reward
+  crate; the next cake room cannot be predicted client-side.
+
 ## Skill 1.4.5 mandatory limitation filing
 
 Encountered CMA workflow failures, missing capabilities, unverifiable required
@@ -1918,6 +1946,7 @@ blast radius of automation. Increase them only for a measured reason.
 | `world` | Checkpoints, movement, aim, scans, verified interaction. |
 | `baritone` | Embedded engine adapter and policy-bound actions. |
 | `diagnostic` | Telemetry, bundles, input tracing, Oculus/DH reflection adapters. |
+| `vault` | Optional Vault Hunters adapter (fixed allowlisted reflection), client-synced vault reads and singleplayer test operations; see `docs/VAULT.md`. |
 | `scenario` | Strict JSON model, action catalog, validation, execution, restore. |
 | `transport` | Authenticated loopback HTTP, token lifecycle, schemas, events, approved transfers, protocol bounds, and timeout wrapper. |
 

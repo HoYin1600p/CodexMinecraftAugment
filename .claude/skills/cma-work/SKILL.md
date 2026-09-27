@@ -187,6 +187,15 @@ The reference files are verbatim copies of the Codex skill's references. Read
   scene over time) enable them yourself with `observe.heartbeat intervalTicks=100`
   (shorter for flicker) and turn them off when that test ends. Do not wait for the
   user to ask.
+- Vault Hunters (`the_vault`) testing: read `docs/VAULT.md` before using the
+  `vault.*` actions. Start with `vault.status`, then read with `vault.state`,
+  `vault.cake` (cake position and ready/generating/complete state),
+  `vault.room.scan` (chests, spawners, doors, pylons, monoliths, cakes, crates, coins in
+  a region) and `vault.modifiers.available` instead of screenshots or chat commands.
+  The test aids `vault.time.*`, `vault.modifier.*`, `vault.objective.complete`,
+  `vault.exit`, `vault.teleport` and `vault.template_cache` work only in a
+  singleplayer world; never try them on a server. Prefer them over `/the_vault`
+  commands (the modifier command applies modifiers twice).
 - "Windows control" / desktop input means any desktop-control tool available in
   the Claude session. It remains the last resort with scoped user authority.
 - `gradlew.bat` runs through the logged-command wrapper like any other command.

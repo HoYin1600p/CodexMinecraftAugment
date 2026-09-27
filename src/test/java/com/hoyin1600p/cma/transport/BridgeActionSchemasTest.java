@@ -44,4 +44,25 @@ class BridgeActionSchemasTest {
                 .anyMatch(argument -> argument.name().equals("allowUnverified")
                         && !argument.required() && Boolean.FALSE.equals(argument.defaultValue())));
     }
+
+    @Test
+    void classifiesVaultReadsAsReadOnlyAndVaultWritesAsMutations() {
+        BridgeActionSchemas schemas = new BridgeActionSchemas(new ActionCatalog());
+        java.util.List<String> reads = java.util.List.of("vault.status", "vault.state", "vault.cake",
+                "vault.room.scan", "vault.modifiers.available", "vault.template_cache");
+        java.util.List<String> writes = java.util.List.of("vault.time.add", "vault.time.set", "vault.time.hold",
+                "vault.modifier.add", "vault.modifier.remove", "vault.objective.complete", "vault.exit",
+                "vault.teleport");
+        for (String name : reads) {
+            assertTrue(schemas.readOnlyActions().contains(name), name);
+            assertEquals("vault", schemas.get(name).category(), name);
+        }
+        for (String name : writes) {
+            assertFalse(schemas.readOnlyActions().contains(name), name);
+            assertEquals("vault", schemas.get(name).category(), name);
+            assertEquals("none", schemas.get(name).focusRequirement(), name);
+        }
+        long vaultActions = schemas.all().stream().filter(schema -> schema.name().startsWith("vault.")).count();
+        assertEquals(reads.size() + writes.size(), vaultActions);
+    }
 }

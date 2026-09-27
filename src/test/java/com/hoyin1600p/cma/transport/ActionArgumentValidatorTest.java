@@ -59,6 +59,22 @@ class ActionArgumentValidatorTest {
     }
 
     @Test
+    void enforcesVaultActionRangesAndDefaults() {
+        assertTrue(rejection("vault.room.scan", "{\"radiusRegions\":3}").contains("at most 2"));
+        assertTrue(rejection("vault.time.add", "{\"seconds\":-86401}").contains("at least -86400"));
+        assertTrue(rejection("vault.time.set", "{}").contains("Missing required argument 'seconds'"));
+        assertTrue(rejection("vault.teleport", "{\"target\":\"home\"}").contains("one of"));
+        assertTrue(rejection("vault.modifier.add", "{\"id\":\"the_vault:speed\",\"stacks\":101}").contains("at most 100"));
+        assertTrue(rejection("vault.objective.complete", "{\"type\":\"cake\"}").contains("takes no arguments"));
+        JsonObject scan = ActionArgumentValidator.validate(schema("vault.room.scan"), json("{}"));
+        assertEquals(128, scan.get("limit").getAsInt());
+        assertEquals(0, scan.get("radiusRegions").getAsInt());
+        assertFalse(scan.has("regionX"));
+        JsonObject exit = ActionArgumentValidator.validate(schema("vault.exit"), json("{}"));
+        assertTrue(exit.get("complete").getAsBoolean());
+    }
+
+    @Test
     void guiActionsAcceptScreenEpochForBackgroundPlans() {
         ActionArgumentValidator.validate(schema("ui.click"), json("{\"x\":10,\"y\":20,\"screenEpoch\":3}"));
         assertFalse(schema("ui.click").additionalArgumentsIgnored());

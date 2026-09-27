@@ -115,6 +115,48 @@ class ActionCatalogTest {
     }
 
     @Test
+    void validatesVaultArgumentsBeforeTheOptionalModIsTouched() {
+        ActionCatalog catalog = new ActionCatalog();
+        JsonObject cake = new JsonObject();
+        cake.addProperty("target", "cake");
+        assertTrue(catalog.create("vault.teleport", cake).describe().contains("cake"));
+
+        JsonObject partialPos = new JsonObject();
+        partialPos.addProperty("target", "pos");
+        partialPos.addProperty("x", 1.0D);
+        assertThrows(IllegalArgumentException.class, () -> catalog.create("vault.teleport", partialPos));
+
+        JsonObject zeroTime = new JsonObject();
+        zeroTime.addProperty("seconds", 0);
+        assertThrows(IllegalArgumentException.class, () -> catalog.create("vault.time.add", zeroTime));
+
+        JsonObject tooMuchTime = new JsonObject();
+        tooMuchTime.addProperty("seconds", 90000);
+        assertThrows(IllegalArgumentException.class, () -> catalog.create("vault.time.set", tooMuchTime));
+
+        JsonObject badKinds = new JsonObject();
+        badKinds.addProperty("kinds", "chests,ores");
+        assertThrows(IllegalArgumentException.class, () -> catalog.create("vault.room.scan", badKinds));
+
+        JsonObject halfRegion = new JsonObject();
+        halfRegion.addProperty("regionX", 2);
+        assertThrows(IllegalArgumentException.class, () -> catalog.create("vault.room.scan", halfRegion));
+
+        JsonObject tooWide = new JsonObject();
+        tooWide.addProperty("radiusRegions", 3);
+        assertThrows(IllegalArgumentException.class, () -> catalog.create("vault.room.scan", tooWide));
+
+        JsonObject badModifier = new JsonObject();
+        badModifier.addProperty("id", "not valid");
+        assertThrows(IllegalArgumentException.class, () -> catalog.create("vault.modifier.add", badModifier));
+
+        JsonObject modifier = new JsonObject();
+        modifier.addProperty("id", "the_vault:speed");
+        modifier.addProperty("stacks", 3);
+        assertTrue(catalog.create("vault.modifier.add", modifier).describe().contains("the_vault:speed"));
+    }
+
+    @Test
     void agentHandbookDocumentsEveryScenarioAction() throws IOException {
         String handbook = Files.readString(Path.of("CMA_AGENT_HANDBOOK.md"));
         ActionCatalog catalog = new ActionCatalog();

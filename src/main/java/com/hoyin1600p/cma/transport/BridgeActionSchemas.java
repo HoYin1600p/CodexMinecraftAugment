@@ -471,6 +471,60 @@ public final class BridgeActionSchemas {
                 req("expectedId", "string", "Expected entity registry ID."),
                 opt("uuid", "uuid", null, "Optional exact entity UUID."));
 
+        add(values, "vault.status", "vault", true,
+                "Report whether the optional Vault Hunters adapter is available, its version and capabilities, and the active vault ID. Always succeeds.");
+        add(values, "vault.state", "vault", true,
+                "Read the active vault from client-synced data: level, theme, start, clock and time left, modifiers, objective tree, cake, the player's region and live stats. Works in multiplayer.",
+                opt("integrated", "boolean", false,
+                        "In a singleplayer world, also resolve server-only extras (room template ID of the player's region)."));
+        add(values, "vault.cake", "vault", true,
+                "Read the cake objective: position, distance, count, target, pending region (W/R builds) and state ready, generating, complete or none.");
+        add(values, "vault.room.scan", "vault", true,
+                "List chests, spawners, doors, pylons, monoliths, cakes, crates and coins in loaded chunks of a vault region (all Y), nearest first, with per-kind counts and unloaded-chunk count.",
+                opt("regionX", "integer", null, "Region X; requires regionZ. Default is the player's region."),
+                opt("regionZ", "integer", null, "Region Z; requires regionX. Default is the player's region."),
+                range(opt("radiusRegions", "integer", 0, "Also scan regions up to this many away (0 = one region)."), 0, 2),
+                range(opt("limit", "integer", 128, "Maximum listed blocks; counts cover every match."), 1, 512),
+                opt("kinds", "string", "", "Comma list of chests, spawners, doors, pylons, monoliths, cakes, crates, coins; empty means all."));
+        add(values, "vault.modifiers.available", "vault", true, "Page every registered vault modifier ID, sorted.",
+                opt("filter", "string", "", "Case-insensitive ID substring."),
+                range(opt("offset", "integer", 0, "Page offset."), 0, 1000000),
+                range(opt("limit", "integer", 128, "Page size."), 1, 512));
+        add(values, "vault.template_cache", "vault", true,
+                "Singleplayer only: summarize the vault's room template cache (capacity, entries, most-used entries with region, template ID and idle time).",
+                range(opt("limit", "integer", 20, "Entries listed, by access count."), 1, 256));
+        add(values, "vault.time.add", "vault", false,
+                "Singleplayer test aid: change the vault's time left (timer DISPLAY_TIME, stopwatch LIMIT); never below zero.",
+                range(req("seconds", "integer", "Seconds to add; negative removes time. Not zero."), -86400, 86400));
+        add(values, "vault.time.set", "vault", false,
+                "Singleplayer test aid: set the vault's time left (timer DISPLAY_TIME, stopwatch LIMIT).",
+                range(req("seconds", "integer", "New time left in seconds."), 0, 86400));
+        add(values, "vault.time.hold", "vault", false,
+                "Singleplayer test aid: hold the vault clock paused by re-asserting PAUSED every server tick, or release the hold. Releases itself when the vault ends or the world closes.",
+                req("enabled", "boolean", "True holds, false releases."));
+        add(values, "vault.modifier.add", "vault", false,
+                "Singleplayer test aid: add stacks of a registered vault modifier (applied once on the next server tick).",
+                req("id", "string", "Modifier ID, see vault.modifiers.available."),
+                range(opt("stacks", "integer", 1, "Stacks to add."), 1, 100),
+                opt("display", "boolean", true, "Show the modifier on the vault HUD."));
+        add(values, "vault.modifier.remove", "vault", false,
+                "Singleplayer test aid: expire the newest active entries of a modifier (removed on the next server tick).",
+                req("id", "string", "Modifier entry ID."),
+                range(opt("stacks", "integer", null, "Stacks to remove; default all."), 1, 100));
+        add(values, "vault.objective.complete", "vault", false,
+                "Singleplayer test aid: satisfy the main objective's gate (count, completed players, boss or goals) so its reward and victory children run; objective side effects are bypassed.");
+        add(values, "vault.exit", "vault", false,
+                "Singleplayer test aid: record completion (completed or bailed) and remove the player from the vault like /the_vault vault kick; skips the reward crate.",
+                opt("complete", "boolean", true, "True records COMPLETED, false BAILED."));
+        add(values, "vault.teleport", "vault", false,
+                "Singleplayer test aid: teleport within the vault to the cake (on top), the start, an exact position or a region centre.",
+                enumeration(req("target", "string", "Teleport target."), "cake", "start", "pos", "region"),
+                opt("x", "number", null, "X for target pos."),
+                opt("y", "number", null, "Y for target pos."),
+                opt("z", "number", null, "Z for target pos."),
+                opt("regionX", "integer", null, "Region X for target region."),
+                opt("regionZ", "integer", null, "Region Z for target region."));
+
         add(values, "wait.world", "wait", true, "Wait for a playable client world.",
                 range(opt("timeoutTicks", "integer", 1200, "Wait timeout."), 1, 144000));
         add(values, "wait.screen", "wait", true, "Wait for a matching screen.",
