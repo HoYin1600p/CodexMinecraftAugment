@@ -10,7 +10,11 @@ param(
     [int]$MaxRooms = 0,
     [string]$VaultUuid = '',
     [string]$OutputDirectory = '',
-    [switch]$NoDumps
+    [switch]$NoDumps,
+    # Also kill the mobs around each room before eating its cake, so death,
+    # drop and kill-tracking code runs as it does for a player clearing rooms.
+    [switch]$KillMobs,
+    [int]$KillRadius = 48
 )
 # Vault Hunters cake-vault soak test for long-session memory growth.
 #
@@ -162,11 +166,16 @@ while ((Get-Date) -lt $deadline) {
     $cake = Find-Cake
     if ($null -eq $cake -or ($lastCake -and $cake.x -eq $lastCake.x -and $cake.y -eq $lastCake.y -and $cake.z -eq $lastCake.z)) {
         $misses++
-        if ($misses % 10 -eq 0) {
-            Write-SoakEvent 'cake-not-found' @{ misses = $misses }
-            # The next room may be outside the loaded radius: step back onto the last cake spot.
-            if ($lastCake) { Send-Chat @("/tp @s $($lastCake.x + 0.5) $($lastCake.y + 1) $($lastCake.z + 0.5)") | Out-Null }
+        if ($misses % 3 -eq 0 -and $lastCake) {
+            # The next room is an adjacent grid cell, and its cake can be up to
+            # about 140 blocks from the last one, beyond CMA's 128-block search.
+            # Probe from the last cake spot and then 64 blocks along each axis.
+            $probes = @(@(0, 0), @(64, 0), @(-64, 0), @(0, 64), @(0, -64))
+            $probe = $probes[[int]($misses / 3) % $probes.Count]
+            Send-Chat @("/tp @s $($lastCake.x + 0.5 + $probe[0]) $($lastCake.y + 1) $($lastCake.z + 0.5 + $probe[1])") | Out-Null
+            Start-Sleep -Seconds 2
         }
+        if ($misses % 15 -eq 0) { Write-SoakEvent 'cake-not-found' @{ misses = $misses } }
         if ($misses -ge 120) { Write-SoakEvent 'stalled' @{ misses = $misses }; break }
         Start-Sleep -Seconds 1
         continue
@@ -175,6 +184,11 @@ while ((Get-Date) -lt $deadline) {
     try {
         Send-Chat @("/tp @s $($cake.x + 0.5) $($cake.y + 1) $($cake.z + 0.5) ~ 90") | Out-Null
         Start-Sleep -Milliseconds 700
+        if ($KillMobs) {
+            # Hostile and passive mobs only; items, frames and other entities stay.
+            Send-Chat @("/kill @e[type=!minecraft:player,type=!minecraft:item,type=!minecraft:experience_orb,type=!minecraft:item_frame,type=!minecraft:armor_stand,type=!minecraft:painting,distance=..$KillRadius]") | Out-Null
+            Start-Sleep -Milliseconds 500
+        }
         Invoke-Cma 'world.aim.block' @{ x = $cake.x; y = $cake.y; z = $cake.z } | Out-Null
         Invoke-Cma 'world.use.block' @{ expectedId = 'the_vault:cake'; x = $cake.x; y = $cake.y; z = $cake.z } | Out-Null
         $lastCake = $cake
