@@ -18,14 +18,18 @@ $stamp = $startedUtc.ToString('yyyy-MM-ddTHH-mm-ss.fffZ')
 $id = $stamp + '-' + [Guid]::NewGuid().ToString('N').Substring(0, 8)
 $transcriptPath = Join-Path $session.sessionDirectory (Join-Path 'commands' ($id + '.log'))
 
+# If this wrapper is killed before command.end, close reconciles the command as interrupted by this identity.
+$wrapperProcess = Get-Process -Id $PID
 Write-CmaAgentEventInternal -Type 'command.start' -Message $Command -Data @{
     commandId = $id
     workingDirectory = $resolvedWorkingDirectory
     transcript = 'commands/' + (Split-Path -Leaf $transcriptPath)
+    wrapperProcessId = $PID
+    wrapperStartedUtc = $wrapperProcess.StartTime.ToUniversalTime().ToString('o')
 }
 
 $timer = [System.Diagnostics.Stopwatch]::StartNew()
-$powerShellExecutable = (Get-Process -Id $PID).Path
+$powerShellExecutable = $wrapperProcess.Path
 $childScript = @"
 `$ProgressPreference = 'SilentlyContinue'
 if (Get-Variable -Name PSStyle -ErrorAction SilentlyContinue) {

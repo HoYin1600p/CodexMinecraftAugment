@@ -1,23 +1,60 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)][ValidateNotNullOrEmpty()][string]$Summary,
-    [ValidateSet('complete', 'partial', 'blocked')][string]$Outcome = 'complete'
+    [ValidateSet('complete', 'partial', 'blocked')][string]$Outcome = 'complete',
+    # Close another context's abandoned session (its agent conversation is gone). Owner approval is required,
+    # the session must be idle for at least StaleIdleMinutes, and none of its logged commands may still be running.
+    [string]$SessionId = '',
+    [switch]$OwnerApprovedStaleClose,
+    [ValidateRange(1, 100000)][int]$StaleIdleMinutes = 120
 )
 
 . (Join-Path $PSScriptRoot 'AgentLog.Common.ps1')
 $ErrorActionPreference = 'Stop'
 
-$activeFile = Get-CmaActiveSessionFile
-$session = Get-CmaActiveSession
+$staleClose = -not [string]::IsNullOrWhiteSpace($SessionId)
+if ($staleClose) {
+    if (-not $OwnerApprovedStaleClose) { throw 'Closing another session requires -OwnerApprovedStaleClose after the owner has approved it.' }
+    $stale = @(Get-CmaStaleSessions -IdleMinutes $StaleIdleMinutes | Where-Object { $_.sessionId -ceq $SessionId })
+    if ($stale.Count -ne 1) {
+        throw "Session $SessionId is not an active stale session of another context (idle >= $StaleIdleMinutes min, no live command)."
+    }
+    $activeFile = @(Get-ChildItem -LiteralPath (Join-Path (Get-CmaEvidenceRoot) 'active') -Filter '*.json' -File | Where-Object {
+        try { [string](Read-CmaSessionPointer -Path $_.FullName).sessionId -ceq $SessionId } catch { $false }
+    })[0].FullName
+    $session = Read-CmaSessionPointer -Path $activeFile
+    $metadata = Get-Content -LiteralPath (Join-Path $session.sessionDirectory 'metadata.json') -Raw | ConvertFrom-Json
+    if ([string]$metadata.sessionId -cne $SessionId -or [string]$metadata.sessionContext.key -cne [string]$session.contextKey) {
+        throw 'Stale session metadata does not match its pointer; refusing to close it.'
+    }
+    $repository = if ($metadata.repository -and (Test-Path -LiteralPath ([string]$metadata.repository) -PathType Container)) { [string]$metadata.repository } else { Get-CmaRepositoryRoot }
+} else {
+    $activeFile = Get-CmaActiveSessionFile
+    $session = Get-CmaActiveSession
+    $repository = Get-CmaRepositoryRoot
+}
 $linked = @(Get-ChildItem -LiteralPath $session.sessionDirectory -Recurse -Force |
     Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint })
 if ($linked.Count -gt 0) {
     throw "Refusing to archive evidence containing a symlink or junction: $($linked[0].FullName)"
 }
-$repository = Get-CmaRepositoryRoot
 $ended = [DateTimeOffset]::UtcNow
 
-Write-CmaAgentEventInternal -Type 'session.end' -Message $Summary -Data @{ outcome = $Outcome }
+# Commands whose wrapper was killed never wrote command.end; record them as interrupted rather than leaving
+# the archived session half-finished. A still-running command (for example the one running this close) stays open.
+$reconciled = Complete-CmaInterruptedCommands -Session $session
+if ($reconciled.interrupted.Count -gt 0) {
+    [Console]::Error.WriteLine("Recorded $($reconciled.interrupted.Count) interrupted command(s) whose wrapper ended without command.end.")
+}
+$endData = @{ outcome = $Outcome; interruptedCommands = $reconciled.interrupted; runningCommandsAtClose = $reconciled.running }
+if ($staleClose) {
+    $endData.staleClose = [ordered]@{
+        ownerApproved = $true
+        closedByAgentContext = (Get-CmaSessionContext).kind
+        idleHours = $stale[0].idleHours
+    }
+}
+Write-CmaAgentEventInternal -Session $session -Type 'session.end' -Message $Summary -Data $endData
 
 $endState = @(
     'COMMAND: git status --short --branch'
@@ -49,6 +86,9 @@ $summaryText = @(
     "- Commands retained: $commandCount"
     "- Events retained: $eventCount"
     "- Artifact files retained: $artifactCount"
+    "- Interrupted commands reconciled: $($reconciled.interrupted.Count)"
+    "- Commands still running at close: $($reconciled.running.Count)"
+    $(if ($staleClose) { '- Closed as an owner-approved stale session by another context' } else { $null })
     ''
     '## Summary'
     ''
