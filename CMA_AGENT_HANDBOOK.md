@@ -2216,7 +2216,8 @@ Start through the repository skill before the first inspection:
 ```
 
 Evidence is scoped to the checkout plus `CMA_SESSION_CONTEXT`, or
-`CODEX_THREAD_ID` when no explicit selector exists. Agents sharing a checkout
+`CODEX_THREAD_ID` (then Claude Code's `CLAUDE_CODE_SESSION_ID`) when no explicit
+selector exists. Agents sharing a checkout
 without a thread identifier must set distinct stable contexts and preserve them
 across command processes. See [Evidence Session Contexts](docs/agent/EVIDENCE_CONCURRENCY.md)
 for ownership, concurrency, and explicit legacy-session recovery.

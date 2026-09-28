@@ -57,8 +57,8 @@ function Get-CmaCheckoutSha256 {
 }
 
 # Evidence context selection (docs/agent/EVIDENCE_CONCURRENCY.md): CMA_SESSION_CONTEXT, else
-# CODEX_THREAD_ID, else the checkout alone. The checkout is always part of the key, so worktrees
-# never share a context. Only a bounded hash of the selector is stored or used in paths.
+# CODEX_THREAD_ID, else CLAUDE_CODE_SESSION_ID, else the checkout alone. The checkout is always part
+# of the key, so worktrees never share a context. Only a bounded hash of the selector is stored or used in paths.
 function Get-CmaSessionContext {
     param([string]$RepositoryRoot = '')
     $kind = 'checkout'; $value = ''
@@ -66,6 +66,8 @@ function Get-CmaSessionContext {
         $kind = 'explicit'; $value = $env:CMA_SESSION_CONTEXT
     } elseif (-not [string]::IsNullOrEmpty($env:CODEX_THREAD_ID)) {
         $kind = 'codex-thread'; $value = $env:CODEX_THREAD_ID
+    } elseif (-not [string]::IsNullOrEmpty($env:CLAUDE_CODE_SESSION_ID)) {
+        $kind = 'claude-session'; $value = $env:CLAUDE_CODE_SESSION_ID
     }
     if ($value.Length -gt 256 -or $value -match '[\x00-\x1f\x7f]' -or ($kind -ne 'checkout' -and [string]::IsNullOrWhiteSpace($value))) {
         throw "CMA evidence context selector ($kind) must be 1-256 printable characters."

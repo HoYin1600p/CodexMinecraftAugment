@@ -12,7 +12,7 @@ $powerShell = (Get-Process -Id $PID).Path
 $fixture = Join-Path (Get-CmaShadowWorkspace) ('temp\evidence-concurrency-test-' + [Guid]::NewGuid().ToString('N'))
 [IO.Directory]::CreateDirectory($fixture) | Out-Null
 $savedEnvironment = @{}
-foreach ($name in 'CMA_CODEX_WORKSPACES_ROOT', 'CMA_SESSION_CONTEXT', 'CODEX_THREAD_ID', 'CMA_LEGACY_SESSION_ID') {
+foreach ($name in 'CMA_CODEX_WORKSPACES_ROOT', 'CMA_SESSION_CONTEXT', 'CODEX_THREAD_ID', 'CLAUDE_CODE_SESSION_ID', 'CMA_LEGACY_SESSION_ID') {
     $savedEnvironment[$name] = [Environment]::GetEnvironmentVariable($name)
 }
 $script:checks = 0
@@ -86,6 +86,7 @@ function Wait-EvidenceProcess($Started) {
 try {
     $env:CMA_CODEX_WORKSPACES_ROOT = $fixture
     [Environment]::SetEnvironmentVariable('CODEX_THREAD_ID', $null)
+    [Environment]::SetEnvironmentVariable('CLAUDE_CODE_SESSION_ID', $null)
     [Environment]::SetEnvironmentVariable('CMA_LEGACY_SESSION_ID', $null)
     Use-EvidenceContext ''
     $null = Get-CmaShadowWorkspace
@@ -125,14 +126,20 @@ try {
 
     # Selector precedence, hashing, bounds and worktree isolation.
     $checkoutContext = Get-CmaSessionContext
+    $env:CLAUDE_CODE_SESSION_ID = 'claude-conversation-1'
+    $claudeContext = Get-CmaSessionContext
+    $env:CLAUDE_CODE_SESSION_ID = 'claude-conversation-2'
+    $otherClaudeContext = Get-CmaSessionContext
     $env:CODEX_THREAD_ID = 'thread-1'
     $threadContext = Get-CmaSessionContext
     Use-EvidenceContext 'agent-x'
     $explicitContext = Get-CmaSessionContext
     [Environment]::SetEnvironmentVariable('CODEX_THREAD_ID', $null)
-    Assert-ConcurrencyTest ($checkoutContext.kind -eq 'checkout' -and $threadContext.kind -eq 'codex-thread' -and
-        $explicitContext.kind -eq 'explicit') 'Context selector precedence is wrong.'
-    Assert-ConcurrencyTest (@($checkoutContext.key, $threadContext.key, $explicitContext.key | Select-Object -Unique).Count -eq 3) 'Distinct contexts share a key.'
+    [Environment]::SetEnvironmentVariable('CLAUDE_CODE_SESSION_ID', $null)
+    Assert-ConcurrencyTest ($checkoutContext.kind -eq 'checkout' -and $claudeContext.kind -eq 'claude-session' -and
+        $threadContext.kind -eq 'codex-thread' -and $explicitContext.kind -eq 'explicit') 'Context selector precedence is wrong.'
+    Assert-ConcurrencyTest (@($checkoutContext.key, $claudeContext.key, $otherClaudeContext.key, $threadContext.key, $explicitContext.key |
+        Select-Object -Unique).Count -eq 5) 'Distinct contexts share a key.'
     Assert-ConcurrencyTest ((Get-CmaSessionContext -RepositoryRoot $otherCheckout).key -ne $explicitContext.key) 'Worktrees share a context key.'
     Assert-ConcurrencyTest (-not (Get-CmaContextSessionFile).Contains('agent-x')) 'Raw selector leaked into the pointer path.'
     foreach ($invalid in @(('x' * 257), "bad`nvalue", '   ')) {

@@ -58,13 +58,13 @@ Before the startup command, and without other inspection:
    `skill.sha256` in `updates/manifest.json`, the Codex skill changed: after
    startup, update this Claude copy (verbatim references/scripts plus any new
    rules in this file) before other work, and record it as a `change` event.
-4. Check `logs/agent-evidence/active-session.json` in the shadow workspace via
-   `pwsh -NoProfile -File scripts/agent/Get-CmaAgentSession.ps1` (an error
-   saying there is no active session means none is open). If an active
-   session exists for a different agent (for example Codex), do not reuse it:
-   the evidence system supports one active session per shadow workspace. Tell
-   the user and wait until that session is finished (known limitation; see the
-   private workflow-gap reports).
+4. Evidence sessions are scoped per checkout and conversation
+   (`docs/agent/EVIDENCE_CONCURRENCY.md`): Claude Code sets
+   `CLAUDE_CODE_SESSION_ID`, so each conversation gets its own context even in a
+   shared worktree. Run `pwsh -NoProfile -File scripts/agent/Get-CmaAgentSession.ps1`
+   (an error saying there is no active session means none is open for this
+   conversation). If it reports a session whose `Purpose` is not your task, stop:
+   never log into another conversation's session.
 
 Keep `.agents/skills/cma-work`, `updates/manifest.json`, `updates/feed.jsonl`
 and `libs/` identical to `main` unless the user explicitly authorizes a

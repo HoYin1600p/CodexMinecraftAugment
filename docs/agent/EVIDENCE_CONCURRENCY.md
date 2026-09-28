@@ -12,7 +12,12 @@ evidence session, selected by an **evidence context** rather than a single
 | --- | --- | --- | --- |
 | 1 | `CMA_SESSION_CONTEXT` | `explicit` | Any agent that shares a checkout with another agent. |
 | 2 | `CODEX_THREAD_ID` | `codex-thread` | Codex threads, automatically. |
-| 3 | none | `checkout` | Default: one context per checkout (worktree). |
+| 3 | `CLAUDE_CODE_SESSION_ID` | `claude-session` | Claude Code conversations, automatically. |
+| 4 | none | `checkout` | Default: one context per checkout (worktree). |
+
+A session started before a selector existed for that agent stays under the `checkout` context. To
+reach it again (for example to finish it), clear that agent's variable for the call; do not start a
+second session to replace it.
 
 - The checkout (normalized Git root hash) is always part of the key, so worktrees never
   share a context, even with the same selector.
