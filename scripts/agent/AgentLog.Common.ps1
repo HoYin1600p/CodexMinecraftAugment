@@ -288,10 +288,12 @@ function Write-CmaAgentEventInternal {
     param(
         [Parameter(Mandatory = $true)][string]$Type,
         [Parameter(Mandatory = $true)][AllowEmptyString()][string]$Message,
-        [hashtable]$Data = @{}
+        [hashtable]$Data = @{},
+        # Only for closing a validated stale session; everything else writes to this context's session.
+        $Session = $null
     )
 
-    $session = Get-CmaActiveSession
+    $session = if ($null -ne $Session) { $Session } else { Get-CmaActiveSession }
     $event = [ordered]@{
         schemaVersion = 1
         timestampUtc = [DateTimeOffset]::UtcNow.ToString('o')
@@ -304,6 +306,117 @@ function Write-CmaAgentEventInternal {
     }
     Add-CmaUtf8Line -Path (Join-Path $session.sessionDirectory 'events.jsonl') `
         -Line ($event | ConvertTo-Json -Depth 20 -Compress)
+}
+
+# ConvertFrom-Json turns ISO timestamps into DateTime (Local or Utc kind); keep the exact instant.
+function ConvertTo-CmaInstant {
+    param($Value)
+    if ($Value -is [DateTimeOffset]) { return $Value }
+    if ($Value -is [DateTime]) {
+        return [DateTimeOffset]$(if ($Value.Kind -eq [DateTimeKind]::Unspecified) { [DateTime]::SpecifyKind($Value, [DateTimeKind]::Utc) } else { $Value })
+    }
+    return [DateTimeOffset]::Parse([string]$Value, [Globalization.CultureInfo]::InvariantCulture)
+}
+
+# A logged command's wrapper can be killed (agent tool timeout, user interrupt, the conversation ending) before
+# it writes command.end. The start record carries the wrapper PID and process start time, so a later close can
+# tell a dead wrapper from a live one without trusting a reused PID.
+function Test-CmaWrapperAlive {
+    param($StartData)
+    $pidProperty = if ($null -ne $StartData) { $StartData.PSObject.Properties['wrapperProcessId'] } else { $null }
+    $startProperty = if ($null -ne $StartData) { $StartData.PSObject.Properties['wrapperStartedUtc'] } else { $null }
+    if ($null -eq $pidProperty -or $null -eq $startProperty) { return $null }
+    $process = Get-Process -Id ([int]$pidProperty.Value) -ErrorAction SilentlyContinue
+    if ($null -eq $process) { return $false }
+    try {
+        $delta = [Math]::Abs(($process.StartTime.ToUniversalTime() - (ConvertTo-CmaInstant $startProperty.Value).UtcDateTime).TotalSeconds)
+        return $delta -lt 2
+    } catch {
+        return $null
+    } finally {
+        $process.Dispose()
+    }
+}
+
+function Read-CmaSessionEvents {
+    param([Parameter(Mandatory = $true)]$Session)
+    $path = Join-Path $Session.sessionDirectory 'events.jsonl'
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return @() }
+    return @(Get-Content -LiteralPath $path | ForEach-Object {
+        try { $_ | ConvertFrom-Json -ErrorAction Stop } catch { $null }
+    } | Where-Object { $null -ne $_ })
+}
+
+# command.start records without a command.end. alive is true/false, or null for records written before
+# the wrapper recorded its process identity.
+function Get-CmaOpenCommands {
+    param([Parameter(Mandatory = $true)]$Session)
+    $events = Read-CmaSessionEvents -Session $Session
+    $ended = @{}
+    foreach ($event in $events) {
+        if ($event.type -eq 'command.end' -and $null -ne $event.data) { $ended[[string]$event.data.commandId] = $true }
+    }
+    return @($events | Where-Object { $_.type -eq 'command.start' -and $null -ne $_.data -and -not $ended[[string]$_.data.commandId] } |
+        ForEach-Object {
+            [pscustomobject]@{
+                commandId = [string]$_.data.commandId
+                startedAtUtc = (ConvertTo-CmaInstant $_.timestampUtc).ToString('o')
+                command = [string]$_.message
+                transcript = [string]$_.data.transcript
+                alive = Test-CmaWrapperAlive -StartData $_.data
+            }
+        })
+}
+
+# Adds an explicit interrupted command.end for every open command whose wrapper is gone (or unknown, for
+# pre-identity records). Commands whose wrapper is still alive are left open and returned as running.
+function Complete-CmaInterruptedCommands {
+    param([Parameter(Mandatory = $true)]$Session)
+    $interrupted = @(); $running = @()
+    foreach ($open in Get-CmaOpenCommands -Session $Session) {
+        if ($open.alive -eq $true) { $running += $open.commandId; continue }
+        Write-CmaAgentEventInternal -Session $Session -Type 'command.end' -Message $open.command -Data @{
+            commandId = $open.commandId
+            interrupted = $true
+            reason = if ($null -eq $open.alive) { 'wrapper_identity_unrecorded' } else { 'wrapper_terminated' }
+            exitCode = $null
+            succeeded = $false
+            transcript = $open.transcript
+            reconciledAtUtc = [DateTimeOffset]::UtcNow.ToString('o')
+        }
+        $interrupted += $open.commandId
+    }
+    return [pscustomobject]@{ interrupted = @($interrupted); running = @($running) }
+}
+
+# Active sessions in other contexts that look abandoned: idle for at least IdleMinutes and no live wrapper.
+# Detection only; closing one needs the owner (Close-CmaAgentSession.ps1 -SessionId -OwnerApprovedStaleClose).
+function Get-CmaStaleSessions {
+    param([int]$IdleMinutes = 120)
+    $activeDirectory = Join-Path (Get-CmaEvidenceRoot) 'active'
+    if (-not (Test-Path -LiteralPath $activeDirectory -PathType Container)) { return @() }
+    $own = Get-CmaContextSessionFile
+    $now = [DateTimeOffset]::UtcNow
+    $stale = @()
+    foreach ($file in Get-ChildItem -LiteralPath $activeDirectory -Filter '*.json' -File) {
+        if ($file.FullName -eq $own) { continue }
+        try { $state = Read-CmaSessionPointer -Path $file.FullName } catch { continue }
+        $events = Read-CmaSessionEvents -Session $state
+        $last = ConvertTo-CmaInstant $(if ($events.Count -gt 0) { $events[-1].timestampUtc } else { $state.startedAtUtc })
+        $idle = ($now - $last).TotalMinutes
+        if ($idle -lt $IdleMinutes) { continue }
+        $open = Get-CmaOpenCommands -Session $state
+        if (@($open | Where-Object { $_.alive -eq $true }).Count -gt 0) { continue }
+        $stale += [pscustomobject]@{
+            sessionId = [string]$state.sessionId
+            agent = [string]$state.agent
+            purpose = [string]$state.purpose
+            lastEventUtc = $last.ToString('o')
+            idleHours = [Math]::Round($idle / 60, 1)
+            openCommands = @($open).Count
+        }
+    }
+    return @($stale)
 }
 
 function Get-CmaFileSha256 {

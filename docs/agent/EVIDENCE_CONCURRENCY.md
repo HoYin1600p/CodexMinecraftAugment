@@ -51,6 +51,26 @@ second session to replace it.
   fails at any step, the session stays active and the close can be retried. A retry never
   overwrites an existing archive: it uses `<sessionId>.retry-<n>.zip`.
 
+## Interrupted commands and stale sessions
+
+An agent tool timeout, a user interrupt or the end of an agent conversation can kill
+`Invoke-CmaLoggedCommand.ps1` before it writes `command.end`. Each `command.start` therefore records
+`wrapperProcessId` and `wrapperStartedUtc`. A wrapper is alive only if that PID exists with the same start time,
+so a reused PID never counts.
+
+- **Close reconciliation:** `Close-CmaAgentSession.ps1` adds a `command.end` with `interrupted = true`,
+  `succeeded = false` and no exit code for every open command whose wrapper is gone. The reason is
+  `wrapper_terminated`, or `wrapper_identity_unrecorded` for records written before this field existed.
+  A command whose wrapper is still alive stays open. `session.end` lists `interruptedCommands` and
+  `runningCommandsAtClose`, and `summary.md` shows both counts.
+- **Stale detection:** `Get-CmaAgentSession.ps1` runs at every startup. It warns about stale active sessions
+  of other contexts: idle for at least 120 minutes with no live command. This usually means the agent
+  conversation ended without `Finish-CmaWork`. Report each one to the owner.
+- **Stale close:** use this only with the owner's approval.
+  `Close-CmaAgentSession.ps1 -SessionId <id> -OwnerApprovedStaleClose -Outcome partial -Summary <why>`
+  closes one stale session through the normal archive path. `session.end` records `staleClose`. It refuses
+  the caller's own session, a session with a live command, and one idle for less than `-StaleIdleMinutes`.
+
 ## Legacy `active-session.json`
 
 No context adopts a pre-context `logs/agent-evidence/active-session.json` implicitly. To keep
@@ -79,3 +99,11 @@ shadow root:
 - pinned and unpinned legacy use.
 
 It never touches the caller's live session.
+
+`scripts/tests/Test-CmaInterruptedCommands.ps1` covers these cases, also in a private fixture:
+
+- wrapper identity;
+- killed, live and pre-identity commands;
+- close reconciliation;
+- stale detection and the startup warning;
+- the approval, liveness and own-session guards of stale close.
