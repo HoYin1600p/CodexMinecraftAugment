@@ -87,8 +87,10 @@ which removes per-step bridge polling from normal autonomous work.
 - Every route is versioned under `/v1`; `/health` is not a valid readiness probe.
 - A random 256-bit token is generated at `config/cma/bridge-token.txt` when the
   bridge first starts. The token is never printed in chat, status, or logs.
-- POSIX systems receive owner-read/write permissions. Windows inherits the ACL of
-  the instance's `config/cma` directory.
+- POSIX systems receive owner-read/write permissions, including the temporary file
+  written before the atomic move; if those permissions cannot be applied, the bridge
+  does not start and logs the failure. Windows inherits the ACL of the instance's
+  `config/cma` directory.
 - State-changing actions require local `/cma bridge arm` after every start.
 - Disarming cancels queued/running requests submitted through that transport.
 - Multiplayer state-changing actions are independently disabled by default.

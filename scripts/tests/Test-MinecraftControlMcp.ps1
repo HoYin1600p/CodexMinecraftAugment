@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param([string]$Executable='')
 $ErrorActionPreference='Stop'
+if (-not [OperatingSystem]::IsWindows()) { throw 'The Minecraft Control MCP test is Windows-only; it depends on Win32 window, process or companion APIs.' }
 . (Join-Path $PSScriptRoot '..\agent\AgentLog.Common.ps1')
 $root=Get-CmaRepositoryRoot;$shadow=Get-CmaShadowWorkspace
 if(-not $Executable){$Executable=Join-Path $root 'companion\build\win-x64\MinecraftControl.exe'}

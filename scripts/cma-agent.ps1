@@ -19,9 +19,10 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'cma-runtime-paths.ps1')
+. (Join-Path $PSScriptRoot 'cma-platform.ps1')
 
 if ([string]::IsNullOrWhiteSpace($PrismRoot)) {
-    $PrismRoot = Join-Path $env:APPDATA 'PrismLauncher'
+    $PrismRoot = Get-CmaDefaultPrismRoot
 }
 $prism = Join-Path $PSScriptRoot 'prism-codex.ps1'
 $cli = Join-Path $PSScriptRoot 'cma-cli.ps1'

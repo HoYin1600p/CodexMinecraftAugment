@@ -19,10 +19,12 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+. (Join-Path $PSScriptRoot 'cma-platform.ps1')
+
 $repositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $prism = Join-Path $PSScriptRoot 'prism-codex.ps1'
 $fastSession = Join-Path $PSScriptRoot 'cma-fast-session.ps1'
-if ([string]::IsNullOrWhiteSpace($PrismRoot)) { $PrismRoot = Join-Path $env:APPDATA 'PrismLauncher' }
+if ([string]::IsNullOrWhiteSpace($PrismRoot)) { $PrismRoot = Get-CmaDefaultPrismRoot }
 if ([string]::IsNullOrWhiteSpace($RuntimeDirectory)) {
     . (Join-Path $PSScriptRoot 'cma-shadow-paths.ps1')
     $RuntimeDirectory = Get-CmaOperationalDirectory -Name 'instance-runtime'
@@ -63,7 +65,7 @@ function Get-CompleteJar {
 function Build-Cma {
     Write-Event 'build.start' 'Starting clean CMA build.' @{ repository = $repositoryRoot }
     if (-not $DryRun) {
-        & (Join-Path $repositoryRoot 'gradlew.bat') clean build --no-daemon 2>&1 |
+        & (Get-CmaGradleWrapper -RepositoryRoot $repositoryRoot) clean build --no-daemon 2>&1 |
             ForEach-Object { Write-Host $_ }
         if ($LASTEXITCODE -ne 0) { throw "CMA build failed with exit code $LASTEXITCODE." }
     }

@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
@@ -72,6 +73,11 @@ public final class BridgeTokenStore {
 
     private void writeAtomically(String token) throws IOException {
         Path temporary = path.resolveSibling(path.getFileName() + ".tmp");
+        Files.deleteIfExists(temporary);
+        if (supportsPosixPermissions()) {
+            // Create the secret owner-only so it is never readable by others under a permissive umask.
+            Files.createFile(temporary, PosixFilePermissions.asFileAttribute(OWNER_ONLY));
+        }
         Files.writeString(
                 temporary,
                 token + System.lineSeparator(),
@@ -88,12 +94,15 @@ public final class BridgeTokenStore {
         applyOwnerOnlyPermissions();
     }
 
-    private void applyOwnerOnlyPermissions() {
-        try {
+    private void applyOwnerOnlyPermissions() throws IOException {
+        // Windows inherits ACLs from config/cma. POSIX platforms must end with an explicit 0600 mode.
+        if (supportsPosixPermissions()) {
             Files.setPosixFilePermissions(path, OWNER_ONLY);
-        } catch (UnsupportedOperationException | IOException ignored) {
-            // Windows inherits ACLs from config/cma. POSIX platforms get an explicit 0600 mode.
         }
+    }
+
+    private boolean supportsPosixPermissions() {
+        return path.getFileSystem().supportedFileAttributeViews().contains("posix");
     }
 
     private static String generate() {

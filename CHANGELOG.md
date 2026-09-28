@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased (branch `claude`) - Linux tooling
+
+- Run the repository tooling on Linux with PowerShell 7: shared `scripts/cma-platform.ps1`
+  resolves XDG/Flatpak Prism roots, `prismlauncher` on `PATH`, Java processes without
+  CIM and the POSIX Gradle wrapper; Windows keeps its existing routes.
+- Launch Prism through `setsid` with private stdio so a logged caller returns and the
+  client survives the caller's session. Focus-requiring fast-session steps verify the
+  registry's `windowFocused` and activate through KWin scripting, `xdotool` or `wmctrl`.
+- Match POSIX instance command lines case-sensitively with `:` classpath boundaries;
+  default the shadow workspace to `$XDG_DATA_HOME/codex-workspaces` off Windows.
+- Create the bridge token's temporary file owner-only and fail the bridge start closed
+  when POSIX permissions cannot be applied.
+- Commit `gradlew` and hooks executable; reject a non-executable wrapper instead of
+  letting PowerShell open it as a document. Windows-only scripts fail immediately
+  elsewhere. Add a Linux CI job and `Test-CmaPlatform.ps1`.
+
 ## 0.18.1-dev / skill 1.5.2
 
 - Fix normal synthetic Shift-clicks for container slots that poll InputConstants,

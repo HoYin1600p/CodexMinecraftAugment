@@ -14,7 +14,8 @@ invoke `/cma-work` explicitly if it was not loaded automatically.
 
 Claude-specific requirements (details in the skill):
 
-- Work only from the Claude worktree on branch `claude`, natively on Windows.
+- Work only from the Claude worktree on branch `claude`, natively on the host that
+  runs Minecraft (Windows, or Linux with PowerShell 7 and `setsid`; never WSL or a sandbox).
   Never commit to or check out `main` here; never push, merge into `main` or
   publish without explicit user authorization.
 - Complete the skill's branch preflight, then run the startup command with

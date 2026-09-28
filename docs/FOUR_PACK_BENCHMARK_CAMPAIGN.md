@@ -3,7 +3,8 @@
 `scripts/benchmark/Invoke-CmaFourPackCampaign.ps1` is the retained runner for the
 August 2026 comparison across the Asgard, Remastered, Third Edition, and Wolds CMA
 test instances, including Wolds Vaults 0.33.0. It is deliberately machine-specific
-and is not a general release installer.
+and is not a general release installer. It is Windows-only (Win32 window focus and
+`%APPDATA%` Prism paths) and refuses to start on other platforms.
 
 ## Test Contract
 

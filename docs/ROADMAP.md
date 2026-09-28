@@ -100,6 +100,23 @@ control in `0.11.0`; visual comparison and broader real-client runtime acceptanc
 - controlled client exit and crash detection
 - Prism-oriented launch handoff without embedding launcher credentials
 
+## Linux Tooling
+
+Done on branch `claude` (2026-09-28): PowerShell 7 repository tooling on Linux,
+detached Prism launch, registry-verified window activation, POSIX command-line
+matching, XDG shadow-workspace default, owner-only token temporary file,
+executable wrapper and hooks, and a Linux CI job. Verified with a Linux clean build
+and a live Prism client (launch, bridge, GUI world creation, focused input, commands,
+chat, capture, quit).
+
+Still open:
+
+- run the changed scripts on Windows to confirm unchanged behavior
+- verify `xdotool`/`wmctrl` activation on an X11 session and a Flatpak Prism launch
+- observe the new `validate-linux` job on GitHub Actions
+- let the package update check accept a configured fork remote
+- bundle the cross-agent branch-sync tool so a new machine can bootstrap its log
+
 ## Native Plan Follow-Up Backlog
 
 The `0.15.0-dev` native heartbeat plan engine reduces controller polling and

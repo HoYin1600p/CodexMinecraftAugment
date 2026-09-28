@@ -12,6 +12,7 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+if (-not [OperatingSystem]::IsWindows()) { throw 'The four-pack benchmark campaign is Windows-only; it depends on Win32 window, process or companion APIs.' }
 . (Join-Path $PSScriptRoot '..\cma-runtime-paths.ps1')
 
 $repositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path

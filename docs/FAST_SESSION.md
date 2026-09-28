@@ -45,7 +45,11 @@ performing foreground input; do not add arbitrary startup sleeps around `ready`.
 
 `KeepForeground` defaults to false. Each action schema declares `none`, `visible`,
 or `focused`; the runner foregrounds the exact Minecraft process only for focused
-actions. Force full-session focus for controlled visual benchmarks with:
+actions. On Linux the runner first checks the runtime registry's `windowFocused`,
+then activates the window through KWin scripting (KDE), `xdotool` or `wmctrl`
+(X11) and waits up to three seconds for the registry to confirm focus; a
+`focus.activated` event records the route. A focused step fails if focus cannot be
+confirmed. Force full-session focus for controlled visual benchmarks with:
 
 ```powershell
 -KeepForeground $true

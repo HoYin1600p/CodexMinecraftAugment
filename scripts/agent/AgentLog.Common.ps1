@@ -21,7 +21,17 @@ function Get-CmaShadowWorkspace {
     }
     $name = if ($remote) { ($identity -split '/')[-1] } else { Split-Path $root -Leaf }
     if ($name -notmatch '^[A-Za-z0-9._-]+$') { throw 'Remote repository name cannot safely name a shadow workspace.' }
-    $base = if ($env:CMA_CODEX_WORKSPACES_ROOT) { $env:CMA_CODEX_WORKSPACES_ROOT } else { "E:\Git Repo's\Codex Workspaces" }
+    $base = if ($env:CMA_CODEX_WORKSPACES_ROOT) {
+        $env:CMA_CODEX_WORKSPACES_ROOT
+    } elseif ([OperatingSystem]::IsWindows()) {
+        "E:\Git Repo's\Codex Workspaces"
+    } else {
+        # The per-user XDG data directory always exists on Linux, unlike a removable Windows drive.
+        $dataHome = if ($env:XDG_DATA_HOME) { $env:XDG_DATA_HOME } else { Join-Path $HOME '.local/share' }
+        $default = Join-Path $dataHome 'codex-workspaces'
+        [IO.Directory]::CreateDirectory($default) | Out-Null
+        $default
+    }
     if (-not (Test-Path -LiteralPath $base -PathType Container)) { throw 'External Codex workspace root is unavailable. Set CMA_CODEX_WORKSPACES_ROOT to an external directory.' }
     $workspace = Join-Path $base $name
     for ($ancestor = [IO.Path]::GetFullPath($workspace); $ancestor; $ancestor = Split-Path -Parent $ancestor) {

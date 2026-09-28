@@ -25,6 +25,9 @@ This repository contains Minecraft control, local observation, semantic world in
 - Forge `40.3.11` or newer in the Forge 40 line
 - Java 17
 - Client side only
+- Repository tooling: PowerShell on Windows; PowerShell 7 and `setsid` on Linux. The
+  Minecraft Control companion, four-pack benchmark campaign and Java-profile helper
+  are Windows-only.
 
 ## Current Capabilities
 
@@ -302,6 +305,8 @@ features are documented in [the audit](docs/CODEX_CLIENT_CONTROL_AUDIT.md).
 ```powershell
 .\gradlew.bat build
 ```
+
+On Linux, run `./gradlew build`.
 
 The complete reobfuscated JAR is written to:
 

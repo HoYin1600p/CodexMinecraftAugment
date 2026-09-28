@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param([string]$ArchivePath='',[switch]$DryRun)
 $ErrorActionPreference='Stop'
+if (-not [OperatingSystem]::IsWindows()) { throw 'The Minecraft Control companion installer is Windows-only; it depends on Win32 window, process or companion APIs.' }
 . (Join-Path $PSScriptRoot 'CmaPackage.Common.ps1')
 . (Join-Path $PSScriptRoot '..\agent\AgentLog.Common.ps1')
 $root=Get-CmaRepositoryRoot

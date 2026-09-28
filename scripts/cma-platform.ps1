@@ -1,0 +1,194 @@
+Set-StrictMode -Version Latest
+
+# Windows keeps its original APPDATA/CIM/user32 behavior; these helpers add the equivalent Linux routes.
+
+function Test-CmaWindowsPlatform {
+    return [System.OperatingSystem]::IsWindows()
+}
+
+function Get-CmaXdgDataHome {
+    if (-not [string]::IsNullOrWhiteSpace($env:XDG_DATA_HOME)) {
+        return [System.IO.Path]::GetFullPath($env:XDG_DATA_HOME)
+    }
+    return [System.IO.Path]::GetFullPath((Join-Path $HOME '.local/share'))
+}
+
+function Get-CmaDefaultPrismRoot {
+    if (Test-CmaWindowsPlatform) {
+        if ([string]::IsNullOrWhiteSpace($env:APPDATA)) {
+            throw 'APPDATA is not set; supply -PrismRoot explicitly.'
+        }
+        return Join-Path $env:APPDATA 'PrismLauncher'
+    }
+    $native = Join-Path (Get-CmaXdgDataHome) 'PrismLauncher'
+    $flatpak = Join-Path $HOME '.var/app/org.prismlauncher.PrismLauncher/data/PrismLauncher'
+    foreach ($candidate in @($native, $flatpak)) {
+        if (Test-Path -LiteralPath (Join-Path $candidate 'prismlauncher.cfg') -PathType Leaf) {
+            return $candidate
+        }
+    }
+    return $native
+}
+
+function Get-CmaPrismLauncherCandidates {
+    if (Test-CmaWindowsPlatform) {
+        $candidates = @()
+        if (-not [string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) {
+            $candidates += Join-Path $env:LOCALAPPDATA 'Programs\PrismLauncher\prismlauncher.exe'
+        }
+        if (-not [string]::IsNullOrWhiteSpace($env:ProgramFiles)) {
+            $candidates += Join-Path $env:ProgramFiles 'PrismLauncher\prismlauncher.exe'
+        }
+        if (-not [string]::IsNullOrWhiteSpace(${env:ProgramFiles(x86)})) {
+            $candidates += Join-Path ${env:ProgramFiles(x86)} 'PrismLauncher\prismlauncher.exe'
+        }
+        return $candidates
+    }
+    $candidates = @()
+    $onPath = Get-Command -Name 'prismlauncher' -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($null -ne $onPath) { $candidates += [string]$onPath.Source }
+    $candidates += '/usr/bin/prismlauncher', '/usr/local/bin/prismlauncher'
+    return $candidates
+}
+
+function Get-CmaJavaProcesses {
+    $processes = if (Test-CmaWindowsPlatform) {
+        @(Get-CimInstance Win32_Process -Filter "Name='javaw.exe' OR Name='java.exe'" -ErrorAction SilentlyContinue |
+            ForEach-Object { [pscustomobject]@{ ProcessId = [int]$_.ProcessId; CommandLine = [string]$_.CommandLine } })
+    } else {
+        @(Get-Process -Name 'java' -ErrorAction SilentlyContinue |
+            ForEach-Object { [pscustomobject]@{ ProcessId = [int]$_.Id; CommandLine = [string]$_.CommandLine } })
+    }
+    return @($processes | Where-Object { -not [string]::IsNullOrWhiteSpace($_.CommandLine) })
+}
+
+function Get-CmaHiddenWindowParameters {
+    if (Test-CmaWindowsPlatform) {
+        return @{ WindowStyle = 'Hidden' }
+    }
+    return @{}
+}
+
+function Start-CmaDetachedProcess {
+    param(
+        [Parameter(Mandatory = $true)][string]$FilePath,
+        [string[]]$Arguments = @(),
+        [Parameter(Mandatory = $true)][string]$LogDirectory,
+        [Parameter(Mandatory = $true)][string]$LogName
+    )
+    if (Test-CmaWindowsPlatform) {
+        $start = @{}
+        if ($Arguments.Count -gt 0) {
+            $start.ArgumentList = ($Arguments | ForEach-Object { '"' + $_.Replace('"', '\"') + '"' }) -join ' '
+        }
+        return Start-Process -FilePath $FilePath -WindowStyle Hidden -PassThru @start
+    }
+    # Without a new session and private stdio, the launcher and game inherit the caller's pipes (so a logged
+    # caller never completes) and its process group (so stopping the caller also stops Minecraft). Start-Process
+    # redirection is not enough: it hands the child pipes that PowerShell itself must keep draining.
+    if ($null -eq (Get-Command -Name 'setsid' -CommandType Application -ErrorAction SilentlyContinue)) {
+        throw 'setsid (util-linux) is required to launch Minecraft independently of the calling process.'
+    }
+    [System.IO.Directory]::CreateDirectory($LogDirectory) | Out-Null
+    $log = Join-Path $LogDirectory ([DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ') + "-$LogName.log")
+    $startInfo = [System.Diagnostics.ProcessStartInfo]::new('/bin/sh')
+    $startInfo.UseShellExecute = $false
+    foreach ($value in @('-c', 'log="$1"; shift; exec setsid "$@" </dev/null >>"$log" 2>&1', 'cma-detached', $log, $FilePath) + $Arguments) {
+        $startInfo.ArgumentList.Add($value)
+    }
+    return [System.Diagnostics.Process]::Start($startInfo)
+}
+
+function Get-CmaGradleWrapper {
+    param([Parameter(Mandatory = $true)][string]$RepositoryRoot)
+    if (Test-CmaWindowsPlatform) {
+        return Join-Path $RepositoryRoot 'gradlew.bat'
+    }
+    $wrapper = Join-Path $RepositoryRoot 'gradlew'
+    # PowerShell hands a non-executable file to the desktop opener and reports success instead of building.
+    if ((Test-Path -LiteralPath $wrapper -PathType Leaf) -and
+        -not ((Get-Item -LiteralPath $wrapper).UnixFileMode -band [System.IO.UnixFileMode]::UserExecute)) {
+        throw "Gradle wrapper is not executable: $wrapper. Run 'chmod +x gradlew'."
+    }
+    return $wrapper
+}
+
+function Assert-CmaWindowsOnly {
+    param([Parameter(Mandatory = $true)][string]$Operation)
+    if (-not (Test-CmaWindowsPlatform)) {
+        throw "$Operation is Windows-only; it depends on Win32 window, process or companion APIs that are unavailable on this platform."
+    }
+}
+
+function Get-CmaKWinCommand {
+    if ($env:XDG_CURRENT_DESKTOP -notmatch 'KDE') { return $null }
+    foreach ($name in @('qdbus6', 'qdbus')) {
+        $command = Get-Command -Name $name -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($null -ne $command) { return [string]$command.Source }
+    }
+    return $null
+}
+
+function Invoke-CmaKWinWindowActivation {
+    param(
+        [Parameter(Mandatory = $true)][string]$Qdbus,
+        [Parameter(Mandatory = $true)][int]$ProcessId
+    )
+    # KWin scripts may activate windows on Wayland, where ordinary clients cannot take focus.
+    $script = @"
+const target = $ProcessId;
+const windows = workspace.windowList ? workspace.windowList() : workspace.clientList();
+for (let index = 0; index < windows.length; index++) {
+    const window = windows[index];
+    if (window.pid === target && window.normalWindow) {
+        if (window.minimized) { window.minimized = false; }
+        if (workspace.windowList) { workspace.activeWindow = window; } else { workspace.activeClient = window; }
+        break;
+    }
+}
+"@
+    $plugin = 'cma-activate-' + [Guid]::NewGuid().ToString('N')
+    $path = Join-Path ([System.IO.Path]::GetTempPath()) ($plugin + '.js')
+    [System.IO.File]::WriteAllText($path, $script, [System.Text.UTF8Encoding]::new($false))
+    try {
+        $loaded = & $Qdbus org.kde.KWin /Scripting org.kde.kwin.Scripting.loadScript $path $plugin 2>$null
+        $scriptId = 0
+        if ($LASTEXITCODE -ne 0 -or -not [int]::TryParse(([string]$loaded).Trim(), [ref]$scriptId) -or $scriptId -lt 0) {
+            return $false
+        }
+        & $Qdbus org.kde.KWin "/Scripting/Script$scriptId" org.kde.kwin.Script.run 2>$null | Out-Null
+        $ran = $LASTEXITCODE -eq 0
+        Start-Sleep -Milliseconds 150
+        return $ran
+    } finally {
+        & $Qdbus org.kde.KWin /Scripting org.kde.kwin.Scripting.unloadScript $plugin 2>$null | Out-Null
+        [System.IO.File]::Delete($path)
+    }
+}
+
+function Invoke-CmaDesktopWindowActivation {
+    param([Parameter(Mandatory = $true)][int]$ProcessId)
+    if (Test-CmaWindowsPlatform) {
+        throw 'Invoke-CmaDesktopWindowActivation is the non-Windows route; Windows callers use user32 directly.'
+    }
+    $kwin = Get-CmaKWinCommand
+    if ($null -ne $kwin -and (Invoke-CmaKWinWindowActivation -Qdbus $kwin -ProcessId $ProcessId)) {
+        return 'kwin-script'
+    }
+    if (-not [string]::IsNullOrWhiteSpace($env:DISPLAY)) {
+        $xdotool = Get-Command -Name 'xdotool' -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($null -ne $xdotool) {
+            & $xdotool.Source search --onlyvisible --pid $ProcessId windowactivate 2>$null | Out-Null
+            if ($LASTEXITCODE -eq 0) { return 'xdotool' }
+        }
+        $wmctrl = Get-Command -Name 'wmctrl' -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($null -ne $wmctrl) {
+            $window = @(& $wmctrl.Source -lp 2>$null | Where-Object { ($_ -split '\s+')[2] -eq [string]$ProcessId }) | Select-Object -First 1
+            if ($null -ne $window) {
+                & $wmctrl.Source -ia (($window -split '\s+')[0]) 2>$null | Out-Null
+                if ($LASTEXITCODE -eq 0) { return 'wmctrl' }
+            }
+        }
+    }
+    return ''
+}

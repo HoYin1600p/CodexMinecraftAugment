@@ -30,14 +30,16 @@ CMA being installed in an instance is incidental, not a trigger. Vault Hunters w
 
 ## Claude Code: environment and branch preflight
 
-Claude Code must run natively on Windows with the CMA **Claude worktree** as the
-project directory (normally `E:\Git Repo's\CodexMinecraftAugment-claude`,
-branch `claude`). A Linux VM, WSL or cloud sandbox cannot run the PowerShell
-scripts, reach the loopback bridge, or launch Prism; do not attempt CMA work there.
+Claude Code must run natively on the host that runs Minecraft (Windows or Linux)
+with the CMA **Claude worktree** as the project directory (on Windows normally
+`E:\Git Repo's\CodexMinecraftAugment-claude`; on Linux a `CodexMinecraftAugment-claude`
+worktree beside the main clone), branch `claude`. WSL, a VM or a cloud sandbox
+cannot reach the host's loopback bridge or launch its Prism; do not attempt CMA
+work there. Linux needs PowerShell 7 (`pwsh`) and util-linux `setsid`.
 
-Claude Code's Bash tool is Git Bash. Run every CMA PowerShell script as
-`pwsh -NoProfile -File <script> ...` (fall back to `powershell` only if `pwsh`
-is missing), from the worktree root. When the session also offers a native
+Claude Code's Bash tool is Git Bash on Windows and the login shell on Linux. Run
+every CMA PowerShell script as `pwsh -NoProfile -File <script> ...` (fall back to
+`powershell` only if `pwsh` is missing), from the worktree root. When the session also offers a native
 PowerShell tool, prefer it: CMA commands are PowerShell and the repository path
 contains an apostrophe (`Git Repo's`), which is easy to mis-quote in Bash.
 Each tool call starts in the session's project directory, so prefix commands with
@@ -136,8 +138,10 @@ archives. Nothing private is retained inside the source repository.
 
 **Claude Code:** the shadow workspace is shared with Codex and resolved by the
 repository scripts from the `origin` remote name, so both worktrees use
-`E:\Git Repo's\Codex Workspaces\CodexMinecraftAugment` (or
-`$env:CMA_CODEX_WORKSPACES_ROOT`). Write any Claude-created notes, transcripts,
+`E:\Git Repo's\Codex Workspaces\CodexMinecraftAugment` on Windows,
+`$XDG_DATA_HOME/codex-workspaces/CodexMinecraftAugment` (or
+`~/.local/share/codex-workspaces/...`) on Linux, or
+`$env:CMA_CODEX_WORKSPACES_ROOT`. Write any Claude-created notes, transcripts,
 scratch files, reports and captures there too, never in the repository, and do
 not add a `.claude/` settings file, local memory or transcript to Git
 (`.claude/skills/cma-work` is the only tracked Claude material).
@@ -177,7 +181,8 @@ The reference files are verbatim copies of the Codex skill's references. Read
   user to ask.
 - "Windows control" / desktop input means any desktop-control tool available in
   the Claude session. It remains the last resort with scoped user authority.
-- `gradlew.bat` runs through the logged-command wrapper like any other command.
+- `gradlew.bat` (Linux: `./gradlew`, which must be executable) runs through the
+  logged-command wrapper like any other command.
 
 ## Non-negotiable boundaries
 
@@ -242,9 +247,14 @@ python $bs drift --repo . --mine claude --theirs main
    if it should not be imported, `decline` it with a reason.
 4. List pending and newly recorded items in the final handoff.
 
+A new machine's shadow workspace may not contain `branch_sync.py` or the feature
+log yet. Then file a private gap, use `git log claude..main` and `main..claude` for
+drift, tell the user pending Codex features cannot be listed, and record any new
+commits once the shared tool is available.
+
 ## Finish
 
-Use proportionate verification. Runtime, Java, Gradle, resource, mixin, or packaging changes require `gradlew.bat clean build`; skill/docs/log-only changes require the skill/package validators and focused script tests. Update the handbook only where behavior or operating contracts changed, append the change fingerprint, and state what was not tested in-game.
+Use proportionate verification. Runtime, Java, Gradle, resource, mixin, or packaging changes require `gradlew.bat clean build` (Linux: `./gradlew clean build`); skill/docs/log-only changes require the skill/package validators and focused script tests. Update the handbook only where behavior or operating contracts changed, append the change fingerprint, and state what was not tested in-game.
 
 Before finishing, review encountered gaps. `-GapReview no_gaps` explicitly attests
 that none occurred; use `-GapReview reported` when they did. The finish script

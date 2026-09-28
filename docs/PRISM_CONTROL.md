@@ -81,7 +81,10 @@ normal CMA startup should return immediately and wait for its bridge instead.
 
 Custom Prism locations can be supplied with `-PrismRoot` and `-PrismLauncher`.
 The defaults are `%APPDATA%\PrismLauncher` and the normal per-user/system Windows
-install locations.
+install locations. On Linux they are `$XDG_DATA_HOME/PrismLauncher` (else
+`~/.local/share/PrismLauncher`, then the Flatpak data directory) and `prismlauncher`
+on `PATH`; launch runs Prism in its own session with output in the `prism-runtime`
+log so the client outlives the calling script.
 
 ## Fast CMA Startup
 
@@ -107,7 +110,9 @@ requires exactly one save.
 Prism stores installed program files separately from its application data. On a
 normal Windows installation, launcher settings, accounts, icons, and instances
 are under `%APPDATA%\PrismLauncher`; replacing the application under
-`%LOCALAPPDATA%\Programs\PrismLauncher` does not replace that data.
+`%LOCALAPPDATA%\Programs\PrismLauncher` does not replace that data. On Linux the data
+is under `$XDG_DATA_HOME/PrismLauncher` (normally `~/.local/share/PrismLauncher`, or the
+Flatpak data directory) and a package-manager upgrade of `prismlauncher` leaves it intact.
 
 Before a launcher upgrade:
 

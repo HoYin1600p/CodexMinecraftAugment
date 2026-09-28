@@ -141,7 +141,7 @@ must be corrected in the same commit as the implementation.
 | Forge | `40.3.11` or a compatible newer Forge 40 release |
 | Java target | Java 17 bytecode |
 | Logical side | Client only |
-| Repository | `E:\Git Repo's\CodexMinecraftAugment` |
+| Repository | `E:\Git Repo's\CodexMinecraftAugment` (maintainer's Windows clone; any clone path works on Linux) |
 | Complete artifact | `libs/CodexMinecraftAugment-0.18.1-dev.jar` |
 | Main command | `/cma` |
 
@@ -280,6 +280,7 @@ unbounded full log.
 ### 4.1 Build requirements
 
 - Windows PowerShell or another shell capable of running the Gradle wrapper.
+  Repository scripts on Linux need PowerShell 7 (`pwsh`) and util-linux `setsid`.
 - A Java 17 JDK available to Gradle.
 - Network access on the first dependency-resolving build.
 
@@ -294,6 +295,10 @@ From the repository root:
 ```powershell
 .\gradlew.bat clean build
 ```
+
+On Linux use `./gradlew clean build`. The wrapper and `.githooks/*` must stay
+executable (`100755`): PowerShell hands a non-executable `gradlew` to the desktop
+opener and reports success without building, so `Get-CmaGradleWrapper` rejects it.
 
 The build produces:
 
@@ -1181,7 +1186,8 @@ When an instance has multiple saves, pass `-WorldName '<exact name>'` or
 `-WorldIndex <zero-based index>` instead of relying on sole-world selection. The
 launcher trusts the active CMA runtime PID and waits for GLFW to publish the game
 window before attempting foreground control, because the bridge can become ready
-first.
+first. Linux has no native window handle: the live registered process is the
+window owner, and focus is confirmed through the runtime registry (section 6.22).
 
 Title-screen entry uses `screen.enter_world`. This action accepts either a title
 screen containing the localized Singleplayer button or an existing
@@ -1233,6 +1239,17 @@ without taking desktop control:
 .\scripts\prism-codex.ps1 status -Instance 'CMA Remastered'
 .\scripts\prism-codex.ps1 launch -Instance 'CMA Remastered'
 ```
+
+On Linux, platform differences live in `scripts/cma-platform.ps1`. Prism defaults to
+`$XDG_DATA_HOME/PrismLauncher` (or `~/.local/share/PrismLauncher`, then the Flatpak data
+directory) and the launcher to `prismlauncher` on `PATH`. Java processes are read with
+`Get-Process` command lines instead of CIM. Launch starts Prism through `setsid` with
+stdin from `/dev/null` and output in a `prism-runtime` log, so the client neither holds
+the caller's pipes open nor stops when the caller's session ends. Focus-requiring
+fast-session steps use the runtime registry's `windowFocused`, then KWin scripting
+(KDE), `xdotool` or `wmctrl` (X11); otherwise they fail with a request to focus the
+window manually. The four-pack benchmark campaign, `Set-PrismJavaProfile.ps1` and
+the Minecraft Control companion scripts remain Windows-only and say so immediately.
 
 Resolution is exact and prefers the instance folder ID before the display name.
 Ambiguous display names fail closed. Launch uses Prism's official `--launch`
@@ -1974,6 +1991,8 @@ runtime-contract change runs the full build:
 .\gradlew.bat clean build
 ```
 
+On Linux: `./gradlew clean build`.
+
 Inspect artifacts:
 
 ```powershell
@@ -2166,7 +2185,7 @@ Before doing work:
 Before reporting completion:
 
 1. Run the verification tier required by the skill; runtime changes require
-   `./gradlew.bat clean build`.
+   `.\gradlew.bat clean build` (Linux: `./gradlew clean build`).
 2. Report tests and anything not tested in-game.
 3. If requested, update `libs/` and verify matching SHA-256.
 4. Confirm all behavior changes are represented in source and this handbook.
@@ -2307,7 +2326,9 @@ original.
 
 New active evidence is staged under `<shadow-workspace>/logs/agent-evidence/work/`.
 The shadow workspace is external and identity-verified; configure the external base
-with `CMA_CODEX_WORKSPACES_ROOT` when the configured default is unavailable.
+with `CMA_CODEX_WORKSPACES_ROOT` when the configured default is unavailable. The
+default is `E:\Git Repo's\Codex Workspaces` on Windows and
+`$XDG_DATA_HOME/codex-workspaces` (or `~/.local/share/codex-workspaces`) elsewhere.
 Existing repository-local support material is not migrated automatically. Closing produces:
 
 ```text
