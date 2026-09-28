@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased (branch `claude`) - multiplayer QA reconnect
+
+- Keep an explicit `autoArmOnStart` arm across a multiplayer disconnect when
+  `allowMultiplayerControl` is also enabled, so disposable QA clients can click through
+  a proxy kick or server-transfer reconnect. Without both opt-ins a multiplayer logout
+  still disarms. Verified live against a Velocity/Ambassador test network.
+
 ## Unreleased (branch `claude`) - Linux tooling
 
 - Run the repository tooling on Linux with PowerShell 7: shared `scripts/cma-platform.ps1`

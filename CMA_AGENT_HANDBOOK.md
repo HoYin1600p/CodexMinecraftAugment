@@ -1001,7 +1001,10 @@ Locally permits state-changing bridge actions. It fails if the listener is not
 running. The bridge must be armed again after start or token rotation. Normal
 installs also disarm on logout. An isolated instance with explicit
 `autoArmOnStart=true` preserves its arm after safe singleplayer logout so an agent
-can continue at the title screen; outstanding actions are still cancelled.
+can continue at the title screen; outstanding actions are still cancelled. When
+`allowMultiplayerControl=true` is also set, the arm survives a multiplayer
+disconnect too, so a disposable QA client can reconnect after a proxy kick or
+server transfer. Without both opt-ins a multiplayer logout disarms.
 
 #### `/cma bridge disarm`
 
@@ -1907,7 +1910,7 @@ version 0.14.0 defaults and accepted ranges.
 | Setting | Default | Range/purpose |
 | --- | --- | --- |
 | `enabled` | `false` | Start listener during client setup. Runtime still starts disarmed. |
-| `autoArmOnStart` | `false` | Arm an enabled bridge for an isolated automation instance at startup and after safe singleplayer transitions, including return to title. Logout cancels outstanding work but preserves the explicit arm. This permits authenticated mutation without a local command, logs a warning, and never bypasses the multiplayer gate. |
+| `autoArmOnStart` | `false` | Arm an enabled bridge for an isolated automation instance at startup and after safe singleplayer transitions, including return to title. Logout cancels outstanding work but preserves the explicit arm; after a multiplayer logout only when `allowMultiplayerControl` is also true. This permits authenticated mutation without a local command, logs a warning, and never bypasses the multiplayer gate. |
 | `port` | `47653` | IPv4 loopback port, 1,024 through 65,535. |
 | `maxRequestBytes` | `65536` | HTTP body limit, 1,024 through 1,048,576 bytes. |
 | `maxQueueDepth` | `128` | Reject new bridge work at 1 through 4,096 queued actions. |
