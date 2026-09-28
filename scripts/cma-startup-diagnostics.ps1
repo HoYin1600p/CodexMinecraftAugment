@@ -16,7 +16,12 @@ param(
     [object[]]$ProcessSnapshot = $null,
     [hashtable]$WindowTitles = $null,
     [ValidateRange(1, 8)]
-    [int]$ParentChainDepth = 4
+    [int]$ParentChainDepth = 4,
+    # Game JVM this attempt already observed running (a readiness loop passes it back). When it is gone and the
+    # bridge never came up, the client exited during startup, for example after a Mixin apply failure that writes
+    # no crash report.
+    [ValidateRange(0, [int]::MaxValue)]
+    [int]$ObservedGameProcessId = 0
 )
 
 # Read-only startup diagnostics for one selected instance. This script never accepts, dismisses, focuses,
@@ -212,6 +217,7 @@ function Get-ProcessAssessment {
         ownedProcesses = @()
         unattributedUnsupProcessCount = 0
         gameProcess = [ordered]@{ state = 'not_identified'; processId = 0 }
+        observedGameProcess = [ordered]@{ processId = $ObservedGameProcessId; state = 'not_requested' }
         automaticActionTaken = 'none'
         error = ''
     }
@@ -272,6 +278,11 @@ function Get-ProcessAssessment {
         })
     }
     $result.ownedProcesses = @($owned)
+    if ($ObservedGameProcessId -gt 0) {
+        # A restart (for example after an unsup update) replaces the JVM; only no game JVM at all means it exited.
+        $result.observedGameProcess.state = if ($byId.ContainsKey($ObservedGameProcessId)) { 'running' }
+            elseif ($result.gameProcess.processId -gt 0) { 'replaced' } else { 'exited' }
+    }
     if (@($owned | Where-Object { $_.blocksBridge }).Count -gt 0) {
         $result.state = 'prelaunch_updater_active'
     } elseif (@($owned | Where-Object { $_.role -eq 'unsup_process' }).Count -gt 0) {
@@ -594,6 +605,14 @@ if ($processAssessment.state -eq 'prelaunch_updater_active') {
     $source = $logAssessment.source
     $reason = "latest.log records a game crash during this attempt: $($logAssessment.lastCurrentTerminalLine)"
     $nextStep = 'Read logs/latest.log and the referenced crash report, fix the cause, then relaunch deliberately.'
+} elseif ($processAssessment.observedGameProcess.state -eq 'exited') {
+    # The game JVM seen earlier in this attempt is gone and the bridge never answered: nothing is still starting.
+    $state = 'exited_during_startup'
+    $stopWaiting = $true
+    $source = if ($logAssessment.state -eq 'fatal_evidence') { $logAssessment.source } else { "process:$ObservedGameProcessId" }
+    $reason = "The Minecraft process ($ObservedGameProcessId) exited during startup before the CMA bridge came up" + $(
+        if ($logAssessment.state -eq 'fatal_evidence') { ": $($logAssessment.lastCurrentFatalLine)" } else { '; no crash report or dated fatal line was found.' })
+    $nextStep = 'Read logs/latest.log from the reported line (for example a Mixin apply failure), fix the cause, then relaunch deliberately.'
 } elseif ($logAssessment.state -eq 'fatal_evidence') {
     $state = 'fatal_log_evidence'
     $source = $logAssessment.source

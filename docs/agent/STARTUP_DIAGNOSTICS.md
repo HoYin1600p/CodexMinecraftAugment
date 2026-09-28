@@ -25,8 +25,8 @@ JSON (or an ordered dictionary with `-Format Object`) with `schemaVersion`, `rea
 
 | Field | Meaning |
 | --- | --- |
-| `state` | `prelaunch_updater_active`, `crashed`, `fatal_log_evidence`, `bridge_disabled`, `bridge_setup_missing`, `bridge_token_unavailable`, `uncertain_log_evidence`, `prelaunch_updater_running` or `unknown`, in that priority. |
-| `stopWaiting` | True only for `prelaunch_updater_active` and `crashed`. The fast session then stops waiting. |
+| `state` | `prelaunch_updater_active`, `crashed`, `exited_during_startup`, `fatal_log_evidence`, `bridge_disabled`, `bridge_setup_missing`, `bridge_token_unavailable`, `uncertain_log_evidence`, `prelaunch_updater_running` or `unknown`, in that priority. |
+| `stopWaiting` | True only for `prelaunch_updater_active`, `crashed` and `exited_during_startup`. The fast session then stops waiting. |
 | `needsUserAttention` | True for `prelaunch_updater_active` and `bridge_disabled`. |
 | `reason`, `source`, `nextStep` | Concise, redacted cause, the relative evidence source, and a safe next step. |
 | `updater`, `crash`, `log`, `bridgeSetup` | The per-source evidence below. |
@@ -70,6 +70,15 @@ redacted and truncated.
   mod-loading or main-thread exception lines yield `fatal_log_evidence` without stopping the wait. Only
   uncertain matches give `uncertain_attribution` (overall `uncertain_log_evidence`), which never stops the
   wait. At most five current or uncertain lines are returned.
+
+## Observed game process
+
+`-ObservedGameProcessId <pid>` names a game JVM seen earlier in the same attempt (the fast session passes
+the first `running` `gameProcess` it observed). `updater.observedGameProcess.state` is `not_requested`
+without it, `running` while that PID is still in the snapshot, `replaced` when it is gone but another game
+JVM for the instance exists (for example an unsup restart), and `exited` when no game JVM remains. `exited`
+yields `exited_during_startup` and stops the wait; the reason carries the last current fatal log line when
+there is one. This covers failures that write no crash report, such as a Mixin apply error.
 
 No other game files are read.
 

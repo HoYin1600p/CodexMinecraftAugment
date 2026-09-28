@@ -111,12 +111,14 @@ final class BenchmarkProbe {
             sample.integratedServerTps = sample.integratedServerMspt <= 0.0D ? 20.0D
                     : Math.min(20.0D, 1000.0D / sample.integratedServerMspt);
         }
-        com.sun.management.OperatingSystemMXBean operatingSystem = operatingSystemBean();
-        if (operatingSystem != null) {
-            sample.processCpuLoad = normalizeLoad(operatingSystem.getProcessCpuLoad());
-            sample.systemCpuLoad = normalizeLoad(operatingSystem.getSystemCpuLoad());
-            sample.processCpuTimeNanos = Math.max(0L, operatingSystem.getProcessCpuTime());
-            sample.committedVirtualMemoryBytes = Math.max(0L, operatingSystem.getCommittedVirtualMemorySize());
+        // OS load getters are native calls that block the render thread 30-70 ms on Windows, producing a hitch
+        // every second in every benchmark. A daemon samples them; the tick sampler only reads the latest values.
+        OsLoad load = OsLoadSampler.latest();
+        if (load != null) {
+            sample.processCpuLoad = load.processCpuLoad();
+            sample.systemCpuLoad = load.systemCpuLoad();
+            sample.processCpuTimeNanos = load.processCpuTimeNanos();
+            sample.committedVirtualMemoryBytes = load.committedVirtualMemoryBytes();
         }
         gpuMemory(sample);
         if (minecraft.player != null) {
@@ -332,14 +334,69 @@ final class BenchmarkProbe {
         }
     }
 
+    private static long lastGpuTotalMemoryKiB;
+    private static long lastGpuAvailableMemoryKiB;
+    private static boolean gpuMemorySampled;
+
+    /**
+     * GL queries must run on the render thread, so they are refreshed only outside measured trial windows; samples
+     * taken while measuring reuse the latest value (GPU memory changes slowly compared with frame timing).
+     */
     private static void gpuMemory(BenchmarkResult.ContextSnapshot sample) {
         if (!gpuMemorySupported()) return;
-        try {
-            sample.gpuTotalMemoryKiB = Integer.toUnsignedLong(GL11.glGetInteger(0x9048));
-            sample.gpuAvailableMemoryKiB = Integer.toUnsignedLong(GL11.glGetInteger(0x9049));
-        } catch (RuntimeException ignored) {
-            sample.gpuTotalMemoryKiB = 0L;
-            sample.gpuAvailableMemoryKiB = 0L;
+        if (!gpuMemorySampled || !BenchmarkIsolation.measuring()) {
+            try {
+                lastGpuTotalMemoryKiB = Integer.toUnsignedLong(GL11.glGetInteger(0x9048));
+                lastGpuAvailableMemoryKiB = Integer.toUnsignedLong(GL11.glGetInteger(0x9049));
+            } catch (RuntimeException ignored) {
+                lastGpuTotalMemoryKiB = 0L;
+                lastGpuAvailableMemoryKiB = 0L;
+            }
+            gpuMemorySampled = true;
+        }
+        sample.gpuTotalMemoryKiB = lastGpuTotalMemoryKiB;
+        sample.gpuAvailableMemoryKiB = lastGpuAvailableMemoryKiB;
+    }
+
+    record OsLoad(double processCpuLoad, double systemCpuLoad, long processCpuTimeNanos,
+                  long committedVirtualMemoryBytes) {
+    }
+
+    /** Samples OS load once per second on a daemon so no native load getter runs on the render thread. */
+    static final class OsLoadSampler {
+        private static volatile OsLoad latest;
+        private static volatile boolean started;
+
+        private OsLoadSampler() {
+        }
+
+        static OsLoad latest() {
+            start();
+            return latest;
+        }
+
+        private static synchronized void start() {
+            if (started) return;
+            started = true;
+            com.sun.management.OperatingSystemMXBean operatingSystem = operatingSystemBean();
+            if (operatingSystem == null) return;
+            java.util.concurrent.ScheduledExecutorService executor =
+                    java.util.concurrent.Executors.newSingleThreadScheduledExecutor(runnable -> {
+                        Thread thread = new Thread(runnable, "cma-benchmark-os-load");
+                        thread.setDaemon(true);
+                        return thread;
+                    });
+            executor.scheduleAtFixedRate(() -> {
+                try {
+                    latest = new OsLoad(
+                            normalizeLoad(operatingSystem.getProcessCpuLoad()),
+                            normalizeLoad(operatingSystem.getSystemCpuLoad()),
+                            Math.max(0L, operatingSystem.getProcessCpuTime()),
+                            Math.max(0L, operatingSystem.getCommittedVirtualMemorySize()));
+                } catch (RuntimeException ignored) {
+                    // Leave the previous value; load telemetry is best effort.
+                }
+            }, 0L, 1L, java.util.concurrent.TimeUnit.SECONDS);
         }
     }
 

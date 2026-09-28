@@ -8,10 +8,14 @@ public sealed class Broker(PrivateStore store) {
     // Agent turns routinely take longer than 30 s; the authority limit still bounds the whole session.
     private const int IdleReleaseSeconds=120;
     private readonly ConcurrentDictionary<string,Session> sessions=new();
+    // The csproj <Version> (informational version without the SDK's "+commit" suffix), so hello matches the build.
+    public static readonly string ProductVersion=(System.Reflection.CustomAttributeExtensions
+        .GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>(typeof(Broker).Assembly)?.InformationalVersion
+        ?? typeof(Broker).Assembly.GetName().Version?.ToString(3) ?? "0.0.0").Split('+')[0];
     public async Task<JsonObject> Call(string connection,string operation,JsonObject args,CancellationToken ct) {
         Session? session=null;
         try {
-            if(operation=="hello") return new JsonObject {["protocol"]=1,["buildId"]=typeof(Broker).Assembly.ManifestModule.ModuleVersionId.ToString(),["version"]="0.1.0"};
+            if(operation=="hello") return new JsonObject {["protocol"]=1,["buildId"]=typeof(Broker).Assembly.ManifestModule.ModuleVersionId.ToString(),["version"]=ProductVersion};
             if(operation=="takeover") {
                 string key=Required(args,"instanceKey");
                 var owner=sessions.Values.SingleOrDefault(s=>s.Bridge.Instance.Key==key && s.Token!=null);

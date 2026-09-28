@@ -100,6 +100,7 @@ $script:bridgeToken = ''
 $script:focusRequirements = @{}
 $script:attemptStartedUtc = $null
 $script:logBaseline = $null
+$script:observedGameProcessId = 0
 $script:waitingForBridge = $false
 $script:startupDiagnostics = $null
 
@@ -189,7 +190,15 @@ function Get-StartupDiagnostics {
     if (-not [string]::IsNullOrWhiteSpace($resolvedInstancePath)) {
         $arguments.InstancePath = $resolvedInstancePath
     }
-    return & $startupDiagnosticsScript @arguments
+    if ($script:observedGameProcessId -gt 0) {
+        $arguments.ObservedGameProcessId = $script:observedGameProcessId
+    }
+    $result = & $startupDiagnosticsScript @arguments
+    # Remember the game JVM of this attempt so a later probe can tell that it exited during startup.
+    if ($null -ne $result -and $result.updater.gameProcess.state -eq 'running') {
+        $script:observedGameProcessId = [int]$result.updater.gameProcess.processId
+    }
+    return $result
 }
 
 function Wait-Bridge {

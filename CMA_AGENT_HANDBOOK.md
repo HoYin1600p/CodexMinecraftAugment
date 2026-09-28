@@ -1595,7 +1595,7 @@ The following names and argument keys are exact.
 | `key.release_all` | none | Release all CMA-owned input. |
 | `input.apply` | optional `keys`, `yaw`, `pitch`, `hotbarSlot`, `releaseUnspecified` | Atomically apply key states, absolute view, and zero-based hotbar selection after validating every key. |
 | `mouse.scroll` | `vertical`, optional `horizontal` | Dispatch normal Minecraft mouse-wheel input using raw offsets; one notch is normally 1 or -1. |
-| `ui.click` | `x`, `y`, optional `button`, `modifiers` | Raw GUI-scaled click; button defaults to 0 and modifiers use Shift=1, Control=2, Alt=4, Super=8. |
+| `ui.click` | `x`, `y`, optional `button`, `modifiers` | Raw GUI-scaled click; button defaults to 0 and modifiers use Shift=1, Control=2, Alt=4, Super=8. On vanilla 1.18.2 cycle buttons Shift cycles backwards and Alt selects the alternate value list, so Create World's `Debug Mode` world type needs `modifiers=4`, not 1. |
 | `ui.scroll` | `x`, `y`, `amount` | Raw screen scroll. |
 | `ui.key` | `keyCode`, optional `scanCode`, optional `modifiers` | Raw screen key event; optional values default to 0. |
 | `ui.type` | `text` | Type into focused screen field. |
@@ -2245,7 +2245,8 @@ Start through the repository skill before the first inspection:
 ```
 
 Evidence is scoped to the checkout plus `CMA_SESSION_CONTEXT`, or
-`CODEX_THREAD_ID` when no explicit selector exists. Agents sharing a checkout
+`CODEX_THREAD_ID` (then Claude Code's `CLAUDE_CODE_SESSION_ID`) when no explicit
+selector exists. Agents sharing a checkout
 without a thread identifier must set distinct stable contexts and preserve them
 across command processes. See [Evidence Session Contexts](docs/agent/EVIDENCE_CONCURRENCY.md)
 for ownership, concurrency, and explicit legacy-session recovery.

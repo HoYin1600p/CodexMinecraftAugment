@@ -43,12 +43,14 @@ function New-Proc {
 }
 
 function Invoke-Diagnostics {
-    param($Instance, [object[]]$Processes = @(), [hashtable]$Titles = @{}, [int]$Depth = 4, $Baseline = $null, [switch]$NoAttempt)
+    param($Instance, [object[]]$Processes = @(), [hashtable]$Titles = @{}, [int]$Depth = 4, $Baseline = $null, [switch]$NoAttempt,
+        [int]$ObservedPid = 0)
     $arguments = @{
         GameRoot = $Instance.game; InstancePath = $Instance.path; Format = 'Object'
         ProcessSnapshot = $Processes; WindowTitles = $Titles; ParentChainDepth = $Depth
     }
     if (-not $NoAttempt) { $arguments.AttemptStartedUtc = $attempt.ToString('o') }
+    if ($ObservedPid -gt 0) { $arguments.ObservedGameProcessId = $ObservedPid }
     if ($null -ne $Baseline) { $arguments.LogBaseline = $Baseline }
     return & $diagnosticsScript @arguments
 }
@@ -216,10 +218,25 @@ try {
     $json = $result | ConvertTo-Json -Depth 20
     Assert-True ($result.log.state -eq 'fatal_evidence' -and $result.state -eq 'fatal_log_evidence') 'fresh dated FATAL line is reported'
     Assert-True (-not $result.stopWaiting) 'FATAL without crash marker does not stop waiting'
+    Assert-True ($result.updater.observedGameProcess.state -eq 'not_requested') 'observed process is not assessed without a PID'
     Assert-True ($result.log.bytesRead -le 65536 -and $result.log.truncated) 'log read is bounded to the tail'
     foreach ($leak in @('tokvalue123', 'bearervalue', 'fixtureuser', 'FixturePlayer')) {
         Assert-True (-not $json.Contains($leak)) "log diagnostics redact '$leak'"
     }
+
+    # Regression (Mixin apply failure, no crash report): the JVM seen earlier in this attempt has exited.
+    $logGame = New-GameJvm 80 $logRoot $t0.AddMinutes(1)
+    $result = Invoke-Diagnostics $logRoot @($prism, $logGame) @{ 80 = 'Minecraft* 1.18.2' } -ObservedPid 80
+    Assert-True ($result.updater.observedGameProcess.state -eq 'running' -and -not $result.stopWaiting) 'running observed game JVM keeps waiting'
+    $result = Invoke-Diagnostics $logRoot @($prism) -ObservedPid 80
+    $json = $result | ConvertTo-Json -Depth 20
+    Assert-True ($result.updater.observedGameProcess.state -eq 'exited') 'vanished observed game JVM is reported as exited'
+    Assert-True ($result.state -eq 'exited_during_startup' -and $result.stopWaiting) "exited game JVM stops waiting (got $($result.state))"
+    Assert-True ($result.reason.Contains('Bridge failed') -and $result.source -eq 'logs/latest.log') 'exit reason carries the last fatal line'
+    Assert-True (-not $json.Contains('tokvalue123')) 'exit reason stays redacted'
+    $replacement = New-GameJvm 81 $logRoot $t0.AddMinutes(3)
+    $result = Invoke-Diagnostics $logRoot @($prism, $replacement) @{ 81 = 'Minecraft* 1.18.2' } -ObservedPid 80
+    Assert-True ($result.updater.observedGameProcess.state -eq 'replaced' -and -not $result.stopWaiting) 'restarted game JVM is replaced, not exited'
 
     # Regression: an old dated crash marker plus a fresh benign append is not a crash of this attempt.
     Write-Fixture $logPath "$oldStamp [main/FATAL] [x/]: boom`n#@!@# Game crashed! Crash report saved to: .\crash-reports\x.txt`n" $attempt.UtcDateTime.AddHours(-1)

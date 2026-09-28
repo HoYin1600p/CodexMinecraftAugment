@@ -237,6 +237,7 @@ public final class NativeBenchmarkService {
         }, FILE_WORK);
         state = State.PREPARING;
         BenchmarkIsolation.acquire();
+        BenchmarkProbe.OsLoadSampler.latest(); // start background OS-load sampling before the first measured tick
         CodexMinecraftAugment.observations().discardRoutineCaptures();
         return "Preparing native CMA " + requestedMode.externalName + " benchmark '" + profile + "' with "
                 + plans.size() + " measured trial(s); file fingerprints are collected off the client thread";

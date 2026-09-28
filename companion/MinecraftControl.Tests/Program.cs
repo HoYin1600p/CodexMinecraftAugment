@@ -37,6 +37,8 @@ File.WriteAllText(Path.Combine(runtime,"runtime","bridge-instance.json"),new Jso
     ["processStartedAt"]=fake.Start.ToString("O"),["bridge"]=new JsonObject {["address"]="127.0.0.1:"+fake.Port,["tokenPath"]=Path.Combine(game,"config","cma","bridge-token.txt")}
 }.ToJsonString());
 var broker=new Broker(store);
+var hello=await broker.Call("chat-a","hello",new(),default);
+Check(hello["version"]!.ToString()==Broker.ProductVersion && Broker.ProductVersion!="0.1.0" && !Broker.ProductVersion.Contains('+'),"hello reports the built product version");
 var instances=await broker.Call("chat-a","instances",new(),default);Check(instances["instances"]!.AsArray().Count==1,"registered exact discovery");
 var attached=await broker.Call("chat-a","attach",new JsonObject {["instanceKey"]=key,["purpose"]="isolated background test",["mode"]="background-functional"},default);
 string session=attached["sessionId"]?.ToString()??throw new Exception(attached.ToJsonString());
