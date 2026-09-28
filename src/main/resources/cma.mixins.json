@@ -25,6 +25,7 @@
     "FontTextCaptureMixin",
     "ItemRendererCaptureMixin",
     "ScreenTooltipCaptureMixin",
+    "BaritoneIdleBenchmarkMixin",
     "ParticleEngineBenchmarkMixin",
     "ScreenMixin"
   ],
