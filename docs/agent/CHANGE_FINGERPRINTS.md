@@ -141,6 +141,7 @@ archive must be removed, add a new row explaining why and identifying its SHA-25
 
 | UTC time | Agent | Purpose/change | Evidence session | Commit |
 | --- | --- | --- | --- | --- |
+| 2026-09-28T03:28:59Z | Claude Code | Handbook: vanilla cycle buttons use Alt (modifiers=4) for Debug Mode (gap e862f125) | `2026-09-28T03-17-45.917Z-claude-code-triage-current-private-cma-gap-reports-and-imple-1e7716a0` | This commit (branch `claude`) |
 | 2026-09-28T03:27:04Z | Claude Code | Companion broker hello reports assembly product version (gap b189d3f2) | `2026-09-28T03-17-45.917Z-claude-code-triage-current-private-cma-gap-reports-and-imple-1e7716a0` | This commit (branch `claude`) |
 | 2026-09-28T03:25:56Z | Claude Code | Startup diagnostics exited_during_startup via observed game PID (gap c614708e) | `2026-09-28T03-17-45.917Z-claude-code-triage-current-private-cma-gap-reports-and-imple-1e7716a0` | This commit (branch `claude`) |
 | 2026-09-28T03:22:20Z | Claude Code | Gap 30faa908 (Baritone half): `BaritoneIdleBenchmarkMixin` reuses Baritone's previous BlockStateInterface while BenchmarkIsolation owns the client and Baritone is idle; unchanged otherwise. Build passed; not live-benchmarked yet. | `2026-09-28T03-17-45.917Z-claude-code-triage-current-private-cma-gap-reports-and-imple-1e7716a0` | This commit (branch `claude`) |
