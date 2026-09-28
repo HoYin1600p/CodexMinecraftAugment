@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "upstreamSkillPath": ".agents/skills/cma-work",
-  "skillVersion": "1.5.2",
-  "packageSequence": 13,
-  "skillSha256": "0579cae11b7f25a8ac51d22e55e570db84305fb999834e3b31d44a7d5914a935",
+  "skillVersion": "1.5.3",
+  "packageSequence": 14,
+  "skillSha256": "cbecf0eedb985f161af910ee826b933e1d723d55ec5bf81c03f919897fd449c3",
   "verbatimCopies": [
     "references/client-control.md",
     "references/minecraft-control.md",

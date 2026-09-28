@@ -42,7 +42,7 @@ The mod enforces one mutating owner across chats, scripts and plans. Do not retr
 an uncertain mutation under a new ID; query/wait for the original job. Another
 chat's session IDs are unusable. Takeover, world changes, expiry and disconnect
 require verified cleanup and a fresh attach, only if the task still authorizes it.
-Idle leases release after 30 seconds; primitive holds last at most two seconds.
+Idle leases release after 120 seconds; primitive holds last at most two seconds.
 
 Each attachment records independent evidence in the verified shadow workspace.
 Automatic runtime reports and `minecraft_report_gap` use the private workflow

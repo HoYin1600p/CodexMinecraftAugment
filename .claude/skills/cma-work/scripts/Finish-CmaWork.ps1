@@ -13,7 +13,9 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 if ([string]::IsNullOrWhiteSpace($RepositoryRoot)) {
-    $RepositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..\..')).Path
+    # Same resolver as startup: from the managed install (~/.agents/skills/cma-work) the bundled relative path
+    # points at the user profile, not the repository.
+    $RepositoryRoot = & (Join-Path $PSScriptRoot 'Start-CmaWork.ps1') -Agent 'finish' -Purpose 'resolve repository' -ResolveRepositoryOnly
 } else {
     $RepositoryRoot = (Resolve-Path $RepositoryRoot).Path
 }
