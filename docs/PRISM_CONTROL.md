@@ -69,11 +69,16 @@ Optional arguments:
 
 ```powershell
 -Profile '<Prism account profile name>'
+-OfflineName '<Minecraft username>'
 -Server '<host[:port]>'
 -WaitForGameSeconds 120
 -ForceNew
 -DryRun
 ```
+
+`-OfflineName` passes Prism's `--offline <name>` for local offline-mode test networks
+whose QA players have no Prism account. It accepts only a 3-16 character Minecraft
+username (letters, digits, underscore) and cannot be combined with `-Profile`.
 
 `-DryRun` resolves and validates everything but does not start a process. Use
 `-WaitForGameSeconds` only when a caller specifically needs a Java process ID;

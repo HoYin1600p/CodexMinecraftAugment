@@ -111,6 +111,36 @@ try {
         throw 'Prism interface did not retain its JSONL event log.'
     }
 
+    $offline = (& $script launch `
+        -Instance 'CMA Remastered' `
+        -PrismRoot $prismRoot `
+        -PrismLauncher $hostExecutable `
+        -RuntimeDirectory $runtime `
+        -Server '127.0.0.1:25587' `
+        -OfflineName 'Relic_Tester1' `
+        -DryRun) | ConvertFrom-Json
+    if ($offline.requestSubmitted -or (@($offline.arguments) -join ' ') -cne '--launch cma-remastered-id --server 127.0.0.1:25587 --offline Relic_Tester1') {
+        throw 'Offline launch did not pass the exact Prism --offline player name.'
+    }
+    foreach ($invalidName in @('ab', 'NameLongerThan16c', 'Relic Tester', 'Relic-Tester', '--offline')) {
+        $rejected = $false
+        try {
+            & $script launch -Instance 'CMA Remastered' -PrismRoot $prismRoot -PrismLauncher $hostExecutable `
+                -RuntimeDirectory $runtime -OfflineName $invalidName -DryRun | Out-Null
+        } catch {
+            $rejected = $_.Exception.Message -like 'OfflineName must be*'
+        }
+        if (-not $rejected) { throw "Offline launch accepted an invalid Minecraft username: $invalidName" }
+    }
+    $conflictRejected = $false
+    try {
+        & $script launch -Instance 'CMA Remastered' -PrismRoot $prismRoot -PrismLauncher $hostExecutable `
+            -RuntimeDirectory $runtime -OfflineName 'RelicTester' -Profile 'SomeAccount' -DryRun | Out-Null
+    } catch {
+        $conflictRejected = $_.Exception.Message -like 'OfflineName and Profile are mutually exclusive*'
+    }
+    if (-not $conflictRejected) { throw 'Offline launch accepted a Prism account profile at the same time.' }
+
     $prismStyleLine = 'C:/Java/bin/javaw.exe -cp "' + ($instancePath.Replace('\', '/')) + '/libraries/a.jar;x.jar" -javaagent:unsup.jar'
     if (-not (Test-CmaCommandLineUsesPath -CommandLine $prismStyleLine -Path $instancePath)) {
         throw 'Running-instance detection missed a forward-slash Prism command line.'

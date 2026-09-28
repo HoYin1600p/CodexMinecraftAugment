@@ -1258,7 +1258,9 @@ Resolution is exact and prefers the instance folder ID before the display name.
 Ambiguous display names fail closed. Launch uses Prism's official `--launch`
 interface and returns immediately by default; Prism continues to select the saved
 account, Java executable, memory, environment, pre-launch commands, and JVM
-arguments. Every request and response is retained under
+arguments. `launch -OfflineName <name>` passes Prism's `--offline <name>` for local
+offline-mode QA players that have no Prism account; it validates the username and is
+exclusive with `-Profile`. Every request and response is retained under
 `prism-runtime/<UTC-date>/events.jsonl`. See `docs/PRISM_CONTROL.md`.
 
 Game-root discovery supports both `<instance>/.minecraft` and

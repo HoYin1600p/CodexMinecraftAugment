@@ -7,6 +7,7 @@ param(
     [string]$PrismRoot = '',
     [string]$PrismLauncher = '',
     [string]$Profile = '',
+    [string]$OfflineName = '',
     [string]$Server = '',
     [ValidateRange(0, 1800)]
     [int]$WaitForGameSeconds = 0,
@@ -315,6 +316,14 @@ try {
             }
         }
         'launch' {
+            if (-not [string]::IsNullOrWhiteSpace($OfflineName)) {
+                if ($OfflineName -cnotmatch '^[A-Za-z0-9_]{3,16}$') {
+                    throw "OfflineName must be a 3-16 character Minecraft username (letters, digits, underscore): $OfflineName"
+                }
+                if (-not [string]::IsNullOrWhiteSpace($Profile)) {
+                    throw 'OfflineName and Profile are mutually exclusive: an offline launch does not use a Prism account.'
+                }
+            }
             $record = Resolve-InstanceRecord $Instance
             $launcher = Resolve-PrismExecutable
             $version = (Get-Item -LiteralPath $launcher).VersionInfo.ProductVersion
@@ -328,6 +337,10 @@ try {
             if (-not [string]::IsNullOrWhiteSpace($Profile)) {
                 $arguments.Add('--profile')
                 $arguments.Add($Profile)
+            }
+            if (-not [string]::IsNullOrWhiteSpace($OfflineName)) {
+                $arguments.Add('--offline')
+                $arguments.Add($OfflineName)
             }
 
             $alreadyRunning = [bool]$record.running

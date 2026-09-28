@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased (branch `claude`) - offline QA launches
+
+- `prism-codex.ps1 launch -OfflineName <name>` starts a Prism instance offline with an
+  explicit player name (`--offline`) for local offline-mode test networks, so QA
+  clients without Prism accounts no longer need a launcher call outside CMA. The name
+  must be a valid 3-16 character Minecraft username and cannot be combined with `-Profile`.
+
 ## Unreleased (branch `claude`) - multiplayer QA reconnect
 
 - Keep an explicit `autoArmOnStart` arm across a multiplayer disconnect when
