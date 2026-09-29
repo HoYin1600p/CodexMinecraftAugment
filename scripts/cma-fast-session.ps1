@@ -21,16 +21,29 @@ param(
     [ValidateRange(-1, 2147483647)]
     [int]$WorldIndex = -1,
     [bool]$EnterOnlyWorld = $true,
-    [bool]$KeepForeground = $false
+    [bool]$KeepForeground = $false,
+    # Stay at the current menu (for example the title screen) without entering a world.
+    [switch]$MenuOnly
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+if ($MenuOnly) {
+    if (-not [string]::IsNullOrWhiteSpace($WorldName) -or -not [string]::IsNullOrWhiteSpace($WorldFolderId) -or $WorldIndex -ge 0) {
+        throw 'MenuOnly cannot be combined with WorldName, WorldFolderId or WorldIndex.'
+    }
+    if ($PSBoundParameters.ContainsKey('EnterOnlyWorld') -and $EnterOnlyWorld) {
+        throw 'MenuOnly cannot be combined with -EnterOnlyWorld $true.'
+    }
+}
+$enterWorld = $EnterOnlyWorld -and -not $MenuOnly
 . (Join-Path $PSScriptRoot 'cma-runtime-paths.ps1')
 . (Join-Path $PSScriptRoot 'cma-platform.ps1')
 
 $repositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $prismControl = Join-Path $PSScriptRoot 'prism-codex.ps1'
+$startupDiagnosticsScript = Join-Path $PSScriptRoot 'cma-startup-diagnostics.ps1'
+$resolvedInstancePath = ''
 if ([string]::IsNullOrWhiteSpace($PrismRoot)) {
     $PrismRoot = Get-CmaDefaultPrismRoot
 }
@@ -39,6 +52,7 @@ if ([string]::IsNullOrWhiteSpace($GameRoot)) {
     $resolved = (& $prismControl resolve -Instance $InstanceName -PrismRoot $PrismRoot) | ConvertFrom-Json
     $GameRoot = [string]$resolved.instance.gameRoot
     $resolvedInstanceId = [string]$resolved.instance.instanceId
+    $resolvedInstancePath = [string]$resolved.instance.instancePath
 } else {
     $resolvedInstanceId = $InstanceName
 }
@@ -85,6 +99,11 @@ $baseUrl = "http://127.0.0.1:$Port"
 $terminalStatuses = @('SUCCEEDED', 'FAILED', 'CANCELLED', 'TIMED_OUT')
 $script:bridgeToken = ''
 $script:focusRequirements = @{}
+$script:attemptStartedUtc = $null
+$script:logBaseline = $null
+$script:observedGameProcessId = 0
+$script:waitingForBridge = $false
+$script:startupDiagnostics = $null
 
 New-Item -ItemType Directory -Path $sessionDirectory -Force | Out-Null
 
@@ -160,13 +179,53 @@ function Test-BridgeReady {
     }
 }
 
+# Read-only: the diagnostics script never accepts, dismisses, closes or kills anything it reports. Crash and log
+# evidence is assessed only for a launch this session submitted; an existing instance gets updater/setup checks.
+function Get-StartupDiagnostics {
+    $arguments = @{
+        GameRoot = $GameRoot
+        Format = 'Object'
+    }
+    if ($null -ne $script:attemptStartedUtc) {
+        $arguments.AttemptStartedUtc = $script:attemptStartedUtc.ToString('o')
+        if ($null -ne $script:logBaseline) { $arguments.LogBaseline = $script:logBaseline }
+    }
+    if (-not [string]::IsNullOrWhiteSpace($resolvedInstancePath)) {
+        $arguments.InstancePath = $resolvedInstancePath
+    }
+    if ($script:observedGameProcessId -gt 0) {
+        $arguments.ObservedGameProcessId = $script:observedGameProcessId
+    }
+    $result = & $startupDiagnosticsScript @arguments
+    # Remember the game JVM of this attempt so a later probe can tell that it exited during startup.
+    if ($null -ne $result -and $result.updater.gameProcess.state -eq 'running') {
+        $script:observedGameProcessId = [int]$result.updater.gameProcess.processId
+    }
+    return $result
+}
+
 function Wait-Bridge {
     param([int]$TimeoutSeconds)
     $deadline = [DateTimeOffset]::UtcNow.AddSeconds($TimeoutSeconds)
     $delay = 50
+    $nextProbe = [DateTimeOffset]::UtcNow.AddSeconds(2)
     do {
         if (Test-BridgeReady) {
             return Invoke-Bridge GET '/v1/status'
+        }
+        if ([DateTimeOffset]::UtcNow -ge $nextProbe) {
+            $nextProbe = [DateTimeOffset]::UtcNow.AddSeconds(3)
+            $probe = $null
+            try {
+                $probe = Get-StartupDiagnostics
+            } catch {
+                Write-SessionEvent 'startup.diagnostics.error' "Startup diagnostics failed ($($_.Exception.GetType().Name))" $null
+            }
+            if ($null -ne $probe -and [bool]$probe.stopWaiting) {
+                $script:startupDiagnostics = $probe
+                Write-SessionEvent 'startup.diagnostics' ([string]$probe.state) $probe
+                throw "Stopped waiting for CMA bridge at ${baseUrl}: $($probe.reason)"
+            }
         }
         Start-Sleep -Milliseconds $delay
         $delay = [Math]::Min(1000, [Math]::Max(100, $delay * 2))
@@ -518,7 +577,8 @@ try {
         instanceId = $resolvedInstanceId
         gameRoot = $GameRoot
         baseUrl = $baseUrl
-        enterOnlyWorld = $EnterOnlyWorld
+        enterOnlyWorld = $enterWorld
+        menuOnly = [bool]$MenuOnly
         worldName = $WorldName
         worldIndex = $WorldIndex
         keepForeground = $KeepForeground
@@ -532,15 +592,28 @@ try {
         if (-not [string]::IsNullOrWhiteSpace($PrismLauncher)) {
             $launchArguments.PrismLauncher = $PrismLauncher
         }
+        $launchStartedUtc = [DateTimeOffset]::UtcNow
+        $logBaseline = $null
+        try {
+            $logBaseline = & $startupDiagnosticsScript -GameRoot $GameRoot -CaptureLogBaseline -Format Object
+        } catch {
+            Write-SessionEvent 'startup.diagnostics.error' "Log baseline unavailable ($($_.Exception.GetType().Name))" $null
+        }
         $launch = (& $prismControl launch @launchArguments) | ConvertFrom-Json
         $launched = [bool]$launch.requestSubmitted
+        if ($launched) {
+            $script:attemptStartedUtc = $launchStartedUtc
+            $script:logBaseline = $logBaseline
+        }
         $resolvedInstanceId = [string]$launch.instance.instanceId
     }
 
+    $script:waitingForBridge = $true
     $status = Wait-Bridge $LaunchTimeoutSeconds
+    $script:waitingForBridge = $false
     Initialize-ActionMetadata
     Set-MinecraftForeground
-    $observation = if ($EnterOnlyWorld) { Enter-OnlyWorld } else { Get-FreshObservation 'fast-session-ready' }
+    $observation = if ($enterWorld) { Enter-OnlyWorld } else { Get-FreshObservation 'fast-session-ready' }
     Set-MinecraftForeground
     $hotkeyResult = Invoke-CmaAction 'input.catalog' ([ordered]@{}) 1200 180
 
@@ -562,6 +635,7 @@ try {
         elapsedMilliseconds = $overall.Elapsed.TotalMilliseconds
         bridge = $status
         hotkeys = if ($hotkeyResult.status -eq 'SUCCEEDED') { $hotkeyResult.data } else { @{} }
+        menuOnly = [bool]$MenuOnly
         ready = [ordered]@{
             playerPresent = [bool]$observation.player.present
             dimension = [string]$observation.player.dimension
@@ -585,7 +659,19 @@ try {
     $printed.hotkeys = [ordered]@{ bindings = $bindingCount; resultPath = $resultPath; detail = 'Full catalog is in resultPath (hotkeys.bindings) or via input.catalog / input.bindings.' }
     $printed | ConvertTo-Json -Depth 50
 } catch {
+    $originalError = $_
     $overall.Stop()
+    $diagnostics = $script:startupDiagnostics
+    if ($null -eq $diagnostics -and $script:waitingForBridge) {
+        try {
+            $diagnostics = Get-StartupDiagnostics
+        } catch {
+            $diagnostics = [ordered]@{
+                state = 'unknown'
+                reason = "Startup diagnostics failed ($($_.Exception.GetType().Name)); the startup cause is unknown."
+            }
+        }
+    }
     $failure = [ordered]@{
         schemaVersion = 1
         sessionId = $sessionId
@@ -594,10 +680,19 @@ try {
         instanceName = $InstanceName
         launched = $launched
         elapsedMilliseconds = $overall.Elapsed.TotalMilliseconds
-        error = $_.Exception.Message
+        error = $originalError.Exception.Message
         logPath = $logPath
     }
+    if ($null -ne $diagnostics) {
+        $failure.startupDiagnostics = $diagnostics
+    }
     Write-AtomicJson $resultPath $failure
-    Write-SessionEvent 'session.failed' $_.Exception.Message @{ resultPath = $resultPath }
-    throw
+    Write-SessionEvent 'session.failed' $originalError.Exception.Message @{ resultPath = $resultPath }
+    if ($null -eq $diagnostics) {
+        throw
+    }
+    # Keep the original cause first and add a concise diagnosis; the full record is in resultPath.
+    $summary = "$($originalError.Exception.Message) | startup diagnostics: $($diagnostics.state): $($diagnostics.reason)"
+    if ($diagnostics.Contains('nextStep')) { $summary += " Next: $($diagnostics.nextStep)" }
+    throw [System.InvalidOperationException]::new("$summary Details: $resultPath", $originalError.Exception)
 }

@@ -60,13 +60,13 @@ Before the startup command, and without other inspection:
    `skill.sha256` in `updates/manifest.json`, the Codex skill changed: after
    startup, update this Claude copy (verbatim references/scripts plus any new
    rules in this file) before other work, and record it as a `change` event.
-4. Check `logs/agent-evidence/active-session.json` in the shadow workspace via
-   `pwsh -NoProfile -File scripts/agent/Get-CmaAgentSession.ps1` (an error
-   saying there is no active session means none is open). If an active
-   session exists for a different agent (for example Codex), do not reuse it:
-   the evidence system supports one active session per shadow workspace. Tell
-   the user and wait until that session is finished (known limitation; see the
-   private workflow-gap reports).
+4. Evidence sessions are scoped per checkout and conversation
+   (`docs/agent/EVIDENCE_CONCURRENCY.md`): Claude Code sets
+   `CLAUDE_CODE_SESSION_ID`, so each conversation gets its own context even in a
+   shared worktree. Run `pwsh -NoProfile -File scripts/agent/Get-CmaAgentSession.ps1`
+   (an error saying there is no active session means none is open for this
+   conversation). If it reports a session whose `Purpose` is not your task, stop:
+   never log into another conversation's session.
 
 Keep `.agents/skills/cma-work`, `updates/manifest.json`, `updates/feed.jsonl`
 and `libs/` identical to `main` unless the user explicitly authorizes a
@@ -305,3 +305,18 @@ pwsh -NoProfile -File .\.claude\skills\cma-work\scripts\Finish-CmaWork.ps1 `
 
 **Claude Code:** fingerprint rows use the agent name `Claude Code`. Before the
 finish script, complete the branch-sync step for every commit made in this session.
+
+**Claude Code: never leave a session half-closed.** Claude tools kill the logged-command wrapper when a
+call times out (2 min by default, 10 min at most), is interrupted, or is stopped with TaskStop. The
+command then has no `command.end`. Close records such commands as interrupted, but the result is lost.
+To avoid that:
+
+- Run anything that can outlast the tool timeout through the wrapper with `run_in_background`, for example
+  soaks, `cma-fast-session ready`/`run`, launches and long waits. Wait for its completion notification
+  instead of killing it.
+- Before `Finish-CmaWork`, run `Get-CmaAgentSession.ps1`. `OpenCommands` must be 0 unless you deliberately
+  stopped a command; say so in the summary.
+- Finish as soon as the CMA task ends, before switching to unrelated work. A conversation that ends or is
+  abandoned without the finish script leaves an active session that only an owner-approved stale close can
+  release.
+- If startup warns about a stale session, tell the user. Do not reuse it or close it without their approval.

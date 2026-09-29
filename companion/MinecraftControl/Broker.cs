@@ -8,10 +8,14 @@ public sealed class Broker(PrivateStore store) {
     // Agent turns routinely take longer than 30 s; the authority limit still bounds the whole session.
     private const int IdleReleaseSeconds=120;
     private readonly ConcurrentDictionary<string,Session> sessions=new();
+    // The csproj <Version> (informational version without the SDK's "+commit" suffix), so hello matches the build.
+    public static readonly string ProductVersion=(System.Reflection.CustomAttributeExtensions
+        .GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>(typeof(Broker).Assembly)?.InformationalVersion
+        ?? typeof(Broker).Assembly.GetName().Version?.ToString(3) ?? "0.0.0").Split('+')[0];
     public async Task<JsonObject> Call(string connection,string operation,JsonObject args,CancellationToken ct) {
         Session? session=null;
         try {
-            if(operation=="hello") return new JsonObject {["protocol"]=1,["buildId"]=typeof(Broker).Assembly.ManifestModule.ModuleVersionId.ToString(),["version"]="0.1.0"};
+            if(operation=="hello") return new JsonObject {["protocol"]=1,["buildId"]=typeof(Broker).Assembly.ManifestModule.ModuleVersionId.ToString(),["version"]=ProductVersion};
             if(operation=="takeover") {
                 string key=Required(args,"instanceKey");
                 var owner=sessions.Values.SingleOrDefault(s=>s.Bridge.Instance.Key==key && s.Token!=null);
@@ -30,6 +34,8 @@ public sealed class Broker(PrivateStore store) {
             string id=Required(args,"sessionId");
             if(!sessions.TryGetValue(id,out session) || session.Connection!=connection) throw new ArgumentException("Unknown session for this connection");
             session.LastUse=Stopwatch.GetTimestamp();
+            // Shape is validated before the gate, bridge reads, intent persistence or gap filing; nothing is coerced.
+            JsonObject? payload=operation switch {"act"=>OptionalObject(args,"arguments")??new JsonObject(),"run"=>RequiredObject(args,"plan"),_=>null};
             if(operation=="wait") return await Wait(session,args,ct);
             if(operation=="report_gap") {
                 var report=store.Gap(id,session.Purpose,Required(args,"expected"),Required(args,"actual"),Required(args,"attemptedRoute"));
@@ -64,14 +70,14 @@ public sealed class Broker(PrivateStore store) {
             try {
                 var state=await session.Bridge.Verify(ct);
                 if(operation=="observe") {
-                    if(args["screenSnapshot"]?.GetValue<bool>()==true) {
+                    if(Flag(args,"screenSnapshot")) {
                         var snapshot=await session.Bridge.Json("/v1/observations/latest",ct:ct);
                         snapshot["control"]=state;
                         snapshot["freshness"]="latest recorded semantic screen; correlate frameId/capturedAt with your capture job";
                         store.Event(id,"screen_snapshot_read",new {boot=session.Bridge.Boot});
                         return snapshot;
                     }
-                    if(args["windowCapture"]?.GetValue<bool>()==true) {
+                    if(Flag(args,"windowCapture")) {
                         // Background benchmark capture is deliberately not qualified.
                         if(state["state"]?.ToString()!="ACTIVE") throw new InvalidOperationException("Window capture requires an active background-functional lease; benchmark preview is disabled");
                         if(!long.TryParse(state["observation"]?["hwnd"]?.ToString(),out long hwnd)) throw new InvalidOperationException("Selected client did not publish a verified HWND");
@@ -79,7 +85,7 @@ public sealed class Broker(PrivateStore store) {
                         var after=await session.Bridge.Verify(ct);
                         if(after["observation"]?["screenEpoch"]?.ToString()!=state["observation"]?["screenEpoch"]?.ToString()) throw new InvalidOperationException("Screen changed during capture; do not act on stale pixels");
                         string filename="window-"+Guid.NewGuid()+".png";
-                        bool preview=args["preview"]?.GetValue<bool>()==true;
+                        bool preview=Flag(args,"preview");
                         if(!preview) {
                             string path=store.PathInside("logs","minecraft-control",id,"captures",filename);Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                             await File.WriteAllBytesAsync(path,frame.Png,ct);
@@ -98,10 +104,10 @@ public sealed class Broker(PrivateStore store) {
                     }
                     return await StartAction(session,"state.full",new JsonObject(),Guid.NewGuid().ToString(),15,null,ct);
                 }
-                if(operation=="act") return await StartAction(session,Required(args,"action"),args["arguments"]?.AsObject()??new(),Required(args,"requestId"),Integer(args,"deadlineSeconds",30,1,120),args["screenEpoch"]?.GetValue<long>(),ct);
+                if(operation=="act") return await StartAction(session,Required(args,"action"),payload!,Required(args,"requestId"),Integer(args,"deadlineSeconds",30,1,120),OptionalLong(args,"screenEpoch"),ct);
                 if(operation=="run") {
                     EnsureMutation(session); EnsureIdle(session);
-                    var plan=args["plan"]?.AsObject()??throw new ArgumentException("A native plan object is required");
+                    var plan=payload!;
                     string request=RequiredUuid(args,"requestId");
                     int deadline=Integer(args,"deadlineSeconds",120,1,600);
                     var body=new JsonObject {["protocolVersion"]=1,["planId"]=request,["plan"]=plan.DeepClone(),["leaseToken"]=session.Token};
@@ -275,7 +281,23 @@ public sealed class Broker(PrivateStore store) {
     private static void EnsureIdle(Session s) {if(s.ActiveJob is {Terminal:false}) throw new ArgumentException("Wait for or stop the active job first");}
     public static string Required(JsonObject args,string key) {string value=args[key]?.ToString()??""; if(string.IsNullOrWhiteSpace(value)||value.Length>4096) throw new ArgumentException("Missing or oversized "+key);return value;}
     public static string RequiredUuid(JsonObject args,string key) {string value=Required(args,key);if(!Guid.TryParse(value,out var id))throw new ArgumentException(key+" must be UUID");return id.ToString();}
-    private static int Integer(JsonObject args,string key,int fallback,int min,int max) {int value=args[key]?.GetValue<int>()??fallback;if(value<min||value>max)throw new ArgumentException(key+" outside allowed range");return value;}
+    private static int Integer(JsonObject args,string key,int fallback,int min,int max) {
+        int value=args[key] switch {null=>fallback,JsonValue v when v.TryGetValue<int>(out int n)=>n,_=>throw new ArgumentException(key+" must be an integer")};
+        if(value<min||value>max)throw new ArgumentException(key+" outside allowed range");return value;
+    }
+    private static long? OptionalLong(JsonObject args,string key)=>args[key] switch {null=>null,JsonValue v when v.TryGetValue<long>(out long n)=>n,_=>throw new ArgumentException(key+" must be an integer")};
+    private static bool Flag(JsonObject args,string key)=>args[key] switch {null=>false,JsonValue v when v.TryGetValue<bool>(out bool b)=>b,_=>throw new ArgumentException(key+" must be true or false")};
+    // Absent means no payload; explicit null, strings (including encoded JSON) and arrays are rejected, never parsed or coerced.
+    public static JsonObject? OptionalObject(JsonObject args,string key) {
+        if(!args.TryGetPropertyValue(key,out var node)) return null;
+        return node as JsonObject??throw new ArgumentException(ObjectShapeError(key,node));
+    }
+    public static JsonObject RequiredObject(JsonObject args,string key)=>OptionalObject(args,key)??throw new ArgumentException(ObjectShapeError(key,null));
+    public static string ObjectShapeError(string key,JsonNode? node)=>
+        key+" must be a JSON object; received "+ShapeName(node)+". Pass nested values directly as an object, not as an encoded JSON string or array. Nothing was dispatched to Minecraft.";
+    private static string ShapeName(JsonNode? node)=>node switch {null=>"null or nothing",JsonArray=>"an array",JsonObject=>"an object",
+        JsonValue v=>v.GetValueKind() switch {System.Text.Json.JsonValueKind.String=>"a string",System.Text.Json.JsonValueKind.Number=>"a number",System.Text.Json.JsonValueKind.True or System.Text.Json.JsonValueKind.False=>"a boolean",_=>"a non-object value"},
+        _=>"a non-object value"};
     private sealed class Session(string id,string connection,string purpose,string mode,BridgeClient bridge,int authoritySeconds) {
         public string Id=id,Connection=connection,Purpose=purpose,Mode=mode;
         public BridgeClient Bridge=bridge;

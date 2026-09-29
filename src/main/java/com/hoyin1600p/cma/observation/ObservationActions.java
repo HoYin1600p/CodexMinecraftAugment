@@ -150,9 +150,8 @@ public final class ObservationActions {
                 ? inspection.widgets().stream().filter(ObservationSnapshot.WidgetInfo::actionable).toList()
                 : inspection.widgets();
         Map<String, Object> data = new LinkedHashMap<>();
-        BackgroundInput.refresh(context.minecraft());
+        data.put("screenEpoch", BackgroundInput.currentScreenEpoch(context.minecraft()));
         data.put("screen", inspection.screen());
-        data.put("screenEpoch", BackgroundInput.screenEpoch());
         data.put("viewport", inspection.viewport());
         data.put("fingerprint", inspection.fingerprint());
         data.put("widgetCount", inspection.widgets().size());
@@ -161,8 +160,11 @@ public final class ObservationActions {
     }
 
     public static ControlAction status() {
-        return immediate("observe_status", "Read observation service status", context ->
-                ActionOutcome.success("Read observation service status", statusData(CodexMinecraftAugment.observations().status())));
+        return immediate("observe_status", "Read observation service status", context -> {
+            Map<String, Object> data = statusData(CodexMinecraftAugment.observations().status());
+            data.put("screenEpoch", BackgroundInput.currentScreenEpoch(context.minecraft()));
+            return ActionOutcome.success("Read observation service status", data);
+        });
     }
 
     public static Map<String, Object> statusData(ObservationService.Status status) {

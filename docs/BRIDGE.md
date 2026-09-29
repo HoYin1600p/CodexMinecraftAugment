@@ -400,8 +400,8 @@ wrong JSON types (for example `"4"` or `4.5` for an integer, `"yes"` for a boole
 out-of-range numbers and unlisted enum values are rejected with HTTP 400 and a message
 naming the argument and the accepted names. Absent optional arguments receive the
 published default. `additionalArgumentsIgnored` is `false`. Every `ui.*` action accepts
-`screenEpoch`, which background-lease plan steps require. `status`, `state.full` and
-`screen.inspect` all return the current `screenEpoch`.
+`screenEpoch`, which background-lease plan steps require. `status`, `state.full`,
+`screen.inspect` and `observe.status` all return the current `screenEpoch`.
 
 ### `GET /v1/actions/{action}`
 

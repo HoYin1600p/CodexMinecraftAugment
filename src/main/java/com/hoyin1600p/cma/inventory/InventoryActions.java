@@ -106,8 +106,9 @@ public final class InventoryActions {
             if (menu.containerId != menuId) {
                 return ActionOutcome.failure("Menu changed; expected ID " + menuId + " but found " + menu.containerId);
             }
-            if (slotIndex < 0 || slotIndex >= menu.slots.size()) {
-                return ActionOutcome.failure("Menu slot is outside the current menu: " + slotIndex);
+            Slot slot = InventoryService.clickableSlot(menu, slotIndex);
+            if (slot == null) {
+                return ActionOutcome.failure("Menu slot is outside the current menu or not exposed: " + slotIndex);
             }
 
             InventorySnapshot before = InventoryService.inspect(minecraft);
@@ -116,7 +117,6 @@ public final class InventoryActions {
                 return ActionOutcome.failure("Inventory changed after inspection; request a fresh inventory snapshot");
             }
 
-            Slot slot = menu.slots.get(slotIndex);
             InventorySnapshot.StackInfo stack = InventoryService.describe(slot.getItem());
             InventorySnapshot.StackInfo carried = before.carried();
             if (expectedItem != null && !expectedItem.isBlank() && !expectedItem.equals(stack.itemId())) {

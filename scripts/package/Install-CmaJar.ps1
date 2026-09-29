@@ -4,7 +4,9 @@ param(
     [string]$RepositoryRoot = '',
     [string]$PrismRoot = '',
     [string]$JarPath = '',
-    [switch]$DryRun
+    [switch]$DryRun,
+    # Explicit opt-in for an isolated automation instance; see Set-CmaAutomationConfig.ps1. Never implied.
+    [switch]$PrepareAutomation
 )
 
 Set-StrictMode -Version Latest
@@ -25,13 +27,19 @@ $resolved = (& (Join-Path $root 'scripts\prism-codex.ps1') resolve -Instance $In
 $instance = $resolved.instance
 if ($instance.running) { throw "Refusing to replace CMA while '$($instance.name)' is running (PID $($instance.processId))." }
 $historyScript = Join-Path $root 'scripts\history\Register-CmaInstanceHistory.ps1'
+function Invoke-AutomationPreparation {
+    param([bool]$Preview)
+    if (-not $PrepareAutomation) { return $null }
+    return (& (Join-Path $PSScriptRoot 'Set-CmaAutomationConfig.ps1') -GameRoot ([string]$instance.gameRoot) -DryRun:$Preview) | ConvertFrom-Json
+}
 $mods = Join-Path ([string]$instance.gameRoot) 'mods'
 $existing = @(Get-ChildItem -LiteralPath $mods -File -ErrorAction SilentlyContinue |
     Where-Object { $_.Name -match '^CodexMinecraftAugment-.*\.jar(?:\.disabled)?$' })
 $enabled = @($existing | Where-Object { $_.Name -match '\.jar$' -and $_.Name -notmatch '\.disabled$' })
 if ($enabled.Count -eq 1 -and (Get-FileHash -LiteralPath $enabled[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant() -eq $sourceHash) {
     $history = (& $historyScript -GameRoot ([string]$instance.gameRoot) -RepositoryRoot $root -DryRun:$DryRun) | ConvertFrom-Json
-    [ordered]@{ installed = $false; current = $true; instance = $instance.name; path = $enabled[0].FullName; sha256 = $sourceHash; history = $history } |
+    $automation = Invoke-AutomationPreparation ([bool]$DryRun)
+    [ordered]@{ installed = $false; dryRun = [bool]$DryRun; current = $true; instance = $instance.name; path = $enabled[0].FullName; sha256 = $sourceHash; history = $history; automation = $automation } |
         ConvertTo-Json -Depth 20
     return
 }
@@ -40,7 +48,8 @@ $destination = Join-Path $mods $jar.Name
 $backup = Join-Path $mods ('.cma-backups\' + [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ'))
 if ($DryRun) {
     $history = (& $historyScript -GameRoot ([string]$instance.gameRoot) -RepositoryRoot $root -DryRun) | ConvertFrom-Json
-    [ordered]@{ installed = $false; dryRun = $true; current = $false; instance = $instance.name; source = $jar.FullName; destination = $destination; backup = $backup; existing = @($existing | ForEach-Object { $_.FullName }); history = $history } |
+    $automation = Invoke-AutomationPreparation $true
+    [ordered]@{ installed = $false; dryRun = $true; current = $false; instance = $instance.name; source = $jar.FullName; destination = $destination; backup = $backup; existing = @($existing | ForEach-Object { $_.FullName }); history = $history; automation = $automation } |
         ConvertTo-Json -Depth 20
     return
 }
@@ -68,5 +77,6 @@ try {
 }
 
 $history = (& $historyScript -GameRoot ([string]$instance.gameRoot) -RepositoryRoot $root) | ConvertFrom-Json
-[ordered]@{ installed = $true; current = $true; instance = $instance.name; path = $destination; backup = $backup; sha256 = $sourceHash; history = $history } |
+$automation = Invoke-AutomationPreparation $false
+[ordered]@{ installed = $true; current = $true; instance = $instance.name; path = $destination; backup = $backup; sha256 = $sourceHash; history = $history; automation = $automation } |
     ConvertTo-Json -Depth 20

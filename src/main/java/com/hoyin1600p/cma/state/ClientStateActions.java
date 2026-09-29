@@ -44,8 +44,7 @@ public final class ClientStateActions {
                     .chatAfter(Math.max(0L, afterSequence), chatLimit));
             data.put("players", CodexMinecraftAugment.clientState().onlinePlayers(context.minecraft()));
             data.put("controlledKeys", context.inputs().controlledKeys());
-            BackgroundInput.refresh(context.minecraft());
-            data.put("screenEpoch", BackgroundInput.screenEpoch());
+            data.put("screenEpoch", BackgroundInput.currentScreenEpoch(context.minecraft()));
             return ActionOutcome.success("Captured combined client state", data);
         });
     }

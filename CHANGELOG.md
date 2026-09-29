@@ -1,8 +1,22 @@
 # Changelog
 
+## Unreleased (branch `claude`) - upstream 0.18.2-dev merge
+
+- Merged upstream `main` through `c2925b4`; the `screenEpoch` exposure now uses
+  upstream's `ScreenEpochTracker`, with `ui.replace_text` x/y focus kept on top.
+- Linux fixes for the merged scripts: portable evidence path checks, correct
+  `Get-CmaRelativePath` output, POSIX process snapshots for startup diagnostics and
+  automation preparation, and symlink-based redirect fixtures in
+  `Test-CmaEvidenceConcurrency`.
+- `Add-CmaUtf8Line` appends under an exclusive lock off Windows. With a shared lock,
+  concurrent writers such as parallel session closes lost or corrupted evidence and
+  archive index lines (8 writers x 50 lines kept only 314 intact).
+- `BenchmarkProbe` reads system CPU load through `getCpuLoad()` instead of the
+  deprecated `getSystemCpuLoad()`.
+
 ## Unreleased (branch `claude`) - QA recovery and shutdown
 
-- `state.full` and `screen.inspect` return `screenEpoch`.
+- `state.full` and `screen.inspect` return `screenEpoch` (merged with upstream).
 - `ui.replace_text` takes optional `x`/`y` to focus the EditBox at that GUI point.
 - New `screen.respawn` action presses the death screen's Respawn button and verifies
   the player is alive; `state.full` recommends it on a `DeathScreen`.

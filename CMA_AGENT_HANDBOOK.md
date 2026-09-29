@@ -1,9 +1,22 @@
 # Codex Minecraft Augment Agent Handbook
 
+## Unreleased (branch `claude`) upstream 0.18.2-dev merge on Linux
+
+`claude` includes upstream `main` through `c2925b4` (0.18.2-dev, package 15). The
+merged evidence, startup-diagnostics and automation-preparation scripts run on
+Linux: evidence path checks use the platform separator and case-sensitive
+comparison off Windows, `Get-CmaRelativePath` no longer repeats the base folder,
+`cma-startup-diagnostics.ps1` reads the process table through `Get-Process` off
+Windows, `Set-CmaAutomationConfig.ps1` matches `java`/`javaw` processes by
+name there, and evidence appends take an exclusive lock so concurrent writers no
+longer lose lines. Evidence sessions are now scoped per Claude Code conversation
+(`CLAUDE_CODE_SESSION_ID`); a session started by the pre-merge scripts is reached
+with `CMA_LEGACY_SESSION_ID=<exact session id>`.
+
 ## Unreleased (branch `claude`) QA recovery and shutdown
 
-- `state.full` and `screen.inspect` return `screenEpoch`, refreshed on the client
-  thread, so GUI mutations no longer need a separate `status` read.
+- `state.full`, `screen.inspect` and `observe.status` return a freshly computed
+  `screenEpoch` (upstream batch 1), so GUI mutations need no separate `status` read.
 - `ui.replace_text` accepts optional `x` and `y` (GUI-scaled, both or neither). The
   visible EditBox under that point is focused before replacement; without them the
   already focused EditBox is still required.
@@ -162,14 +175,14 @@ must be corrected in the same commit as the implementation.
 | --- | --- |
 | Full name | Codex Minecraft Augment |
 | Short name | CMA |
-| Current version | `0.18.1-dev` |
+| Current version | `0.18.2-dev` |
 | Mod ID | `cma` |
 | Minecraft | `1.18.2` |
 | Forge | `40.3.11` or a compatible newer Forge 40 release |
 | Java target | Java 17 bytecode |
 | Logical side | Client only |
 | Repository | `E:\Git Repo's\CodexMinecraftAugment` (maintainer's Windows clone; any clone path works on Linux) |
-| Complete artifact | `libs/CodexMinecraftAugment-0.18.1-dev.jar` |
+| Complete artifact | `libs/CodexMinecraftAugment-0.18.2-dev.jar` |
 | Main command | `/cma` |
 
 CMA is a client-side automation, observation, diagnostics, profiling, and test
@@ -330,8 +343,8 @@ opener and reports success without building, so `Get-CmaGradleWrapper` rejects i
 The build produces:
 
 ```text
-build/libs/CodexMinecraftAugment-0.18.1-dev.jar
-build/libs/CodexMinecraftAugment-0.18.1-dev-slim.jar
+build/libs/CodexMinecraftAugment-0.18.2-dev.jar
+build/libs/CodexMinecraftAugment-0.18.2-dev-slim.jar
 ```
 
 Install the first file. The `-slim` file is a development artifact and does not
@@ -340,7 +353,7 @@ contain Baritone.
 The repository also keeps a canonical complete copy in:
 
 ```text
-libs/CodexMinecraftAugment-0.18.1-dev.jar
+libs/CodexMinecraftAugment-0.18.2-dev.jar
 ```
 
 After a release-worthy change, copy the newly built complete JAR to `libs/`, verify
@@ -358,7 +371,7 @@ explicitly skips the update check. A running client is never modified.
 1. Close the Minecraft client for the target instance.
 2. Open the instance's `.minecraft/mods/` directory.
 3. Preserve or disable the previous CMA JAR.
-4. Copy `CodexMinecraftAugment-0.18.1-dev.jar` into `mods/`.
+4. Copy `CodexMinecraftAugment-0.18.2-dev.jar` into `mods/`.
 5. Confirm there is only one active CMA JAR.
 6. Confirm there is no separate Baritone JAR. CMA contains Baritone.
 7. Launch through Prism so the instance's Java executable and JVM arguments apply.
@@ -1620,7 +1633,7 @@ The following names and argument keys are exact.
 | `key.release_all` | none | Release all CMA-owned input. |
 | `input.apply` | optional `keys`, `yaw`, `pitch`, `hotbarSlot`, `releaseUnspecified` | Atomically apply key states, absolute view, and zero-based hotbar selection after validating every key. |
 | `mouse.scroll` | `vertical`, optional `horizontal` | Dispatch normal Minecraft mouse-wheel input using raw offsets; one notch is normally 1 or -1. |
-| `ui.click` | `x`, `y`, optional `button`, `modifiers` | Raw GUI-scaled click; button defaults to 0 and modifiers use Shift=1, Control=2, Alt=4, Super=8. |
+| `ui.click` | `x`, `y`, optional `button`, `modifiers` | Raw GUI-scaled click; button defaults to 0 and modifiers use Shift=1, Control=2, Alt=4, Super=8. On vanilla 1.18.2 cycle buttons Shift cycles backwards and Alt selects the alternate value list, so Create World's `Debug Mode` world type needs `modifiers=4`, not 1. |
 | `ui.scroll` | `x`, `y`, `amount` | Raw screen scroll. |
 | `ui.key` | `keyCode`, optional `scanCode`, optional `modifiers` | Raw screen key event; optional values default to 0. |
 | `ui.type` | `text` | Type into focused screen field. |
@@ -2035,7 +2048,7 @@ Inspect artifacts:
 
 ```powershell
 Get-ChildItem build\libs
-Get-FileHash build\libs\CodexMinecraftAugment-0.18.1-dev.jar -Algorithm SHA256
+Get-FileHash build\libs\CodexMinecraftAugment-0.18.2-dev.jar -Algorithm SHA256
 ```
 
 The build verifies the pinned embedded Baritone artifact and rejects a complete
@@ -2049,8 +2062,8 @@ approved artifact boundaries, size limits, and binary HTTP transfer.
 After the build passes and the user wants an installable checkpoint:
 
 ```powershell
-Copy-Item build\libs\CodexMinecraftAugment-0.18.1-dev.jar libs\CodexMinecraftAugment-0.18.1-dev.jar -Force
-Get-FileHash build\libs\CodexMinecraftAugment-0.18.1-dev.jar, libs\CodexMinecraftAugment-0.18.1-dev.jar -Algorithm SHA256
+Copy-Item build\libs\CodexMinecraftAugment-0.18.2-dev.jar libs\CodexMinecraftAugment-0.18.2-dev.jar -Force
+Get-FileHash build\libs\CodexMinecraftAugment-0.18.2-dev.jar, libs\CodexMinecraftAugment-0.18.2-dev.jar -Algorithm SHA256
 ```
 
 Hashes must match. Use safe native PowerShell file operations and do not replace a
@@ -2264,13 +2277,20 @@ It must answer:
 
 ### 18.2 Required session lifecycle
 
-Start before the first inspection:
+Start through the repository skill before the first inspection:
 
 ```powershell
-.\scripts\agent\Start-CmaAgentSession.ps1 `
+.\.agents\skills\cma-work\scripts\Start-CmaWork.ps1 `
   -Agent "OpenAI Codex" `
   -Purpose "Implement loopback bridge request protocol"
 ```
+
+Evidence is scoped to the checkout plus `CMA_SESSION_CONTEXT`, or
+`CODEX_THREAD_ID` (then Claude Code's `CLAUDE_CODE_SESSION_ID`) when no explicit
+selector exists. Agents sharing a checkout
+without a thread identifier must set distinct stable contexts and preserve them
+across command processes. See [Evidence Session Contexts](docs/agent/EVIDENCE_CONCURRENCY.md)
+for ownership, concurrency, and explicit legacy-session recovery.
 
 Inspect the current session at any time:
 
@@ -2307,8 +2327,9 @@ Retain supporting material through:
 After all commits, pushes, deployment commands, and final status checks:
 
 ```powershell
-.\scripts\agent\Close-CmaAgentSession.ps1 `
+.\.agents\skills\cma-work\scripts\Finish-CmaWork.ps1 `
   -Outcome complete `
+  -GapReview no_gaps `
   -Summary 'Implemented bridge framing, tests passed, commit abc1234, no instance changed.'
 ```
 
@@ -2376,8 +2397,9 @@ Existing repository-local support material is not migrated automatically. Closin
   index.jsonl
 ```
 
-Archives use optimal ZIP compression and are verified by reopening them before the
-temporary session directory is removed. `index.jsonl` records archive path, size,
+Archives use optimal ZIP compression and are verified by reopening them before
+the context's active pointer is removed. The original session directory is retained
+privately; it is not deleted after archival. `index.jsonl` records archive path, size,
 entry count, outcome, and SHA-256.
 
 Archive closure is fail-fast. Timeline, manifest, ZIP creation, verification, or
@@ -2421,10 +2443,13 @@ the repository itself changed.
 
 ### 18.8 Failure and recovery
 
-If an agent or process exits before closing, do not delete
-`<shadow-workspace>/logs/agent-evidence/active-session.json`. The next agent must inspect it, record a
-recovery note, preserve the existing work directory as an artifact or finish the
-session with outcome `partial`, and only then start a new session.
+If an agent or process exits before closing, do not delete its
+`<shadow-workspace>/logs/agent-evidence/active/<context-key>.json` pointer.
+Recover only the intended session with its original context; do not adopt another
+agent's active session. Independent contexts may continue normally. A legacy
+`active-session.json` requires `CMA_LEGACY_SESSION_ID` set to its exact session ID
+and matching checkout ownership. Record a recovery note and use the skill finish
+workflow with an honest outcome and gap review. Unset the legacy pin after closing.
 
 If a command accidentally bypasses the wrapper, immediately add a `note` event with
 the exact command, working directory, known output/exit status, reason it bypassed
@@ -2467,3 +2492,27 @@ are listed in `limitations/known-windows-control.md`. Remote contributors prepar
 GitHub issue with `Submit-CmaWindowsControlGap.ps1`; network submission requires
 explicit user approval. Full design and operator details are in
 `docs/AGENT_SKILL_AND_UPDATES.md`.
+
+## 20. Workflow-gap repairs in 0.18.2-dev
+
+Use the running action schema, not the package version alone. Screen observation
+now supplies a fresh epoch for guarded GUI actions; gameplay key press/tap refuses
+blocking screens while release remains possible. Fast-session `-MenuOnly` suppresses
+automatic world entry, not explicitly supplied actions. Automation configuration is
+a separate stopped-instance `-PrepareAutomation` opt-in, never implied by automatic
+JAR updates. See `docs/agent/OPEN_GAPS_BATCH1.md`.
+
+Sophisticated Storage crafting tabs expose validated wire IDs and slot coverage,
+including base slots whose list positions differ from their synchronized IDs.
+Never calculate an offset or bypass disabled clicks. See
+`docs/agent/SOPHISTICATED_INVENTORY.md` for the supported API and limits.
+
+Readiness diagnoses owned updater prompts and fresh launch failures without
+approving dialogs or stopping processes. Unknown ownership or stale/undated logs
+are not proof of a current crash. See `docs/agent/STARTUP_DIAGNOSTICS.md`.
+
+Companion 0.1.2 requires real JSON objects at the MCP boundary, reports safe setup
+errors, and returns correctly encoded image blocks after integrity validation.
+It remains separately installed/registered and is only a demonstrated-gap fallback.
+See `docs/agent/COMPANION_GAP_RESOLUTION.md`. These contracts have automated
+regressions; consult retained verification evidence for actual live-client coverage.

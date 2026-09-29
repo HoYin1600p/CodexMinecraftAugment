@@ -134,6 +134,10 @@ public final class MinecraftActions {
     public static ControlAction setKey(String translationKey, boolean down) {
         return immediate("set_key", (down ? "Press " : "Release ") + translationKey, context -> {
             KeyMapping mapping = requireKey(context.inputs(), translationKey);
+            String blocked = down ? GameplayKeyGuard.blockedReason(context.minecraft()) : "";
+            if (!blocked.isEmpty()) {
+                return ActionOutcome.failure(blocked);
+            }
             context.inputs().set(mapping, down);
             context.inputs().fireKeyInput(mapping, down ? GLFW.GLFW_PRESS : GLFW.GLFW_RELEASE);
             return ActionOutcome.success(
@@ -150,6 +154,10 @@ public final class MinecraftActions {
             public ActionExecution start(ControlContext context) {
                 if (BackgroundInput.isolated() && duration > 40) throw new IllegalArgumentException("Background key hold exceeds 40 ticks");
                 KeyMapping mapping = requireKey(context.inputs(), translationKey);
+                String blocked = GameplayKeyGuard.blockedReason(context.minecraft());
+                if (!blocked.isEmpty()) {
+                    return ignored -> ActionOutcome.failure(blocked);
+                }
                 return new ActionExecution() {
                     private final long deadline = System.nanoTime() + 2_000_000_000L;
                     private int elapsed;

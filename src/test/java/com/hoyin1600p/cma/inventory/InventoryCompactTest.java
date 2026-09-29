@@ -23,9 +23,10 @@ class InventoryCompactTest {
                 "none", 0, 7, 0, pick, InventorySnapshot.StackInfo.empty(),
                 List.of(slot(36, "hotbar", pick), slot(37, "hotbar", InventorySnapshot.StackInfo.empty()),
                         slot(9, "player_main", InventorySnapshot.StackInfo.empty())),
-                "abc123");
+                "abc123", InventorySnapshot.SlotCoverage.notApplicable());
 
         Map<String, Object> compact = InventoryService.compact(snapshot);
+        assertFalse(compact.containsKey("slotCoverage"));
 
         assertEquals(0, compact.get("menuId"));
         assertEquals("abc123", compact.get("fingerprint"));
@@ -40,5 +41,17 @@ class InventoryCompactTest {
         assertFalse(first.containsKey("slotClass"));
         assertEquals(Map.of("hotbar", 1, "player_main", 1), compact.get("emptyByRole"));
         assertTrue(String.valueOf(compact).length() * 2 < String.valueOf(snapshot).length());
+    }
+
+    @Test
+    void reportsAdapterCoverageWhenApplicable() {
+        InventorySnapshot snapshot = new InventorySnapshot(true, "none", "menu", "sophisticatedstorage:chest", 3, 7,
+                0, InventorySnapshot.StackInfo.empty(), InventorySnapshot.StackInfo.empty(), List.of(), "abc123",
+                new InventorySnapshot.SlotCoverage("sophisticated_crafting", "tab_closed", "hidden", 0));
+
+        Map<?, ?> coverage = (Map<?, ?>) InventoryService.compact(snapshot).get("slotCoverage");
+
+        assertEquals("tab_closed", coverage.get("status"));
+        assertEquals(0, coverage.get("extraSlots"));
     }
 }

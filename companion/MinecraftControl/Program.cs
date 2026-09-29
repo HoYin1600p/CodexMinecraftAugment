@@ -14,8 +14,14 @@ public static class Program {
             await using var pipe=await PipeClient.Connect(store);
             if(args[0]=="rpc") {
                 while(await Console.In.ReadLineAsync() is {} line) {
-                    var call=JsonNode.Parse(line)!.AsObject();
-                    var result=await pipe.Call(Broker.Required(call,"operation"),call["arguments"]?.AsObject()??new());
+                    JsonObject result;
+                    try {
+                        var call=JsonNode.Parse(line) as JsonObject??throw new ArgumentException("Each RPC line must be a JSON object");
+                        result=await pipe.Call(Broker.Required(call,"operation"),Broker.OptionalObject(call,"arguments")??new());
+                    }
+                    // A malformed line is rejected locally and never reaches the broker; the session continues.
+                    catch(ArgumentException ex) {result=new JsonObject {["error"]=ex.Message,["code"]="invalid_arguments"};}
+                    catch(System.Text.Json.JsonException) {result=new JsonObject {["error"]="RPC line is not valid JSON",["code"]="invalid_arguments"};}
                     Console.WriteLine(result.ToJsonString());
                 }
                 return 0;
@@ -24,9 +30,14 @@ public static class Program {
             var builder=Host.CreateApplicationBuilder();
             builder.Logging.ClearProviders();builder.Logging.AddConsole(options=>options.LogToStandardErrorThreshold=LogLevel.Trace);
             builder.Services.AddSingleton(pipe);
-            builder.Services.AddMcpServer(options=>options.ServerInstructions=MinecraftTools.RoutingInstructions)
-                .WithStdioServerTransport().WithToolsFromAssembly();
+            AddMcp(builder.Services).WithStdioServerTransport();
             await builder.Build().RunAsync();return 0;
-        } catch(Exception ex) {Console.Error.WriteLine("Minecraft Control failed: "+ex.GetType().Name+". Verify shadow identity and local setup.");return 1;}
+        }
+        catch(CompanionSetupException ex) {Console.Error.WriteLine("Minecraft Control setup blocked ("+ex.Code+"): "+ex.Message);return 1;}
+        catch(Exception ex) {Console.Error.WriteLine("Minecraft Control failed: "+ex.GetType().Name+". Verify shadow identity and local setup.");return 1;}
     }
+    // Shared by the stdio entry point and the isolated MCP contract tests so both bind identical tools and schemas.
+    public static IMcpServerBuilder AddMcp(IServiceCollection services)=>
+        MinecraftTools.RequireObjectParameters(services.AddMcpServer(options=>options.ServerInstructions=MinecraftTools.RoutingInstructions)
+            .WithToolsFromAssembly(typeof(MinecraftTools).Assembly));
 }

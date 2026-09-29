@@ -35,6 +35,13 @@ Track the repository package, user-installed skill, JAR on disk for each configu
 
 Use `scripts/package/Set-CmaPackagePreference.ps1`, `Get-CmaPackageStatus.ps1`, `Update-CmaPackage.ps1`, `Install-CmaSkill.ps1`, and `Install-CmaJar.ps1`. The tracked `updates/manifest.json` and `updates/feed.jsonl` are authoritative for package compatibility and new agent-facing knowledge.
 
+`Install-CmaJar.ps1 -PrepareAutomation` is a separate, explicit opt-in for a
+stopped instance. It backs up and sets bridge enablement, auto-arm, and Minecraft
+pause-on-lost-focus configuration; it does not fabricate a token. Do not infer
+permission for these configuration changes from automatic JAR-update policy or
+ordinary installation permission. Preview with `-DryRun`; see
+`docs/agent/OPEN_GAPS_BATCH1.md` in the resolved repository.
+
 Stable checks use authenticated GitHub CLI access when available and distinguish
 `no_stable_release`, `missing_manifest_asset`, and `unavailable`. None proves that
 the local package is latest stable; do not switch channels or publish a release

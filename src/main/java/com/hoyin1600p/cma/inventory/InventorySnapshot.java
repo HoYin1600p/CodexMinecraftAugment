@@ -14,7 +14,8 @@ public record InventorySnapshot(
         StackInfo selectedHotbarStack,
         StackInfo carried,
         List<SlotInfo> slots,
-        String fingerprint
+        String fingerprint,
+        SlotCoverage slotCoverage
 ) {
     public static InventorySnapshot unavailable(String screenClass) {
         return new InventorySnapshot(
@@ -28,8 +29,24 @@ public record InventorySnapshot(
                 StackInfo.empty(),
                 StackInfo.empty(),
                 List.of(),
-                ""
+                "",
+                SlotCoverage.notApplicable()
         );
+    }
+
+    /**
+     * Coverage of synchronized slots kept outside {@code menu.slots} by a known mod menu. {@code status} is
+     * {@code not_applicable} for menus without such slots; otherwise {@code extraSlots} counts exposed extra slots and
+     * {@code reason} explains why a tab's slots are, or are not, exposed.
+     */
+    public record SlotCoverage(String adapter, String status, String reason, int extraSlots) {
+        public static SlotCoverage notApplicable() {
+            return new SlotCoverage("none", "not_applicable", "", 0);
+        }
+
+        public boolean applicable() {
+            return !"not_applicable".equals(status);
+        }
     }
 
     public record SlotInfo(

@@ -10,7 +10,7 @@ public final class BackgroundInput {
     private static volatile ControlService service;
     private static long generation = -1, screenEpoch, frameId;
     private static Object level, screen, overlay;
-    private static int width, height, windowWidth, windowHeight, renderWidth, renderHeight;
+    private static final ScreenEpochTracker EPOCHS = new ScreenEpochTracker();
     private static long window;
     private static double pointerX, pointerY;
     private static final ThreadLocal<Integer> synthetic = ThreadLocal.withInitial(() -> 0);
@@ -42,13 +42,9 @@ public final class BackgroundInput {
     public static void render(Minecraft minecraft) { frameId++; }
     private static void updateObservation(Minecraft minecraft) {
         int w=minecraft.getWindow().getGuiScaledWidth(), h=minecraft.getWindow().getGuiScaledHeight();
-        if (screen!=minecraft.screen || overlay!=minecraft.getOverlay() || width!=w || height!=h
-                || windowWidth!=minecraft.getWindow().getScreenWidth() || windowHeight!=minecraft.getWindow().getScreenHeight()
-                || renderWidth!=minecraft.getWindow().getWidth() || renderHeight!=minecraft.getWindow().getHeight()) {
-            screen=minecraft.screen; width=w; height=h; screenEpoch++;
-            overlay=minecraft.getOverlay(); windowWidth=minecraft.getWindow().getScreenWidth(); windowHeight=minecraft.getWindow().getScreenHeight();
-            renderWidth=minecraft.getWindow().getWidth(); renderHeight=minecraft.getWindow().getHeight();
-        }
+        screen=minecraft.screen; overlay=minecraft.getOverlay();
+        screenEpoch=EPOCHS.observe(screen,overlay,w,h,minecraft.getWindow().getScreenWidth(),minecraft.getWindow().getScreenHeight(),
+                minecraft.getWindow().getWidth(),minecraft.getWindow().getHeight());
         Map<String,Object> value=new LinkedHashMap<>();
         value.put("screenEpoch",screenEpoch); value.put("frameId",frameId);
         value.put("screenClass",screen==null ? "none" : screen.getClass().getName());
@@ -67,6 +63,8 @@ public final class BackgroundInput {
     public static Map<String,Object> observation() { return observation; }
     public static void refresh(Minecraft minecraft) { updateObservation(minecraft); }
     public static long screenEpoch() { return screenEpoch; }
+    /** Game thread only: folds a screen, overlay or size change since the last tick into the epoch before reading it. */
+    public static long currentScreenEpoch(Minecraft minecraft) { updateObservation(minecraft); return screenEpoch; }
     public static void cleanup(Minecraft minecraft) {
         generation=-1; level=null; window=0; KeyMapping.releaseAll(); RenderHoverLease.clear();
         // Do not grab the mouse or restore a physical key on release. Human input resumes naturally.

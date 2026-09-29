@@ -43,7 +43,8 @@ public final class BackgroundActions {
             public String type() { return "ui_replace_text"; }
             public String describe() { return x==null ? "Replace the focused EditBox without clipboard access" : "Focus the EditBox at a GUI point and replace its text"; }
             public ActionExecution start(ControlContext ctx) {
-                if (BackgroundInput.screenEpoch()!=epoch || ctx.minecraft().screen==null) throw new IllegalStateException("Stale screen epoch");
+                ScreenEpochTracker.requireCurrent(epoch,BackgroundInput.currentScreenEpoch(ctx.minecraft()));
+                if (ctx.minecraft().screen==null) throw new IllegalStateException("No screen is open");
                 if (x!=null) focusEditBoxAt(ctx.minecraft().screen, x, y);
                 if (!(ctx.minecraft().screen.getFocused() instanceof EditBox box) || !((com.hoyin1600p.cma.mixin.EditBoxAccessor)box).cma$isEditable() || !box.isVisible()) throw new IllegalStateException("Focused widget is not an editable visible EditBox; use a typed adapter");
                 box.setValue(text);
@@ -64,7 +65,8 @@ public final class BackgroundActions {
             public String type() { return "ui_gesture"; }
             public String describe() { return "Bounded "+spec.kind()+" GUI gesture"; }
             public ActionExecution start(ControlContext ctx) {
-                if (ctx.minecraft().screen==null || BackgroundInput.screenEpoch()!=spec.screenEpoch()) throw new IllegalStateException("Stale screen epoch");
+                ScreenEpochTracker.requireCurrent(spec.screenEpoch(),BackgroundInput.currentScreenEpoch(ctx.minecraft()));
+                if (ctx.minecraft().screen==null) throw new IllegalStateException("No screen is open");
                 Screen screen=ctx.minecraft().screen;
                 for (var p:spec.points()) if (p.x()>=screen.width || p.y()>=screen.height) throw new IllegalArgumentException("Point outside GUI");
                 return new ActionExecution() {
