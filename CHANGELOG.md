@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased (branch `claude`) - QA recovery and shutdown
+
+- `state.full` and `screen.inspect` return `screenEpoch`.
+- `ui.replace_text` takes optional `x`/`y` to focus the EditBox at that GUI point.
+- New `screen.respawn` action presses the death screen's Respawn button and verifies
+  the player is alive; `state.full` recommends it on a `DeathScreen`.
+- `screen.enter_world` and `screen.join_server` work from a `DisconnectedScreen` or
+  Forge `ModMismatchDisconnectedScreen`;
+  `screen.join_server` also opens the server list from the title screen.
+- New `screen.connect` direct-connects to `localhost` or a loopback/private-network IP
+  literal without a saved entry; public addresses and host names are rejected.
+- `cma-instance.ps1 stop` quits a client and waits for exit, reporting clients that
+  finish shutdown but hang in native exit handlers. `-ForceAfterShutdownSeconds`
+  opts into killing that exact process only after the shutdown log evidence.
+
 ## Unreleased (branch `claude`) - offline QA launches
 
 - `prism-codex.ps1 launch -OfflineName <name>` starts a Prism instance offline with an

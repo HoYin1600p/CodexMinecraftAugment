@@ -4,6 +4,7 @@ import com.hoyin1600p.cma.CodexMinecraftAugment;
 import com.hoyin1600p.cma.api.ActionExecution;
 import com.hoyin1600p.cma.api.ActionOutcome;
 import com.hoyin1600p.cma.api.ControlAction;
+import com.hoyin1600p.cma.control.BackgroundInput;
 import com.hoyin1600p.cma.control.ControlContext;
 
 import java.util.LinkedHashMap;
@@ -149,7 +150,9 @@ public final class ObservationActions {
                 ? inspection.widgets().stream().filter(ObservationSnapshot.WidgetInfo::actionable).toList()
                 : inspection.widgets();
         Map<String, Object> data = new LinkedHashMap<>();
+        BackgroundInput.refresh(context.minecraft());
         data.put("screen", inspection.screen());
+        data.put("screenEpoch", BackgroundInput.screenEpoch());
         data.put("viewport", inspection.viewport());
         data.put("fingerprint", inspection.fingerprint());
         data.put("widgetCount", inspection.widgets().size());

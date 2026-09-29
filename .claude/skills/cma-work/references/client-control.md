@@ -92,6 +92,9 @@ It leaves/saves the world before scheduling normal shutdown. Its result is an
 acknowledgement, not proof of exit: verify the exact client process exits before
 replacing a JAR. `client.disconnect` is also standalone and leaves the client open.
 Neither action kills a stalled process. Do not escalate to force-kill automatically.
+The only kill route is the explicit opt-in `cma-instance.ps1 stop
+-ForceAfterShutdownSeconds <n>`, which sends `client.quit` and kills only after the
+new log shows `Stopping!` (and the world save when an integrated server ran).
 
 On 0.17.2-dev+, reset returns HTTP 202 with `completed=false`; cleanup runs on the
 client thread. `CANCELLING`/`CLEANING_UP` plans still own the controller. Wait for a

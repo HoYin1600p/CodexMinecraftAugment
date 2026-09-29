@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true, Position = 0)]
-    [ValidateSet('status', 'build', 'deploy', 'launch', 'ready')]
+    [ValidateSet('status', 'build', 'deploy', 'launch', 'ready', 'stop')]
     [string]$Operation,
     [Parameter(Mandatory = $true)]
     [string]$InstanceName,
@@ -13,6 +13,8 @@ param(
     [int]$WorldIndex = -1,
     [ValidateRange(30, 1800)]
     [int]$TimeoutSeconds = 900,
+    [ValidateRange(0, 600)]
+    [int]$ForceAfterShutdownSeconds = 0,
     [switch]$DryRun
 )
 
@@ -20,6 +22,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 . (Join-Path $PSScriptRoot 'cma-platform.ps1')
+. (Join-Path $PSScriptRoot 'cma-shutdown.ps1')
 
 $repositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $prism = Join-Path $PSScriptRoot 'prism-codex.ps1'
@@ -102,6 +105,65 @@ function Deploy-Cma {
     return [ordered]@{ destination = $destination; backup = $backup; dryRun = [bool]$DryRun }
 }
 
+function Stop-CmaClient {
+    param($Instance)
+    if (-not $Instance.running) {
+        Write-Event 'stop.not-running' 'Client was not running.' @{ instance = $Instance.name }
+        return [ordered]@{ state = 'not-running'; forced = $false }
+    }
+    $processId = [int]$Instance.processId
+    $logPath = Join-Path ([string]$Instance.gameRoot) 'logs/latest.log'
+    $offset = if (Test-Path -LiteralPath $logPath -PathType Leaf) { (Get-Item -LiteralPath $logPath).Length } else { 0 }
+    Write-Event 'stop.plan' 'Requesting a normal client shutdown.' @{
+        instance = $Instance.name; processId = $processId; log = $logPath
+        forceAfterShutdownSeconds = $ForceAfterShutdownSeconds; dryRun = [bool]$DryRun
+    }
+    if ($DryRun) {
+        return [ordered]@{ state = 'dry-run'; processId = $processId; forced = $false }
+    }
+    if ((Get-CmaShutdownEvidence -LogLines (Read-CmaLogLinesFrom -Path $logPath -Offset 0)).complete) {
+        Write-Event 'stop.already-shut-down' 'The running client already logged a complete shutdown; not sending client.quit.' @{ processId = $processId }
+        $offset = 0
+    } else {
+        $quit = (& (Join-Path $PSScriptRoot 'cma-agent.ps1') do -InstanceName ([string]$Instance.instanceId) `
+            -Action client.quit -ArgumentsJson '{}' -PrismRoot $PrismRoot) | ConvertFrom-Json
+        Write-Event 'stop.quit' 'client.quit acknowledged.' @{ status = $quit.status; message = $quit.message }
+        if ($quit.status -ne 'SUCCEEDED') { throw "client.quit was not accepted: $($quit.message)" }
+    }
+    $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
+    $evidenceSince = $null
+    while ([DateTime]::UtcNow -lt $deadline) {
+        $alive = $null -ne (Get-Process -Id $processId -ErrorAction SilentlyContinue)
+        $evidence = Get-CmaShutdownEvidence -LogLines (Read-CmaLogLinesFrom -Path $logPath -Offset $offset)
+        if ($evidence.complete -and $null -eq $evidenceSince) { $evidenceSince = [DateTime]::UtcNow }
+        $seconds = if ($null -eq $evidenceSince) { 0 } else { ([DateTime]::UtcNow - $evidenceSince).TotalSeconds }
+        $decision = Get-CmaStopDecision -ProcessAlive $alive -Evidence $evidence -SecondsSinceEvidence $seconds `
+            -ForceAfterShutdownSeconds $ForceAfterShutdownSeconds
+        if ($decision -eq 'exited') {
+            Write-Event 'stop.exited' 'Client process exited.' @{ processId = $processId; evidence = $evidence }
+            return [ordered]@{ state = 'exited'; processId = $processId; forced = $false; evidence = $evidence }
+        }
+        if ($decision -eq 'force') {
+            Write-Event 'stop.forced' 'Client stalled after a completed shutdown; ending the exact process.' @{
+                processId = $processId; evidence = $evidence; secondsAfterShutdown = [int]$seconds
+            }
+            Stop-Process -Id $processId -Force
+            Wait-Process -Id $processId -Timeout 30 -ErrorAction SilentlyContinue
+            return [ordered]@{ state = 'forced-after-shutdown'; processId = $processId; forced = $true; evidence = $evidence }
+        }
+        if ($decision -eq 'stalled' -and $seconds -ge 20) {
+            Write-Event 'stop.stalled' 'Client stalled after a completed shutdown; not forcing.' @{ processId = $processId; evidence = $evidence }
+            throw "Client process $processId stalled after a completed shutdown. Rerun stop with -ForceAfterShutdownSeconds to end it."
+        }
+        Start-Sleep -Milliseconds 1000
+    }
+    $evidence = Get-CmaShutdownEvidence -LogLines (Read-CmaLogLinesFrom -Path $logPath -Offset $offset)
+    if ($evidence.complete) {
+        throw "Client process $processId stalled after a completed shutdown. Rerun stop with -ForceAfterShutdownSeconds to end it."
+    }
+    throw "Client process $processId did not complete shutdown within $TimeoutSeconds seconds; not forcing."
+}
+
 try {
     Write-Event 'request' $Operation @{ instance = $InstanceName; dryRun = [bool]$DryRun }
     $resolved = Resolve-Instance
@@ -124,6 +186,9 @@ try {
         }
         if (-not [string]::IsNullOrWhiteSpace($PrismLauncher)) { $launchArgs.PrismLauncher = $PrismLauncher }
         $result['launch'] = (& $prism launch @launchArgs) | ConvertFrom-Json
+    }
+    if ($Operation -eq 'stop') {
+        $result['stop'] = Stop-CmaClient -Instance $instance
     }
     if ($Operation -eq 'ready' -and -not $DryRun) {
         $result['ready'] = (& $fastSession ready -InstanceName ([string]$instance.instanceId) `

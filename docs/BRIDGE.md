@@ -46,7 +46,9 @@ cancellation restores only a screen still owned by that action.
 `client.quit` is a mutating standalone action. It leaves/saves the world before
 acknowledging `shutdownRequested: true, processExitVerified: false`, then requests
 normal shutdown after two seconds. The caller must verify process exit. Use it
-after plans/scenarios complete, not as a nested step. No force-kill fallback exists.
+after plans/scenarios complete, not as a nested step. The bridge has no force-kill
+fallback; `scripts/cma-instance.ps1 stop -ForceAfterShutdownSeconds <n>` is the
+explicit opt-in for clients that finish shutdown but hang in native exit handlers.
 
 The optional `jei.status`, `jei.categories`, and `jei.recipes` actions are read-only.
 `jei.filter` and `jei.show` are mutations subject to arming/multiplayer gates.
@@ -398,7 +400,8 @@ wrong JSON types (for example `"4"` or `4.5` for an integer, `"yes"` for a boole
 out-of-range numbers and unlisted enum values are rejected with HTTP 400 and a message
 naming the argument and the accepted names. Absent optional arguments receive the
 published default. `additionalArgumentsIgnored` is `false`. Every `ui.*` action accepts
-`screenEpoch`, which background-lease plan steps require.
+`screenEpoch`, which background-lease plan steps require. `status`, `state.full` and
+`screen.inspect` all return the current `screenEpoch`.
 
 ### `GET /v1/actions/{action}`
 

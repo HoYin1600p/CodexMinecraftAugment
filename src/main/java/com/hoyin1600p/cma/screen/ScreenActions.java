@@ -4,14 +4,22 @@ import com.hoyin1600p.cma.api.ActionExecution;
 import com.hoyin1600p.cma.api.ActionOutcome;
 import com.hoyin1600p.cma.api.ControlAction;
 import com.hoyin1600p.cma.control.ControlContext;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.events.GuiEventListener;
+import net.minecraft.client.gui.screens.ConnectScreen;
+import net.minecraft.client.gui.screens.DeathScreen;
+import net.minecraft.client.gui.screens.DisconnectedScreen;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
 import net.minecraft.client.gui.screens.multiplayer.ServerSelectionList;
 import net.minecraft.client.gui.screens.worldselection.SelectWorldScreen;
 import net.minecraft.client.gui.screens.worldselection.WorldSelectionList;
+import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.client.multiplayer.resolver.ServerAddress;
 import net.minecraft.network.chat.TranslatableComponent;
+import net.minecraftforge.client.gui.ModMismatchDisconnectedScreen;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -20,6 +28,8 @@ import java.util.Map;
 
 public final class ScreenActions {
     private static final int MAX_PARENT_SCREENS_CLOSED = 4;
+    private static final int RESPAWN_BUTTON_TIMEOUT_TICKS = 60;
+    private static final int RESPAWN_TIMEOUT_TICKS = 200;
 
     private ScreenActions() {
     }
@@ -93,7 +103,7 @@ public final class ScreenActions {
                             ));
                         }
 
-                        Screen current = tickContext.minecraft().screen;
+                        Screen current = leaveDisconnectedScreen(tickContext);
                         if (current instanceof SelectWorldScreen worldScreen) {
                             WorldSelectionList list = findChild(worldScreen, WorldSelectionList.class);
                             if (list.children().isEmpty() && elapsedTicks < 200) {
@@ -165,16 +175,97 @@ public final class ScreenActions {
 
     public static ControlAction joinServer(String name, String address, Integer requestedIndex) {
         return immediate("screen_join_server", "Join an exact multiplayer server", context -> {
-            JoinMultiplayerScreen screen = requireScreen(context, JoinMultiplayerScreen.class);
+            boolean openedServerList = !(context.minecraft().screen instanceof JoinMultiplayerScreen);
+            JoinMultiplayerScreen screen = openServerList(context);
             ServerSelectionList list = findChild(screen, ServerSelectionList.class);
             ServerSelectionList.Entry selected = selectServer(list, name, address, requestedIndex);
+            Map<String, Object> data = new LinkedHashMap<>(describeServer(selected, list.children().indexOf(selected)));
+            data.put("openedServerList", openedServerList);
             screen.setSelected(selected);
             screen.joinSelectedServer();
-            return ActionOutcome.success("Requested exact multiplayer server", describeServer(
-                    selected,
-                    list.children().indexOf(selected)
+            return ActionOutcome.success("Requested exact multiplayer server", data);
+        });
+    }
+
+    public static ControlAction connect(String address) {
+        PrivateServerAddress target = PrivateServerAddress.parse(address);
+        return immediate("screen_connect", "Connect directly to a localhost or private-network server", context -> {
+            Minecraft minecraft = context.minecraft();
+            if (minecraft.level != null) {
+                throw new IllegalStateException("Leave the current world before connecting to another server");
+            }
+            Screen current = leaveDisconnectedScreen(context);
+            if (!(current instanceof TitleScreen) && !(current instanceof JoinMultiplayerScreen)) {
+                throw new IllegalStateException("Direct connection starts from the title, server list or disconnected screen, found "
+                        + screenName(current));
+            }
+            ServerData serverData = new ServerData("CMA direct connection", address.trim(), false);
+            ConnectScreen.startConnecting(current, minecraft, new ServerAddress(target.host(), target.port()), serverData);
+            return ActionOutcome.success("Requested direct connection", Map.of(
+                    "host", target.host(),
+                    "port", target.port()
             ));
         });
+    }
+
+    public static ControlAction respawn() {
+        return new ControlAction() {
+            @Override
+            public String type() {
+                return "screen_respawn";
+            }
+
+            @Override
+            public String describe() {
+                return "Press the death screen respawn button and verify the player is alive";
+            }
+
+            @Override
+            public ActionExecution start(ControlContext context) {
+                return new ActionExecution() {
+                    private int elapsedTicks;
+                    private boolean pressedRespawn;
+
+                    @Override
+                    public ActionOutcome tick(ControlContext tickContext) {
+                        elapsedTicks++;
+                        Minecraft minecraft = tickContext.minecraft();
+                        if (!pressedRespawn) {
+                            return pressRespawnWhenActive(minecraft);
+                        }
+                        if (minecraft.player != null && minecraft.player.isAlive() && !(minecraft.screen instanceof DeathScreen)) {
+                            return ActionOutcome.success("Respawned the player", Map.of(
+                                    "dimension", minecraft.player.level.dimension().location().toString(),
+                                    "spectator", minecraft.player.isSpectator(),
+                                    "elapsedTicks", elapsedTicks
+                            ));
+                        }
+                        if (elapsedTicks >= RESPAWN_TIMEOUT_TICKS) {
+                            return ActionOutcome.failure("Timed out waiting for the player to respawn");
+                        }
+                        return null;
+                    }
+
+                    private ActionOutcome pressRespawnWhenActive(Minecraft minecraft) {
+                        if (!(minecraft.screen instanceof DeathScreen deathScreen)) {
+                            return ActionOutcome.failure("Expected DeathScreen, found " + screenName(minecraft.screen));
+                        }
+                        Button respawn = findActiveButton(deathScreen, "deathScreen.respawn");
+                        if (respawn == null) {
+                            respawn = findActiveButton(deathScreen, "deathScreen.spectate");
+                        }
+                        if (respawn == null) {
+                            return elapsedTicks >= RESPAWN_BUTTON_TIMEOUT_TICKS
+                                    ? ActionOutcome.failure("The death screen respawn button never became active")
+                                    : null;
+                        }
+                        respawn.onPress();
+                        pressedRespawn = true;
+                        return null;
+                    }
+                };
+            }
+        };
     }
 
     public static ControlAction close() {
@@ -343,6 +434,40 @@ public final class ScreenActions {
                     "address", network.getServerData().getAddress());
         }
         return Map.of("index", index, "type", "unknown", "name", "", "address", "");
+    }
+
+    private static Screen leaveDisconnectedScreen(ControlContext context) {
+        Minecraft minecraft = context.minecraft();
+        if (minecraft.level == null
+                && (minecraft.screen instanceof DisconnectedScreen || minecraft.screen instanceof ModMismatchDisconnectedScreen)) {
+            minecraft.setScreen(new TitleScreen());
+        }
+        return minecraft.screen;
+    }
+
+    private static JoinMultiplayerScreen openServerList(ControlContext context) {
+        Screen current = leaveDisconnectedScreen(context);
+        if (current instanceof JoinMultiplayerScreen serverList) {
+            return serverList;
+        }
+        if (!(current instanceof TitleScreen)) {
+            return requireScreen(context, JoinMultiplayerScreen.class);
+        }
+        Button multiplayer = findActiveButton(current, "menu.multiplayer");
+        if (multiplayer == null) {
+            throw new IllegalStateException("Multiplayer is not available on the title screen");
+        }
+        multiplayer.onPress();
+        Screen opened = context.minecraft().screen;
+        if (opened instanceof JoinMultiplayerScreen serverList) {
+            return serverList;
+        }
+        throw new IllegalStateException("Multiplayer opened " + screenName(opened)
+                + " instead of the server list; acknowledge it once before automating joins");
+    }
+
+    private static String screenName(Screen screen) {
+        return screen == null ? "none" : screen.getClass().getName();
     }
 
     private static <T extends Screen> T requireScreen(ControlContext context, Class<T> type) {

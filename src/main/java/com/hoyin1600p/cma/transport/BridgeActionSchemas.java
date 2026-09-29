@@ -125,8 +125,10 @@ public final class BridgeActionSchemas {
                 req("kind","string","hover, click, double_click or drag."),req("points","array","1..40 GUI x/y points."),
                 req("screenEpoch","integer","Current control observation screen epoch."),range(opt("ticks","integer",2,"Hold ticks."),1,40),
                 range(opt("button","integer",0,"Mouse button."),0,2),range(opt("modifiers","integer",0,"Shift=1, Control=2, Alt=4."),0,7));
-        add(values, "ui.replace_text", "screen", false, "Replace a focused visible editable vanilla EditBox without clipboard access; return equality verification.",
-                req("text","string","At most 4096 characters."),req("screenEpoch","integer","Current control observation screen epoch."));
+        add(values, "ui.replace_text", "screen", false, "Replace a visible editable vanilla EditBox without clipboard access; focus the one at x,y first when given; return equality verification.",
+                req("text","string","At most 4096 characters."),req("screenEpoch","integer","Current screen epoch from status, state.full or screen.inspect."),
+                min(opt("x","integer",null,"Optional GUI-scaled X inside the target EditBox; requires y."),0),
+                min(opt("y","integer",null,"Optional GUI-scaled Y inside the target EditBox; requires x."),0));
         add(values, "input.apply", "input", false,
                 "Atomically apply multiple key states, optional absolute view, and optional hotbar selection.",
                 opt("keys", "object", Map.of(), "Translation-key names mapped to pressed true or released false."),
@@ -251,21 +253,28 @@ public final class BridgeActionSchemas {
                 opt("name", "string", "", "Exact world display name."),
                 min(opt("index", "integer", null, "Optional current list index."), 0));
         add(values, "screen.enter_world", "screen", false,
-                "From the title menu or world list, open one exact world; without a selector, require exactly one world.",
+                "From the title menu, world list or disconnected screen, open one exact world; without a selector, require exactly one world.",
                 opt("folderId", "string", null, "Exact unique save folder ID; use alone, not name or index."),
                 opt("name", "string", "", "Exact world display name."),
                 min(opt("index", "integer", null, "Optional current list index."), 0));
         add(values, "screen.servers", "screen", true, "List visible multiplayer server entries semantically.");
         add(values, "screen.close", "screen", false, "Close the current screen and verify world control returns.");
+        add(values, "screen.respawn", "screen", false,
+                "On the death screen, press Respawn (Spectate in hardcore) once it activates and verify the player is alive.");
         add(values, "screen.open_pause_menu", "screen", false,
                 "Open the vanilla pause menu from gameplay and verify its screen on the next tick; no simulated Escape or OS focus required.");
         add(values, "screen.open_mod_config", "screen", false,
                 "Open a registered Forge config screen from Pause, Title or Mods; verify the exact resulting screen without discarding custom screens.",
                 req("modId", "string", "Exact loaded Forge mod ID; unsupported configuration integrations fail explicitly."));
-        add(values, "screen.join_server", "screen", false, "Join one exact multiplayer server entry.",
+        add(values, "screen.join_server", "screen", false,
+                "Join one exact multiplayer server entry; opens the server list from the title or disconnected screen first.",
                 opt("name", "string", "", "Exact saved server name."),
                 opt("address", "string", "", "Exact server address."),
                 min(opt("index", "integer", null, "Optional current list index."), 0));
+
+        add(values, "screen.connect", "screen", false,
+                "Connect directly to a localhost or loopback/private-network IP server from the title, server list or disconnected screen; no saved entry needed.",
+                req("address", "string", "host[:port]; localhost or a loopback/private IPv4 or IPv6 literal. Public addresses and host names are rejected."));
 
         add(values, "task.begin", "task", false, "Validate and begin a bounded task contract.",
                 opt("name", "string", "unnamed", "Task name."),
@@ -536,9 +545,11 @@ public final class BridgeActionSchemas {
                 || name.startsWith("benchmark.")
                 || name.equals("inventory.select")
                 || name.equals("screen.close")
+                || name.equals("screen.respawn")
                 || name.equals("screen.open_world")
                 || name.equals("screen.enter_world")
-                || name.equals("screen.join_server")) {
+                || name.equals("screen.join_server")
+                || name.equals("screen.connect")) {
             return "focused";
         }
         if (name.equals("screenshot") || name.equals("observe.capture") || name.equals("observe.hover_capture")

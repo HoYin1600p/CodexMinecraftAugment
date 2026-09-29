@@ -110,7 +110,8 @@ public final class ActionCatalog {
             case "key.release_all" -> MinecraftActions.releaseInputs();
             case "input.pulse" -> com.hoyin1600p.cma.control.BackgroundActions.pulse(values);
             case "ui.gesture" -> com.hoyin1600p.cma.control.BackgroundActions.gesture(com.hoyin1600p.cma.control.GuiGesture.parse(values));
-            case "ui.replace_text" -> com.hoyin1600p.cma.control.BackgroundActions.replaceText(string(values,"text"),longInteger(values,"screenEpoch",-1));
+            case "ui.replace_text" -> com.hoyin1600p.cma.control.BackgroundActions.replaceText(string(values,"text"),longInteger(values,"screenEpoch",-1),
+                    optionalInteger(values,"x"),optionalInteger(values,"y"));
             case "input.apply" -> MinecraftActions.applyInput(
                     booleanMap(values, "keys"), optionalFloat(values, "yaw"), optionalFloat(values, "pitch"),
                     optionalInteger(values, "hotbarSlot"), bool(values, "releaseUnspecified", false));
@@ -174,6 +175,7 @@ public final class ActionCatalog {
             case "input.conflicts" -> DiagnosticActions.inputConflicts();
             case "input.catalog" -> DiagnosticActions.inputCatalog();
             case "screen.close" -> ScreenActions.close();
+            case "screen.respawn" -> ScreenActions.respawn();
             case "screen.open_pause_menu" -> com.hoyin1600p.cma.screen.MenuActions.pauseMenu();
             case "screen.open_mod_config" -> com.hoyin1600p.cma.screen.MenuActions.modConfig(string(values, "modId"));
             case "screen.worlds" -> ScreenActions.worlds();
@@ -185,6 +187,7 @@ public final class ActionCatalog {
             case "screen.join_server" -> ScreenActions.joinServer(
                     optionalString(values, "name", ""), optionalString(values, "address", ""),
                     optionalInteger(values, "index"));
+            case "screen.connect" -> ScreenActions.connect(string(values, "address"));
             case "task.begin" -> TaskActions.begin(taskContract(values));
             case "task.status" -> TaskActions.status();
             case "task.complete" -> TaskActions.complete();

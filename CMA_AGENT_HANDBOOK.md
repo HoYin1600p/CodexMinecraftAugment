@@ -1,5 +1,32 @@
 # Codex Minecraft Augment Agent Handbook
 
+## Unreleased (branch `claude`) QA recovery and shutdown
+
+- `state.full` and `screen.inspect` return `screenEpoch`, refreshed on the client
+  thread, so GUI mutations no longer need a separate `status` read.
+- `ui.replace_text` accepts optional `x` and `y` (GUI-scaled, both or neither). The
+  visible EditBox under that point is focused before replacement; without them the
+  already focused EditBox is still required.
+- `screen.respawn` presses the death screen's Respawn button (Spectate in hardcore)
+  once it activates after Minecraft's 20-tick delay, then waits until the player is
+  alive and no death screen is open. It fails on any other screen. `state.full`
+  recommends it while a `DeathScreen` is open.
+- `screen.enter_world` and `screen.join_server` start from a `DisconnectedScreen`
+  or Forge `ModMismatchDisconnectedScreen` by returning to the title screen first. `screen.join_server` also opens the server
+  list from the title screen through the normal Multiplayer button and fails if the
+  first-run multiplayer warning appears instead. `screen.servers` stays read-only.
+- `screen.connect address=<host[:port]>` opens a direct connection from the title,
+  server list or disconnected screen without a saved entry, for clients launched
+  with `--server`. It accepts only `localhost` and loopback or private-network IP
+  literals (10/8, 172.16/12, 192.168/16, 127/8, `::1`); public addresses and host
+  names are rejected at admission, so it cannot reach production servers.
+- `scripts/cma-instance.ps1 stop` sends `client.quit` and waits for process exit.
+  When `latest.log` shows `Stopping!` (and `All dimensions are saved` after an
+  integrated server stopped) but the process stays alive in native exit handlers,
+  it reports a stall. Only with `-ForceAfterShutdownSeconds <n>` does it kill the
+  exact instance process, and only `n` seconds after that shutdown evidence. A rerun
+  against a client whose current log already shows that shutdown skips `client.quit`.
+
 ## 0.18.1-dev block scans and synthetic modifier correction
 
 `world.inspect.blocks` accepts an exact block ID, `#namespace:tag`, `namespace:*`
@@ -92,7 +119,7 @@ checks. Repository changes alone do not install a JAR or publish a stable releas
 
 ## Unreleased 0.17.1 runtime additions
 
-- `client.quit` is a standalone authenticated mutation: leave/save the world, return a shutdown-request acknowledgement, then call normal Minecraft shutdown after two seconds. Verify the exact process exits before JAR replacement. It never force-kills. `client.disconnect` remains a standalone leave-world action; neither belongs inside a native plan or scenario.
+- `client.quit` is a standalone authenticated mutation: leave/save the world, return a shutdown-request acknowledgement, then call normal Minecraft shutdown after two seconds. Verify the exact process exits before JAR replacement. It never force-kills; `cma-instance.ps1 stop -ForceAfterShutdownSeconds <n>` is the separate opt-in for verified-shutdown stalls. `client.disconnect` remains a standalone leave-world action; neither belongs inside a native plan or scenario.
 - `jei.status` reports optional runtime availability. `jei.categories` pages actual JEI categories; `jei.recipes` requires an exact `category` and pages its recipes. Both accept `offset` (0..1000000), `limit` (1..512), optional `item`, `role` (`input`, `output`, `catalyst`), and `includeHidden` (default false). Hidden entries are explicitly labeled; no hidden recipes are unhidden or registered by CMA.
 - `jei.filter` sets `text` through JEI's runtime API. `jei.show` opens either a `category` or an `item` focus with `role`. Item focus uses a default item stack; it is not an arbitrary NBT/subtype query. Custom JEI recipes may have no registry ID or vanilla ingredient representation. JEI remains optional and is not bundled.
 - `recipe.search` reads only Minecraft RecipeManager and returns `jeiEquivalent: false`. For JEI cache/visibility tests, use the JEI actions and inspect their explicit visibility fields.
@@ -1192,9 +1219,9 @@ window before attempting foreground control, because the bridge can become ready
 first. Linux has no native window handle: the live registered process is the
 window owner, and focus is confirmed through the runtime registry (section 6.22).
 
-Title-screen entry uses `screen.enter_world`. This action accepts either a title
-screen containing the localized Singleplayer button or an existing
-`SelectWorldScreen`; it selects by exact `name`, current `index`, or requires one
+Title-screen entry uses `screen.enter_world`. This action accepts a title
+screen containing the localized Singleplayer button, a `DisconnectedScreen` (it
+returns to the title screen first) or an existing `SelectWorldScreen`; it selects by exact `name`, current `index`, or requires one
 sole world when neither is supplied. `screen.worlds` and `screen.open_world` are
 lower-level actions and require `SelectWorldScreen` already to be open.
 
@@ -1269,8 +1296,12 @@ normal populated game markers, and uses `.minecraft` only as the fallback when a
 empty instance has neither directory.
 
 Use `scripts/cma-instance.ps1` for a retained `status`, `build`, `deploy`, `launch`,
-or `ready` workflow. Deployment refuses running clients, backs up prior CMA jars,
-verifies the copied hash, and requires exactly one enabled CMA jar.
+`ready` or `stop` workflow. Deployment refuses running clients, backs up prior CMA jars,
+verifies the copied hash, and requires exactly one enabled CMA jar. `stop` sends
+`client.quit`, waits up to `-TimeoutSeconds` for exit and reports a stall when the
+log shows a completed shutdown but the process lingers; add
+`-ForceAfterShutdownSeconds <n>` to kill that exact process `n` seconds after the
+shutdown evidence.
 
 ## 7. Observation contract
 
@@ -1595,7 +1626,7 @@ The following names and argument keys are exact.
 | `ui.type` | `text` | Type into focused screen field. |
 | `input.pulse` | `keys`, optional `ticks=1` | Hold 1..16 logical bindings for at most 40 ticks/two seconds; release on completion/cancel. |
 | `ui.gesture` | `kind`, `points`, `screenEpoch`, optional `ticks`, `button`, `modifiers` | Bounded hover/click/double_click/drag with GUI coordinates and fresh target validation. |
-| `ui.replace_text` | `text`, `screenEpoch` | Replace the focused editable vanilla EditBox without using the host clipboard; verify actual text. |
+| `ui.replace_text` | `text`, `screenEpoch`, optional `x` and `y` | Replace the focused (or the one at `x`,`y`) editable vanilla EditBox without using the host clipboard; verify actual text. |
 | `observe.capture` | optional `reason` | Publish JSON/JPEG observation. |
 | `observe.click` | `frameId`, `elementId`, optional `button`, `modifiers` | Stale-safe semantic widget click with optional scoped modifier mask. |
 | `observe.click_current` | `elementId`, optional `button`, `modifiers` | Resolve and click a stable ID on the live screen without an exact-frame dependency. |
@@ -1626,11 +1657,13 @@ The following names and argument keys are exact.
 | `input.conflicts` | none | List mapping conflicts. |
 | `input.catalog` | none | List every live key mapping, modifier, context, state, default, and conflict for this instance. |
 | `screen.close` | none | Close the current screen and verify world control returns. |
+| `screen.respawn` | none | On the death screen, press Respawn (Spectate in hardcore) once active and verify the player is alive. |
 | `screen.worlds` | none | List semantic singleplayer world entries. |
 | `screen.open_world` | optional exact `name` or `index` | Open one exact world. |
-| `screen.enter_world` | optional exact `name` or `index` | From a title screen or world list, open an exact world; with no selector, require one sole world. |
+| `screen.enter_world` | optional exact `name` or `index` | From a title, disconnected or world-list screen, open an exact world; with no selector, require one sole world. |
 | `screen.servers` | none | List semantic saved/LAN server entries. |
-| `screen.join_server` | optional exact `name`, `address`, or `index` | Join one exact server. |
+| `screen.join_server` | optional exact `name`, `address`, or `index` | Join one exact server; opens the server list from the title or disconnected screen first. |
+| `screen.connect` | `address` | Direct connection to `localhost` or a loopback/private IP literal from the title, server list or disconnected screen; public addresses and host names are rejected. |
 | `task.begin` | optional task preconditions and item contracts | Validate and begin bounded work. |
 | `task.status` | none | Read task baseline and progress. |
 | `task.complete` | none | Verify completion and close the task. |

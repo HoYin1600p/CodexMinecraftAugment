@@ -27,11 +27,43 @@ class ActionCatalogTest {
         assertTrue(catalog.actionNames().contains("agent.context"));
         assertTrue(catalog.actionNames().contains("inventory.select"));
         assertTrue(catalog.actionNames().contains("screen.close"));
+        assertTrue(catalog.actionNames().contains("screen.respawn"));
+        assertTrue(catalog.actionNames().contains("screen.connect"));
         assertTrue(catalog.actionNames().contains("screen.enter_world"));
         assertTrue(catalog.actionNames().contains("world.mine.block"));
         assertTrue(catalog.actionNames().contains("input.apply"));
         assertTrue(catalog.actionNames().contains("state.full"));
         assertTrue(catalog.actionNames().contains("mouse.scroll"));
+    }
+
+    @Test
+    void replaceTextFocusesByPointOnlyWithBothCoordinates() {
+        ActionCatalog catalog = new ActionCatalog();
+        JsonObject focused = new JsonObject();
+        focused.addProperty("text", "hello");
+        focused.addProperty("screenEpoch", 3);
+        assertTrue(catalog.create("ui.replace_text", focused).describe().contains("focused EditBox"));
+
+        JsonObject atPoint = focused.deepCopy();
+        atPoint.addProperty("x", 120);
+        atPoint.addProperty("y", 40);
+        assertTrue(catalog.create("ui.replace_text", atPoint).describe().contains("GUI point"));
+
+        JsonObject onlyX = focused.deepCopy();
+        onlyX.addProperty("x", 120);
+        assertThrows(IllegalArgumentException.class, () -> catalog.create("ui.replace_text", onlyX));
+    }
+
+    @Test
+    void directConnectRejectsPublicAddressesAtCreation() {
+        ActionCatalog catalog = new ActionCatalog();
+        JsonObject local = new JsonObject();
+        local.addProperty("address", "127.0.0.1:25590");
+        assertTrue(catalog.create("screen.connect", local).describe().contains("private-network"));
+
+        JsonObject publicServer = new JsonObject();
+        publicServer.addProperty("address", "vaults.iwolfking.xyz");
+        assertThrows(IllegalArgumentException.class, () -> catalog.create("screen.connect", publicServer));
     }
 
     @Test

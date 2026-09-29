@@ -5,6 +5,7 @@ import com.hoyin1600p.cma.agent.AgentActions;
 import com.hoyin1600p.cma.api.ActionExecution;
 import com.hoyin1600p.cma.api.ActionOutcome;
 import com.hoyin1600p.cma.api.ControlAction;
+import com.hoyin1600p.cma.control.BackgroundInput;
 import com.hoyin1600p.cma.control.ControlContext;
 import com.hoyin1600p.cma.inventory.InventoryService;
 
@@ -43,6 +44,8 @@ public final class ClientStateActions {
                     .chatAfter(Math.max(0L, afterSequence), chatLimit));
             data.put("players", CodexMinecraftAugment.clientState().onlinePlayers(context.minecraft()));
             data.put("controlledKeys", context.inputs().controlledKeys());
+            BackgroundInput.refresh(context.minecraft());
+            data.put("screenEpoch", BackgroundInput.screenEpoch());
             return ActionOutcome.success("Captured combined client state", data);
         });
     }

@@ -184,6 +184,40 @@ The reference files are verbatim copies of the Codex skill's references. Read
 - `gradlew.bat` (Linux: `./gradlew`, which must be executable) runs through the
   logged-command wrapper like any other command.
 
+## Claude Code: test scripting pitfalls
+
+Lessons from long runtime sweeps; check these before scripting a test loop:
+
+- `pwsh -Command "... ~ ..."` expands a bare `~` to the home directory and drops a
+  bare `@s`. Keep Minecraft selectors and relative coordinates inside the quoted
+  `-ArgumentsJson` string, or send them from a plan/function file.
+- A server-console `/tp` targets the console's dimension (the overworld), which
+  pulls a vault player out and lets Vault Hunters snap them back. Use
+  `execute at <player> run tp ...` or `execute in <dimension> ...`.
+- `pkill -f <pattern>` also matches the calling shell when the pattern appears in
+  its command line. Collect exact PIDs (`pgrep -x java` plus a `/proc/<pid>/cwd` or
+  cmdline check) and kill those.
+- `ui.replace_text` needs a current `screenEpoch` (from `status`, `state.full` or
+  `screen.inspect`) and either a focused EditBox or `x`/`y` inside the target field.
+- Chat-based probes (for example a KubeJS `player.chat` handler) must cancel the
+  message and must be updated when the classes they reference move; otherwise
+  every probe shows in the player's chat and returns nothing.
+- Give test players resistance and slow falling, check for `DeathScreen` before and
+  after each case, and mark a case invalid instead of continuing after a death,
+  kick or disconnect. Recover with `screen.respawn`; from a `DisconnectedScreen` or
+  `ModMismatchDisconnectedScreen`, `screen.enter_world`, `screen.join_server` or
+  (for a local test server without a saved entry) `screen.connect` rejoin directly.
+- If `client.quit` logs a full shutdown but the process lingers (native exit
+  handlers such as WaterMedia/libvlc), use
+  `cma-instance.ps1 stop -ForceAfterShutdownSeconds 20`, which only kills after the
+  save and `Stopping!` markers appear. Rerunning it on an already shut-down client
+  skips `client.quit`.
+- Chat commands are limited to 256 characters: put long `give` NBT in a datapack
+  function, and wait for an asynchronous `/reload` to finish before calling it.
+- After a client or server-side disconnect CMA disarms unless both
+  `autoArmOnStart` and `allowMultiplayerControl` are enabled; relaunch with
+  `prism-codex.ps1 launch -Server` rather than waiting on a disarmed bridge.
+
 ## Non-negotiable boundaries
 
 - Do not modify, launch, stop, or update a Prism instance unless the user authorized that instance work.

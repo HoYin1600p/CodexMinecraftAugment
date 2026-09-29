@@ -36,6 +36,15 @@ class BridgeActionSchemasTest {
         assertFalse(schemas.readOnlyActions().contains("inventory.click"));
         assertFalse(schemas.readOnlyActions().contains("observe.click_current"));
         assertNotNull(schemas.get("screen.enter_world"));
+        assertFalse(schemas.readOnlyActions().contains("screen.respawn"));
+        assertFalse(schemas.readOnlyActions().contains("screen.connect"));
+        assertEquals("focused", schemas.get("screen.connect").focusRequirement());
+        assertEquals("focused", schemas.get("screen.respawn").focusRequirement());
+        assertTrue(schemas.get("ui.replace_text").arguments().stream()
+                .filter(argument -> argument.name().equals("x") || argument.name().equals("y"))
+                .allMatch(argument -> !argument.required() && argument.type().equals("integer")));
+        assertEquals(2, schemas.get("ui.replace_text").arguments().stream()
+                .filter(argument -> argument.name().equals("x") || argument.name().equals("y")).count());
         assertTrue(schemas.get("ui.click").arguments().stream()
                 .anyMatch(argument -> argument.name().equals("modifiers") && !argument.required()));
         assertTrue(schemas.get("baritone.goto").arguments().stream()
