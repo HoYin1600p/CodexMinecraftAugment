@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased (branch `claude`) - composited window capture
+
+- `observe.capture` takes `source=window` to read the composited window back buffer
+  just before the swap (`MinecraftWindowCaptureMixin`, `WindowFramebufferReader`).
+  Overlays drawn onto the default framebuffer, such as Dear ImGui editors, were not
+  in `world` captures, which read the main render target. `world` stays the default.
+- The Claude skill copy is synced to skill 1.5.4; the owner fork
+  `Masuary/CodexMinecraftAugment` is an official remote, so the package and update
+  checks run from the Linux worktree.
+
 ## Unreleased (branch `claude`) - upstream 0.18.2-dev merge
 
 - Merged upstream `main` through `c2925b4`; the `screenEpoch` exposure now uses

@@ -155,7 +155,11 @@ public final class BridgeActionSchemas {
                 req("text", "string", "Text to type."));
 
         add(values, "observe.capture", "observation", true, "Capture semantic state and a JPEG framebuffer.",
-                opt("reason", "string", "scenario", "Capture reason."));
+                opt("reason", "string", "scenario", "Capture reason."),
+                enumeration(opt("source", "string", "world",
+                        "world: Minecraft's main render target. window: the composited window back buffer before the swap, "
+                                + "including overlays drawn outside the main target (for example Dear ImGui editors); "
+                                + "needs a visible, unobscured window."), "world", "window"));
         add(values, "observe.hover_capture", "observation", false,
                 "Hold a virtual GUI hover and Screen modifiers through rendered frames, then capture a private PNG. Use menuId + slotIndex OR x + y. Ten second deadline; inspect pixels before claiming tooltip content.",
                 min(opt("menuId", "integer", null, "Expected synchronized menu ID; required with slotIndex."), 0),

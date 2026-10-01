@@ -27,7 +27,8 @@ Claude-specific requirements (details in the skill):
   captures) in the shared shadow workspace, never in this repository.
 - Check and update the shared cross-agent branch-sync log in the shadow workspace
   at the start and after each commit, so Codex and Claude can import each other's features.
-- Keep `.agents/skills/cma-work`, `updates/` and `libs/` identical to `main` unless the
-  user authorizes a Claude-side package release.
+- The owner has authorized Claude-side changes to `.agents/skills/cma-work`, `updates/`
+  and `libs/` on `claude` when they improve CMA; `claude` may run ahead of `main`.
+  Merging into or pushing `main` still needs explicit approval.
 - Finish with `.claude/skills/cma-work/scripts/Finish-CmaWork.ps1` and an explicit
   `-GapReview`.

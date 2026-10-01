@@ -125,7 +125,9 @@ public final class ActionCatalog {
             case "ui.key" -> MinecraftActions.pressScreenKey(
                     integer(values, "keyCode"), integer(values, "scanCode", 0), integer(values, "modifiers", 0));
             case "ui.type" -> MinecraftActions.typeScreenText(string(values, "text"));
-            case "observe.capture" -> ObservationActions.capture(optionalString(values, "reason", "scenario"));
+            case "observe.capture" -> ObservationActions.capture(
+                    optionalString(values, "reason", "scenario"),
+                    com.hoyin1600p.cma.observation.ObservationService.CaptureSource.parse(optionalString(values, "source", "world")));
             case "observe.hover_capture" -> com.hoyin1600p.cma.observation.HoverCaptureActions.capture(
                     optionalInteger(values, "menuId"), optionalInteger(values, "slotIndex"),
                     values.has("x") ? decimal(values, "x") : null, values.has("y") ? decimal(values, "y") : null,

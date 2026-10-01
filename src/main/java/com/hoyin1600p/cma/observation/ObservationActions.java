@@ -15,6 +15,10 @@ public final class ObservationActions {
     }
 
     public static ControlAction capture(String reason) {
+        return capture(reason, ObservationService.CaptureSource.WORLD);
+    }
+
+    public static ControlAction capture(String reason, ObservationService.CaptureSource source) {
         String captureReason = reason == null || reason.isBlank() ? "explicit_request" : reason;
         return new DescribedAction("observe_capture", "Capture an observation: " + captureReason) {
             @Override
@@ -22,7 +26,7 @@ public final class ObservationActions {
                 ObservationService service = CodexMinecraftAugment.observations();
                 long previousFrame = service.latestCompletedFrameId();
                 long previousFailures = service.status().failedCaptures();
-                if (!service.requestCapture(captureReason)) {
+                if (!service.requestCapture(captureReason, source)) {
                     return tickContext -> ActionOutcome.failure("Observations are disabled in the CMA client config");
                 }
                 return tickContext -> {

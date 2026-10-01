@@ -11,6 +11,7 @@
     "ConnectionBenchmarkMixin",
     "LevelRendererBenchmarkMixin",
     "MinecraftBenchmarkMixin",
+    "MinecraftWindowCaptureMixin",
     "MouseHandlerInvoker",
     "MouseHandlerHoverMixin",
     "BackgroundKeyboardMixin",

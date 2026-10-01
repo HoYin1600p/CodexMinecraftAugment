@@ -74,6 +74,7 @@ public final class ObservationService {
     private final Path outputDirectory = CmaRuntimePaths.currentInstance().resolve("observations");
     private final Path historyDirectory = outputDirectory.resolve("history");
     private final Set<String> pendingReasons = new TreeSet<>();
+    private final Set<String> pendingWindowReasons = new TreeSet<>();
     private final AtomicBoolean captureInFlight = new AtomicBoolean();
     private final AtomicLong nextFrameId = new AtomicLong();
     private final PriorityQueue<ScheduledCapture> scheduledCaptures = new PriorityQueue<>(
@@ -166,15 +167,27 @@ public final class ObservationService {
     }
 
     public void renderTickEnd(Minecraft minecraft) {
+        captureIfPending(minecraft, CaptureSource.WORLD);
+    }
+
+    /**
+     * Called just before the window's back buffer is swapped, after every overlay that draws onto the default
+     * framebuffer (for example Dear ImGui) has rendered.
+     */
+    public void beforeBufferSwap(Minecraft minecraft) {
+        captureIfPending(minecraft, CaptureSource.WINDOW);
+    }
+
+    private void captureIfPending(Minecraft minecraft, CaptureSource source) {
         if (com.hoyin1600p.cma.benchmark.BenchmarkIsolation.measuring()) return;
-        if (!CmaConfig.OBSERVATIONS_ENABLED.get() || !hasPendingReasons()) {
+        if (!CmaConfig.OBSERVATIONS_ENABLED.get() || !hasPendingReasons(source)) {
             return;
         }
         if (!captureInFlight.compareAndSet(false, true)) {
             return;
         }
 
-        List<String> reasons = drainReasons();
+        List<String> reasons = drainReasons(source);
         if (reasons.isEmpty()) {
             captureInFlight.set(false);
             return;
@@ -191,7 +204,9 @@ public final class ObservationService {
             long readbackStarted = System.nanoTime();
             int width;
             int height;
-            NativeImage image = Screenshot.takeScreenshot(minecraft.getMainRenderTarget());
+            NativeImage image = source == CaptureSource.WINDOW
+                    ? WindowFramebufferReader.readBackBuffer(minecraft.getWindow())
+                    : Screenshot.takeScreenshot(minecraft.getMainRenderTarget());
             width = image.getWidth();
             height = image.getHeight();
             double readbackMilliseconds = elapsedMilliseconds(readbackStarted);
@@ -225,6 +240,10 @@ public final class ObservationService {
     }
 
     public synchronized boolean requestCapture(String reason) {
+        return requestCapture(reason, CaptureSource.WORLD);
+    }
+
+    public synchronized boolean requestCapture(String reason, CaptureSource source) {
         if (!com.hoyin1600p.cma.benchmark.BenchmarkIsolation.allowsCapture(reason)) return false;
         if (!CmaConfig.OBSERVATIONS_ENABLED.get()) {
             return false;
@@ -233,7 +252,7 @@ public final class ObservationService {
         if (normalized.length() > 96) {
             normalized = normalized.substring(0, 96);
         }
-        boolean added = pendingReasons.add(normalized);
+        boolean added = (source == CaptureSource.WINDOW ? pendingWindowReasons : pendingReasons).add(normalized);
         if (!added || captureInFlight.get()) {
             recordCoalescedRequest();
         }
@@ -242,11 +261,12 @@ public final class ObservationService {
 
     public synchronized void discardRoutineCaptures() {
         pendingReasons.removeIf(reason -> !reason.startsWith("benchmark:"));
+        pendingWindowReasons.removeIf(reason -> !reason.startsWith("benchmark:"));
         scheduledCaptures.clear();
     }
 
     public synchronized boolean isCaptureIdle() {
-        return !captureInFlight.get() && pendingReasons.isEmpty();
+        return !captureInFlight.get() && pendingReasons.isEmpty() && pendingWindowReasons.isEmpty();
     }
 
     public void actionCompleted(ControlResult result) {
@@ -526,14 +546,31 @@ public final class ObservationService {
         }
     }
 
-    private synchronized List<String> drainReasons() {
-        List<String> reasons = new ArrayList<>(pendingReasons);
-        pendingReasons.removeAll(reasons);
+    private synchronized List<String> drainReasons(CaptureSource source) {
+        Set<String> pending = source == CaptureSource.WINDOW ? pendingWindowReasons : pendingReasons;
+        List<String> reasons = new ArrayList<>(pending);
+        pending.removeAll(reasons);
         return reasons;
     }
 
-    private synchronized boolean hasPendingReasons() {
-        return !pendingReasons.isEmpty();
+    private synchronized boolean hasPendingReasons(CaptureSource source) {
+        return !(source == CaptureSource.WINDOW ? pendingWindowReasons : pendingReasons).isEmpty();
+    }
+
+    /** WORLD reads Minecraft's main render target; WINDOW reads the composited window back buffer before the swap. */
+    public enum CaptureSource {
+        WORLD,
+        WINDOW;
+
+        public static CaptureSource parse(String value) {
+            if (value == null || value.isBlank() || value.equals("world")) {
+                return WORLD;
+            }
+            if (value.equals("window")) {
+                return WINDOW;
+            }
+            throw new IllegalArgumentException("Unknown capture source '" + value + "'; expected world or window");
+        }
     }
 
     private synchronized void scheduleCapture(String reason, int delayTicks) {
