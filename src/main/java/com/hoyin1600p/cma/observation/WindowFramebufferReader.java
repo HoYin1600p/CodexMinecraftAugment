@@ -7,11 +7,15 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.IntBuffer;
+import org.lwjgl.glfw.GLFW;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL30;
 import org.lwjgl.system.MemoryUtil;
 
-/** Reads the window's composited back buffer (everything drawn this frame, including overlays outside the main render target). */
+/**
+ * Reads the window's composited back buffer (everything drawn this frame, including overlays outside the main render target).
+ * The size comes from GLFW because mods such as Axiom resize Minecraft's Window framebuffer fields to an editor viewport.
+ */
 final class WindowFramebufferReader {
     private static final int OPAQUE_ALPHA = 0xFF000000;
 
@@ -20,8 +24,11 @@ final class WindowFramebufferReader {
 
     static NativeImage readBackBuffer(Window window) {
         RenderSystem.assertOnRenderThread();
-        int width = window.getWidth();
-        int height = window.getHeight();
+        int[] framebufferWidth = new int[1];
+        int[] framebufferHeight = new int[1];
+        GLFW.glfwGetFramebufferSize(window.getWindow(), framebufferWidth, framebufferHeight);
+        int width = framebufferWidth[0];
+        int height = framebufferHeight[0];
         if (width <= 0 || height <= 0) {
             throw new IllegalStateException("Window framebuffer has no size (" + width + "x" + height + ")");
         }
