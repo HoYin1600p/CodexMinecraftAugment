@@ -12,6 +12,7 @@
     "LevelRendererBenchmarkMixin",
     "MinecraftBenchmarkMixin",
     "MinecraftWindowCaptureMixin",
+    "compat.AxiomImGuiGlfwPollMixin",
     "MouseHandlerInvoker",
     "MouseHandlerHoverMixin",
     "BackgroundKeyboardMixin",

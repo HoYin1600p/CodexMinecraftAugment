@@ -108,6 +108,19 @@ public final class ActionCatalog {
             case "key.release" -> MinecraftActions.setKey(string(values, "key"), false);
             case "key.tap" -> MinecraftActions.tapKey(string(values, "key"), integer(values, "ticks", 1));
             case "key.release_all" -> MinecraftActions.releaseInputs();
+            case "window.pointer" -> com.hoyin1600p.cma.control.WindowInputActions.pointer(decimal(values, "x"), decimal(values, "y"));
+            case "window.button" -> com.hoyin1600p.cma.control.WindowInputActions.button(
+                    integer(values, "button", 0), string(values, "action"), integer(values, "modifiers", 0));
+            case "window.click" -> com.hoyin1600p.cma.control.WindowInputActions.click(
+                    decimal(values, "x"), decimal(values, "y"), integer(values, "button", 0), integer(values, "modifiers", 0),
+                    integer(values, "ticks", 2));
+            case "window.scroll" -> com.hoyin1600p.cma.control.WindowInputActions.scroll(
+                    decimal(values, "x"), decimal(values, "y"), decimal(values, "horizontal", 0.0D), decimal(values, "vertical", 0.0D));
+            case "window.key" -> com.hoyin1600p.cma.control.WindowInputActions.key(
+                    integer(values, "keyCode"), integer(values, "scanCode", 0), optionalString(values, "action", "tap"),
+                    integer(values, "modifiers", 0), integer(values, "ticks", 2));
+            case "window.type" -> com.hoyin1600p.cma.control.WindowInputActions.type(string(values, "text"));
+            case "window.release" -> com.hoyin1600p.cma.control.WindowInputActions.release();
             case "input.pulse" -> com.hoyin1600p.cma.control.BackgroundActions.pulse(values);
             case "ui.gesture" -> com.hoyin1600p.cma.control.BackgroundActions.gesture(com.hoyin1600p.cma.control.GuiGesture.parse(values));
             case "ui.replace_text" -> com.hoyin1600p.cma.control.BackgroundActions.replaceText(string(values,"text"),longInteger(values,"screenEpoch",-1),

@@ -1631,6 +1631,13 @@ The following names and argument keys are exact.
 | `key.release` | `key` | Release mapping. |
 | `key.tap` | `key`, optional `ticks` | Tap mapping; default one tick. |
 | `key.release_all` | none | Release all CMA-owned input. |
+| `window.pointer` | `x`, `y` (GLFW window coordinates, top-left origin) | Move a virtual pointer through the game window's installed GLFW cursor callback. Starts window input: while it is active, compat mixins answer the GLFW polls of known in-game Dear ImGui backends (currently Axiom's `CustomImGuiImplGlfw`: cursor, buttons, keys, focus) from the virtual state. End with `window.release`; `key.release_all` and resets also release it. |
+| `window.button` | `action` (`press`/`release`), optional `button` (0-7), `modifiers` | Press or release a virtual mouse button through the window callback after `window.pointer`; combine with `window.pointer` moves for drags. |
+| `window.click` | `x`, `y`, optional `button`, `modifiers`, `ticks` (1-40, default 2) | Move the virtual pointer, press, hold for `ticks`, release. Reaches ImGui widgets and, when nothing captures the mouse, Minecraft's own mouse handler (attacks, uses). |
+| `window.scroll` | `x`, `y`, optional `horizontal`, `vertical` | Move the virtual pointer and scroll through the window scroll callback. |
+| `window.key` | `keyCode` (GLFW 32-348), optional `scanCode`, `action` (`tap`/`press`/`release`), `modifiers`, `ticks` | Key event through the window key callback (ImGui shortcuts such as Ctrl+Z, and Minecraft key handling). Use `ui.key` for Minecraft Screens and `key.tap` for key mappings. |
+| `window.type` | `text` (at most 4096 characters) | Character events through the window character callback (ImGui text fields). |
+| `window.release` | none | Release every virtual window button and key and return GLFW polling to the OS. |
 | `input.apply` | optional `keys`, `yaw`, `pitch`, `hotbarSlot`, `releaseUnspecified` | Atomically apply key states, absolute view, and zero-based hotbar selection after validating every key. |
 | `mouse.scroll` | `vertical`, optional `horizontal` | Dispatch normal Minecraft mouse-wheel input using raw offsets; one notch is normally 1 or -1. |
 | `ui.click` | `x`, `y`, optional `button`, `modifiers` | Raw GUI-scaled click; button defaults to 0 and modifiers use Shift=1, Control=2, Alt=4, Super=8. On vanilla 1.18.2 cycle buttons Shift cycles backwards and Alt selects the alternate value list, so Create World's `Debug Mode` world type needs `modifiers=4`, not 1. |

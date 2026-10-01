@@ -119,6 +119,36 @@ public final class BridgeActionSchemas {
                 req("key", "string", "Key mapping translation key."),
                 range(opt("ticks", "integer", 1, "Ticks to hold."), 1, 1200));
         add(values, "key.release_all", "input", false, "Release all CMA-owned input.");
+        add(values, "window.pointer", "window_input", false,
+                "Move a virtual pointer through the game window's GLFW cursor callback; reaches in-game Dear ImGui UIs. "
+                        + "Coordinates are GLFW window coordinates (top-left origin). Starts window input; end with window.release.",
+                min(req("x", "number", "Window x."), 0), min(req("y", "number", "Window y."), 0));
+        add(values, "window.button", "window_input", false,
+                "Press or release a virtual mouse button through the window callback (after window.pointer); use for drags.",
+                range(opt("button", "integer", 0, "GLFW mouse button 0..7."), 0, 7),
+                enumeration(req("action", "string", "press or release."), "press", "release"),
+                range(opt("modifiers", "integer", 0, "GLFW modifier mask."), 0, 63));
+        add(values, "window.click", "window_input", false,
+                "Move the virtual pointer and click through the window callbacks, holding for ticks.",
+                min(req("x", "number", "Window x."), 0), min(req("y", "number", "Window y."), 0),
+                range(opt("button", "integer", 0, "GLFW mouse button 0..7."), 0, 7),
+                range(opt("modifiers", "integer", 0, "GLFW modifier mask."), 0, 63),
+                range(opt("ticks", "integer", 2, "Client ticks to hold the button."), 1, 40));
+        add(values, "window.scroll", "window_input", false,
+                "Move the virtual pointer and scroll through the window scroll callback.",
+                min(req("x", "number", "Window x."), 0), min(req("y", "number", "Window y."), 0),
+                opt("horizontal", "number", 0.0D, "Horizontal offset."), opt("vertical", "number", 0.0D, "Vertical offset; positive scrolls up."));
+        add(values, "window.key", "window_input", false,
+                "Tap, press or release a GLFW key through the window key callback (reaches ImGui and Minecraft).",
+                range(req("keyCode", "integer", "GLFW key code."), 32, 348),
+                opt("scanCode", "integer", 0, "Platform scan code; 0 resolves it from the key code."),
+                enumeration(opt("action", "string", "tap", "tap, press or release."), "tap", "press", "release"),
+                range(opt("modifiers", "integer", 0, "GLFW modifier mask."), 0, 63),
+                range(opt("ticks", "integer", 2, "Client ticks to hold a tap."), 1, 40));
+        add(values, "window.type", "window_input", false, "Type text through the window character callback.",
+                req("text", "string", "Text, at most 4096 characters."));
+        add(values, "window.release", "window_input", false,
+                "Release every virtual window button and key and return GLFW polling to the OS.");
         add(values, "input.pulse", "input", false, "Hold logical bindings for at most 40 ticks or two wall-clock seconds, then release.",
                 req("keys","array","1..16 logical key mapping names."),range(opt("ticks","integer",1,"Hold ticks."),1,40));
         add(values, "ui.gesture", "screen", false, "Bounded hover/click/double_click/drag, independent of the host cursor; inspect resulting pixels/state.",

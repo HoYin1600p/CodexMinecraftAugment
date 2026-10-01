@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased (branch `claude`) - window input for in-game ImGui
+
+- New `window.pointer`, `window.button`, `window.click`, `window.scroll`, `window.key`,
+  `window.type` and `window.release` deliver synthetic input through the game window's
+  installed GLFW callbacks. While active, `compat.AxiomImGuiGlfwPollMixin` (optional,
+  `@Pseudo`) answers Axiom's per-frame GLFW polls from the virtual state, so CMA can
+  drive the Axiom editor. `key.release_all` and resets release window input.
+- Window captures size the back buffer from GLFW (Axiom rewrites Minecraft's Window
+  framebuffer size to its editor viewport).
+
 ## Unreleased (branch `claude`) - composited window capture
 
 - `observe.capture` takes `source=window` to read the composited window back buffer
