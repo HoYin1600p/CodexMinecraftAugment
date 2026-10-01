@@ -11,6 +11,12 @@
   isolation mixins no longer cancel them as physical input on Minecraft's keyboard
   and mouse handlers or trigger an emergency takeover; `window.key` now reaches
   Minecraft key handling.
+- `observe.capture` completes on the frame that carries its own request and source
+  (new `CompletedCaptureLog`) and returns that frame's `frameId`, `source`, `reasons`
+  and history `imagePath`. Before, any newer frame finished it, so under hitch load a
+  `source=window` request could report an automatic world frame.
+- World captures yield while a window capture is pending; under a stream of hitch
+  captures the window capture otherwise never got the shared in-flight slot.
 - Window captures size the back buffer from GLFW (Axiom rewrites Minecraft's Window
   framebuffer size to its editor viewport).
 

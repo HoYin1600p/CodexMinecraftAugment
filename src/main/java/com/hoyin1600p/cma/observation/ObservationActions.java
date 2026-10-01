@@ -26,19 +26,19 @@ public final class ObservationActions {
                 ObservationService service = CodexMinecraftAugment.observations();
                 long previousFrame = service.latestCompletedFrameId();
                 long previousFailures = service.status().failedCaptures();
+                String normalizedReason = ObservationService.normalizeReason(captureReason);
                 if (!service.requestCapture(captureReason, source)) {
                     return tickContext -> ActionOutcome.failure("Observations are disabled in the CMA client config");
                 }
                 return tickContext -> {
-                    if (service.status().failedCaptures() > previousFailures
-                            && service.latestCompletedFrameId() <= previousFrame) {
+                    var completed = service.completedCaptureAfter(previousFrame, source, normalizedReason);
+                    if (completed.isPresent()) {
+                        return ActionOutcome.success("Captured observation frame " + completed.get().frameId(), capturedFrameData(service, completed.get()));
+                    }
+                    if (service.status().failedCaptures() > previousFailures && !service.isPending(source, normalizedReason)) {
                         return ActionOutcome.failure(service.status().latestError());
                     }
-                    if (service.latestCompletedFrameId() <= previousFrame) {
-                        return null;
-                    }
-                    ObservationService.Status status = service.status();
-                    return ActionOutcome.success("Captured observation frame " + status.latestFrameId(), statusData(status));
+                    return null;
                 };
             }
         };
@@ -169,6 +169,19 @@ public final class ObservationActions {
             data.put("screenEpoch", BackgroundInput.currentScreenEpoch(context.minecraft()));
             return ActionOutcome.success("Read observation service status", data);
         });
+    }
+
+    /**
+     * Automatic captures (actions, hitches) can complete between the request and its own frame, and they may use the
+     * other source; report the frame that actually carries this request.
+     */
+    private static Map<String, Object> capturedFrameData(ObservationService service, ObservationService.CompletedCapture completed) {
+        Map<String, Object> data = statusData(service.status());
+        data.put("frameId", completed.frameId());
+        data.put("source", completed.source().name().toLowerCase(java.util.Locale.ROOT));
+        data.put("reasons", completed.reasons());
+        data.put("imagePath", completed.imagePath());
+        return data;
     }
 
     public static Map<String, Object> statusData(ObservationService.Status status) {
