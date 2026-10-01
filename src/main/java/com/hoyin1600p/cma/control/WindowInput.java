@@ -6,6 +6,7 @@ import java.util.Map;
 import java.util.Set;
 import net.minecraft.client.Minecraft;
 import org.lwjgl.glfw.GLFW;
+import org.lwjgl.glfw.GLFWCharCallback;
 import org.lwjgl.glfw.GLFWCharModsCallback;
 import org.lwjgl.glfw.GLFWCursorPosCallback;
 import org.lwjgl.glfw.GLFWKeyCallback;
@@ -108,14 +109,24 @@ public final class WindowInput {
         }
     }
 
+    /** Like GLFW's own character input: the char-mods callback always, then the plain char callback when unmodified. */
     static void typeCodePoint(Minecraft minecraft, int codePoint, int modifiers) {
         long window = minecraft.getWindow().getWindow();
         active = true;
-        GLFWCharModsCallback callback = GLFW.glfwSetCharModsCallback(window, null);
-        GLFW.glfwSetCharModsCallback(window, callback);
-        if (callback != null) {
-            deliverSynthetic(() -> callback.invoke(window, codePoint, modifiers));
+        GLFWCharModsCallback charModsCallback = GLFW.glfwSetCharModsCallback(window, null);
+        GLFW.glfwSetCharModsCallback(window, charModsCallback);
+        GLFWCharCallback charCallback = GLFW.glfwSetCharCallback(window, null);
+        GLFW.glfwSetCharCallback(window, charCallback);
+        if (charModsCallback != null) {
+            deliverSynthetic(() -> charModsCallback.invoke(window, codePoint, modifiers));
         }
+        if (charCallback != null && deliversPlainCharacter(modifiers)) {
+            deliverSynthetic(() -> charCallback.invoke(window, codePoint));
+        }
+    }
+
+    static boolean deliversPlainCharacter(int modifiers) {
+        return (modifiers & (GLFW.GLFW_MOD_CONTROL | GLFW.GLFW_MOD_ALT)) == 0;
     }
 
     /** Releases every held virtual button and key through the callbacks, then hands polling back to the OS. */

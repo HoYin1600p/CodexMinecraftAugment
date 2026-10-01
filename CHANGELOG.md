@@ -17,6 +17,9 @@
   `source=window` request could report an automatic world frame.
 - World captures yield while a window capture is pending; under a stream of hitch
   captures the window capture otherwise never got the shared in-flight slot.
+- `window.type` also invokes the window's plain char callback (after the char-mods
+  callback, skipped with Ctrl/Alt like GLFW). Axiom 6 feeds ImGui text input from the
+  plain callback, so typed characters never reached its fields (gap d0d76b71).
 - `key.press` also clicks the mapping once, as a physical press does, so mods that read
   `KeyMapping.consumeClick()` (for example the Axiom context menu) react to it.
 - The optional Axiom poll compat also covers `EditorUI`, `Keybind` and `InputHelper`, so Axiom's

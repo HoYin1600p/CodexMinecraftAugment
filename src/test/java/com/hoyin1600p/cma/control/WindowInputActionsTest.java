@@ -27,6 +27,14 @@ class WindowInputActionsTest {
     }
 
     @Test
+    void plainCharacterCallbackSkipsControlAndAltLikeGlfw() {
+        assertTrue(WindowInput.deliversPlainCharacter(0));
+        assertTrue(WindowInput.deliversPlainCharacter(1));
+        assertFalse(WindowInput.deliversPlainCharacter(2));
+        assertFalse(WindowInput.deliversPlainCharacter(4));
+    }
+
+    @Test
     void rejectsOversizedText() {
         assertThrows(IllegalArgumentException.class, () -> WindowInputActions.type("x".repeat(4097)));
     }
