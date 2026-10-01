@@ -19,6 +19,8 @@
   captures the window capture otherwise never got the shared in-flight slot.
 - `key.press` also clicks the mapping once, as a physical press does, so mods that read
   `KeyMapping.consumeClick()` (for example the Axiom context menu) react to it.
+- The optional Axiom poll compat also covers `EditorUI`, `Keybind` and `InputHelper`, so Axiom's
+  in-game keybinds (polled with `glfwGetKey` outside the editor) see `window.key` input.
 - Window captures size the back buffer from GLFW (Axiom rewrites Minecraft's Window
   framebuffer size to its editor viewport).
 
