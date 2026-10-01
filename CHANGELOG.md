@@ -17,6 +17,8 @@
   `source=window` request could report an automatic world frame.
 - World captures yield while a window capture is pending; under a stream of hitch
   captures the window capture otherwise never got the shared in-flight slot.
+- `key.press` also clicks the mapping once, as a physical press does, so mods that read
+  `KeyMapping.consumeClick()` (for example the Axiom context menu) react to it.
 - Window captures size the back buffer from GLFW (Axiom rewrites Minecraft's Window
   framebuffer size to its editor viewport).
 

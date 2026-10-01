@@ -1627,7 +1627,7 @@ The following names and argument keys are exact.
 | `client.video_settings` | `vsync`, `frameLimit` | Set and persist VSync and the 1.18.2 frame limiter; 260 is unlimited. |
 | `client.reload_resources` | none | Reload client resources. |
 | `client.disconnect` | none | Save and leave the loaded world, then wait for the title screen. |
-| `key.press` | `key` | Hold translation-key mapping. |
+| `key.press` | `key` | Hold translation-key mapping; like a physical press it also clicks the mapping once (`consumeClick()` readers react). |
 | `key.release` | `key` | Release mapping. |
 | `key.tap` | `key`, optional `ticks` | Tap mapping; default one tick. |
 | `key.release_all` | none | Release all CMA-owned input. |
