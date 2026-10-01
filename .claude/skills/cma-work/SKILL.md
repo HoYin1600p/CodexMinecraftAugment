@@ -65,7 +65,10 @@ Before the startup command, and without other inspection:
    `CLAUDE_CODE_SESSION_ID`, so each conversation gets its own context even in a
    shared worktree. Run `pwsh -NoProfile -File scripts/agent/Get-CmaAgentSession.ps1`
    (an error saying there is no active session means none is open for this
-   conversation). If it reports a session whose `Purpose` is not your task, stop:
+   conversation). Codex scopes evidence by `CODEX_THREAD_ID`; any other agent
+   sharing a checkout without `CLAUDE_CODE_SESSION_ID` must set a unique, stable
+   `CMA_SESSION_CONTEXT` for the task and pass it to every command process, never
+   another agent's selector. If it reports a session whose `Purpose` is not your task, stop:
    never log into another conversation's session.
 
 Keep `.agents/skills/cma-work`, `updates/manifest.json`, `updates/feed.jsonl`

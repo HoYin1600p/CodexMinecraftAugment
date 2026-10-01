@@ -43,6 +43,21 @@ findings as deterministic threshold summaries; use raw telemetry before claiming
 
 The running client's `/v1/actions` response is the action authority. Do not attempt a capability merely because a newer skill or repository version documents it.
 
+On 0.18.2-dev+, read the current `screenEpoch` from `screen.inspect`, `state.full`,
+or `observe.status` before epoch-guarded GUI actions; never reuse it after a screen
+transition. Gameplay key presses/taps are refused behind blocking screens or
+overlays; input release remains available. Sophisticated Storage's open crafting
+tab exposes validated dynamic slot IDs and `slotCoverage`; inspect those IDs,
+never infer offsets, and stop if coverage disables clicks. See
+`docs/agent/SOPHISTICATED_INVENTORY.md` in the resolved repository.
+
+Use fast-session `-MenuOnly` for readiness without automatic world entry. It does
+not leave an existing world or suppress explicitly supplied run actions. Startup
+diagnostics distinguish an owned updater prompt, bridge setup, and fresh launch
+failure; they never approve an updater, dismiss dialogs, or kill a client. Stop
+for the user's decision when an updater needs attention; see
+`docs/agent/STARTUP_DIAGNOSTICS.md` for evidence and attribution limits.
+
 On CMA 0.17.4-dev+, use `observe.hover_capture` for held-Shift tooltip evidence.
 Inspect the inventory first; prefer its synchronized `menuId` + `slotIndex`, or use
 observed GUI-scaled `x` + `y`. Default `modifiers=1` holds Shift through two complete
@@ -92,9 +107,6 @@ It leaves/saves the world before scheduling normal shutdown. Its result is an
 acknowledgement, not proof of exit: verify the exact client process exits before
 replacing a JAR. `client.disconnect` is also standalone and leaves the client open.
 Neither action kills a stalled process. Do not escalate to force-kill automatically.
-The only kill route is the explicit opt-in `cma-instance.ps1 stop
--ForceAfterShutdownSeconds <n>`, which sends `client.quit` and kills only after the
-new log shows `Stopping!` (and the world save when an integrated server ran).
 
 On 0.17.2-dev+, reset returns HTTP 202 with `completed=false`; cleanup runs on the
 client thread. `CANCELLING`/`CLEANING_UP` plans still own the controller. Wait for a

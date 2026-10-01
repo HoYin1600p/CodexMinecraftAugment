@@ -5,7 +5,9 @@
   "publishedAt": "2026-09-27T14:36:34Z",
   "officialRemotes": [
     "https://github.com/HoYin1600p/CodexMinecraftAugment.git",
-    "git@github.com:HoYin1600p/CodexMinecraftAugment.git"
+    "git@github.com:HoYin1600p/CodexMinecraftAugment.git",
+    "https://github.com/Masuary/CodexMinecraftAugment.git",
+    "git@github.com:Masuary/CodexMinecraftAugment.git"
   ],
   "defaultBranch": "main",
   "releaseManifestAsset": "cma-package-manifest.json",
