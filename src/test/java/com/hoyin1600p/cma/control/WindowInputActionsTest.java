@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class WindowInputActionsTest {
     @Test
@@ -39,5 +40,13 @@ class WindowInputActionsTest {
         }
         assertEquals(List.of("tap", "press", "release"), schemas.get("window.key").arguments().stream()
                 .filter(argument -> argument.name().equals("action")).findFirst().orElseThrow().enumValues());
+    }
+
+    @Test
+    void windowCallbacksRunAsSyntheticInputSoIsolationMixinsLetThemThrough() {
+        boolean[] dispatching = new boolean[1];
+        WindowInput.deliverSynthetic(() -> dispatching[0] = BackgroundInput.dispatchingSynthetic());
+        assertTrue(dispatching[0]);
+        assertFalse(BackgroundInput.dispatchingSynthetic());
     }
 }

@@ -60,7 +60,7 @@ public final class WindowInput {
         GLFWCursorPosCallback callback = GLFW.glfwSetCursorPosCallback(window, null);
         GLFW.glfwSetCursorPosCallback(window, callback);
         if (callback != null) {
-            callback.invoke(window, x, y);
+            deliverSynthetic(() -> callback.invoke(window, x, y));
         }
     }
 
@@ -77,7 +77,7 @@ public final class WindowInput {
         GLFWMouseButtonCallback callback = GLFW.glfwSetMouseButtonCallback(window, null);
         GLFW.glfwSetMouseButtonCallback(window, callback);
         if (callback != null) {
-            callback.invoke(window, button, press ? GLFW.GLFW_PRESS : GLFW.GLFW_RELEASE, modifiers);
+            deliverSynthetic(() -> callback.invoke(window, button, press ? GLFW.GLFW_PRESS : GLFW.GLFW_RELEASE, modifiers));
         }
     }
 
@@ -86,7 +86,7 @@ public final class WindowInput {
         GLFWScrollCallback callback = GLFW.glfwSetScrollCallback(window, null);
         GLFW.glfwSetScrollCallback(window, callback);
         if (callback != null) {
-            callback.invoke(window, horizontal, vertical);
+            deliverSynthetic(() -> callback.invoke(window, horizontal, vertical));
         }
     }
 
@@ -104,7 +104,7 @@ public final class WindowInput {
         GLFWKeyCallback callback = GLFW.glfwSetKeyCallback(window, null);
         GLFW.glfwSetKeyCallback(window, callback);
         if (callback != null) {
-            callback.invoke(window, key, scanCode, press ? GLFW.GLFW_PRESS : GLFW.GLFW_RELEASE, modifiers);
+            deliverSynthetic(() -> callback.invoke(window, key, scanCode, press ? GLFW.GLFW_PRESS : GLFW.GLFW_RELEASE, modifiers));
         }
     }
 
@@ -114,7 +114,7 @@ public final class WindowInput {
         GLFWCharModsCallback callback = GLFW.glfwSetCharModsCallback(window, null);
         GLFW.glfwSetCharModsCallback(window, callback);
         if (callback != null) {
-            callback.invoke(window, codePoint, modifiers);
+            deliverSynthetic(() -> callback.invoke(window, codePoint, modifiers));
         }
     }
 
@@ -161,6 +161,14 @@ public final class WindowInput {
         state.put("heldButtons", Set.copyOf(HELD_BUTTONS));
         state.put("heldKeys", Set.copyOf(HELD_KEYS));
         return state;
+    }
+
+    /** CMA's isolation mixins drop window callbacks as physical input unless they run inside a synthetic dispatch. */
+    static void deliverSynthetic(Runnable delivery) {
+        BackgroundInput.dispatch(() -> {
+            delivery.run();
+            return null;
+        });
     }
 
     private static long requireActiveWindow(Minecraft minecraft) {

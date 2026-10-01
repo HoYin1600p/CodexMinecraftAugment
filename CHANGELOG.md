@@ -7,6 +7,10 @@
   installed GLFW callbacks. While active, `compat.AxiomImGuiGlfwPollMixin` (optional,
   `@Pseudo`) answers Axiom's per-frame GLFW polls from the virtual state, so CMA can
   drive the Axiom editor. `key.release_all` and resets release window input.
+- Window callbacks run as synthetic input (`BackgroundInput.dispatch`), so CMA's
+  isolation mixins no longer cancel them as physical input on Minecraft's keyboard
+  and mouse handlers or trigger an emergency takeover; `window.key` now reaches
+  Minecraft key handling.
 - Window captures size the back buffer from GLFW (Axiom rewrites Minecraft's Window
   framebuffer size to its editor viewport).
 
