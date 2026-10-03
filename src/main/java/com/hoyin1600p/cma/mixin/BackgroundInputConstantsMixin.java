@@ -15,6 +15,8 @@ public abstract class BackgroundInputConstantsMixin {
     private static void cma$isolatedKey(long window,int key,CallbackInfoReturnable<Boolean> ci) {
         if (BackgroundInput.ownsWindow(window)) {
             ci.setReturnValue(BackgroundInput.virtualKeyDown(window,key));
+        } else if (BackgroundInput.rawKeyDown(window,key)) {
+            ci.setReturnValue(true);
         } else {
             Boolean override = SyntheticScreenModifiers.keyDownOverride(key);
             if (override != null) {

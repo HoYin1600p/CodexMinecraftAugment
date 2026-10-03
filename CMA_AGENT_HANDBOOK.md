@@ -509,6 +509,16 @@ like a real key press with no screen open, post Forge `InputEvent.KeyInputEvent`
 for keyboard-bound mappings, so mods that react to key events instead of polling
 the mapping also see the input. The event carries the mapping's Forge key modifier.
 
+Keys that are not mappings, such as F3, are rejected by those actions with
+`Unknown key binding`. Use `key.raw` for them: it presses, holds (`ticks`, default 2,
+at most 100; 40 under a background lease) and releases a raw keyboard key or mouse
+button through Minecraft's own `KeyboardHandler.keyPress` / `MouseHandler.onPress`.
+Vanilla hardcoded keys and mods that read raw `KeyInputEvent` / `MouseInputEvent`
+then react as to a physical press. `{"key":"F3"}` toggles the debug screen (its
+result reports `renderDebug`); `{"key":"B","holdKey":"F3"}` sends the F3+B combo with
+F3 reported as held; `{"key":"middle"}` clicks the middle mouse button. F11 and F3+C
+are refused because they act on the owner's desktop or crash the client.
+
 #### `/cma ui scroll <x> <y> <amount>`
 
 Dispatches a scroll event at the GUI position. Positive and negative directions
@@ -1574,6 +1584,7 @@ The following names and argument keys are exact.
 | `key.press` | `key` | Hold translation-key mapping. |
 | `key.release` | `key` | Release mapping. |
 | `key.tap` | `key`, optional `ticks` | Tap mapping; default one tick. |
+| `key.raw` | `key`, optional `holdKey`, `ticks`, `modifiers` | Raw keyboard key or mouse button through KeyboardHandler/MouseHandler (F3, F3 combos, mouse-bound mod keys). |
 | `key.release_all` | none | Release all CMA-owned input. |
 | `input.apply` | optional `keys`, `yaw`, `pitch`, `hotbarSlot`, `releaseUnspecified` | Atomically apply key states, absolute view, and zero-based hotbar selection after validating every key. |
 | `mouse.scroll` | `vertical`, optional `horizontal` | Dispatch normal Minecraft mouse-wheel input using raw offsets; one notch is normally 1 or -1. |

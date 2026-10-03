@@ -118,6 +118,14 @@ public final class BridgeActionSchemas {
         add(values, "key.tap", "input", false, "Tap a Minecraft key mapping.",
                 req("key", "string", "Key mapping translation key."),
                 range(opt("ticks", "integer", 1, "Ticks to hold."), 1, 1200));
+        add(values, "key.raw", "input", false,
+                "Press, hold and release a raw keyboard key or mouse button through Minecraft's KeyboardHandler/MouseHandler, "
+                        + "for keys that are not key mappings (F3 debug screen, F3 combos via holdKey) and mods that read raw input events. "
+                        + "F11 and F3+C are refused.",
+                req("key", "string", "Raw key: F3, B, LEFT_SHIFT, SPACE, key.keyboard.f3, left/right/middle or mouse4."),
+                opt("holdKey", "string", "", "Optional raw key held around key, e.g. F3 for F3+B."),
+                range(opt("ticks", "integer", 2, "Ticks to hold before release."), 1, 100),
+                range(opt("modifiers", "integer", 0, "GLFW modifier bits passed with the event (1 Shift, 2 Control, 4 Alt)."), 0, 15));
         add(values, "key.release_all", "input", false, "Release all CMA-owned input.");
         add(values, "input.pulse", "input", false, "Hold logical bindings for at most 40 ticks or two wall-clock seconds, then release.",
                 req("keys","array","1..16 logical key mapping names."),range(opt("ticks","integer",1,"Hold ticks."),1,40));

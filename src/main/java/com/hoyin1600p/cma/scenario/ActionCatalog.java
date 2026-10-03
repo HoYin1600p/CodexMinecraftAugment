@@ -107,6 +107,8 @@ public final class ActionCatalog {
             case "key.press" -> MinecraftActions.setKey(string(values, "key"), true);
             case "key.release" -> MinecraftActions.setKey(string(values, "key"), false);
             case "key.tap" -> MinecraftActions.tapKey(string(values, "key"), integer(values, "ticks", 1));
+            case "key.raw" -> com.hoyin1600p.cma.control.RawKeyActions.press(string(values, "key"),
+                    optionalString(values, "holdKey", ""), integer(values, "ticks", 2), integer(values, "modifiers", 0));
             case "key.release_all" -> MinecraftActions.releaseInputs();
             case "input.pulse" -> com.hoyin1600p.cma.control.BackgroundActions.pulse(values);
             case "ui.gesture" -> com.hoyin1600p.cma.control.BackgroundActions.gesture(com.hoyin1600p.cma.control.GuiGesture.parse(values));
