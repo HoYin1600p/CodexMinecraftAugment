@@ -166,8 +166,15 @@ public final class WidgetInspector {
         }
 
         if (listener instanceof EditBox editBox) {
-            attributes.put("value", editBox.getValue());
-            attributes.put("highlighted", editBox.getHighlighted());
+            if (SecretTextFields.isSecret(editBox)) {
+                attributes.put("value", SecretTextFields.REDACTED);
+                attributes.put("highlighted", SecretTextFields.REDACTED);
+                attributes.put("redacted", true);
+                attributes.put("valueLength", editBox.getValue().length());
+            } else {
+                attributes.put("value", editBox.getValue());
+                attributes.put("highlighted", editBox.getHighlighted());
+            }
             attributes.put("cursor", editBox.getCursorPosition());
             attributes.put("acceptsInput", editBox.canConsumeInput());
         } else if (listener instanceof CycleButton<?> cycleButton) {
