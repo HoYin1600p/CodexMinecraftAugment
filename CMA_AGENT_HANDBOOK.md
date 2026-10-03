@@ -543,7 +543,7 @@ at most 100; 40 under a background lease) and releases a raw keyboard key or mou
 button through Minecraft's own `KeyboardHandler.keyPress` / `MouseHandler.onPress`.
 Vanilla hardcoded keys and mods that read raw `KeyInputEvent` / `MouseInputEvent`
 then react as to a physical press. `{"key":"F3"}` toggles the debug screen (its
-result reports `renderDebug`); `{"key":"B","holdKey":"F3"}` sends the F3+B combo with
+result reports `renderDebug`; with BetterF3 it stays `true` until the close animation ends, so confirm with a screenshot); `{"key":"B","holdKey":"F3"}` sends the F3+B combo with
 F3 reported as held; `{"key":"middle"}` clicks the middle mouse button. F11 and F3+C
 are refused because they act on the owner's desktop or crash the client.
 
