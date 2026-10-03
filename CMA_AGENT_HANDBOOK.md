@@ -1625,11 +1625,11 @@ The following names and argument keys are exact.
 | `baritone.goto` | integer `x`, `y`, `z`, optional `radius`, `maximumFallbackRadius` | Conservative navigation with a reported bounded near-goal fallback. |
 | `baritone.stop` | none | Stop navigation. |
 | `baritone.policy` | none | Reapply/report policy. |
-| `benchmark.status` | none | Read native CMA benchmark structured status. |
+| `benchmark.status` | none | Read native CMA benchmark structured status. Runs alongside an active `benchmark.run` instead of queueing behind it. |
 | `benchmark.configure` | optional `speed`, `preloadRuns`, `warmupTicks`, `maxTrialTicks`, `compareCycles`, `frameCsv`, `forceSpectator`, `reportScreenshots`, `speedLadder`, `renderDistanceLadder`, `factoryState`, `worldSnapshotId`, `hitchThresholdMs`, `maxHitches` | Configure the current benchmark session, load ladder, reproducibility labels, hitch capture, and unmeasured report screenshots. |
 | `benchmark.preflight` | optional deterministic guard fields | Validate benchmark conditions without starting measurement. Defaults require overworld spectator mode, noon +/- 20 ticks, daylight cycle off, clear weather, 32 chunks, VSync off, frame limit 260+, focused Minecraft, shaders/DH off, and a live render heartbeat. |
 | `benchmark.run` | `mode`, `profile`, optional `count`, `routeFile`, `timeoutTicks`, `disableAfter`, deterministic guard fields | Start, guard, await, and correlate a native benchmark result; VRO is required only for `compare` and `compare-exact`. |
-| `benchmark.abort` | none | Abort active benchmark work. |
+| `benchmark.abort` | none | Abort active benchmark work. Runs alongside an active `benchmark.run`; the run then fails with its abort reason. A run whose window stays unfocused (or has a screen open) for 60 s fails with `focus_lost`. |
 | `world.checkpoint.save` | `name` | Save process-local pose. |
 | `world.checkpoint.list` | none | List checkpoints. |
 | `world.checkpoint.delete` | `name` | Delete checkpoint. |

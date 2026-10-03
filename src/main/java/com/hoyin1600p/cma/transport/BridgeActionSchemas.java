@@ -342,7 +342,7 @@ public final class BridgeActionSchemas {
         add(values, "baritone.stop", "navigation", false, "Stop active Baritone navigation.");
         add(values, "baritone.policy", "navigation", false, "Reapply the configured Baritone safety policy.");
 
-        add(values, "benchmark.status", "benchmark", true, "Read native CMA benchmark status.");
+        add(values, "benchmark.status", "benchmark", true, "Read native CMA benchmark status; runs alongside an active benchmark.run.");
         add(values, "benchmark.configure", "benchmark", false, "Configure session-only native benchmark settings.",
                 range(opt("speed", "number", null, "Flight speed in blocks per second."), 0.1, 256),
                 range(opt("preloadRuns", "integer", null, "Unmeasured preload flights."), 0, 20),
@@ -403,7 +403,7 @@ public final class BridgeActionSchemas {
                 opt("requireDistantHorizonsDisabled", "boolean", true, "Require DH rendering disabled when available."),
                 range(opt("focusGraceTicks", "integer", 40, "Sustained focus-loss grace period."), 0, 200),
                 range(opt("maximumStallTicks", "integer", 2400, "Maximum unchanged benchmark progress."), 200, 72000));
-        add(values, "benchmark.abort", "benchmark", false, "Abort the active native CMA benchmark run.");
+        add(values, "benchmark.abort", "benchmark", false, "Abort the active native CMA benchmark run; runs alongside an active benchmark.run.");
 
         add(values, "world.checkpoint.save", "world", false, "Save a process-local player checkpoint.",
                 req("name", "string", "Checkpoint name."));

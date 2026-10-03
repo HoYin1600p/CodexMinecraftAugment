@@ -141,6 +141,7 @@ archive must be removed, add a new row explaining why and identifying its SHA-25
 
 | UTC time | Agent | Purpose/change | Evidence session | Commit |
 | --- | --- | --- | --- | --- |
+| 2026-10-03T04:45:57Z | Claude Code | Benchmark status/abort bypass the queue; 60 s focus-loss bound (gap eebe1f44) | `2026-10-03T04-32-19.669Z-claude-code-add-the-close-the-client-when-done-rule-to-the-s-b0984b2c` | This commit (branch `claude`) |
 | 2026-10-03T04:44:37Z | Claude Code | Redact masked/secret EditBox values in screen.inspect, observations and ui.replace_text (gap 91adaeb3) | `2026-10-03T04-32-19.669Z-claude-code-add-the-close-the-client-when-done-rule-to-the-s-b0984b2c` | This commit (branch `claude`) |
 | 2026-10-03T04:36:53Z | Claude Code | Package 16 (skill 1.5.5): client-close finish rule | `2026-10-03T04-32-19.669Z-claude-code-add-the-close-the-client-when-done-rule-to-the-s-b0984b2c` | This commit (branch `claude`) |
 | 2026-10-03T04:36:14Z | Claude Code | Close Minecraft clients before finishing: skill rule and Finish -ClientDisposition check | `2026-10-03T04-32-19.669Z-claude-code-add-the-close-the-client-when-done-rule-to-the-s-b0984b2c` | This commit (branch `claude`) |

@@ -37,6 +37,8 @@ public final class ControlService implements ControlGateway {
         return PROCESS_STARTED_AT;
     }
 
+    private static final java.util.Set<String> CONCURRENT_WITH_BENCHMARK = java.util.Set.of("benchmark_status", "benchmark_abort");
+
     private final ConcurrentLinkedQueue<ControlRequest> queue = new ConcurrentLinkedQueue<>();
     private final Map<UUID, MutableResult> results = new LinkedHashMap<>();
     private final InputController inputs = new InputController();
@@ -148,6 +150,7 @@ public final class ControlService implements ControlGateway {
         if (active == null) {
             return;
         }
+        runConcurrentRequests(context);
 
         if (active.cancelRequested || active.failure != null) {
             tickCleanup(context);
@@ -223,6 +226,32 @@ public final class ControlService implements ControlGateway {
         finish(request.request.id(), request.failure == null ? ActionStatus.CANCELLED : ActionStatus.FAILED,
                 message, request.failureData);
         active = null;
+    }
+
+    /**
+     * A running benchmark.run can last minutes; its one-tick status and abort requests must not queue behind it, or
+     * the caller cannot observe or stop a stuck run.
+     */
+    private void runConcurrentRequests(ControlContext context) {
+        if (!"benchmark_run".equals(active.request.action().type())) return;
+        for (ControlRequest request : queue) {
+            if (!CONCURRENT_WITH_BENCHMARK.contains(request.action().type()) || !queue.remove(request)) continue;
+            synchronized (this) {
+                MutableResult state = results.get(request.id());
+                if (state == null || state.status == ActionStatus.CANCELLED) continue;
+                state.status = ActionStatus.RUNNING;
+                state.startedAt = Instant.now();
+            }
+            try {
+                ActionOutcome outcome = request.action().start(context).tick(context);
+                if (outcome == null) outcome = ActionOutcome.failure("Concurrent benchmark action did not complete in one tick");
+                finish(request.id(), outcome.success() ? ActionStatus.SUCCEEDED : ActionStatus.FAILED,
+                        outcome.message(), outcome.data());
+            } catch (Exception exception) {
+                LOGGER.warn("Concurrent CMA action {} failed", request.action().type(), exception);
+                finish(request.id(), ActionStatus.FAILED, exception.toString(), exceptionData(exception));
+            }
+        }
     }
 
     private void startNext(ControlContext context) {

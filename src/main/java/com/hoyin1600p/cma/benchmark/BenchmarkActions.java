@@ -112,6 +112,9 @@ public final class BenchmarkActions {
         };
     }
 
+    /** Sustained focus loss (or an open screen) longer than this fails the run instead of waiting indefinitely. */
+    static final int FOCUS_LOSS_LIMIT_TICKS = 1200;
+
     private static final class BenchmarkExecution implements ActionExecution {
         private final String mode;
         private final String profile;
@@ -171,8 +174,9 @@ public final class BenchmarkActions {
                             failure.equals("Minecraft is not the focused window")
                                     || failure.equals("a GUI screen is open"));
                     if (recoverableInterruption && !mode.equals("cold-generation")) {
-                        focusFailureTicks++;
-                        return null;
+                        if (++focusFailureTicks <= FOCUS_LOSS_LIMIT_TICKS) return null;
+                        return abortFailure("focus_lost: Minecraft was unfocused or had a screen open for "
+                                + focusFailureTicks / 20 + " s during the benchmark; keep the window focused and rerun", status);
                     }
                     return abortFailure("Benchmark conditions changed: "
                             + String.join("; ", guard.failures()), status);
@@ -237,6 +241,7 @@ public final class BenchmarkActions {
             data.put("preflight", preflight);
             data.put("lastGuard", lastGuard);
             data.put("stalledTicks", stalledTicks);
+            data.put("focusLossTicks", focusFailureTicks);
             return data;
         }
 
