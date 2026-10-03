@@ -141,6 +141,7 @@ archive must be removed, add a new row explaining why and identifying its SHA-25
 
 | UTC time | Agent | Purpose/change | Evidence session | Commit |
 | --- | --- | --- | --- | --- |
+| 2026-10-03T04:52:18Z | Claude Code | Re-request shutdown while a crash screen holds the client after client.quit (gap 91e931db) | `2026-10-03T04-32-19.669Z-claude-code-add-the-close-the-client-when-done-rule-to-the-s-b0984b2c` | This commit (branch `claude`) |
 | 2026-10-03T04:50:53Z | Claude Code | key.raw raw keyboard/mouse input (gaps a390f69a, 386106a0, 94b244ee) | `2026-10-03T04-32-19.669Z-claude-code-add-the-close-the-client-when-done-rule-to-the-s-b0984b2c` | This commit (branch `claude`) |
 | 2026-10-03T04:47:49Z | Claude Code | Fast-session/native-plan 429 retry and wait clamp (gap d5502874) | `2026-10-03T04-32-19.669Z-claude-code-add-the-close-the-client-when-done-rule-to-the-s-b0984b2c` | This commit (branch `claude`) |
 | 2026-10-03T04:45:57Z | Claude Code | Benchmark status/abort bypass the queue; 60 s focus-loss bound (gap eebe1f44) | `2026-10-03T04-32-19.669Z-claude-code-add-the-close-the-client-when-done-rule-to-the-s-b0984b2c` | This commit (branch `claude`) |

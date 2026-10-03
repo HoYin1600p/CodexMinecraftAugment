@@ -109,8 +109,10 @@ replacing a JAR. `client.disconnect` is also standalone and leaves the client op
 Neither action kills a stalled process. Do not escalate to force-kill automatically.
 
 When the task's work with a client ends, quit it this way and confirm the process is gone before
-the handoff; never leave a client running unattended. If the server crashes during shutdown and a
-crash screen keeps the client open, read the crash report and send `client.quit` once more. Keep a
+the handoff; never leave a client running unattended. If the integrated server crashes during
+shutdown and a crash-handler screen keeps the client open, CMA requests normal shutdown again every
+5 s (up to 3 times) and logs a `cma/shutdown` warning; read the crash report, and send `client.quit`
+once more only if the process still has not exited. Keep a
 client open only at the owner's request, and record that with `Finish-CmaWork.ps1
 -ClientDisposition kept-open-owner-request -ClientNote '<instance and instruction>'`.
 
