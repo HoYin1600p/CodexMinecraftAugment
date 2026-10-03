@@ -1569,7 +1569,7 @@ The following names and argument keys are exact.
 | `teleport` | `x`, `y`, `z`, `yaw`, `pitch` | Send permission-controlled teleport command. |
 | `move` | `x`, `y`, `z`, `yaw`, `pitch`, `blocksPerSecond` | Direct local spectator-style movement. |
 | `agent.context` | none | Compact player, screen, inventory, crosshair, and next-action planning context. |
-| `state.chat` | optional `afterSequence`, `limit` | Read up to 100 retained incoming chat messages after a sequence cursor. |
+| `state.chat` | optional `afterSequence`, `limit` | Read up to 100 retained chat messages after a sequence cursor (1024 retained). Besides network chat (`CHAT`, `SYSTEM`, `GAME_INFO`) it records text shown without a network message: client-side command output and mod messages added straight to chat (`CLIENT`, also returned as `feedback` for `client_handled` commands) and action-bar overlay text (`ACTION_BAR`). `CLIENT` and `ACTION_BAR` never count as server acknowledgement. |
 | `state.players` | none | Read current tab-list names, UUIDs, display names, game modes, latency, and local-player marker. |
 | `state.full` | optional `afterSequence`, `chatLimit`, `compact` | Read compact agent context, synchronized inventory, chat, player list, and controlled keys without framebuffer capture. `compact=true` uses the compact inventory form (recommended). |
 | `wait` | `ticks` | Wait client ticks. |

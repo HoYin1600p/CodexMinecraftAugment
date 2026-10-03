@@ -22,6 +22,8 @@
     "EditBoxAccessor",
     "WorldListEntryAccessor",
     "LocalPlayerChatMixin",
+    "ChatDisplayCaptureMixin",
+    "GuiOverlayCaptureMixin",
     "KeyMappingAccessor",
     "FontTextCaptureMixin",
     "ItemRendererCaptureMixin",

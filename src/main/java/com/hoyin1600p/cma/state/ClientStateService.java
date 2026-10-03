@@ -15,16 +15,44 @@ import java.util.Map;
 import java.util.UUID;
 
 public final class ClientStateService {
-    private static final int CHAT_CAPACITY = 256;
+    private static final int CHAT_CAPACITY = 1024;
     private static final int MAX_CHAT_RESULT = 100;
+    private static final int RECENT_EVENT_MESSAGES = 16;
 
     private final Deque<ChatRecord> chat = new ArrayDeque<>(CHAT_CAPACITY);
+    /** Network messages already recorded from ClientChatReceivedEvent, by identity, so their display is not recorded twice. */
+    private final Deque<Component> recentEventMessages = new ArrayDeque<>(RECENT_EVENT_MESSAGES);
     private long nextChatSequence = 1L;
 
     public synchronized void recordChat(Component message, String type, UUID sender) {
         if (message == null) {
             return;
         }
+        if (recentEventMessages.size() >= RECENT_EVENT_MESSAGES) {
+            recentEventMessages.removeFirst();
+        }
+        recentEventMessages.addLast(message);
+        append(message, type, sender);
+    }
+
+    /**
+     * Text shown without a network chat event: client-side command output and mod messages added straight to the chat
+     * (type CLIENT), and action-bar overlay text (type ACTION_BAR). Neither counts as server acknowledgement.
+     */
+    public synchronized void recordDisplayed(Component message, String type) {
+        if (message == null) {
+            return;
+        }
+        for (java.util.Iterator<Component> iterator = recentEventMessages.iterator(); iterator.hasNext(); ) {
+            if (iterator.next() == message) {
+                iterator.remove();
+                return;
+            }
+        }
+        append(message, type, null);
+    }
+
+    private void append(Component message, String type, UUID sender) {
         while (chat.size() >= CHAT_CAPACITY) {
             chat.removeFirst();
         }
