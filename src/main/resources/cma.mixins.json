@@ -12,6 +12,7 @@
     "LevelRendererBenchmarkMixin",
     "MinecraftBenchmarkMixin",
     "MouseHandlerInvoker",
+    "AbstractWidgetPoseMixin",
     "MouseHandlerHoverMixin",
     "BackgroundKeyboardMixin",
     "BackgroundMouseMixin",

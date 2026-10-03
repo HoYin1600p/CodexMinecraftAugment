@@ -153,6 +153,19 @@ public final class WidgetInspector {
             height = widget.getHeight();
             visible = widget.visible;
             active = widget.active;
+            float[] transform = WidgetPoses.transform(widget);
+            if (transform != null) {
+                // The screen draws this widget on its own scaled/translated canvas; report GUI coordinates for clicks.
+                attributes.put("canvasX", x);
+                attributes.put("canvasY", y);
+                attributes.put("canvasWidth", width);
+                attributes.put("canvasHeight", height);
+                attributes.put("canvasScale", transform[2]);
+                x = Math.round(transform[0] + x * transform[2]);
+                y = Math.round(transform[1] + y * transform[3]);
+                width = Math.round(width * transform[2]);
+                height = Math.round(height * transform[3]);
+            }
         } else if (listener instanceof AbstractSelectionList<?> list) {
             x = list.getLeft();
             y = list.getTop();
