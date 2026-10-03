@@ -43,7 +43,8 @@ public final class BackgroundActions {
                 if (ctx.minecraft().screen==null) throw new IllegalStateException("No screen is open");
                 if (!(ctx.minecraft().screen.getFocused() instanceof EditBox box) || !((com.hoyin1600p.cma.mixin.EditBoxAccessor)box).cma$isEditable() || !box.isVisible()) throw new IllegalStateException("Focused widget is not an editable visible EditBox; use a typed adapter");
                 box.setValue(text);
-                return tick -> ActionOutcome.success("Focused text replaced",Map.of("dispatch","completed","verified",box.getValue().equals(text),"actualText",box.getValue()));
+                boolean secret=com.hoyin1600p.cma.observation.SecretTextFields.isSecret(box);
+                return tick -> ActionOutcome.success("Focused text replaced",Map.of("dispatch","completed","verified",box.getValue().equals(text),"actualText",secret?com.hoyin1600p.cma.observation.SecretTextFields.REDACTED:box.getValue(),"redacted",secret));
             }
         };
     }

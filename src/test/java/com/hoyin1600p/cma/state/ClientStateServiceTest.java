@@ -32,7 +32,7 @@ class ClientStateServiceTest {
     @Test
     void boundsRetentionAndReportsAStaleCursor() {
         ClientStateService service = new ClientStateService();
-        for (int index = 0; index < 300; index++) {
+        for (int index = 0; index < 1100; index++) {
             service.recordChat(new TextComponent("message-" + index), "CHAT", null);
         }
 
@@ -40,6 +40,24 @@ class ClientStateServiceTest {
         assertTrue(batch.truncated());
         assertEquals(100, batch.messages().size());
         assertTrue(batch.oldestSequence() > 1L);
+    }
+
+    @Test
+    void recordsClientAndActionBarTextOnceWithoutCountingAsServerFeedback() {
+        ClientStateService service = new ClientStateService();
+        TextComponent network = new TextComponent("from server");
+        service.recordChat(network, "SYSTEM", null);
+        service.recordDisplayed(network, "CLIENT");
+        service.recordDisplayed(new TextComponent("Chunk sorting: on"), "CLIENT");
+        service.recordDisplayed(new TextComponent("Gem socketed"), "ACTION_BAR");
+
+        ClientStateService.ChatBatch batch = service.chatAfter(0, 10);
+        assertEquals(3, batch.messages().size());
+        assertEquals("CLIENT", batch.messages().get(1).type());
+        assertEquals("Chunk sorting: on", batch.messages().get(1).text());
+        assertEquals("ACTION_BAR", batch.messages().get(2).type());
+        assertFalse(batch.messages().get(1).systemMessage());
+        assertFalse(batch.messages().get(2).systemMessage());
     }
 
     @Test

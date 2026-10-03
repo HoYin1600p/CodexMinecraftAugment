@@ -7,7 +7,7 @@ import java.util.Set;
 public final class BackgroundCapabilities {
     private BackgroundCapabilities() { }
     private static final Set<String> SAFE = Set.of("message", "chat", "command", "look", "teleport", "wait",
-            "key.tap", "key.release_all", "input.pulse", "ui.gesture", "ui.replace_text",
+            "key.tap", "key.raw", "key.release_all", "input.pulse", "ui.gesture", "ui.replace_text",
             "ui.click", "ui.scroll", "ui.key", "ui.type", "observe.capture", "observe.hover_capture",
             "observe.click", "observe.click_current", "screenshot", "inventory.select", "inventory.click",
             "client.hud", "client.disconnect", "client.quit", "screen.open_pause_menu", "screen.open_mod_config",
@@ -22,7 +22,13 @@ public final class BackgroundCapabilities {
             int key = arguments.get("keyCode").getAsInt(), modifiers=arguments.get("modifiers").getAsInt();
             if ((modifiers & 2)!=0 && (key==67 || key==86 || key==88)) throw new IllegalArgumentException("Background clipboard shortcuts are unavailable");
         }
-        if (action.equals("key.tap") && arguments.has("ticks")) {
+        if (action.equals("key.raw")) {
+            String key = arguments.has("key") ? arguments.get("key").getAsString().trim().toLowerCase(java.util.Locale.ROOT) : "";
+            int modifiers = arguments.has("modifiers") ? arguments.get("modifiers").getAsInt() : 0;
+            if ((modifiers & 2) != 0 && (key.equals("c") || key.equals("v") || key.equals("x") || key.endsWith(".c") || key.endsWith(".v") || key.endsWith(".x")))
+                throw new IllegalArgumentException("Background clipboard shortcuts are unavailable");
+        }
+        if ((action.equals("key.tap") || action.equals("key.raw")) && arguments.has("ticks")) {
             try {
                 int ticks = arguments.get("ticks").getAsInt();
                 if (ticks < 1 || ticks > 40) throw new IllegalArgumentException("Background key holds must be 1..40 ticks");

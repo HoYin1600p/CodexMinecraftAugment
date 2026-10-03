@@ -28,7 +28,7 @@ try {
     Assert-ReportThrows { Assert-CmaWorkflowGapReview -GapReview typo } 'Unknown review value was accepted.'
     Assert-ReportTest ((Assert-CmaWorkflowGapReview -GapReview no_gaps).reportIds.Count -eq 0) 'No-gap review failed.'
     Assert-ReportThrows {
-        & (Join-Path $repository '.agents\skills\cma-work\scripts\Finish-CmaWork.ps1') -RepositoryRoot $repository -Outcome complete -Summary test
+        & (Join-Path $repository '.agents\skills\cma-work\scripts\Finish-CmaWork.ps1') -RepositoryRoot $repository -Outcome complete -Summary test -ClientDisposition none
     } 'Finish bypassed the mandatory gap review.'
     Assert-ReportTest (Test-Path -LiteralPath (Get-CmaActiveSessionFile)) 'Rejected finish removed the session.'
 

@@ -78,5 +78,11 @@ public final class BackgroundInput {
         if (key==342 || key==346) return SyntheticScreenModifiers.altDown();
         return service!=null && service.inputs().virtualKeyDown(key);
     }
+    public static boolean rawKeyDown(long handle, int key) {
+        ControlService value = service;
+        if (value == null || !value.inputs().rawKeyDown(key)) return false;
+        Minecraft minecraft = Minecraft.getInstance();
+        return minecraft != null && minecraft.isSameThread() && minecraft.getWindow().getWindow() == handle;
+    }
     public static boolean ownsWindow(long handle) { return isolated() && onGameThread() && (window==0 || window==handle); }
 }

@@ -164,7 +164,20 @@ function Invoke-Bridge {
         $parameters.ContentType = 'application/json; charset=utf-8'
         $parameters.Body = $Body | ConvertTo-Json -Depth 50 -Compress
     }
-    return Invoke-RestMethod @parameters
+    # The bridge limits POSTs per fixed 60 s window (default 240) and sends no Retry-After. Long sequences wait for
+    # the window to reset instead of failing part-way; resubmitting is safe because request IDs are idempotent.
+    $rateLimitDeadline = [DateTimeOffset]::UtcNow.AddSeconds(75)
+    while ($true) {
+        try {
+            return Invoke-RestMethod @parameters
+        } catch {
+            $response = $_.Exception.PSObject.Properties['Response']
+            $status = if ($null -ne $response -and $null -ne $response.Value) { [int]$response.Value.StatusCode } else { 0 }
+            if ($status -ne 429 -or [DateTimeOffset]::UtcNow -ge $rateLimitDeadline) { throw }
+            Write-SessionEvent 'bridge.rate_limited' "$Method $Path" @{ retryInSeconds = 5 }
+            Start-Sleep -Seconds 5
+        }
+    }
 }
 
 function Test-BridgeReady {

@@ -26,6 +26,7 @@ import java.util.concurrent.CompletableFuture;
 
 /** One screenshot taken after a stable rendered hover, not an event-only modifier pulse. */
 public final class HoverCaptureActions {
+    private static final int SCREEN_WAIT_TICKS = 20;
     private static Capture active;
     private HoverCaptureActions() { }
 
@@ -37,6 +38,32 @@ public final class HoverCaptureActions {
             public ActionExecution start(ControlContext context) {
                 if (active != null) throw new IllegalStateException("Hover capture is already active");
                 if (BenchmarkIsolation.owned()) throw new IllegalStateException("Hover capture cannot interfere with a benchmark");
+                if (context.minecraft().screen != null) return begin(context);
+                // A screen opened by a just-submitted key or click appears on a later tick; wait for it briefly.
+                return new ActionExecution() {
+                    private int waited;
+                    private Capture capture;
+
+                    public ActionOutcome tick(ControlContext tick) {
+                        if (capture == null) {
+                            if (tick.minecraft().screen == null) {
+                                if (++waited < SCREEN_WAIT_TICKS) return null;
+                                throw new IllegalStateException("A screen must be open for hover capture (none appeared within "
+                                        + SCREEN_WAIT_TICKS + " ticks)");
+                            }
+                            if (active != null) throw new IllegalStateException("Hover capture is already active");
+                            capture = begin(tick);
+                        }
+                        return capture.tick(tick);
+                    }
+
+                    public void cancel(ControlContext cancel) {
+                        if (capture != null) capture.cancel(cancel);
+                    }
+                };
+            }
+
+            private Capture begin(ControlContext context) {
                 Capture capture = new Capture(context.minecraft(), menuId, slotIndex, x, y, modifiers, settleFrames);
                 active = capture;
                 return capture;
