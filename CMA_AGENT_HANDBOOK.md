@@ -1189,14 +1189,13 @@ running or launches the named instance through Prism, adaptively waits for CMA,
 optionally enters a selected singleplayer test world, and executes 1-512 actions
 from one process with 25-150 ms result polling.
 
-Each step is one bridge POST. The bridge allows 
-equestsPerMinute POSTs per fixed
+Each step is one bridge POST. The bridge allows `requestsPerMinute` POSTs per fixed
 60 s window (default 240); on HTTP 429 the script waits for the window to reset and
 resubmits the same idempotent request ID (up to 75 s) instead of failing part-way.
 For hundreds of bulk commands (summons, setblocks) prefer native plans: one POST runs
-many steps, but a plan body must stay under maxRequestBytes (64 KiB by default), so
-split large builds into plans of about 150 compact steps. cma-native-plan.ps1 clamps
--WaitMillis to the bridge's maxEventWaitMillis (default 25000).
+many steps, but a plan body must stay under `maxRequestBytes` (64 KiB by default), so
+split large builds into plans of about 150 compact steps. `cma-native-plan.ps1` clamps
+`-WaitMillis` to the bridge's `maxEventWaitMillis` (default 25000).
 
 When an instance has multiple saves, pass `-WorldName '<exact name>'` or
 `-WorldIndex <zero-based index>` instead of relying on sole-world selection. The

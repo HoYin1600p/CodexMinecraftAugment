@@ -141,6 +141,7 @@ archive must be removed, add a new row explaining why and identifying its SHA-25
 
 | UTC time | Agent | Purpose/change | Evidence session | Commit |
 | --- | --- | --- | --- | --- |
+| 2026-10-03T04:54:51Z | Claude Code | Handbook rate-limit paragraph formatting fix | `2026-10-03T04-32-19.669Z-claude-code-add-the-close-the-client-when-done-rule-to-the-s-b0984b2c` | This commit (branch `claude`) |
 | 2026-10-03T04:54:20Z | Claude Code | GUI-space widget bounds for self-scaling screens (gap 64d13012) | `2026-10-03T04-32-19.669Z-claude-code-add-the-close-the-client-when-done-rule-to-the-s-b0984b2c` | This commit (branch `claude`) |
 | 2026-10-03T04:52:56Z | Claude Code | hover_capture waits up to 20 ticks for a screen (gap 3a5a7281) | `2026-10-03T04-32-19.669Z-claude-code-add-the-close-the-client-when-done-rule-to-the-s-b0984b2c` | This commit (branch `claude`) |
 | 2026-10-03T04:52:18Z | Claude Code | Re-request shutdown while a crash screen holds the client after client.quit (gap 91e931db) | `2026-10-03T04-32-19.669Z-claude-code-add-the-close-the-client-when-done-rule-to-the-s-b0984b2c` | This commit (branch `claude`) |
