@@ -141,6 +141,7 @@ archive must be removed, add a new row explaining why and identifying its SHA-25
 
 | UTC time | Agent | Purpose/change | Evidence session | Commit |
 | --- | --- | --- | --- | --- |
+| 2026-10-03T04:36:14Z | Claude Code | Close Minecraft clients before finishing: skill rule and Finish -ClientDisposition check | `2026-10-03T04-32-19.669Z-claude-code-add-the-close-the-client-when-done-rule-to-the-s-b0984b2c` | This commit (branch `claude`) |
 | 2026-09-28T03:59:48Z | Claude Code | Interrupted-command reconciliation, stale-session warning and owner-approved stale close (gap 9d3d237f) | `2026-09-28T03-52-47.692Z-claude-code-log-approved-wolds-dev-jar-install-close-abandon-3424b82a` | This commit (branch `claude`) |
 | 2026-09-28T03:31:36Z | Claude Code | Evidence context selector CLAUDE_CODE_SESSION_ID (gap 698ff2c1) | `2026-09-28T03-17-45.917Z-claude-code-triage-current-private-cma-gap-reports-and-imple-1e7716a0` | This commit (branch `claude`) |
 | 2026-09-28T03:28:59Z | Claude Code | Handbook: vanilla cycle buttons use Alt (modifiers=4) for Debug Mode (gap e862f125) | `2026-09-28T03-17-45.917Z-claude-code-triage-current-private-cma-gap-reports-and-imple-1e7716a0` | This commit (branch `claude`) |

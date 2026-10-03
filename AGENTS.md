@@ -21,7 +21,8 @@ While a session is active, route every shell command through
 tests, and handoffs with `scripts/agent/Write-CmaAgentEvent.ps1`; retain used artifacts
 with `scripts/agent/Add-CmaAgentArtifact.ps1`. Finish with the skill's
 `scripts/Finish-CmaWork.ps1` after the last command, with explicit
-`-GapReview no_gaps` or `-GapReview reported`. File encountered CMA workflow limitations immediately using
+`-GapReview no_gaps` or `-GapReview reported`, and `-ClientDisposition` after closing every Minecraft client
+the task launched or used (`client.quit`, process verified gone; keep one open only at the owner's request). File encountered CMA workflow limitations immediately using
 `scripts/limitations/Report-CmaWorkflowGap.ps1`; chat-only disclosure is insufficient.
 Private reporting never waits for a stable release or Windows-control usage.
 

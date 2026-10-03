@@ -77,6 +77,13 @@ archive the session. It verifies current-session reports, rejects contradictory
 declarations and fails closed on malformed records. Agents must disclose filing
 failures and supply report IDs/paths in their final handoff. This enforces an
 explicit review and report existence, not automatic discovery of unreported facts.
+
+Finish also requires `-ClientDisposition`. Agents close every Minecraft client they
+launched or used with `client.quit` and verify the process exited before finishing.
+`scripts/agent/CmaClientDisposition.Common.ps1` collects the Prism instances named in
+the session's logged commands and refuses `none`/`closed` while a game process for one of
+them still runs. `kept-open-owner-request` and `kept-open-owner-playing` need a
+`-ClientNote` and are recorded in the session evidence.
 Do not bypass the review using the lower-level evidence-archive script.
 
 ## Sanitized Windows-control gaps

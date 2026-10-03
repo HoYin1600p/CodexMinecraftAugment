@@ -45,7 +45,9 @@ results and necessary Windows fallbacks require an immediate private report via
 No stable release, skipped updates, failed fallbacks or successful workarounds
 excuse filing. Reports remain in shadow `logs/workflow-gaps/<session>/<id>.json`.
 Finish requires `-GapReview no_gaps` or `reported` and verifies current-session
-records. Public submissions and latest-stable classification remain separate.
+records. Since skill 1.5.5 it also requires `-ClientDisposition` (`none`, `closed`,
+`kept-open-owner-request` or `kept-open-owner-playing` with `-ClientNote`) and refuses
+while a client of an instance the session used is still running. Public submissions and latest-stable classification remain separate.
 See `docs/AGENT_SKILL_AND_UPDATES.md` for the reporting contract.
 
 ## Unreleased 0.17.4 held-hover capture
@@ -2260,6 +2262,7 @@ After all commits, pushes, deployment commands, and final status checks:
 .\.agents\skills\cma-work\scripts\Finish-CmaWork.ps1 `
   -Outcome complete `
   -GapReview no_gaps `
+  -ClientDisposition none `
   -Summary 'Implemented bridge framing, tests passed, commit abc1234, no instance changed.'
 ```
 
