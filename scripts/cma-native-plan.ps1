@@ -33,17 +33,37 @@ function Invoke-PlanRequest {
         $parameters.ContentType = 'application/json; charset=utf-8'
         $parameters.Body = $Body
     }
-    try {
-        return Invoke-RestMethod @parameters
-    } catch {
-        $detail = if ($_.ErrorDetails -and $_.ErrorDetails.Message) {
-            $_.ErrorDetails.Message
-        } else {
-            $_.Exception.Message
+    $rateLimitDeadline = [DateTimeOffset]::UtcNow.AddSeconds(75)
+    while ($true) {
+        try {
+            return Invoke-RestMethod @parameters
+        } catch {
+            $response = $_.Exception.PSObject.Properties['Response']
+            $status = if ($null -ne $response -and $null -ne $response.Value) { [int]$response.Value.StatusCode } else { 0 }
+            if ($status -eq 429 -and [DateTimeOffset]::UtcNow -lt $rateLimitDeadline) {
+                Start-Sleep -Seconds 5
+                continue
+            }
+            $detail = if ($_.ErrorDetails -and $_.ErrorDetails.Message) {
+                $_.ErrorDetails.Message
+            } else {
+                $_.Exception.Message
+            }
+            throw "CMA native plan request failed: $detail"
         }
-        throw "CMA native plan request failed: $detail"
     }
 }
+
+# The bridge rejects waitMillis above its configured maxEventWaitMillis (default 25000) with HTTP 400.
+function Get-EffectiveWaitMillis {
+    if ($null -eq $script:effectiveWaitMillis) {
+        $limit = 25000
+        try { $limit = [int](Invoke-PlanRequest GET '/v1/status').maxEventWaitMillis } catch {}
+        $script:effectiveWaitMillis = [Math]::Min($WaitMillis, $limit)
+    }
+    return $script:effectiveWaitMillis
+}
+$script:effectiveWaitMillis = $null
 
 function Assert-PlanId {
     if ($PlanId -notmatch '^[0-9a-fA-F-]{36}$') {
@@ -53,7 +73,7 @@ function Assert-PlanId {
 
 function Wait-PlanTerminal {
     do {
-        $snapshot = Invoke-PlanRequest GET "/v1/plans/$PlanId`?waitMillis=$WaitMillis"
+        $snapshot = Invoke-PlanRequest GET "/v1/plans/$PlanId`?waitMillis=$(Get-EffectiveWaitMillis)"
         $status = [string]$snapshot.plan.status
     } while ($status -notin @('SUCCEEDED', 'FAILED', 'CANCELLED', 'NEEDS_ATTENTION'))
     return $snapshot
@@ -82,7 +102,7 @@ switch ($Operation) {
     }
     'events' {
         Assert-PlanId
-        $result = Invoke-PlanRequest GET "/v1/plans/$PlanId/events?after=$AfterSequence&limit=$Limit&waitMillis=$WaitMillis"
+        $result = Invoke-PlanRequest GET "/v1/plans/$PlanId/events?after=$AfterSequence&limit=$Limit&waitMillis=$(Get-EffectiveWaitMillis)"
     }
     'cancel' {
         Assert-PlanId
