@@ -519,6 +519,12 @@ result reports `renderDebug`); `{"key":"B","holdKey":"F3"}` sends the F3+B combo
 F3 reported as held; `{"key":"middle"}` clicks the middle mouse button. F11 and F3+C
 are refused because they act on the owner's desktop or crash the client.
 
+Some mods only act on their keybinds while `Minecraft.isWindowActive()` is true (Curios'
+"open Curios" key, for example). Under a background lease the game window is usually
+not the active OS window, so `key.tap` and `key.raw` succeed but the mod ignores them.
+CMA never fakes OS focus. Open the mod's screen another way instead: `ui.click` its
+inventory button, or a command the mod provides.
+
 #### `/cma ui scroll <x> <y> <amount>`
 
 Dispatches a scroll event at the GUI position. Positive and negative directions
