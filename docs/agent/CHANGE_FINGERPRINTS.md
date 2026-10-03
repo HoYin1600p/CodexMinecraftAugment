@@ -141,6 +141,7 @@ archive must be removed, add a new row explaining why and identifying its SHA-25
 
 | UTC time | Agent | Purpose/change | Evidence session | Commit |
 | --- | --- | --- | --- | --- |
+| 2026-10-03T10:59:18Z | Claude Code | Package 18: gap-fix JAR e3ee4c0d, smoke-tested in game | `2026-10-03T10-47-25.489Z-claude-code-smoke-test-the-gap-fix-jar-c3a92f1-in-cma-remast-d42a34bd` | This commit (branch `claude`) |
 | 2026-10-03T10:44:20Z | Claude Code | Package 17 (skill 1.5.6): gap-fix source, JAR unchanged | `2026-10-03T10-40-35.836Z-claude-code-build-test-release-package-17-and-merge-the-gap--8c6c9d22` | This commit (branch `claude`) |
 | 2026-10-03T04:56:30Z | Claude Code | Handbook: isWindowActive-gated mod keybinds (gap bf308411) | `2026-10-03T04-32-19.669Z-claude-code-add-the-close-the-client-when-done-rule-to-the-s-b0984b2c` | This commit (branch `claude`) |
 | 2026-10-03T04:56:13Z | Claude Code | state.chat records CLIENT and ACTION_BAR text (gaps a024f025, f4e3c36a) | `2026-10-03T04-32-19.669Z-claude-code-add-the-close-the-client-when-done-rule-to-the-s-b0984b2c` | This commit (branch `claude`) |
