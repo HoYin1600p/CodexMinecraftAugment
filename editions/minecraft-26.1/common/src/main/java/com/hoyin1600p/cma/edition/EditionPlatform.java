@@ -1,5 +1,6 @@
 package com.hoyin1600p.cma.edition;
 
+import net.minecraft.SharedConstants;
 import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
 import net.minecraft.world.item.CreativeModeTab;
 
@@ -8,8 +9,6 @@ import java.util.Optional;
 
 /** The few loader-specific services the shared 26.1 edition needs from Fabric or NeoForge. */
 public interface EditionPlatform {
-    String MINECRAFT_VERSION = "26.1.2";
-
     /** {@code fabric} or {@code neoforge}. */
     String loader();
 
@@ -22,6 +21,6 @@ public interface EditionPlatform {
     int selectCreativeTab(CreativeModeInventoryScreen screen, CreativeModeTab tab);
 
     default String edition() {
-        return loader() + "-" + MINECRAFT_VERSION;
+        return loader() + "-" + SharedConstants.getCurrentVersion().id();
     }
 }

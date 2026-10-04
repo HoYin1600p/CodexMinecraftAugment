@@ -30,6 +30,19 @@ The jars are `fabric/build/libs/CodexMinecraftAugment-fabric-26.1.2-<version>.ja
 unobfuscated, so each jar runs both in its loader's dev run (`<project>/<loader>/run/mods/`) and in a
 normal instance. The unit tests run with the Fabric build.
 
+### Minecraft 26.2 (Fabric)
+
+The same sources build for 26.2. Quote the properties in PowerShell, which otherwise splits `26.2` at the dot:
+
+```bash
+./gradlew :fabric:clean :fabric:build -Pminecraft_version=26.2 -Pfabric_api_version=0.161.0+26.2 \
+    -Pfabric_loader_version=0.19.5 -Pmod_version=0.2.1+26.2
+```
+
+Client APIs that moved between versions (screen, overlay, HUD, chat, main render target, rendered
+section count) are reached through `ClientCompat`; the build compiles `common/src/mc26.1` or
+`common/src/mc26.2` according to `minecraft_version`. NeoForge is built for 26.1.2 only.
+
 ## Configure an instance
 
 Use the same `config/cma/cma-client.toml` keys as the Forge edition. The file is created with the

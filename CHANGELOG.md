@@ -2,6 +2,9 @@
 
 ## Unreleased (branch `claude`) - 26.1 edition for Fabric and NeoForge
 
+- The 26.1 edition also builds for Minecraft 26.2 on Fabric (`-Pminecraft_version=26.2` and matching
+  Fabric API/Loader/mod_version properties). Client APIs that moved in 26.2 go through `ClientCompat`,
+  selected per Minecraft version; the edition label now reports the running Minecraft version.
 - The 26.1 edition moved to `editions/minecraft-26.1` with a shared `common` core and Fabric and
   NeoForge launchers (version 0.2.0). Both loaders expose the same 41 actions and bridge.
 - New `scripts/cma-side-by-side.ps1` runs one step file on several clients in lockstep and reports

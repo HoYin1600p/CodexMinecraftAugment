@@ -38,12 +38,17 @@ def verifySharedProtocolSources = tasks.register("verifySharedProtocolSources") 
     }
 }
 
+def minecraftVersion = providers.gradleProperty("minecraft_version").get()
+def versionAdapterDirectory = minecraftVersion.startsWith("26.1") ? "mc26.1" : "mc26.2"
+
 subprojects {
     plugins.withId("java") {
         sourceSets {
             main {
                 java {
                     srcDir(rootProject.file("common/src/main/java"))
+                    // Accessors for client APIs that moved between Minecraft versions (see ClientCompat).
+                    srcDir(rootProject.file("common/src/${versionAdapterDirectory}/java"))
                     srcDir(forgeEditionSources)
                     include("com/hoyin1600p/cma/edition/**")
                     sharedProtocolSources.each { include(it) }

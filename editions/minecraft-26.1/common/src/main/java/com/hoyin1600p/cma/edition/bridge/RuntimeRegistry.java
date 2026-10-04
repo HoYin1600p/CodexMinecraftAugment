@@ -1,10 +1,13 @@
 package com.hoyin1600p.cma.edition.bridge;
 
+import com.hoyin1600p.cma.edition.client.ClientCompat;
+
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.hoyin1600p.cma.edition.control.ActionQueue;
 import com.mojang.logging.LogUtils;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
 import org.slf4j.Logger;
 
 import java.io.IOException;
@@ -101,7 +104,8 @@ public final class RuntimeRegistry {
         data.put("runtimeDirectory", runtimeDirectory.toString());
         data.put("lifecyclePhase", phase);
         data.put("windowFocused", minecraft.isWindowActive());
-        data.put("screen", minecraft.screen == null ? "none" : minecraft.screen.getClass().getName());
+        Screen screen = ClientCompat.screen(minecraft);
+        data.put("screen", screen == null ? "none" : screen.getClass().getName());
         data.put("playerPresent", minecraft.player != null);
         data.put("dimension", minecraft.level == null ? "none" : minecraft.level.dimension().identifier().toString());
         data.put("control", Map.of(
@@ -131,13 +135,14 @@ public final class RuntimeRegistry {
         if (minecraft.player != null && minecraft.level != null) {
             return "playable";
         }
-        if (minecraft.getOverlay() != null) {
+        if (ClientCompat.overlay(minecraft) != null) {
             return "loading_overlay";
         }
-        if (minecraft.screen == null) {
+        Screen currentScreen = ClientCompat.screen(minecraft);
+        if (currentScreen == null) {
             return "client_initializing";
         }
-        String screen = minecraft.screen.getClass().getSimpleName();
+        String screen = currentScreen.getClass().getSimpleName();
         if (screen.contains("ReceivingLevel") || screen.contains("Progress") || screen.contains("Connect")) {
             return "world_loading";
         }

@@ -1,5 +1,7 @@
 package com.hoyin1600p.cma.edition.actions;
 
+import com.hoyin1600p.cma.edition.client.ClientCompat;
+
 import com.hoyin1600p.cma.api.ActionOutcome;
 import com.hoyin1600p.cma.edition.control.ActionContext;
 import com.hoyin1600p.cma.edition.control.ActionRun;
@@ -103,10 +105,11 @@ final class ScreenActions {
     }
 
     private static Screen requireScreen(Minecraft minecraft) {
-        if (minecraft.screen == null) {
+        Screen screen = ClientCompat.screen(minecraft);
+        if (screen == null) {
             throw new IllegalStateException("No screen is open");
         }
-        return minecraft.screen;
+        return screen;
     }
 
     private static SimpleAction enterWorld(String folderId, int timeoutTicks) {
@@ -122,14 +125,14 @@ final class ScreenActions {
                 throw new IllegalArgumentException("No save folder named " + folderId + " in "
                         + minecraft.getLevelSource().getBaseDir().getFileName());
             }
-            minecraft.createWorldOpenFlows().openWorld(folderId, () -> minecraft.setScreen(new TitleScreen()));
+            minecraft.createWorldOpenFlows().openWorld(folderId, () -> ClientCompat.setScreen(minecraft, new TitleScreen()));
             return new ActionRun() {
                 private int elapsed;
 
                 @Override
                 public ActionOutcome tick(ActionContext tickContext) {
                     Minecraft current = tickContext.minecraft();
-                    if (current.player != null && current.level != null && current.screen == null) {
+                    if (current.player != null && current.level != null && ClientCompat.screen(current) == null) {
                         return ActionOutcome.success("World is playable",
                                 Map.of("folderId", folderId, "elapsedTicks", elapsed));
                     }
@@ -151,7 +154,7 @@ final class ScreenActions {
         } else {
             screen.onClose();
         }
-        return tickContext -> tickContext.minecraft().screen == null
+        return tickContext -> ClientCompat.screen(tickContext.minecraft()) == null
                 ? ActionOutcome.success("Screen closed")
                 : new ActionOutcome(false, "A screen is still open after closing",
                         Map.of("screen", Describe.screen(tickContext.minecraft())));
@@ -163,7 +166,7 @@ final class ScreenActions {
             throw new IllegalArgumentException("Unknown creative tab: " + tabId);
         }
         return SimpleAction.immediate("screen.creative_tab", "Select creative tab " + tabId, context -> {
-            if (!(context.minecraft().screen instanceof CreativeModeInventoryScreen screen)) {
+            if (!(ClientCompat.screen(context.minecraft()) instanceof CreativeModeInventoryScreen screen)) {
                 throw new IllegalStateException("The creative inventory is not open; tap key.inventory in creative mode first");
             }
             CreativeModeTab tab = BuiltInRegistries.CREATIVE_MODE_TAB.getValue(id);
@@ -185,11 +188,12 @@ final class ScreenActions {
 
     private static Map<String, Object> inspect(Minecraft minecraft) {
         Map<String, Object> data = new LinkedHashMap<>(Describe.screen(minecraft));
-        if (minecraft.screen == null) {
+        Screen screen = ClientCompat.screen(minecraft);
+        if (screen == null) {
             return data;
         }
         List<Map<String, Object>> widgets = new ArrayList<>();
-        collectWidgets(minecraft.screen, widgets);
+        collectWidgets(screen, widgets);
         data.put("widgets", widgets);
         data.put("truncated", widgets.size() >= MAX_LISTED_WIDGETS);
         return data;

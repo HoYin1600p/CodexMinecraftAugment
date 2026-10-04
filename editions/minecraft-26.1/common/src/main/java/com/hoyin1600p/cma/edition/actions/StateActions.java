@@ -1,5 +1,7 @@
 package com.hoyin1600p.cma.edition.actions;
 
+import com.hoyin1600p.cma.edition.client.ClientCompat;
+
 import com.hoyin1600p.cma.api.ActionOutcome;
 import com.hoyin1600p.cma.edition.control.ActionContext;
 import com.hoyin1600p.cma.edition.control.ChatFeed;
@@ -50,7 +52,7 @@ final class StateActions {
         data.put("player", Describe.player(minecraft));
         data.put("crosshair", minecraft.level == null ? Map.of("type", "none") : Describe.hit(minecraft, minecraft.hitResult));
         data.put("heldKeys", context.heldKeys().heldNames());
-        data.put("hudHidden", minecraft.options.hideGui);
+        data.put("hudHidden", ClientCompat.isHudHidden(minecraft));
         if (includeChat) {
             data.put("chat", chat(context.chatFeed(), after, limit));
         } else {

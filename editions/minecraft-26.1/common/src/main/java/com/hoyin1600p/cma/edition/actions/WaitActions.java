@@ -1,9 +1,12 @@
 package com.hoyin1600p.cma.edition.actions;
 
+import com.hoyin1600p.cma.edition.client.ClientCompat;
+
 import com.hoyin1600p.cma.api.ActionOutcome;
 import com.hoyin1600p.cma.edition.control.ActionContext;
 import com.hoyin1600p.cma.edition.control.ActionRun;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
 
 import java.util.Locale;
 import java.util.Map;
@@ -32,7 +35,7 @@ final class WaitActions {
                 required("ticks", "integer", "Client ticks to wait.").range(0, 72000));
         builder.add("wait.world", "wait", true, "Wait for a playable client world.",
                 arguments -> until("wait.world", "Wait for world", arguments.integer("timeoutTicks"),
-                        minecraft -> minecraft.player != null && minecraft.level != null && minecraft.screen == null,
+                        minecraft -> minecraft.player != null && minecraft.level != null && ClientCompat.screen(minecraft) == null,
                         "No playable world without an open screen"),
                 optional("timeoutTicks", "integer", 1200, "Wait timeout.").range(1, 144000));
         builder.add("wait.screen", "wait", true, "Wait for a screen whose class or title contains the text.",
@@ -53,12 +56,13 @@ final class WaitActions {
     }
 
     static boolean screenMatches(Minecraft minecraft, String contains) {
-        if (minecraft.screen == null) {
+        Screen screen = ClientCompat.screen(minecraft);
+        if (screen == null) {
             return false;
         }
         String needle = contains.toLowerCase(Locale.ROOT);
-        return minecraft.screen.getClass().getName().toLowerCase(Locale.ROOT).contains(needle)
-                || minecraft.screen.getTitle().getString().toLowerCase(Locale.ROOT).contains(needle);
+        return screen.getClass().getName().toLowerCase(Locale.ROOT).contains(needle)
+                || screen.getTitle().getString().toLowerCase(Locale.ROOT).contains(needle);
     }
 
     private static SimpleAction until(
@@ -103,7 +107,7 @@ final class WaitActions {
                     }
                     if (elapsed >= timeoutTicks) {
                         return new ActionOutcome(false, "Sections were still compiling after " + timeoutTicks + " ticks",
-                                Map.of("renderedSections", tickContext.minecraft().levelRenderer.countRenderedSections()));
+                                Map.of("renderedSections", ClientCompat.renderedSections(tickContext.minecraft())));
                     }
                     return null;
                 }

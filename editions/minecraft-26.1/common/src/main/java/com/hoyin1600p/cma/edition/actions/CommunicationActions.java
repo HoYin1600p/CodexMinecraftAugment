@@ -1,5 +1,7 @@
 package com.hoyin1600p.cma.edition.actions;
 
+import com.hoyin1600p.cma.edition.client.ClientCompat;
+
 import com.hoyin1600p.cma.api.ActionOutcome;
 import com.hoyin1600p.cma.edition.control.ActionContext;
 import com.hoyin1600p.cma.edition.control.ActionRun;
@@ -25,7 +27,7 @@ final class CommunicationActions {
                 arguments -> {
                     String text = arguments.string("text");
                     return SimpleAction.immediate("message", "Display client message", context -> {
-                        context.minecraft().gui.getChat().addClientSystemMessage(Component.literal(text));
+                        ClientCompat.chat(context.minecraft()).addClientSystemMessage(Component.literal(text));
                         return ActionOutcome.success("Message displayed");
                     });
                 },

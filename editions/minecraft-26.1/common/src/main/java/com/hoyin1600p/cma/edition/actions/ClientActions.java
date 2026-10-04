@@ -1,5 +1,7 @@
 package com.hoyin1600p.cma.edition.actions;
 
+import com.hoyin1600p.cma.edition.client.ClientCompat;
+
 import com.hoyin1600p.cma.api.ActionOutcome;
 import com.hoyin1600p.cma.edition.control.ActionContext;
 import com.hoyin1600p.cma.edition.control.ActionRun;
@@ -26,7 +28,7 @@ final class ClientActions {
                 arguments -> {
                     boolean hidden = arguments.bool("hidden");
                     return SimpleAction.immediate("client.hud", "Set HUD hidden=" + hidden, context -> {
-                        context.minecraft().options.hideGui = hidden;
+                        ClientCompat.setHudHidden(context.minecraft(), hidden);
                         return ActionOutcome.success("HUD " + (hidden ? "hidden" : "shown"), Map.of("hidden", hidden));
                     });
                 },
@@ -78,7 +80,7 @@ final class ClientActions {
         boolean wasInWorld = minecraft.level != null;
         if (wasInWorld) {
             minecraft.disconnectFromWorld(ClientLevel.DEFAULT_QUIT_MESSAGE);
-            minecraft.setScreen(new TitleScreen());
+            ClientCompat.setScreen(minecraft, new TitleScreen());
         }
         return new ActionRun() {
             private int elapsed;

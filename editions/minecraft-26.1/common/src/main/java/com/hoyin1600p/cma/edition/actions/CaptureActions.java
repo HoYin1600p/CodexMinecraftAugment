@@ -1,5 +1,7 @@
 package com.hoyin1600p.cma.edition.actions;
 
+import com.hoyin1600p.cma.edition.client.ClientCompat;
+
 import com.hoyin1600p.cma.api.ActionOutcome;
 import com.hoyin1600p.cma.edition.control.ActionContext;
 import com.hoyin1600p.cma.edition.control.ActionRun;
@@ -57,7 +59,7 @@ final class CaptureActions {
             Files.createDirectories(directory);
             Path target = uniqueTarget(directory, baseName);
             AtomicReference<ActionOutcome> completion = new AtomicReference<>();
-            Screenshot.takeScreenshot(context.minecraft().getMainRenderTarget(),
+            Screenshot.takeScreenshot(ClientCompat.mainRenderTarget(context.minecraft()),
                     image -> PNG_WRITER.execute(() -> completion.set(write(image, target))));
             return new ActionRun() {
                 private int elapsed;

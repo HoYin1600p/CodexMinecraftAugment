@@ -1,6 +1,9 @@
 package com.hoyin1600p.cma.edition.actions;
 
+import com.hoyin1600p.cma.edition.client.ClientCompat;
+
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
@@ -107,15 +110,16 @@ final class Describe {
 
     static Map<String, Object> screen(Minecraft minecraft) {
         Map<String, Object> value = new LinkedHashMap<>();
-        if (minecraft.screen == null) {
+        Screen screen = ClientCompat.screen(minecraft);
+        if (screen == null) {
             value.put("open", false);
             return value;
         }
         value.put("open", true);
-        value.put("class", minecraft.screen.getClass().getName());
-        value.put("title", minecraft.screen.getTitle().getString());
-        value.put("width", minecraft.screen.width);
-        value.put("height", minecraft.screen.height);
+        value.put("class", screen.getClass().getName());
+        value.put("title", screen.getTitle().getString());
+        value.put("width", screen.width);
+        value.put("height", screen.height);
         return value;
     }
 

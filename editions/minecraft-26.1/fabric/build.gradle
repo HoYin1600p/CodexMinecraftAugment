@@ -32,10 +32,13 @@ loom {
 
 def resolvedModVersion = project.version.toString()
 
+def targetMinecraftVersion = minecraft_version.toString()
+
 processResources {
     inputs.property("version", resolvedModVersion)
+    inputs.property("minecraftVersion", targetMinecraftVersion)
     filesMatching("fabric.mod.json") {
-        expand("version": resolvedModVersion)
+        expand("version": resolvedModVersion, "minecraft_version": targetMinecraftVersion)
     }
 }
 
