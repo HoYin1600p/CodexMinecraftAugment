@@ -35,9 +35,11 @@ final class CmaRuntimePathsTest {
 
     @Test
     void auditUsesRegisteredRepositoryLocalHistory() throws Exception {
-        Path repository = temporaryDirectory.resolve("checkout");
-        Path game = temporaryDirectory.resolve("instances/first/minecraft");
-        Path shadow = temporaryDirectory.resolve("shadow/CodexMinecraftAugment");
+        // Windows runners expose the temp folder through an 8.3 alias (RUNNER~1); the history check requires real paths.
+        Path root = temporaryDirectory.toRealPath();
+        Path repository = root.resolve("checkout");
+        Path game = root.resolve("instances/first/minecraft");
+        Path shadow = root.resolve("shadow/CodexMinecraftAugment");
         Path history = shadow.resolve("logs/client-runtime");
         Files.createDirectories(repository.resolve("updates"));
         Files.createDirectories(game.resolve("config/cma"));
@@ -51,15 +53,15 @@ final class CmaRuntimePathsTest {
         Files.writeString(shadow.resolve("workspace-identity.json"), marker.toString());
         Files.writeString(game.resolve(CmaRuntimePaths.SHADOW_RUNTIME_POINTER), history.toString());
 
-        Path audit = CmaRuntimePaths.auditLogForGameDirectory(game, temporaryDirectory.resolve("fallback"));
+        Path audit = CmaRuntimePaths.auditLogForGameDirectory(game, root.resolve("fallback"));
 
         assertEquals(history.resolve("instances").resolve(CmaRuntimePaths.instanceKey(game)).resolve("audit.jsonl"), audit,
                 () -> "Registered history root was rejected; ancestors of " + history + ":" + describeAncestors(history));
         assertFalse(audit.startsWith(game));
         assertEquals(history.resolve("instances").resolve(CmaRuntimePaths.instanceKey(game)), CmaRuntimePaths.forGameDirectory(game));
         Files.delete(shadow.resolve("workspace-identity.json"));
-        assertEquals(CmaRuntimePaths.forGameDirectory(game, temporaryDirectory.resolve("fallback")).resolve("audit.jsonl"),
-                CmaRuntimePaths.auditLogForGameDirectory(game, temporaryDirectory.resolve("fallback")));
+        assertEquals(CmaRuntimePaths.forGameDirectory(game, root.resolve("fallback")).resolve("audit.jsonl"),
+                CmaRuntimePaths.auditLogForGameDirectory(game, root.resolve("fallback")));
     }
 
     private static String describeAncestors(Path path) {
