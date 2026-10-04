@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "cma",
+  "version": "${version}",
+  "name": "Codex Minecraft Augment (Fabric 26.1 edition)",
+  "description": "Client-side automation and diagnostics bridge for controlled Minecraft testing. Block-mod QA subset of CMA for Minecraft 26.1.2.",
+  "authors": ["HoYin1600p"],
+  "license": "GPL-3.0-only",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "com.hoyin1600p.cma.fabric.CmaFabricClient"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.19.3",
+    "minecraft": "26.1.2",
+    "java": ">=25",
+    "fabric-api": "*"
+  }
+}

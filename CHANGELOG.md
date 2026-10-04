@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased (branch `claude`) - Fabric 26.1 edition
+
+- New standalone `editions/fabric-26.1` build (Minecraft 26.1.2, Fabric Loader 0.19.3,
+  Fabric API 0.155.2, Java 25). It keeps the protocol v1 bridge so `cma-cli.ps1` works
+  unchanged, and has a block-mod QA action subset: state and chat reads, verified
+  commands, teleport and view, shape-aware block aiming, use and mining, block scans,
+  inventory selection, screenshots with artifact download, creative-tab selection
+  through the Fabric API, GUI clicks and keys, window resize, world entry and quit.
+- `BridgeArtifactStore.ArtifactTooLargeException` declares a `serialVersionUID`.
+
 ## Unreleased (branch `claude`) - window input for in-game ImGui
 
 - New `window.pointer`, `window.button`, `window.click`, `window.scroll`, `window.key`,

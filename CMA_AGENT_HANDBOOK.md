@@ -1,5 +1,17 @@
 # Codex Minecraft Augment Agent Handbook
 
+## Unreleased (branch `claude`) Fabric 26.1 edition
+
+`editions/fabric-26.1` is a standalone Fabric build of CMA for Minecraft 26.1.2. It keeps
+the protocol v1 loopback bridge, token, event, artifact and result formats, so
+`scripts/cma-cli.ps1` works unchanged. It provides a block-mod QA subset of 41
+actions, including `wait.chunks`, `world.inspect.block` and `screen.creative_tab`, which
+the Forge edition lacks. Plans, background control, observations, Baritone, benchmarks,
+Spark and JEI are not part of it. Build, configuration, instance registration and the
+action table are in [`editions/fabric-26.1/README.md`](editions/fabric-26.1/README.md).
+The root Forge build is unaffected. The edition compiles seven Minecraft-independent
+protocol classes from `src/main/java` and fails its build if they move.
+
 ## Unreleased (branch `claude`) upstream 0.18.2-dev merge on Linux
 
 `claude` includes upstream `main` through `c2925b4` (0.18.2-dev, package 15). The
