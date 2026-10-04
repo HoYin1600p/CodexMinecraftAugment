@@ -30,7 +30,7 @@ import static com.hoyin1600p.cma.fabric.actions.ArgumentSchema.required;
 final class WorldActions {
     private static final int MAX_SCAN_RADIUS = 32;
     private static final double FACE_INSET = 0.002;
-    private static final int AIM_SETTLE_TICKS = 20;
+    private static final int AIM_SETTLE_TICKS = 100;
 
     private WorldActions() {
     }
@@ -158,8 +158,9 @@ final class WorldActions {
     }
 
     /**
-     * Server command feedback reaches the client before the matching block update, so a target placed by a
-     * command a tick earlier can still be air client-side. Aiming therefore retries for a short settle window.
+     * Server command feedback reaches the client before the matching block update, and a teleport finishes
+     * before its destination chunks arrive, so a target can still be air or unloaded client-side. Aiming
+     * therefore retries for a settle window.
      */
     private static ActionOutcome unreachable(Minecraft minecraft, BlockPos pos, Direction requiredFace) {
         return new ActionOutcome(false, "No visible face of " + pos.toShortString()
@@ -173,7 +174,7 @@ final class WorldActions {
         LocalPlayer player = Describe.requirePlayer(minecraft);
         ClientLevel level = minecraft.level;
         if (!level.isLoaded(pos)) {
-            throw new IllegalStateException("Block " + pos.toShortString() + " is not loaded");
+            return null;
         }
         BlockState state = level.getBlockState(pos);
         VoxelShape shape = state.getShape(level, pos);
@@ -313,13 +314,14 @@ final class WorldActions {
                 }
 
                 private ActionOutcome startMining(Minecraft current) {
+                    boolean loaded = current.level.isLoaded(pos);
                     BlockState candidate = current.level.getBlockState(pos);
-                    BlockHitResult hit = selector.matches(candidate) ? tryAim(current, pos, null, 0.5) : null;
+                    BlockHitResult hit = loaded && selector.matches(candidate) ? tryAim(current, pos, null, 0.5) : null;
                     if (hit == null) {
                         if (++settleTicks < AIM_SETTLE_TICKS) {
                             return null;
                         }
-                        return selector.matches(candidate)
+                        return !loaded || selector.matches(candidate)
                                 ? unreachable(current, pos, null)
                                 : ActionOutcome.failure("Block at " + pos.toShortString() + " is "
                                         + Describe.blockId(candidate) + ", which does not match " + selector);

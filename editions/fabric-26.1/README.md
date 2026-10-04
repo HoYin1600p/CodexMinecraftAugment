@@ -78,8 +78,9 @@ Behaviour notes:
   face targets the upper half, where a slab item places a top slab.
 - `world.use.block` places or uses the held item against the verified crosshair block. It
   reports the clicked and adjacent block states after `settleTicks`.
-- Server command feedback arrives before the matching block update. Aiming and mining
-  retry for up to 20 ticks so a block placed by `/setblock` one action earlier is found.
+- Server command feedback arrives before the matching block update, and a teleport ends
+  before its destination chunks load. Aiming and mining retry for up to 100 ticks, so a
+  block placed by `/setblock`, or a target right after a long teleport, is still found.
 - `command` fails on red feedback. A command with no feedback fails unless
   `allowUnverified` is true.
 - `wait.chunks` waits for `LevelRenderer.hasRenderedAllSections()`. Use it before

@@ -9,6 +9,8 @@
   inventory selection, screenshots with artifact download, creative-tab selection
   through the Fabric API, GUI clicks and keys, window resize, world entry and quit.
 - `BridgeArtifactStore.ArtifactTooLargeException` declares a `serialVersionUID`.
+- Fabric 26.1 edition: block aiming and mining keep retrying while the target chunk is
+  still loading after a teleport (100-tick settle window).
 
 ## Unreleased (branch `claude`) - window input for in-game ImGui
 
