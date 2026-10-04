@@ -82,6 +82,9 @@ dependencies {
 tasks.named('test').configure {
     systemProperty 'log4j.configurationFile', file('src/test/resources/log4j2-test.xml').absolutePath
     useJUnitPlatform()
+    testLogging {
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
 }
 
 jarJar.enable()
