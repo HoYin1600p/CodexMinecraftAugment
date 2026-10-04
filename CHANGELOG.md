@@ -6,6 +6,9 @@
   NeoForge launchers (version 0.2.0). Both loaders expose the same 41 actions and bridge.
 - New `scripts/cma-side-by-side.ps1` runs one step file on several clients in lockstep and reports
   every differing result field, with per-client screenshots (`scripts/tests/Test-CmaSideBySide.ps1`).
+- 26.1 edition 0.2.1: `key.press key.attack` now mines in an unfocused client. Vanilla only continues
+  a held attack while the cursor is grabbed; while CMA itself holds the attack mapping that check
+  counts as grabbed (`MinecraftHeldAttackMixin`). The OS cursor and physical input are unchanged.
 
 - New standalone `editions/fabric-26.1` build (Minecraft 26.1.2, Fabric Loader 0.19.3,
   Fabric API 0.155.2, Java 25). It keeps the protocol v1 bridge so `cma-cli.ps1` works

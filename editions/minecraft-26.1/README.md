@@ -89,6 +89,10 @@ Behaviour notes:
   destination chunks load. Aiming and mining retry for up to 100 ticks, so a block placed by
   `/setblock`, or a target right after a long teleport, is still found.
 - `command` fails on red feedback. A command with no feedback fails unless `allowUnverified` is true.
+- `key.press key.attack` holds the attack button like a physical mouse button, including in an
+  unfocused window: while CMA holds that mapping, vanilla's "mouse grabbed" check for continuing an
+  attack passes. Move the crosshair with `world.look` while holding to test sweep mining, and end
+  with `key.release` or `key.release_all`.
 - `wait.chunks` waits for `LevelRenderer.hasRenderedAllSections()`. Use it before screenshots after
   teleports or large block changes.
 

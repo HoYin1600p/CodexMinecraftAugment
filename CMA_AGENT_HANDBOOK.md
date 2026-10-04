@@ -13,7 +13,8 @@ ports) and reports every result field that differs, with per-client screenshots.
 configuration, instance registration, the action table and the comparison format are in
 [`editions/minecraft-26.1/README.md`](editions/minecraft-26.1/README.md). The root Forge build is
 unaffected. The edition compiles seven Minecraft-independent protocol classes from `src/main/java`
-and fails its build if they move.
+and fails its build if they move. A CMA-held `key.attack` continues attacks even when the client
+window is unfocused (0.2.1); real input and the OS cursor are unaffected.
 
 ## Unreleased (branch `claude`) upstream 0.18.2-dev merge on Linux
 

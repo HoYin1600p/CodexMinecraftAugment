@@ -48,6 +48,9 @@ subprojects {
                     include("com/hoyin1600p/cma/edition/**")
                     sharedProtocolSources.each { include(it) }
                 }
+                resources {
+                    srcDir(rootProject.file("common/src/main/resources"))
+                }
             }
         }
 

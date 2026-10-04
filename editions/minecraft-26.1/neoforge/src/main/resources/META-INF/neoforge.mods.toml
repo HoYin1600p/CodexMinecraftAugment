@@ -10,6 +10,9 @@ authors="HoYin1600p"
 description='''Client-side automation and diagnostics bridge for controlled Minecraft testing. Block-mod QA subset of CMA for Minecraft 26.1.2.'''
 
 [[mixins]]
+config="cma.mixins.json"
+
+[[mixins]]
 config="cma.neoforge.mixins.json"
 
 [[dependencies.cma]]
