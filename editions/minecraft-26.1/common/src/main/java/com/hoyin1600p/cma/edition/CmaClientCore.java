@@ -1,0 +1,121 @@
+package com.hoyin1600p.cma.edition;
+
+import com.hoyin1600p.cma.api.ControlResult;
+import com.hoyin1600p.cma.edition.actions.ActionCatalog;
+import com.hoyin1600p.cma.edition.bridge.BridgeController;
+import com.hoyin1600p.cma.edition.bridge.RuntimeRegistry;
+import com.hoyin1600p.cma.edition.client.BridgeCommands;
+import com.hoyin1600p.cma.edition.config.EditionSettings;
+import com.hoyin1600p.cma.edition.control.ActionContext;
+import com.hoyin1600p.cma.edition.control.ActionQueue;
+import com.hoyin1600p.cma.edition.control.AuditWriter;
+import com.hoyin1600p.cma.edition.control.ChatFeed;
+import com.hoyin1600p.cma.edition.control.HeldKeys;
+import com.hoyin1600p.cma.edition.control.ShutdownScheduler;
+import com.hoyin1600p.cma.edition.runtime.EditionRuntimePaths;
+import com.hoyin1600p.cma.transport.BridgeEventLog;
+import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.logging.LogUtils;
+import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
+import org.slf4j.Logger;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.util.Map;
+import java.util.function.BiConsumer;
+import java.util.function.Function;
+
+/** Loader-independent client wiring; Fabric and NeoForge launchers forward their events here. */
+public final class CmaClientCore {
+    private static final Logger LOGGER = LogUtils.getLogger();
+
+    private final EditionPlatform platform;
+    private final EditionRuntimePaths paths;
+    private final EditionSettings settings;
+    private final AuditWriter audit;
+    private final ActionQueue queue;
+    private final RuntimeRegistry registry;
+    private final BridgeController bridge;
+    private final HeldKeys heldKeys = new HeldKeys();
+    private final ChatFeed chatFeed = new ChatFeed();
+    private final ShutdownScheduler shutdownScheduler = new ShutdownScheduler();
+
+    public CmaClientCore(EditionPlatform platform) {
+        this.platform = platform;
+        this.paths = EditionRuntimePaths.forGameDirectory(platform.gameDirectory());
+        try {
+            this.settings = EditionSettings.loadOrCreate(paths.configDirectory());
+        } catch (IOException exception) {
+            throw new UncheckedIOException("Unable to read CMA settings in " + paths.configDirectory(), exception);
+        }
+        this.audit = settings.auditLogEnabled() ? new AuditWriter(paths.auditLog()) : null;
+        BridgeEventLog events = new BridgeEventLog(settings.bridge().eventHistoryLimit());
+        this.queue = new ActionQueue(settings.resultHistoryLimit(), settings.maxActionTicks(),
+                result -> onCompleted(result, audit, events));
+        this.registry = new RuntimeRegistry(platform.edition(), paths.gameDirectory(), paths.runtimeDirectory());
+        this.bridge = new BridgeController(platform.edition(), settings, paths, ActionCatalog.standard(), queue, events,
+                registry::lastPhase);
+        LOGGER.info("CMA {} edition initialised; runtime directory {}", platform.edition(), paths.runtimeDirectory());
+    }
+
+    public void onClientStarted() {
+        if (!settings.bridgeEnabled()) {
+            return;
+        }
+        try {
+            bridge.start(settings.autoArmOnStart());
+        } catch (IOException exception) {
+            LOGGER.error("Unable to start the CMA bridge", exception);
+        }
+    }
+
+    public void onClientTick(Minecraft minecraft) {
+        bridge.setMultiplayerConnected(minecraft.getConnection() != null && !minecraft.isLocalServer());
+        if (minecraft.level == null) {
+            heldKeys.releaseAll();
+        }
+        queue.tick(new ActionContext(minecraft, platform, heldKeys, chatFeed, paths.screenshotDirectory(), shutdownScheduler));
+        shutdownScheduler.tick(minecraft);
+        registry.tick(minecraft, queue, bridge::status);
+    }
+
+    public void onGameMessage(Component message, boolean overlay) {
+        chatFeed.record(message, "game", overlay);
+    }
+
+    public void onChatMessage(Component message) {
+        chatFeed.record(message, "chat", false);
+    }
+
+    public <S> void registerCommands(
+            CommandDispatcher<S> dispatcher,
+            Function<String, LiteralArgumentBuilder<S>> literal,
+            BiConsumer<S, Component> feedback,
+            BiConsumer<S, Component> error
+    ) {
+        new BridgeCommands<>(bridge, literal, feedback, error).register(dispatcher);
+    }
+
+    public void onClientStopping(Minecraft minecraft) {
+        queue.cancelAll();
+        heldKeys.releaseAll();
+        Map<String, Object> finalStatus = bridge.status();
+        bridge.stop();
+        registry.close(minecraft, queue, finalStatus);
+        if (audit != null) {
+            audit.close();
+        }
+    }
+
+    private static void onCompleted(ControlResult result, AuditWriter audit, BridgeEventLog events) {
+        if (audit != null) {
+            audit.append(result);
+        }
+        events.publish("control.completed", Map.of(
+                "cmaRequestId", result.id().toString(),
+                "action", result.actionType(),
+                "status", result.status().name()));
+    }
+}

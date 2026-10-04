@@ -1,0 +1,44 @@
+plugins {
+    id "net.fabricmc.fabric-loom" version "${fabric_loom_version}"
+}
+
+base {
+    archivesName = "CodexMinecraftAugment-fabric-${minecraft_version}"
+}
+
+sourceSets {
+    test {
+        java.srcDir(rootProject.file("common/src/test/java"))
+    }
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${minecraft_version}"
+    implementation "net.fabricmc:fabric-loader:${fabric_loader_version}"
+    implementation "net.fabricmc.fabric-api:fabric-api:${fabric_api_version}"
+
+    testImplementation platform("org.junit:junit-bom:5.11.4")
+    testImplementation "org.junit.jupiter:junit-jupiter"
+    testRuntimeOnly "org.junit.platform:junit-platform-launcher"
+}
+
+loom {
+    mods {
+        "cma" {
+            sourceSet(sourceSets.main)
+        }
+    }
+}
+
+def resolvedModVersion = project.version.toString()
+
+processResources {
+    inputs.property("version", resolvedModVersion)
+    filesMatching("fabric.mod.json") {
+        expand("version": resolvedModVersion)
+    }
+}
+
+tasks.named("test") {
+    useJUnitPlatform()
+}

@@ -1,0 +1,27 @@
+modLoader="javafml"
+loaderVersion="[1,)"
+license="GPL-3.0-only"
+
+[[mods]]
+modId="cma"
+version="${version}"
+displayName="Codex Minecraft Augment (26.1 edition)"
+authors="HoYin1600p"
+description='''Client-side automation and diagnostics bridge for controlled Minecraft testing. Block-mod QA subset of CMA for Minecraft 26.1.2.'''
+
+[[mixins]]
+config="cma.neoforge.mixins.json"
+
+[[dependencies.cma]]
+modId="neoforge"
+type="required"
+versionRange="[26.1.2.95,)"
+ordering="NONE"
+side="CLIENT"
+
+[[dependencies.cma]]
+modId="minecraft"
+type="required"
+versionRange="[26.1.2,26.2)"
+ordering="NONE"
+side="CLIENT"

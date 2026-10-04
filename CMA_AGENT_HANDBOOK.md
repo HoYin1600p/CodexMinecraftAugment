@@ -1,16 +1,19 @@
 # Codex Minecraft Augment Agent Handbook
 
-## Unreleased (branch `claude`) Fabric 26.1 edition
+## Unreleased (branch `claude`) 26.1 edition for Fabric and NeoForge
 
-`editions/fabric-26.1` is a standalone Fabric build of CMA for Minecraft 26.1.2. It keeps
-the protocol v1 loopback bridge, token, event, artifact and result formats, so
-`scripts/cma-cli.ps1` works unchanged. It provides a block-mod QA subset of 41
-actions, including `wait.chunks`, `world.inspect.block` and `screen.creative_tab`, which
-the Forge edition lacks. Plans, background control, observations, Baritone, benchmarks,
-Spark and JEI are not part of it. Build, configuration, instance registration and the
-action table are in [`editions/fabric-26.1/README.md`](editions/fabric-26.1/README.md).
-The root Forge build is unaffected. The edition compiles seven Minecraft-independent
-protocol classes from `src/main/java` and fails its build if they move.
+`editions/minecraft-26.1` is a standalone build of CMA for Minecraft 26.1.2 with a shared
+`common` core plus thin Fabric and NeoForge launchers. It keeps the protocol v1 loopback bridge,
+token, event, artifact and result formats, so `scripts/cma-cli.ps1` works unchanged on both loaders.
+It provides a block-mod QA subset of 41 actions, including `wait.chunks`, `world.inspect.block` and
+`screen.creative_tab`, which the Forge edition lacks. Plans, background control, observations,
+Baritone, benchmarks, Spark and JEI are not part of it. `scripts/cma-side-by-side.ps1` runs one step
+file against several clients in lockstep (for example a Fabric and a NeoForge client on different
+ports) and reports every result field that differs, with per-client screenshots. Build,
+configuration, instance registration, the action table and the comparison format are in
+[`editions/minecraft-26.1/README.md`](editions/minecraft-26.1/README.md). The root Forge build is
+unaffected. The edition compiles seven Minecraft-independent protocol classes from `src/main/java`
+and fails its build if they move.
 
 ## Unreleased (branch `claude`) upstream 0.18.2-dev merge on Linux
 
