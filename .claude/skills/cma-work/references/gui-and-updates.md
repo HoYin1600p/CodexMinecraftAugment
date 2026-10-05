@@ -77,3 +77,17 @@ pwsh -NoProfile -File .\scripts\cma-instance.ps1 install-mod -Instance '<name or
 
 Pitfalls for visual and chat-based tests (window size, client-side chat, overwritten captures, shared world
 names, camera scenes) are in `docs/agent/KNOWN_PITFALLS.md` of the resolved repository.
+
+## `Remove-SecretFromLogs.ps1` - after any screen that held a token
+
+`screen.inspect` and observation snapshots record the real value of masked text fields. After an in-game
+check that showed a login, token or connection screen, scrub the secret from local evidence without ever
+typing it: the script reads it from the mod's config file and replaces it with `[REDACTED-SECRET]` in every
+file under the given roots changed in the last `-SinceMinutes`, printing counts and file names only (locked
+files, such as a running client's latest.log, are skipped and reported).
+
+```powershell
+pwsh -NoProfile -File "$HOME\.claude\skills\cma-work\scripts\Remove-SecretFromLogs.ps1" `
+  -ConfigFile "<instance>\config\mymod\mymod.json" -JsonPath twitch.accessToken `
+  -Roots "<CMA shadow workspace>\logs" -SinceMinutes 120
+```
