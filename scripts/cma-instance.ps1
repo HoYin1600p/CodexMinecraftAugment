@@ -1,11 +1,11 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true, Position = 0)]
-    [ValidateSet('status', 'build', 'deploy', 'launch', 'ready', 'quit', 'install-mod', 'restart')]
+    [ValidateSet('status', 'build', 'deploy', 'launch', 'ready', 'quit', 'install-mod', 'restart', 'list')]
     [string]$Operation,
-    [Parameter(Mandatory = $true)]
+    # Prism display name or folder id (resolved by prism-codex.ps1). Required for every operation except list.
     [Alias('Instance')]
-    [string]$InstanceName,
+    [string]$InstanceName = '',
     # install-mod: comma-separated instance names/ids. restart: the one instance to restart.
     [string]$PrismRoot = '',
     [string]$PrismLauncher = '',
@@ -17,6 +17,9 @@ param(
     [string]$ModJar = '',
     # install-mod: glob for existing jars to replace. Default: derived from the new jar's name (see Get-JarModPrefix).
     [string]$Match = '',
+    # install-mod only: a backup directory printed by an earlier install-mod (mods\.cma-backups\<UTC>). Puts the jars
+    # it replaced back and moves the installed test jar aside. Needs one -Instance and no -Jar; refuses while running.
+    [string]$Restore = '',
     # install-mod / restart: accepted for symmetry; these operations always print JSON.
     [switch]$Json,
     [ValidateRange(-1, 2147483647)]
@@ -272,6 +275,17 @@ function Install-ModIntoInstance {
         if ($destinationHash -ne $sourceHash) { throw 'installed jar SHA-256 does not match the source jar.' }
         $out.installed = $destination
         $out.sha256 = $destinationHash
+        # restore.json lets install-mod -Restore put the replaced jars back and move the installed jar aside.
+        New-Item -ItemType Directory -Path $backup -Force | Out-Null
+        $out.backup = $backup
+        $replacedRecords = @($existing | ForEach-Object {
+            [ordered]@{ name = $_.Name; sha256 = (Get-FileHash -LiteralPath (Join-Path $backup $_.Name) -Algorithm SHA256).Hash.ToLowerInvariant() }
+        })
+        [ordered]@{
+            schemaVersion = 1; folder = [string]$resolvedInstance.instanceId; display = [string]$resolvedInstance.name
+            createdUtc = [DateTime]::UtcNow.ToString('o'); installed = @($SourceJar.Name); installedSha256 = $destinationHash
+            replaced = $replacedRecords
+        } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $backup 'restore.json') -Encoding utf8NoBOM
         $out.ok = $true
     } catch {
         $out.error = "failed: $($_.Exception.Message)"
@@ -288,6 +302,79 @@ function Install-ModIntoInstance {
     return $out
 }
 
+# Reverts one install-mod using the backup directory it printed (needs its restore.json). Verifies every backed-up jar
+# against the recorded SHA-256 before touching anything, moves (never deletes) the installed test jar aside to a new
+# mods\.cma-backups\<UTC> folder, copies the old jars back and re-verifies them. Refuses while the game runs.
+function Restore-ModIntoInstance {
+    param([string]$Name, [string]$BackupDirectory)
+    $out = [ordered]@{ instance = $Name; ok = $false; restored = @(); movedAside = @(); movedAsideTo = ''; error = '' }
+    $moved = @(); $copied = @()
+    try {
+        $resolvedInstance = (Resolve-Instance -Name $Name).instance
+        $out.instance = [string]$resolvedInstance.name
+        if (Test-InstanceGameRunning -Instance $resolvedInstance) {
+            $out.error = "refused: '$($resolvedInstance.name)' is running (PID $($resolvedInstance.processId)); quit it first."
+            return $out
+        }
+        $manifestPath = Join-Path $BackupDirectory 'restore.json'
+        if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
+            $out.error = "refused: no restore.json in '$BackupDirectory' (only backups made by install-mod can be restored)."
+            return $out
+        }
+        $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+        if ([string]$manifest.folder -ine [string]$resolvedInstance.instanceId) {
+            $out.error = "refused: that backup belongs to instance folder '$($manifest.folder)', not '$($resolvedInstance.instanceId)'."
+            return $out
+        }
+        $mods = Join-Path ([string]$resolvedInstance.gameRoot) 'mods'
+        $installedNames = @($manifest.installed | ForEach-Object { [string]$_ })
+        $replaced = @($manifest.replaced)
+        foreach ($r in $replaced) {
+            $source = Join-Path $BackupDirectory ([string]$r.name)
+            if (-not (Test-Path -LiteralPath $source -PathType Leaf) -or
+                (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash.ToLowerInvariant() -ne ([string]$r.sha256).ToLowerInvariant()) {
+                $out.error = "refused: backed-up jar '$($r.name)' is missing or its SHA-256 no longer matches; nothing changed."
+                return $out
+            }
+            if ((Test-Path -LiteralPath (Join-Path $mods ([string]$r.name)) -PathType Leaf) -and ($installedNames -notcontains [string]$r.name)) {
+                $out.error = "refused: '$($r.name)' already exists in the instance and is not the installed test jar; nothing changed."
+                return $out
+            }
+        }
+        $aside = Join-Path $mods ('.cma-backups\' + [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ') + '-restore')
+        foreach ($n in $installedNames) {
+            $path = Join-Path $mods $n
+            if (Test-Path -LiteralPath $path -PathType Leaf) {
+                New-Item -ItemType Directory -Path $aside -Force | Out-Null
+                $target = Join-Path $aside $n
+                Move-Item -LiteralPath $path -Destination $target -Force
+                $moved += [pscustomobject]@{ From = $path; To = $target }
+            }
+        }
+        foreach ($r in $replaced) {
+            $destination = Join-Path $mods ([string]$r.name)
+            Copy-Item -LiteralPath (Join-Path $BackupDirectory ([string]$r.name)) -Destination $destination -Force
+            $copied += $destination
+            if ((Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash.ToLowerInvariant() -ne ([string]$r.sha256).ToLowerInvariant()) {
+                throw "restored jar '$($r.name)' SHA-256 does not match the backup."
+            }
+        }
+        $out.restored = @($replaced | ForEach-Object { [string]$_.name })
+        $out.movedAside = @($moved | ForEach-Object { Split-Path -Leaf $_.From })
+        if ($moved.Count -gt 0) { $out.movedAsideTo = $aside }
+        $out.ok = $true
+    } catch {
+        $out.error = "failed: $($_.Exception.Message)"
+        foreach ($c in $copied) { if (Test-Path -LiteralPath $c -PathType Leaf) { [System.IO.File]::Delete($c) } }
+        foreach ($m in $moved) {
+            if (Test-Path -LiteralPath $m.To -PathType Leaf) { Move-Item -LiteralPath $m.To -Destination $m.From -Force -ErrorAction SilentlyContinue }
+        }
+        $out.restored = @(); $out.movedAside = @(); $out.movedAsideTo = ''
+    }
+    Write-Event 'install-mod-restore' "install-mod -Restore $($out.instance)" $out
+    return $out
+}
+
 function Get-SourceJar {
     if ([string]::IsNullOrWhiteSpace($ModJar) -or -not (Test-Path -LiteralPath $ModJar -PathType Leaf)) { return $null }
     return Get-Item -LiteralPath $ModJar
@@ -295,6 +382,30 @@ function Get-SourceJar {
 
 try {
     Write-Event 'request' $Operation @{ instance = $InstanceName; dryRun = [bool]$DryRun }
+    if ($Operation -eq 'list') {
+        # Prism folder id, display name and verified running state, so a display name is never guessed.
+        $listed = (& $prism list -PrismRoot $PrismRoot) | ConvertFrom-Json
+        $rows = @($listed.instances | ForEach-Object {
+            [ordered]@{ instanceId = [string]$_.instanceId; name = [string]$_.name; running = [bool](Test-InstanceGameRunning -Instance $_); processId = [int]$_.processId }
+        })
+        [ordered]@{ schemaVersion = 1; operation = 'list'; count = $rows.Count; instances = $rows } | ConvertTo-Json -Depth 6
+        exit 0
+    }
+    if ([string]::IsNullOrWhiteSpace($InstanceName)) {
+        [Console]::Error.WriteLine("$Operation needs -Instance <Prism display name or folder id> (run 'list' to see them).")
+        exit 2
+    }
+    if ($Operation -eq 'install-mod' -and -not [string]::IsNullOrWhiteSpace($Restore)) {
+        if ($InstanceName -match ',' -or -not [string]::IsNullOrWhiteSpace($ModJar) -or -not (Test-Path -LiteralPath $Restore -PathType Container)) {
+            [Console]::Error.WriteLine('install-mod -Restore needs exactly one -Instance, an existing backup directory, and no -Jar.')
+            exit 2
+        }
+        $item = Restore-ModIntoInstance -Name $InstanceName.Trim() -BackupDirectory ((Resolve-Path -LiteralPath $Restore).Path)
+        [ordered]@{ schemaVersion = 1; operation = 'install-mod'; restore = ((Resolve-Path -LiteralPath $Restore).Path); ok = [bool]$item.ok; instances = @($item) } |
+            ConvertTo-Json -Depth 10
+        if (-not $item.ok) { exit 1 }
+        exit 0
+    }
     if ($Operation -eq 'install-mod') {
         $names = @($InstanceName -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
         $source = Get-SourceJar

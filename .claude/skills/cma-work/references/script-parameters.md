@@ -21,7 +21,7 @@ registry), otherwise resolution fails with "Launch the instance first".
 | `cma-cli.ps1` | `ready`, `health`, `status`, `actions`, `schema`, `submit`, `invoke`, `result`, `results`, `cancel`, `reset`, `events`, `observation`, `image`, `artifacts`, `artifact` | `-InstanceName`, `-PrismRoot`, `-BaseUrl`, `-TokenFile`, `-Action`, `-ArgumentsJson '{}'`, `-RequestId`, `-AfterSequence`, `-WaitMillis 0`, `-Category`, `-ArtifactId`, `-OutputPath`, `-TimeoutTicks 1200`, `-WallTimeoutSeconds 180`, `-Compact`, `-Limit 64` |
 | `cma-native-plan.ps1` | `submit`, `run`, `status`, `wait`, `events`, `cancel`, `list`, `commands` | `-InstanceName`, `-PrismRoot`, `-BaseUrl`, `-TokenFile`, `-PlanPath`, `-PlanId`, `-WaitMillis 25000` (clamped to the bridge limit), `-AfterSequence`, `-Limit 64`, `-Compact`; `commands` only: `-File`, `-Chunk 150` (1-500), `-FeedbackTicks 3`, `-OnFailure continue\|stop`, `-Json`, `-ChunkTimeoutSeconds 600`, `-RateLimitDelaySeconds 5` |
 | `cma-fast-session.ps1` | `ready`, `run` | `-InstanceName` (required), `-WorldName` / `-WorldFolderId` / `-WorldIndex` (pick a save), `-SequencePath` (run: 1-512 steps), `-MenuOnly`, `-EnterOnlyWorld $true`, `-KeepForeground $false`, `-LaunchTimeoutSeconds 900`, `-WorldTimeoutSeconds 900`, `-PrismRoot`, `-PrismLauncher`, `-GameRoot`, `-Port`, `-RuntimeDirectory` |
-| `cma-instance.ps1` | `status`, `build`, `deploy`, `launch`, `ready`, `quit`, `install-mod`, `restart` | `-InstanceName` (alias `-Instance`; install-mod takes `A,B`), `-WorldName` (alias `-World`), `-ModJar` (alias `-Jar`), `-Match` (install-mod glob of jars to replace), `-TimeoutSeconds 900`, `-QuitTimeoutSeconds 60` (alias `-TimeoutSec`), `-DryRun`, `-Json`, `-PrismRoot` |
+| `cma-instance.ps1` | `status`, `build`, `deploy`, `launch`, `ready`, `quit`, `install-mod`, `restart`, `list` | `-InstanceName` (alias `-Instance`; Prism display name or folder id; install-mod takes `A,B`; not needed for list), `-Restore <backup dir>` (install-mod only), `-WorldName` (alias `-World`), `-ModJar` (alias `-Jar`), `-Match` (install-mod glob of jars to replace), `-TimeoutSeconds 900`, `-QuitTimeoutSeconds 60` (alias `-TimeoutSec`), `-DryRun`, `-Json`, `-PrismRoot` |
 | `agent\Invoke-CmaLoggedCommand.ps1` | (wrapper) | exactly one of `-Command <text>` or `-File <script.ps1>`; `-ArgumentList` (File only); `-WorkingDirectory` (default: repo root) |
 
 Exit codes: `cma-native-plan.ps1 commands` returns 0 all steps ok, 1 some step or chunk failed, 2 bad input or
@@ -39,7 +39,12 @@ pwsh -NoProfile -File .\scripts\cma-native-plan.ps1 commands -InstanceName 'CMA 
 pwsh -NoProfile -File .\scripts\cma-instance.ps1 install-mod -Instance 'A,B' -Jar <path> -Match <glob>
 pwsh -NoProfile -File .\scripts\cma-instance.ps1 restart -Instance 'X' -World 'W' [-Jar <path>]
 pwsh -NoProfile -File .\scripts\cma-instance.ps1 quit -Instance 'X'
+pwsh -NoProfile -File .\scripts\cma-instance.ps1 list
+pwsh -NoProfile -File .\scripts\cma-instance.ps1 install-mod -Instance 'X' -Restore <backup dir>
+pwsh -NoProfile -File "$HOME\.claude\skills\cma-work\scripts\Get-CmaUpdates.ps1" [-Acknowledge]
 ```
+
+See [gui-and-updates.md](gui-and-updates.md) for `Get-CmaUpdates.ps1`, `CmaGuiHelpers.ps1`, `list` and `-Restore`.
 
 ## `cma-native-plan.ps1 commands` (scene setup)
 

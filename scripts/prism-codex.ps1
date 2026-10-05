@@ -284,7 +284,13 @@ function Resolve-InstanceRecord {
         $ids = ($nameMatches | ForEach-Object instanceId) -join ', '
         throw "Display name '$Selector' is ambiguous. Use one of these instance IDs: $ids"
     }
-    throw "No Prism instance has the exact ID or display name '$Selector'. Run the list operation first."
+    $near = @($instances | Where-Object {
+        $_.name.IndexOf($Selector, [StringComparison]::OrdinalIgnoreCase) -ge 0 -or
+        $_.instanceId.IndexOf($Selector, [StringComparison]::OrdinalIgnoreCase) -ge 0 })
+    $candidates = if ($near.Count -gt 0) {
+        " Close matches: " + (($near | ForEach-Object { "'$($_.name)' (id '$($_.instanceId)')" }) -join ', ') + '.'
+    } else { '' }
+    throw "No Prism instance has the exact ID or display name '$Selector'.$candidates Run the list operation first."
 }
 
 function Quote-Argument {

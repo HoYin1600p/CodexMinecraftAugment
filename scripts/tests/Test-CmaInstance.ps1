@@ -245,6 +245,95 @@ if ($env:CMA_TEST_FASTFAIL -eq '1') { throw 'world did not load' }
     $failed = ($json -join "`n") | ConvertFrom-Json
     if ($code -ne 1 -or $failed.failedPhase -ne 'ready') { throw "restart must report a failed ready phase with exit 1: $json" }
     Write-Output 'CMA instance restart tests passed.'
+
+    # restore (stub resolver): refuses while running, verifies hashes, wrong-instance and bad-input handling.
+    $modsR = New-ModsFolder 'IR' @('vault_render_optimization.0.6.0.jar')
+    $env:CMA_TEST_RUNNING = ''
+    $installRun = Invoke-Mod @('install-mod', '-Instance', 'IR', '-Jar', $devJar)
+    $backupR = $installRun.result.instances[0].backup
+    if (-not (Test-Path -LiteralPath (Join-Path $backupR 'restore.json') -PathType Leaf)) { throw 'install-mod must write restore.json into its backup folder.' }
+    $stand = Start-Process -FilePath $hostExecutable -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 60' -PassThru -WindowStyle Hidden
+    try {
+        $env:CMA_TEST_RUNNING = "IR=$($stand.Id)"
+        $run = Invoke-Mod @('install-mod', '-Instance', 'IR', '-Restore', $backupR)
+        if ($run.code -ne 1 -or $run.result.instances[0].error -notmatch 'running' -or
+            -not (Test-Path -LiteralPath (Join-Path $modsR (Split-Path $devJar -Leaf)))) {
+            throw "install-mod -Restore must refuse a running instance, untouched: $($run.result | ConvertTo-Json -Depth 6 -Compress)"
+        }
+    } finally { Stop-Process -Id $stand.Id -Force -ErrorAction SilentlyContinue }
+    $env:CMA_TEST_RUNNING = ''
+    $run = Invoke-Mod @('install-mod', '-Instance', 'IA', '-Restore', $backupR)
+    if ($run.code -ne 1 -or $run.result.instances[0].error -notmatch 'belongs to') { throw "-Restore must refuse another instance's backup: $($run.result | ConvertTo-Json -Compress)" }
+    $run = Invoke-Mod @('install-mod', '-Instance', 'IR', '-Restore', $backupR, '-Jar', $devJar)
+    if ($run.code -ne 2) { throw "-Restore with -Jar must exit 2, got $($run.code)." }
+    $run = Invoke-Mod @('install-mod', '-Instance', 'IR', '-Restore', (Join-Path $workspace 'no-such-backup'))
+    if ($run.code -ne 2) { throw "-Restore with a missing directory must exit 2, got $($run.code)." }
+    # A tampered backup is refused before anything changes.
+    $backedUp = Join-Path $backupR 'vault_render_optimization.0.6.0.jar'
+    $original = Get-Content -LiteralPath $backedUp -Raw
+    Set-Content -LiteralPath $backedUp -Value 'tampered'
+    $run = Invoke-Mod @('install-mod', '-Instance', 'IR', '-Restore', $backupR)
+    if ($run.code -ne 1 -or $run.result.instances[0].error -notmatch 'SHA-256' -or
+        -not (Test-Path -LiteralPath (Join-Path $modsR (Split-Path $devJar -Leaf))) -or
+        (Test-Path -LiteralPath (Join-Path $modsR 'vault_render_optimization.0.6.0.jar'))) {
+        throw "-Restore must refuse a backup whose hash no longer matches: $($run.result | ConvertTo-Json -Depth 6 -Compress)"
+    }
+    Set-Content -LiteralPath $backedUp -Value $original -NoNewline
+    $run = Invoke-Mod @('install-mod', '-Instance', 'IR', '-Restore', $backupR)
+    $item = $run.result.instances[0]
+    if ($run.code -ne 0 -or -not $run.result.ok -or @($item.restored).Count -ne 1 -or $item.movedAside[0] -ne (Split-Path $devJar -Leaf) -or
+        (Test-Path -LiteralPath (Join-Path $modsR (Split-Path $devJar -Leaf))) -or
+        -not (Test-Path -LiteralPath (Join-Path $item.movedAsideTo (Split-Path $devJar -Leaf))) -or
+        (Get-Content -LiteralPath (Join-Path $modsR 'vault_render_optimization.0.6.0.jar') -Raw).Trim() -ne 'old IR vault_render_optimization.0.6.0.jar') {
+        throw "-Restore did not put the old jar back and move the test jar aside: $($run.result | ConvertTo-Json -Depth 6 -Compress)"
+    }
+    Write-Output 'CMA instance restore tests passed.'
+
+    # Display names, list and candidates: real resolver over the synthetic Prism root.
+    function New-PrismInstance([string]$Folder, [string]$Display) {
+        $dir = Join-Path $instances $Folder
+        New-Item -ItemType Directory -Path (Join-Path $dir '.minecraft/mods') -Force | Out-Null
+        [System.IO.File]::WriteAllText((Join-Path $dir 'instance.cfg'), "[General]`nname=$Display`n", [System.Text.UTF8Encoding]::new($false))
+        return (Join-Path $dir '.minecraft/mods')
+    }
+    $modsRemastered = New-PrismInstance 'Buildscape 4 test' 'CMA Remastered'
+    $null = New-PrismInstance 'Remastered' 'Remastered'
+    $null = New-PrismInstance 'Dup One' 'Shared Name'
+    $null = New-PrismInstance 'Dup Two' 'Shared Name'
+    Set-Content -LiteralPath (Join-Path $modsRemastered 'mymod-1.0.jar') -Value 'old one'
+    $jarTwo = Join-Path $workspace 'mymod-2.0.jar'
+    Set-Content -LiteralPath $jarTwo -Value 'new two'
+    $listed = (& $script list -PrismRoot $prismRoot -RuntimeDirectory $runtime) | ConvertFrom-Json
+    $row = @($listed.instances | Where-Object { $_.instanceId -eq 'Buildscape 4 test' })
+    if ($LASTEXITCODE -ne 0 -or $listed.operation -ne 'list' -or $row.Count -ne 1 -or $row[0].name -ne 'CMA Remastered' -or $row[0].running -ne $false -or
+        @($listed.instances | Where-Object { $_.name -eq 'Shared Name' }).Count -ne 2) {
+        throw "cma-instance list must show folder id, display name and running state: $($listed | ConvertTo-Json -Depth 5 -Compress)"
+    }
+    $json = & $script install-mod -Instance 'CMA Remastered' -Jar $jarTwo -PrismRoot $prismRoot -RuntimeDirectory $runtime
+    $code = $LASTEXITCODE
+    $byName = $json | ConvertFrom-Json
+    if ($code -ne 0 -or -not $byName.ok -or -not (Test-Path -LiteralPath (Join-Path $modsRemastered 'mymod-2.0.jar')) -or
+        (Test-Path -LiteralPath (Join-Path $modsRemastered 'mymod-1.0.jar')) -or -not (Test-Path -LiteralPath (Join-Path $byName.instances[0].backup 'mymod-1.0.jar'))) {
+        throw "install-mod must accept a Prism display name that differs from the folder: $json"
+    }
+    # The same instance by folder id, then restore it through the display name.
+    $restored = (& $script install-mod -Instance 'Buildscape 4 test' -Restore $byName.instances[0].backup -PrismRoot $prismRoot -RuntimeDirectory $runtime) | ConvertFrom-Json
+    if ($LASTEXITCODE -ne 0 -or -not $restored.ok -or (Get-Content -LiteralPath (Join-Path $modsRemastered 'mymod-1.0.jar') -Raw).Trim() -ne 'old one' -or
+        (Test-Path -LiteralPath (Join-Path $modsRemastered 'mymod-2.0.jar'))) {
+        throw "install-mod -Restore did not revert a display-name install: $($restored | ConvertTo-Json -Depth 6 -Compress)"
+    }
+    # Ambiguous and unknown names list candidates and change nothing.
+    $json = & $script install-mod -Instance 'Shared Name' -Jar $jarTwo -PrismRoot $prismRoot -RuntimeDirectory $runtime
+    $ambiguous = $json | ConvertFrom-Json
+    if ($LASTEXITCODE -ne 1 -or $ambiguous.instances[0].error -notmatch 'ambiguous' -or $ambiguous.instances[0].error -notmatch 'Dup One') {
+        throw "An ambiguous display name must be refused with the candidate folders: $json"
+    }
+    $json = & $script install-mod -Instance 'Remaster' -Jar $jarTwo -PrismRoot $prismRoot -RuntimeDirectory $runtime
+    $unknown = $json | ConvertFrom-Json
+    if ($LASTEXITCODE -ne 1 -or $unknown.instances[0].error -notmatch 'Close matches' -or $unknown.instances[0].error -notmatch 'CMA Remastered') {
+        throw "An unknown name must be refused with close matches: $json"
+    }
+    Write-Output 'CMA instance display-name and list tests passed.'
 } finally {
     Remove-Item -LiteralPath $workspace -Recurse -Force -ErrorAction SilentlyContinue
 }

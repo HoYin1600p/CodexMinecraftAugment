@@ -2,8 +2,8 @@
 name: cma-work
 description: Develop or release CMA itself, install or update it, launch or ready a CMA client, or use CMA for in-game control, observation, diagnostics, and benchmarking. Do not invoke merely because a Minecraft or Vault Hunters instance contains CMA; exclude unrelated mod coding, mixin merging, assets, particles, models, and offline JAR or source inspection.
 metadata:
-  skill-version: "1.5.6-claude.1"
-  package-sequence: "19"
+  skill-version: "1.5.6-claude.2"
+  package-sequence: "20"
   agent: "claude-code"
   derived-from: ".agents/skills/cma-work (see UPSTREAM.json)"
 ---
@@ -109,6 +109,12 @@ pwsh -NoProfile -File .\.claude\skills\cma-work\scripts\Start-CmaWork.ps1 `
 
 This starts or reuses the mandatory evidence session, checks the verified package/update feed once, synchronizes legacy CMA action audits into this clone's shadow workspace, and records the result. Pass `-SkipUpdateCheck` only when the user explicitly asks to skip the CMA update check for the current task. Never infer a skip; skipping the update check does not skip private-history retention.
 
+**Claude Code: read the feed next.** Right after startup, run the installed copy's
+`pwsh -NoProfile -File "$HOME\.claude\skills\cma-work\scripts\Get-CmaUpdates.ps1"` (through the logged-command
+wrapper), read every unread entry in full before launching or controlling a client, and never filter the
+`Start-CmaWork` output. Run it with `-Acknowledge` only after acting on the entries. Details:
+[gui-and-updates.md](references/gui-and-updates.md).
+
 **Claude Code:** on the `claude` branch a development-channel update performs
 `git merge --ff-only origin/main`. If it reports that the update did not
 fast-forward, `main` has moved ahead: do not force anything; report it and use
@@ -171,6 +177,8 @@ not add a `.claude/` settings file, local memory or transcript to Git
 - For repository edits, builds, tests, commits, or releases, read [repository-work.md](references/repository-work.md).
 - For Minecraft control, diagnostics, observations, plans, or Prism work, read [client-control.md](references/client-control.md).
 - For script parameters, exit codes and one-line invocations, read the Claude-side [script-parameters.md](references/script-parameters.md).
+- For the update-feed step (`Get-CmaUpdates.ps1`), in-game GUI checks of mod screens (`CmaGuiHelpers.ps1`, owner permission only), and `cma-instance.ps1 list` / `install-mod -Restore`, read [gui-and-updates.md](references/gui-and-updates.md).
+- Before visual, screenshot, chat-output, multi-instance or camera tests, read the shared [KNOWN_PITFALLS.md](../../../docs/agent/KNOWN_PITFALLS.md) in the resolved repository (window size, client-side chat, overwritten captures, one jar for every instance, shared world names, spectator for camera scenes).
 - Only when normal CMA cannot perform or verify the required operation, read [minecraft-control.md](references/minecraft-control.md) before using the fallback companion tools.
 - For installation, update policy, compatibility, or package synchronization, read [updates-and-installation.md](references/updates-and-installation.md).
 - On any encountered CMA workflow gap, failed capability, missing verification, or Windows fallback, read [windows-control.md](references/windows-control.md).
@@ -207,6 +215,9 @@ The reference files are verbatim copies of the Codex skill's references. Read
 - Install a mod build with `cma-instance.ps1 install-mod -Instance '<A,B>' -Jar <jar> [-Match <glob>]`:
   it refuses running instances, backs the old jars up to `mods\.cma-backups\<UTC>`, verifies SHA-256,
   restores the backups on failure, and accepts dev builds. Do not hand-copy jars into `mods`.
+  `-Instance` takes a Prism display name or a folder id (ambiguous or unknown names are refused with the
+  candidates; `cma-instance.ps1 list` shows folder, display name and running state). Revert a test jar with
+  `install-mod -Instance '<X>' -Restore <backup dir printed by install-mod>` (hash-verified, refuses while running).
 - Restart into a world with `cma-instance.ps1 restart -Instance '<X>' -World '<W>' [-Jar <jar>]`:
   quit, optional install, then fast-session ready; it stops at the first failed phase and names it.
 - For a long script, write it to a file and run

@@ -97,6 +97,26 @@ try {
     Assert-CmaTest (Test-Path -LiteralPath (Join-Path $claudeDest 'scripts\Start-CmaWork.ps1')) 'Installed Claude copy lacks its startup script.'
     $claudeAgain = (& (Join-Path $root 'scripts\package\Install-CmaSkill.ps1') -RepositoryRoot $root -Agent claude) | ConvertFrom-Json
     Assert-CmaTest ($claudeAgain.current -and -not $claudeAgain.installed) 'Second Claude install was not a verified no-op.'
+    # The installed copy's helpers resolve the checkout from the saved package state, outside the checkout.
+    foreach ($helper in 'CmaSkillCommon.ps1', 'Get-CmaUpdates.ps1', 'CmaGuiHelpers.ps1') {
+        Assert-CmaTest (Test-Path -LiteralPath (Join-Path $claudeDest "scripts\$helper") -PathType Leaf) "Installed Claude copy lacks scripts\$helper."
+        $parseErrors = $null
+        [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $claudeDest "scripts\$helper"), [ref]$null, [ref]$parseErrors) | Out-Null
+        Assert-CmaTest ($parseErrors.Count -eq 0) "Installed scripts\$helper does not parse."
+    }
+    $seenFile = Join-Path $temporaryRoot 'feed-seen.txt'
+    $newestSequence = [int]$manifest.sequence
+    Push-Location $temporaryRoot
+    try {
+        $unread = (& pwsh -NoProfile -File (Join-Path $claudeDest 'scripts\Get-CmaUpdates.ps1') -SeenFile $seenFile) -join "`n"
+        Assert-CmaTest ($unread -match "newest $newestSequence\)" -and $unread -match "== #$newestSequence ") 'Installed Get-CmaUpdates did not list the unread feed from outside the checkout.'
+        $null = & pwsh -NoProfile -File (Join-Path $claudeDest 'scripts\Get-CmaUpdates.ps1') -SeenFile $seenFile -Acknowledge
+        Assert-CmaTest ([int](Get-Content -LiteralPath $seenFile -Raw) -eq $newestSequence) 'Get-CmaUpdates -Acknowledge did not record the newest sequence.'
+        $again = (& pwsh -NoProfile -File (Join-Path $claudeDest 'scripts\Get-CmaUpdates.ps1') -SeenFile $seenFile) -join "`n"
+        Assert-CmaTest ($again -match 'nothing new') 'Get-CmaUpdates still listed acknowledged entries.'
+    } finally {
+        Pop-Location
+    }
     $bothStatus = (& (Join-Path $root 'scripts\package\Get-CmaPackageStatus.ps1') -RepositoryRoot $root) | ConvertFrom-Json
     Assert-CmaTest ($bothStatus.installedSkillCurrent -and $bothStatus.installedClaudeSkillCurrent) 'Status did not report both skill copies current.'
     Assert-CmaTest ($bothStatus.installedClaudeSkillPath -eq $claudeDest) 'Status reported the wrong Claude skill path.'

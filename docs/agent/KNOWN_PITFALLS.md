@@ -1,0 +1,69 @@
+# Known pitfalls when testing with CMA
+
+Short, practical traps that cost agents time. Each item says what to do and where the behavior is
+defined. Read the relevant item before the matching kind of test; the handbook stays the authority
+for action contracts.
+
+## Chat and command output
+
+- Client-side chat (messages printed by client commands and mods that write straight to the chat
+  component) reaches `state.chat` as `CLIENT` records, and as `feedback` of a `client_handled`
+  command, only on a CMA JAR that includes the display capture (package 18, mod `0.18.2-dev` and
+  later; `ChatDisplayCaptureMixin`, `ClientStateService.recordDisplayed`). On older JARs, or when a
+  burst exceeds the retained 1024 records (`state.chat` returns `truncated`), those lines are not
+  in CMA's output at all. `CLIENT` and `ACTION_BAR` records never count as server acknowledgement.
+- When the lines are missing, read the instance's `logs/latest.log` (Minecraft's own `[CHAT]`
+  lines): note the file's line count before the command, run it, then read only the lines after
+  that offset. The `[CHAT]` tag is vanilla's log format; CMA does not produce it.
+- `state.chat` is a cursor read: keep `nextSequence` and pass it as `afterSequence`; do not
+  re-read from 0 and mistake old lines for new output.
+
+## Window size and screenshots
+
+- A CMA launch gets its window size from the game's `options.txt` (`overrideWidth` and
+  `overrideHeight`), not from Prism's `instance.cfg` window keys, which did not take effect in
+  testing (not verifiable from this repository). `0` means vanilla's default of 854x480, which is
+  too small for screenshot comparisons of mod screens.
+- Before a visual test, back up `options.txt`, set both values (for example 1920 and 1080) while the
+  game is closed, and restore it afterwards. Alternatively `client.resize` (`width` 320-16384,
+  `height` 240-16384) resizes a running windowed client (`CMA_AGENT_HANDBOOK.md`, section
+  `/cma client resize`); fullscreen or a window manager can constrain the result.
+- `observe.capture` publishes to one fixed location (`observations/latest.jpg` plus `latest.json`,
+  see `docs/OBSERVATIONS.md`), so the next capture overwrites the previous frame. Copy each frame
+  you need straight after capturing it (`cma-cli.ps1 image -OutputPath <file>`, or the `Shot`
+  helper of `CmaGuiHelpers.ps1`, which keeps a named copy), and plan the shot names before the
+  first capture.
+
+## Build and install consistency
+
+- Build the CMA JAR once per CMA version and install that same file in every test instance.
+  `cma-instance.ps1 build`, `deploy` and `ready` each run `gradlew clean build`, and `build.gradle`
+  sets no reproducible-archive options, so every build can differ byte for byte (different
+  SHA-256). Build once, then use `cma-instance.ps1 install-mod -Instance 'A,B' -Jar <jar>`, which
+  installs one file and verifies its SHA-256 per instance.
+- Package installs (`Install-CmaJar.ps1`, `Update-CmaPackage.ps1`) copy the manifest-bound JAR and
+  verify its hash, so they are consistent. Mixed paths are not: after any install on several
+  instances, compare the SHA-256 of each instance's `mods\CodexMinecraftAugment-*.jar` before
+  testing, and fix a mismatch first.
+- Never replace a jar a running client has loaded; `install-mod` refuses a running instance. Quit
+  first (`cma-instance.ps1 quit`).
+
+## Worlds and saves
+
+- Several saves can share one display name (cloned worlds). Select by id, never by name or index:
+  `cma-fast-session.ps1 ready -WorldFolderId <id>` (ids come from `screen.worlds`);
+  `screen.open_world` and `screen.enter_world` accept `folderId` alone
+  (`docs/MINECRAFT_CONTROL.md`, "Runtime boundaries").
+
+## Input and camera work
+
+- Hold-type keybinds (a key that must stay down): hold with `key.press` (or `input.apply`), and
+  release explicitly with `input.apply` plus `releaseUnspecified:true` or `key.release_all`. The
+  contract is in
+  [`docs/AGENT_LIGHTWEIGHT_CONTROL.md`](../AGENT_LIGHTWEIGHT_CONTROL.md) and
+  `CMA_AGENT_HANDBOOK.md` (`input.apply`); do not duplicate it here.
+- Sky and camera scenes that teleport the player with `/tp` leave a survival-mode player under
+  gravity, so the player falls between the teleport and the capture. Set spectator mode first in
+  the plan (`/gamemode spectator`) and restore the owner's mode afterwards. `/cma move` is meant for
+  spectator-style test tracks for the same reason (`CMA_AGENT_HANDBOOK.md`). The fall itself is
+  vanilla behavior, not something this repository tests.
