@@ -208,7 +208,7 @@ The reference files are verbatim copies of the Codex skill's references. Read
 - Preserve the conservative Baritone defaults. Destructive behavior must be explicit, narrow, verified, and cleaned up.
 - Never expose the bridge token or add arbitrary shell, filesystem, or reflection access to the bridge/action catalog.
 - Release owned input, stop navigation, and run declared cleanup on every exit path.
-- Close every Minecraft client this task launched or used when the work with it ends, before the handoff and before stopping for any reason (done, blocked, waiting on the owner). Use standalone `client.quit`, then verify the exact game process exited; retry once, then report a client that will not close instead of force-killing it. Keep a client open only when the owner asked for that or is playing on it, and say so in the handoff.
+- Close every Minecraft client this task launched or used when the work with it ends, before the handoff and before stopping for any reason (done, blocked, waiting on the owner). Run `pwsh -NoProfile -File .\scripts\cma-instance.ps1 quit -Instance '<name>' [-TimeoutSec 60]`: it sends standalone `client.quit`, waits for the exact game process (PID plus start time) to exit, retries once, never force-kills, and prints `{instance, pid, exited, retried, reason}` (exit 0 when exited or already closed, 1 when still running: report that PID to the owner). Do not hand-roll the quit/poll loop. Keep a client open only when the owner asked for that or is playing on it, and say so in the handoff.
 - Install only the complete CMA JAR, never the `-slim` JAR or a second Baritone JAR.
 - Never replace a JAR used by a running client. A disk update does not change the version already loaded in memory.
 - Keep CMA audits and runtime artifacts under `<shadow-workspace>/logs/client-runtime/`. Never stage, commit, package, publish, or submit private history or evidence.
@@ -273,7 +273,7 @@ that none occurred; use `-GapReview reported` when they did. The finish script
 rejects missing review, missing current-session reports, contradictory no-gap
 claims, and malformed reports. Do not bypass it with the lower-level close script.
 Finish also requires `-ClientDisposition`: `none` (no client used), `closed` (every client
-used was quit and its process exited), or `kept-open-owner-request` / `kept-open-owner-playing`
+used was quit and its process exited; `scripts\cma-instance.ps1 quit` output carries `clientDisposition` with this value), or `kept-open-owner-request` / `kept-open-owner-playing`
 with `-ClientNote` naming the instance and the owner's instruction. It refuses to finish while a
 game process still runs for any Prism instance this session's commands named, unless kept open
 at the owner's request. A client left idle for hours is a defect, not a convenience.
