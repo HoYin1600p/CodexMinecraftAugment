@@ -4,7 +4,10 @@ param(
     [string]$Operation = 'check',
     [string]$RepositoryRoot = '',
     [switch]$ApproveJarInstall,
-    [switch]$NoFetch
+    [switch]$NoFetch,
+    # Which managed user skill copies to refresh. 'all' keeps the Codex and Claude Code copies current.
+    [ValidateSet('codex', 'claude', 'all')]
+    [string]$SkillAgent = 'all'
 )
 
 Set-StrictMode -Version Latest
@@ -47,7 +50,11 @@ if ($status.remoteStatus -eq 'update_available') {
 }
 
 $validation = (& (Join-Path $PSScriptRoot 'Test-CmaPackage.ps1') -RepositoryRoot $root) | ConvertFrom-Json
-$skill = (& (Join-Path $PSScriptRoot 'Install-CmaSkill.ps1') -RepositoryRoot $root) | ConvertFrom-Json
+# Verified refresh of the managed user skill copies; each is replaced only when its fingerprint differs
+# from the manifest (backup first), exactly as the Codex copy always was. A manifest without a Claude
+# skill binding (older package) refreshes only the Codex copy.
+$installAgent = if ($SkillAgent -ne 'codex' -and -not (Test-CmaClaudeSkillBound -Manifest $manifest)) { 'codex' } else { $SkillAgent }
+$skill = (& (Join-Path $PSScriptRoot 'Install-CmaSkill.ps1') -RepositoryRoot $root -Agent $installAgent) | ConvertFrom-Json
 $config = Get-CmaPackageConfig
 $jarResults = @()
 $installJars = ([string]$config.jarInstallPolicy -eq 'automatic') -or $ApproveJarInstall

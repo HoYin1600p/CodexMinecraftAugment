@@ -1,6 +1,6 @@
 # Updates and installation
 
-The repository is the canonical package. The repo skill lives at `.agents/skills/cma-work`; a managed user copy makes it available outside the repository. The skill is never embedded in the mod JAR.
+The repository is the canonical package. The Codex skill lives at `.agents/skills/cma-work` and the Claude Code skill at `.claude/skills/cma-work`; a managed, fingerprint-verified user copy of each makes them available outside the repository: `%USERPROFILE%\.agents\skills\cma-work` (Codex; override root `CMA_USER_SKILLS_ROOT`) and `%USERPROFILE%\.claude\skills\cma-work` (Claude Code; override root `CMA_CLAUDE_SKILLS_ROOT`). `updates/manifest.json` carries `skill.sha256` for the Codex tree and `claudeSkill.sha256` for the Claude tree. Neither skill is embedded in the mod JAR.
 
 Minecraft Control is an optional separate Windows companion, not part of the JAR.
 Track its version/protocol independently. A development-only companion entry is
@@ -25,7 +25,7 @@ Track the repository package, user-installed skill, JAR on disk for each configu
 2. Read the small remote manifest/feed delta.
 3. Refuse checkout mutation when the tree is dirty or cannot fast-forward.
 4. Stage and hash-verify files before replacement.
-5. Synchronize the managed user skill.
+5. Synchronize the managed user skills (Codex and Claude Code). Each copy is replaced only when its fingerprint differs from the manifest, after a backup under the shadow workspace `logs/package-backups/`; a locally modified copy is therefore restored to the packaged version, never edited in place.
 6. If policy is `automatic`, update configured stopped instances; if `ask`, request approval first.
 7. Never replace a running client's JAR. Record it as pending.
 8. Register the stopped instance to write completed-action audits directly under
@@ -33,7 +33,7 @@ Track the repository package, user-installed skill, JAR on disk for each configu
    audit without deleting the original.
 9. Verify exactly one complete CMA JAR and retain the prior artifact backup.
 
-Use `scripts/package/Set-CmaPackagePreference.ps1`, `Get-CmaPackageStatus.ps1`, `Update-CmaPackage.ps1`, `Install-CmaSkill.ps1`, and `Install-CmaJar.ps1`. The tracked `updates/manifest.json` and `updates/feed.jsonl` are authoritative for package compatibility and new agent-facing knowledge.
+Install the skills manually with `scripts/package/Install-CmaSkill.ps1 -Agent all` (or `codex` / `claude`; the default is `codex`; add `-DryRun` to verify and report without writing). `Get-CmaPackageStatus.ps1` reports `installedSkillCurrent` (Codex) and `installedClaudeSkillCurrent` (Claude Code). Use `scripts/package/Set-CmaPackagePreference.ps1`, `Get-CmaPackageStatus.ps1`, `Update-CmaPackage.ps1`, `Install-CmaSkill.ps1`, and `Install-CmaJar.ps1`. The tracked `updates/manifest.json` and `updates/feed.jsonl` are authoritative for package compatibility and new agent-facing knowledge.
 
 `Install-CmaJar.ps1 -PrepareAutomation` is a separate, explicit opt-in for a
 stopped instance. It backs up and sets bridge enablement, auto-arm, and Minecraft

@@ -17,6 +17,8 @@ Claude-specific requirements (details in the skill):
 - Work only from the Claude worktree on branch `claude`, natively on Windows.
   Never commit to or check out `main` here; never push, merge into `main` or
   publish without explicit user authorization.
+- The package installs this skill to `%USERPROFILE%\.claude\skills\cma-work` (verified copy, kept
+  current by startup; manual: `scripts/package/Install-CmaSkill.ps1 -Agent claude`).
 - Complete the skill's branch preflight, then run the startup command with
   `pwsh -NoProfile -File .\.claude\skills\cma-work\scripts\Start-CmaWork.ps1 -Agent 'Claude Code' -Purpose '<specific task>'`.
 - After startup, route every Bash tool command through

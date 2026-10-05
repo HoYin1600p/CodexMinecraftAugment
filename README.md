@@ -12,8 +12,11 @@ reference, configuration defaults, output contracts, safety model, troubleshooti
 and agent handoff instructions, read the
 [CMA Agent Handbook](CMA_AGENT_HANDBOOK.md).
 
-Repository work uses the discoverable [`cma-work` skill](.agents/skills/cma-work/SKILL.md).
-It performs a lightweight combined skill/mod update check, retains private action
+Repository work uses the discoverable [`cma-work` skill](.agents/skills/cma-work/SKILL.md)
+(Codex; the Claude Code edition is `.claude/skills/cma-work`). The package installer copies
+both to the user skill folders (`.agents/skills` and `.claude/skills`):
+`.\scripts\package\Install-CmaSkill.ps1 -Agent all`; the update workflow keeps them current.
+The skill performs a lightweight combined skill/mod update check, retains private action
 history in the local clone, and owns the mandatory evidence workflow without
 requiring every agent to load this entire handbook.
 

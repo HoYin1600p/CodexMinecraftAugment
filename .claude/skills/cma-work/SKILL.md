@@ -2,8 +2,8 @@
 name: cma-work
 description: Develop or release CMA itself, install or update it, launch or ready a CMA client, or use CMA for in-game control, observation, diagnostics, and benchmarking. Do not invoke merely because a Minecraft or Vault Hunters instance contains CMA; exclude unrelated mod coding, mixin merging, assets, particles, models, and offline JAR or source inspection.
 metadata:
-  skill-version: "1.5.6"
-  package-sequence: "17"
+  skill-version: "1.5.6-claude.1"
+  package-sequence: "19"
   agent: "claude-code"
   derived-from: ".agents/skills/cma-work (see UPSTREAM.json)"
 ---
@@ -50,10 +50,12 @@ Before the startup command, and without other inspection:
    never switch this worktree to `main`, and never push, merge into `main`,
    or publish without explicit user authorization.
 2. `git diff --quiet main -- .agents/skills/cma-work updates/manifest.json updates/feed.jsonl`
-   must succeed. The package updater run by startup installs this branch's
-   `.agents` skill into the managed user skill shared with Codex, so a
+   must succeed, unless the user authorized a Claude-side package release (the
+   manifest then also binds `claudeSkill`). The package updater run by startup installs this
+   branch's `.agents` skill into the managed user skill shared with Codex, so a
    stale or divergent copy here would overwrite Codex's installation. If it
-   differs, stop and ask the user to authorize merging `main` into `claude` first.
+   differs without that authorization, stop and ask the user to authorize merging
+   `main` into `claude` first.
 3. Read `.claude/skills/cma-work/UPSTREAM.json`. If its `skillSha256` differs from
    `skill.sha256` in `updates/manifest.json`, the Codex skill changed: after
    startup, update this Claude copy (verbatim references/scripts plus any new
@@ -71,6 +73,16 @@ and `libs/` identical to `main` unless the user explicitly authorizes a
 Claude-side package release. Skill-only changes for Claude go in
 `.claude/skills/cma-work`; package, skill and JAR releases are made from `main`
 after Codex imports the feature through the branch-sync log.
+
+## Claude Code: managed user copy
+
+The package installs this skill, verified against `claudeSkill.sha256` in
+`updates/manifest.json`, to `%USERPROFILE%\.claude\skills\cma-work` (override root:
+`CMA_CLAUDE_SKILLS_ROOT`), and `Start-CmaWork` refreshes it with the Codex copy. Outside
+the repository, run that copy's `scripts\Start-CmaWork.ps1` by its installed path; it
+resolves the canonical checkout from the saved package state, so use the checkout's
+worktree/branch rules above for any repository change. Do not edit the installed copy:
+change `.claude/skills/cma-work` in the repository and let the updater refresh it.
 
 ## Start first
 
