@@ -158,6 +158,7 @@ not add a `.claude/` settings file, local memory or transcript to Git
 
 - For repository edits, builds, tests, commits, or releases, read [repository-work.md](references/repository-work.md).
 - For Minecraft control, diagnostics, observations, plans, or Prism work, read [client-control.md](references/client-control.md).
+- For script parameters, exit codes and one-line invocations, read the Claude-side [script-parameters.md](references/script-parameters.md).
 - Only when normal CMA cannot perform or verify the required operation, read [minecraft-control.md](references/minecraft-control.md) before using the fallback companion tools.
 - For installation, update policy, compatibility, or package synchronization, read [updates-and-installation.md](references/updates-and-installation.md).
 - On any encountered CMA workflow gap, failed capability, missing verification, or Windows fallback, read [windows-control.md](references/windows-control.md).
@@ -180,6 +181,26 @@ The reference files are verbatim copies of the Codex skill's references. Read
   NBT; use `screen.inspect` for widgets (`includeText=true` also reads text, item icons and
   tooltips that mod screens draw without widgets), and `cma-native-plan.ps1 run` for one-call plans
   whose `save` values come back in `plan.variables`.
+- Connect with `-InstanceName '<Prism name>'` on `cma-agent.ps1`, `cma-cli.ps1` and
+  `cma-native-plan.ps1`; they resolve the live bridge URL and token the same way. Do not paste
+  `-BaseUrl` / `-TokenFile` by hand (an explicit one still wins if you must).
+- Scene setup (many `/tp`, `/summon`, `/setblock`, `/fill`, `/time` commands): write one command per
+  line to a text file in the shadow workspace and run
+  `cma-native-plan.ps1 commands -InstanceName '<name>' -File <cmds.txt> [-Chunk 150] [-FeedbackTicks 3]
+  [-OnFailure continue|stop] [-Json]`. It builds chunked native plans, paces itself under the bridge's
+  240 POSTs/minute and 64 KiB limits, retries HTTP 429, and reports failures by file line (exit 0 all ok,
+  1 some failed, 2 bad input or no bridge). Do not hand-build chunked plan scripts and do not send hundreds
+  of single `do` or fast-session steps. The file is commands only: `shader.set` and other non-command actions
+  are rejected inside native plans, so run those with `cma-agent.ps1 do` between command files.
+- Install a mod build with `cma-instance.ps1 install-mod -Instance '<A,B>' -Jar <jar> [-Match <glob>]`:
+  it refuses running instances, backs the old jars up to `mods\.cma-backups\<UTC>`, verifies SHA-256,
+  restores the backups on failure, and accepts dev builds. Do not hand-copy jars into `mods`.
+- Restart into a world with `cma-instance.ps1 restart -Instance '<X>' -World '<W>' [-Jar <jar>]`:
+  quit, optional install, then fast-session ready; it stops at the first failed phase and names it.
+- For a long script, write it to a file and run
+  `Invoke-CmaLoggedCommand.ps1 -File <script.ps1> [-ArgumentList ...]` instead of quoting a one-liner; the
+  wrapper logs the path, SHA-256 and full text and keeps a copy in the evidence session. Details in
+  [script-parameters.md](references/script-parameters.md).
 - Screenshots stay essential for GUI, new-block and render-mod work; semantic reads
   save tokens but never replace looking at the pixels when appearance is under test.
   Heartbeat captures are off by default: for visual or render testing (Distant

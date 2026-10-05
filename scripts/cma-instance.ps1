@@ -1,15 +1,24 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true, Position = 0)]
-    [ValidateSet('status', 'build', 'deploy', 'launch', 'ready', 'quit')]
+    [ValidateSet('status', 'build', 'deploy', 'launch', 'ready', 'quit', 'install-mod', 'restart')]
     [string]$Operation,
     [Parameter(Mandatory = $true)]
     [Alias('Instance')]
     [string]$InstanceName,
+    # install-mod: comma-separated instance names/ids. restart: the one instance to restart.
     [string]$PrismRoot = '',
     [string]$PrismLauncher = '',
     [string]$RuntimeDirectory = '',
+    [Alias('World')]
     [string]$WorldName = '',
+    # install-mod / restart: the mod jar to install (any build, including dev builds; no hash allow-list).
+    [Alias('Jar')]
+    [string]$ModJar = '',
+    # install-mod: glob for existing jars to replace. Default: derived from the new jar's name (see Get-JarModPrefix).
+    [string]$Match = '',
+    # install-mod / restart: accepted for symmetry; these operations always print JSON.
+    [switch]$Json,
     [ValidateRange(-1, 2147483647)]
     [int]$WorldIndex = -1,
     [ValidateRange(30, 1800)]
@@ -21,6 +30,9 @@ param(
     # quit only: test seams for the instance resolver and the CMA action submitter. Defaults are the real scripts.
     [string]$ResolveScript = '',
     [string]$AgentScript = '',
+    [string]$FastSessionScript = '',
+    # Process-name pattern a live game process must match (stops a recycled PID of another program counting).
+    [string]$GameProcessPattern = '^javaw?$',
     [switch]$DryRun
 )
 
@@ -31,7 +43,7 @@ $repositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $prism = Join-Path $PSScriptRoot 'prism-codex.ps1'
 if (-not [string]::IsNullOrWhiteSpace($ResolveScript)) { $prism = $ResolveScript }
 $agentScript = if ([string]::IsNullOrWhiteSpace($AgentScript)) { Join-Path $PSScriptRoot 'cma-agent.ps1' } else { $AgentScript }
-$fastSession = Join-Path $PSScriptRoot 'cma-fast-session.ps1'
+$fastSession = if ([string]::IsNullOrWhiteSpace($FastSessionScript)) { Join-Path $PSScriptRoot 'cma-fast-session.ps1' } else { $FastSessionScript }
 if ([string]::IsNullOrWhiteSpace($PrismRoot)) { $PrismRoot = Join-Path $env:APPDATA 'PrismLauncher' }
 if ([string]::IsNullOrWhiteSpace($RuntimeDirectory)) {
     . (Join-Path $PSScriptRoot 'cma-shadow-paths.ps1')
@@ -53,7 +65,8 @@ function Write-Event {
 }
 
 function Resolve-Instance {
-    $arguments = @{ Instance = $InstanceName; PrismRoot = $PrismRoot }
+    param([string]$Name = $InstanceName)
+    $arguments = @{ Instance = $Name; PrismRoot = $PrismRoot }
     if (-not [string]::IsNullOrWhiteSpace($PrismLauncher)) { $arguments.PrismLauncher = $PrismLauncher }
     return (& $prism resolve @arguments) | ConvertFrom-Json
 }
@@ -84,7 +97,7 @@ function Build-Cma {
 
 function Deploy-Cma {
     param($Instance, $Jar)
-    if ($Instance.running) {
+    if (Test-InstanceGameRunning -Instance $Instance) {
         throw "Refusing to replace CMA while '$($Instance.name)' is running (PID $($Instance.processId))."
     }
     $mods = Join-Path ([string]$Instance.gameRoot) 'mods'
@@ -124,6 +137,28 @@ function Test-GameProcessAlive {
     return ($null -ne $current -and $current -eq $StartTicks)
 }
 
+# Shared "is the game running" check. The resolver's running flag can be stale: its PID may have been recycled by
+# an unrelated program, or (CMA runtime registry) belong to a process that started after the registry was last
+# written. A PID counts only when the process exists, matches the game process name, and did not start after the
+# registry's updatedAt (when present).
+function Test-InstanceGameRunning {
+    param($Instance)
+    if (-not [bool]$Instance.running) { return $false }
+    $processId = [int]$Instance.processId
+    if ($processId -le 0) { return $false }
+    $process = Get-Process -Id $processId -ErrorAction SilentlyContinue
+    if ($null -eq $process) { return $false }
+    if (-not [string]::IsNullOrWhiteSpace($GameProcessPattern) -and $process.ProcessName -notmatch $GameProcessPattern) { return $false }
+    $runtime = $Instance.PSObject.Properties['cmaRuntime']
+    if ($null -ne $runtime -and $null -ne $runtime.Value -and -not [string]::IsNullOrWhiteSpace([string]$runtime.Value.updatedAt)) {
+        $updated = [DateTimeOffset]::MinValue
+        if ([DateTimeOffset]::TryParse([string]$runtime.Value.updatedAt, [ref]$updated)) {
+            try { if ($process.StartTime.ToUniversalTime() -gt $updated.UtcDateTime.AddSeconds(5)) { return $false } } catch { }
+        }
+    }
+    return $true
+}
+
 function Wait-GameProcessExit {
     param([int]$ProcessId, $StartTicks, [int]$Seconds)
     $deadline = [DateTime]::UtcNow.AddSeconds($Seconds)
@@ -149,7 +184,7 @@ function Send-ClientQuit {
 
 function Invoke-QuitOperation {
     param($Instance)
-    $pid_ = if ($Instance.running) { [int]$Instance.processId } else { 0 }
+    $pid_ = if (Test-InstanceGameRunning -Instance $Instance) { [int]$Instance.processId } else { 0 }
     $startTicks = if ($pid_ -gt 0) { Get-GameProcessStart -ProcessId $pid_ } else { $null }
     $out = [ordered]@{ instance = [string]$Instance.name; pid = $null; exited = $true; retried = $false; reason = 'already_closed' }
     if ($pid_ -le 0 -or $null -eq $startTicks) {
@@ -177,8 +212,146 @@ function Invoke-QuitOperation {
     return $out
 }
 
+# Mod name prefix of a jar file name: everything before the first "<separator>[v]<digit>" (version start).
+# vault_render_optimization.0.5.0.jar -> vault_render_optimization; CodexMinecraftAugment-0.18.2-dev.jar -> CodexMinecraftAugment.
+function Get-JarModPrefix {
+    param([string]$FileName)
+    $base = $FileName -replace '\.disabled$', '' -replace '\.jar$', ''
+    if ($base -match '^(.+?)[-_.+ ]v?\d') { return $Matches[1] }
+    return $base
+}
+
+# Installs one jar into one instance. Never deletes: replaced jars are moved to <mods>\.cma-backups\<utc stamp>
+# (the same convention as the deploy operation). Returns an ordered result with ok/error.
+function Install-ModIntoInstance {
+    param([string]$Name, [System.IO.FileInfo]$SourceJar)
+    $out = [ordered]@{ instance = $Name; ok = $false; replaced = @(); installed = ''; sha256 = ''; backup = '' }
+    $moved = @()
+    $destination = ''
+    try {
+        $resolvedInstance = (Resolve-Instance -Name $Name).instance
+        $out.instance = [string]$resolvedInstance.name
+        if (Test-InstanceGameRunning -Instance $resolvedInstance) {
+            $out.error = "refused: '$($resolvedInstance.name)' is running (PID $($resolvedInstance.processId)); quit it first."
+            return $out
+        }
+        $mods = Join-Path ([string]$resolvedInstance.gameRoot) 'mods'
+        $destination = Join-Path $mods $SourceJar.Name
+        $all = @(Get-ChildItem -LiteralPath $mods -File -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -match '\.jar(?:\.disabled)?$' })
+        $sourcePrefix = Get-JarModPrefix $SourceJar.Name
+        if ([string]::IsNullOrWhiteSpace($Match)) {
+            $existing = @($all | Where-Object { (Get-JarModPrefix $_.Name) -ieq $sourcePrefix })
+        } else {
+            $existing = @($all | Where-Object { $_.Name -like $Match })
+            $prefixes = @($existing | ForEach-Object { (Get-JarModPrefix $_.Name).ToLowerInvariant() } | Select-Object -Unique)
+            if ($prefixes.Count -gt 1) {
+                $out.error = "refused: -Match '$Match' matches more than one mod ($($prefixes -join ', ')); narrow it."
+                return $out
+            }
+        }
+        # A same-named file that -Match missed would be overwritten, so it is backed up as well.
+        if ((Test-Path -LiteralPath $destination -PathType Leaf) -and @($existing | Where-Object { $_.FullName -eq $destination }).Count -eq 0) {
+            $existing += Get-Item -LiteralPath $destination
+        }
+        $backup = Join-Path $mods ('.cma-backups\' + [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ'))
+        $sourceHash = (Get-FileHash -LiteralPath $SourceJar.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+        New-Item -ItemType Directory -Path $mods -Force | Out-Null
+        if ($existing.Count -gt 0) {
+            New-Item -ItemType Directory -Path $backup -Force | Out-Null
+            $out.backup = $backup
+            foreach ($file in $existing) {
+                $target = Join-Path $backup $file.Name
+                Move-Item -LiteralPath $file.FullName -Destination $target -Force
+                $moved += [pscustomobject]@{ From = $file.FullName; To = $target }
+            }
+            $out.replaced = @($existing | ForEach-Object { $_.Name })
+        }
+        Copy-Item -LiteralPath $SourceJar.FullName -Destination $destination -Force
+        $destinationHash = (Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($destinationHash -ne $sourceHash) { throw 'installed jar SHA-256 does not match the source jar.' }
+        $out.installed = $destination
+        $out.sha256 = $destinationHash
+        $out.ok = $true
+    } catch {
+        $out.error = "failed: $($_.Exception.Message)"
+        # Roll back: drop a bad copy (only when the backups are about to be restored) and put the jars back.
+        if ($destination -and @($moved).Count -gt 0 -and (Test-Path -LiteralPath $destination -PathType Leaf)) {
+            [System.IO.File]::Delete($destination)
+        }
+        foreach ($m in $moved) {
+            if (Test-Path -LiteralPath $m.To -PathType Leaf) { Move-Item -LiteralPath $m.To -Destination $m.From -Force -ErrorAction SilentlyContinue }
+        }
+        $out.replaced = @(); $out.installed = ''; $out.sha256 = ''
+    }
+    Write-Event 'install-mod' "install-mod $($out.instance)" $out
+    return $out
+}
+
+function Get-SourceJar {
+    if ([string]::IsNullOrWhiteSpace($ModJar) -or -not (Test-Path -LiteralPath $ModJar -PathType Leaf)) { return $null }
+    return Get-Item -LiteralPath $ModJar
+}
+
 try {
     Write-Event 'request' $Operation @{ instance = $InstanceName; dryRun = [bool]$DryRun }
+    if ($Operation -eq 'install-mod') {
+        $names = @($InstanceName -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+        $source = Get-SourceJar
+        if ($names.Count -eq 0 -or $null -eq $source) {
+            [Console]::Error.WriteLine('install-mod needs -Instance <A,B,...> and -Jar <existing file>.')
+            exit 2
+        }
+        $items = @($names | ForEach-Object { Install-ModIntoInstance -Name $_ -SourceJar $source })
+        $allOk = (@($items | Where-Object { -not $_.ok }).Count -eq 0)
+        [ordered]@{ schemaVersion = 1; operation = 'install-mod'; jar = $source.FullName; ok = $allOk; instances = $items } |
+            ConvertTo-Json -Depth 10
+        if (-not $allOk) { exit 1 }
+        exit 0
+    }
+    if ($Operation -eq 'restart') {
+        $source = $null
+        $badInput = ($InstanceName -match ',') -or [string]::IsNullOrWhiteSpace($WorldName)
+        if (-not $badInput -and -not [string]::IsNullOrWhiteSpace($ModJar)) {
+            $source = Get-SourceJar
+            if ($null -eq $source) { $badInput = $true }
+        }
+        if ($badInput) {
+            [Console]::Error.WriteLine('restart needs exactly one -Instance, a -World, and (if given) an existing -Jar.')
+            exit 2
+        }
+        $report = [ordered]@{ schemaVersion = 1; operation = 'restart'; instance = $InstanceName; world = $WorldName; ok = $false; failedPhase = ''; phases = [ordered]@{} }
+        $failedPhase = ''
+        $quit = Invoke-QuitOperation -Instance (Resolve-Instance).instance
+        $report.phases['quit'] = $quit
+        if (-not $quit.exited) { $failedPhase = 'quit' }
+        if (-not $failedPhase -and $null -ne $source) {
+            $install = Install-ModIntoInstance -Name $InstanceName -SourceJar $source
+            $report.phases['install'] = $install
+            if (-not $install.ok) { $failedPhase = 'install' }
+        }
+        if (-not $failedPhase) {
+            try {
+                $global:LASTEXITCODE = 0
+                $ready = (& $fastSession ready -InstanceName ([string](Resolve-Instance).instance.instanceId) `
+                    -PrismRoot $PrismRoot -PrismLauncher $PrismLauncher -LaunchTimeoutSeconds $TimeoutSeconds `
+                    -WorldName $WorldName) | ConvertFrom-Json
+                if ($LASTEXITCODE -ne 0 -or ($null -ne $ready -and $null -ne $ready.PSObject.Properties['status'] -and $ready.status -ne 'SUCCEEDED')) {
+                    throw "fast-session ready did not succeed (exit $LASTEXITCODE)."
+                }
+                $report.phases['ready'] = [ordered]@{ ok = $true; status = if ($null -ne $ready) { [string]$ready.status } else { '' } }
+            } catch {
+                $report.phases['ready'] = [ordered]@{ ok = $false; error = $_.Exception.Message }
+                $failedPhase = 'ready'
+            }
+        }
+        $report.failedPhase = $failedPhase
+        $report.ok = -not $failedPhase
+        Write-Event 'result' "restart finished (failedPhase='$failedPhase')." $report
+        $report | ConvertTo-Json -Depth 12
+        if ($failedPhase) { exit 1 }
+        exit 0
+    }
     $resolved = Resolve-Instance
     $instance = $resolved.instance
     if ($Operation -eq 'quit') {
