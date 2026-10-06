@@ -1,6 +1,6 @@
 # Codex Minecraft Augment Agent Handbook
 
-## Unreleased (branch `claude`) 26.1 edition for Fabric and NeoForge
+## Unreleased (branch `linux`) 26.1 edition for Fabric and NeoForge
 
 `editions/minecraft-26.1` is a standalone build of CMA for Minecraft 26.1.2 with a shared
 `common` core plus thin Fabric and NeoForge launchers. It keeps the protocol v1 loopback bridge,
@@ -16,9 +16,9 @@ unaffected. The edition compiles seven Minecraft-independent protocol classes fr
 and fails its build if they move. A CMA-held `key.attack` continues attacks even when the client
 window is unfocused (0.2.1); real input and the OS cursor are unaffected.
 
-## Unreleased (branch `claude`) upstream 0.18.2-dev merge on Linux
+## Unreleased (branch `linux`) upstream 0.18.2-dev merge on Linux
 
-`claude` includes upstream `main` through `c2925b4` (0.18.2-dev, package 15). The
+`linux` includes upstream `main` through `c2925b4` (0.18.2-dev, package 15). The
 merged evidence, startup-diagnostics and automation-preparation scripts run on
 Linux: evidence path checks use the platform separator and case-sensitive
 comparison off Windows, `Get-CmaRelativePath` no longer repeats the base folder,
@@ -29,7 +29,7 @@ longer lose lines. Evidence sessions are now scoped per Claude Code conversation
 (`CLAUDE_CODE_SESSION_ID`); a session started by the pre-merge scripts is reached
 with `CMA_LEGACY_SESSION_ID=<exact session id>`.
 
-## Unreleased (branch `claude`) QA recovery and shutdown
+## Unreleased (branch `linux`) QA recovery and shutdown
 
 - `state.full`, `screen.inspect` and `observe.status` return a freshly computed
   `screenEpoch` (upstream batch 1), so GUI mutations need no separate `status` read.

@@ -1,8 +1,9 @@
 # CMA Agent Entry Point (Claude Code)
 
-This `claude` branch is where Claude Code works on CMA. Codex works on `main`
+This `linux` branch is where Claude Code works on CMA. Codex works on `main`
 and follows [`AGENTS.md`](AGENTS.md); every rule in `AGENTS.md` applies to
-Claude too. Read it now:
+Claude too. On the Masuary fork (`origin`), `main` and `claude` mirror HoY's
+branches (`upstream`); never commit to them here. Read `AGENTS.md` now:
 
 @AGENTS.md
 
@@ -14,7 +15,7 @@ invoke `/cma-work` explicitly if it was not loaded automatically.
 
 Claude-specific requirements (details in the skill):
 
-- Work only from the Claude worktree on branch `claude`, natively on the host that
+- Work only from the Claude worktree on branch `linux`, natively on the host that
   runs Minecraft (Windows, or Linux with PowerShell 7 and `setsid`; never WSL or a sandbox).
   Never commit to or check out `main` here; never push, merge into `main` or
   publish without explicit user authorization.
@@ -30,7 +31,7 @@ Claude-specific requirements (details in the skill):
 - Check and update the shared cross-agent branch-sync log in the shadow workspace
   at the start and after each commit, so Codex and Claude can import each other's features.
 - The owner has authorized Claude-side changes to `.agents/skills/cma-work`, `updates/`
-  and `libs/` on `claude` when they improve CMA; `claude` may run ahead of `main`.
+  and `libs/` on `linux` when they improve CMA; `linux` may run ahead of `main`.
   Merging into or pushing `main` still needs explicit approval.
 - Finish with `.claude/skills/cma-work/scripts/Finish-CmaWork.ps1` and an explicit
   `-GapReview`.

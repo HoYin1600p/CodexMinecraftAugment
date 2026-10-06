@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (branch `claude`) - 26.1 edition for Fabric and NeoForge
+## Unreleased (branch `linux`) - 26.1 edition for Fabric and NeoForge
 
 - The 26.1 edition also builds for Minecraft 26.2 on Fabric (`-Pminecraft_version=26.2` and matching
   Fabric API/Loader/mod_version properties). Client APIs that moved in 26.2 go through `ClientCompat`,
@@ -23,7 +23,7 @@
 - Fabric 26.1 edition: block aiming and mining keep retrying while the target chunk is
   still loading after a teleport (100-tick settle window).
 
-## Unreleased (branch `claude`) - window input for in-game ImGui
+## Unreleased (branch `linux`) - window input for in-game ImGui
 
 - New `window.pointer`, `window.button`, `window.click`, `window.scroll`, `window.key`,
   `window.type` and `window.release` deliver synthetic input through the game window's
@@ -50,7 +50,7 @@
 - Window captures size the back buffer from GLFW (Axiom rewrites Minecraft's Window
   framebuffer size to its editor viewport).
 
-## Unreleased (branch `claude`) - composited window capture
+## Unreleased (branch `linux`) - composited window capture
 
 - `observe.capture` takes `source=window` to read the composited window back buffer
   just before the swap (`MinecraftWindowCaptureMixin`, `WindowFramebufferReader`).
@@ -60,7 +60,7 @@
   `Masuary/CodexMinecraftAugment` is an official remote, so the package and update
   checks run from the Linux worktree.
 
-## Unreleased (branch `claude`) - upstream 0.18.2-dev merge
+## Unreleased (branch `linux`) - upstream 0.18.2-dev merge
 
 - Merged upstream `main` through `c2925b4`; the `screenEpoch` exposure now uses
   upstream's `ScreenEpochTracker`, with `ui.replace_text` x/y focus kept on top.
@@ -74,7 +74,7 @@
 - `BenchmarkProbe` reads system CPU load through `getCpuLoad()` instead of the
   deprecated `getSystemCpuLoad()`.
 
-## Unreleased (branch `claude`) - QA recovery and shutdown
+## Unreleased (branch `linux`) - QA recovery and shutdown
 
 - `state.full` and `screen.inspect` return `screenEpoch` (merged with upstream).
 - `ui.replace_text` takes optional `x`/`y` to focus the EditBox at that GUI point.
@@ -89,21 +89,21 @@
   finish shutdown but hang in native exit handlers. `-ForceAfterShutdownSeconds`
   opts into killing that exact process only after the shutdown log evidence.
 
-## Unreleased (branch `claude`) - offline QA launches
+## Unreleased (branch `linux`) - offline QA launches
 
 - `prism-codex.ps1 launch -OfflineName <name>` starts a Prism instance offline with an
   explicit player name (`--offline`) for local offline-mode test networks, so QA
   clients without Prism accounts no longer need a launcher call outside CMA. The name
   must be a valid 3-16 character Minecraft username and cannot be combined with `-Profile`.
 
-## Unreleased (branch `claude`) - multiplayer QA reconnect
+## Unreleased (branch `linux`) - multiplayer QA reconnect
 
 - Keep an explicit `autoArmOnStart` arm across a multiplayer disconnect when
   `allowMultiplayerControl` is also enabled, so disposable QA clients can click through
   a proxy kick or server-transfer reconnect. Without both opt-ins a multiplayer logout
   still disarms. Verified live against a Velocity/Ambassador test network.
 
-## Unreleased (branch `claude`) - Linux tooling
+## Unreleased (branch `linux`) - Linux tooling
 
 - Run the repository tooling on Linux with PowerShell 7: shared `scripts/cma-platform.ps1`
   resolves XDG/Flatpak Prism roots, `prismlauncher` on `PATH`, Java processes without

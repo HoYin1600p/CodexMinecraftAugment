@@ -2,7 +2,7 @@
 name: cma-work
 description: Develop or release CMA itself, install or update it, launch or ready a CMA client, or use CMA for in-game control, observation, diagnostics, and benchmarking. Do not invoke merely because a Minecraft or Vault Hunters instance contains CMA; exclude unrelated mod coding, mixin merging, assets, particles, models, and offline JAR or source inspection.
 metadata:
-  skill-version: "1.5.6-claude.3-linux.1"
+  skill-version: "1.5.6-claude.3-linux.2"
   package-sequence: "21"
   agent: "claude-code"
   derived-from: ".agents/skills/cma-work (see UPSTREAM.json)"
@@ -13,7 +13,7 @@ metadata:
 This is the Claude Code copy of the repository-owned Codex skill
 `.agents/skills/cma-work`. Every rule of the Codex skill applies unchanged; the
 sections marked **Claude Code** only explain how to satisfy those rules with
-Claude Code's tools and on the `claude` branch. Where they seem to conflict,
+Claude Code's tools and on the `linux` branch. Where they seem to conflict,
 the stricter reading wins.
 
 Use the repository and the running client's live schema as authority. Keep work reconstructable without loading the entire handbook for ordinary tasks.
@@ -33,7 +33,8 @@ CMA being installed in an instance is incidental, not a trigger. Vault Hunters w
 Claude Code must run natively on the host that runs Minecraft (Windows or Linux)
 with the CMA **Claude worktree** as the project directory (on Windows normally
 `E:\Git Repo's\CodexMinecraftAugment-claude`; on Linux a `CodexMinecraftAugment-claude`
-worktree beside the main clone), branch `claude`. WSL, a VM or a cloud sandbox
+worktree beside the main clone), branch `linux`. On the Masuary fork (`origin`), `main`
+and `claude` mirror HoY's branches (`upstream`); `linux` is the Claude line. WSL, a VM or a cloud sandbox
 cannot reach the host's loopback bridge or launch its Prism; do not attempt CMA
 work there. Linux needs PowerShell 7 (`pwsh`) and util-linux `setsid`.
 
@@ -48,7 +49,7 @@ when the session was not opened in the worktree.
 
 Before the startup command, and without other inspection:
 
-1. `git branch --show-current` must print `claude`. Never commit to `main`,
+1. `git branch --show-current` must print `linux`. Never commit to `main`,
    never switch this worktree to `main`, and never push, merge into `main`,
    or publish without explicit user authorization.
 2. `git diff --quiet main -- .agents/skills/cma-work updates/manifest.json updates/feed.jsonl`
@@ -57,7 +58,7 @@ Before the startup command, and without other inspection:
    branch's `.agents` skill into the managed user skill shared with Codex, so a
    stale or divergent copy here would overwrite Codex's installation. If it
    differs without that authorization, stop and ask the user to authorize merging
-   `main` into `claude` first.
+   `main` into `linux` first.
 3. Read `.claude/skills/cma-work/UPSTREAM.json`. If its `skillSha256` differs from
    `skill.sha256` in `updates/manifest.json`, the Codex skill changed: after
    startup, update this Claude copy (verbatim references/scripts plus any new
@@ -120,10 +121,10 @@ wrapper), read every unread entry in full before launching or controlling a clie
 `Start-CmaWork` output. Run it with `-Acknowledge` only after acting on the entries. Details:
 [gui-and-updates.md](references/gui-and-updates.md).
 
-**Claude Code:** on the `claude` branch a development-channel update performs
+**Claude Code:** on the `linux` branch a development-channel update performs
 `git merge --ff-only origin/main`. If it reports that the update did not
 fast-forward, `main` has moved ahead: do not force anything; report it and use
-the branch-sync procedure below (merge `main` into `claude` only with user approval).
+the branch-sync procedure below (merge `main` into `linux` only with user approval).
 The package state and learned feed sequence are machine-wide and shared with
 Codex; mention any `learnedEntries` in the handoff so they are not lost to the user.
 
@@ -310,7 +311,7 @@ Lessons from long runtime sweeps; check these before scripting a test loop:
 - Never replace a JAR used by a running client. A disk update does not change the version already loaded in memory.
 - Keep CMA audits and runtime artifacts under `<shadow-workspace>/logs/client-runtime/`. Never stage, commit, package, publish, or submit private history or evidence.
 - Do not discard a dirty tree, local commits, user files, or unreviewed evidence.
-- **Claude Code:** work only on the `claude` branch in the Claude worktree;
+- **Claude Code:** work only on the `linux` branch in the Claude worktree;
   never modify the `main` checkout, Codex's configuration, or Codex's managed skill directly.
 
 ## Capability and update rule
@@ -339,30 +340,30 @@ do not claim a report was filed or a gap-bearing task is fully complete.
 
 ## Claude Code: cross-agent branch sync
 
-Codex develops on `main`; Claude develops on `claude`. Both use one append-only
+Codex develops on `main`; Claude develops on `linux`. Both use one append-only
 log in the shared shadow workspace (`logs/branch-sync/feature-log.jsonl`) through
 `<shadow>/artifacts/branch-sync/branch_sync.py`; read its `README.md` once per session.
 
 ```powershell
 $bs = Join-Path (& { . .\scripts\agent\AgentLog.Common.ps1; Get-CmaShadowWorkspace }) 'artifacts\branch-sync\branch_sync.py'
 python $bs pending --agent claude
-python $bs drift --repo . --mine claude --theirs main
+python $bs drift --repo . --mine linux --theirs main
 ```
 
 1. Right after startup, run `pending` and `drift` (through the logged-command
-   wrapper) and tell the user what Codex landed on `main` that `claude` lacks.
+   wrapper) and tell the user what Codex landed on `main` that `linux` lacks.
    Import it only when the current task covers it or the user asks, preferring
    `git merge main` (with approval) over re-implementation.
-2. After each commit on `claude` that adds or changes behaviour, scripts, skill
+2. After each commit on `linux` that adds or changes behaviour, scripts, skill
    rules, documented contracts or packaging, `record` it (`--agent claude
-   --branch claude --commit <sha> --repo . --title --summary --path ...
+   --branch linux --commit <sha> --repo . --title --summary --path ...
    --evidence-session <id>`). Use `--not-portable` for Claude-only adapter work.
 3. After importing a Codex feature, `port --feature <id>` with the new commit;
    if it should not be imported, `decline` it with a reason.
 4. List pending and newly recorded items in the final handoff.
 
 A new machine's shadow workspace may not contain `branch_sync.py` or the feature
-log yet. Then file a private gap, use `git log claude..main` and `main..claude` for
+log yet. Then file a private gap, use `git log linux..main` and `main..linux` for
 drift, tell the user pending Codex features cannot be listed, and record any new
 commits once the shared tool is available.
 
