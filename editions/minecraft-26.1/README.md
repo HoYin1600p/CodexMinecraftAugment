@@ -54,7 +54,7 @@ The same sources build for 26.2. Quote the properties in PowerShell, which other
 
 ```bash
 ./gradlew :fabric:clean :fabric:build -Pminecraft_version=26.2 -Pfabric_api_version=0.161.0+26.2 \
-    -Pfabric_loader_version=0.19.5 -Pmod_version=0.2.1+26.2
+    -Pfabric_loader_version=0.19.5 -Pmod_version=0.2.2+26.2
 ```
 
 Client APIs that moved between versions (screen, overlay, HUD, chat, main render target, rendered
@@ -126,6 +126,12 @@ Behaviour notes:
   with `key.release` or `key.release_all`.
 - `wait.chunks` waits for `LevelRenderer.hasRenderedAllSections()`. Use it before screenshots after
   teleports or large block changes.
+- `state.chat` messages carry a `kind`: `chat` (player chat), `game` (system and action-bar messages
+  handled by the chat listener, including `sendSystemMessage`/`sendOverlayMessage` from mods), or
+  `display` (text added straight to the chat or action bar: `/title ... actionbar`, F3 debug feedback,
+  game-event notices and mods writing to the chat component). `overlay` is true for action-bar text.
+  A `display` action-bar text repeated unchanged is recorded once. The feed keeps the newest 1024
+  messages.
 
 ## Side-by-side loader comparison
 

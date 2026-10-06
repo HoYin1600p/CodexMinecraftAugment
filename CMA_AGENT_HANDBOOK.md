@@ -14,7 +14,10 @@ configuration, instance registration, the action table and the comparison format
 [`editions/minecraft-26.1/README.md`](editions/minecraft-26.1/README.md). The root Forge build is
 unaffected. The edition compiles seven Minecraft-independent protocol classes from `src/main/java`
 and fails its build if they move. A CMA-held `key.attack` continues attacks even when the client
-window is unfocused (0.2.1); real input and the OS cursor are unaffected.
+window is unfocused (0.2.1); real input and the OS cursor are unaffected. Since 0.2.2 `state.chat`
+also records text shown without a chat event (`kind` `display`: `/title` action bars, F3 debug
+feedback, mods writing to the chat directly) and keeps 1024 messages; `display` text is not server
+acknowledgement.
 
 ## Unreleased (branch `linux`) upstream 0.18.2-dev merge on Linux
 

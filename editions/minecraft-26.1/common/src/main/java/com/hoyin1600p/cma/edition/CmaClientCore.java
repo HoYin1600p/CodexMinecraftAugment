@@ -10,6 +10,7 @@ import com.hoyin1600p.cma.edition.control.ActionContext;
 import com.hoyin1600p.cma.edition.control.ActionQueue;
 import com.hoyin1600p.cma.edition.control.AuditWriter;
 import com.hoyin1600p.cma.edition.control.ChatFeed;
+import com.hoyin1600p.cma.edition.control.DisplayedTextCapture;
 import com.hoyin1600p.cma.edition.control.HeldKeys;
 import com.hoyin1600p.cma.edition.control.ShutdownScheduler;
 import com.hoyin1600p.cma.edition.runtime.EditionRuntimePaths;
@@ -57,6 +58,7 @@ public final class CmaClientCore {
         this.registry = new RuntimeRegistry(platform.edition(), paths.gameDirectory(), paths.runtimeDirectory());
         this.bridge = new BridgeController(platform.edition(), settings, paths, ActionCatalog.standard(), queue, events,
                 registry::lastPhase);
+        DisplayedTextCapture.attach(chatFeed);
         LOGGER.info("CMA {} edition initialised; runtime directory {}", platform.edition(), paths.runtimeDirectory());
     }
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased (branch `linux`) - 26.1 edition chat capture
+
+- 26.1 edition 0.2.2 (port of HoY `ef55c7d`): `state.chat` also records chat lines and action-bar text
+  that bypass the chat listener as `kind` `display` (`/title ... actionbar`, F3 debug feedback,
+  game-event notices, mods writing to the chat component). Text the chat listener handles is still
+  recorded once from the loader event; unchanged repeated action-bar text is recorded once; the feed
+  keeps 1024 messages. Fabric and NeoForge on 26.1.2 and Fabric on 26.2.
+
 ## Unreleased (branch `linux`) - edition parity check
 
 - New `scripts/cma-edition-parity.ps1` compares the Forge and 26.1 edition action lists and classifies

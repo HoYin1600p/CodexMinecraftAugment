@@ -33,7 +33,7 @@ final class StateActions {
                 optional("chatLimit", "integer", 50, "Maximum messages returned.").range(1, 100),
                 optional("compact", "boolean", true, "Accepted for Forge-edition compatibility; output is always compact."));
         builder.add("state.chat", "state", true,
-                "Read bounded incoming chat and system messages after a sequence cursor.",
+                "Read bounded chat, system, action-bar and directly displayed messages after a sequence cursor.",
                 arguments -> {
                     long after = arguments.integer("afterSequence");
                     int limit = arguments.integer("limit");

@@ -10,9 +10,9 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 
-/** Retains the newest incoming chat and system messages behind a monotonically increasing cursor. */
+/** Retains the newest chat, system, action-bar and directly displayed messages behind a monotonically increasing cursor. */
 public final class ChatFeed {
-    public static final int RETAINED_MESSAGES = 256;
+    public static final int RETAINED_MESSAGES = 1024;
     private static final TextColor ERROR_COLOR = TextColor.fromLegacyFormat(ChatFormatting.RED);
 
     private final Deque<ChatMessage> messages = new ArrayDeque<>();
