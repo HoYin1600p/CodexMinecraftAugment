@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased (branch `linux`) - 26.1 edition crosshair targeting
+
+- 26.1 edition 0.2.3: `world.inspect.crosshair`, `world.aim.block` and `world.use.block` compute their
+  target the way the game crosshair does (`LocalPlayer.raycastHitResult`) instead of a fresh
+  vanilla `player.pick`, so entities in the way and mod retargeting count. Found when Tilled Trails
+  retargets the crosshair to Rock Cress on slab tops: the crosshair read showed the slab while the
+  game outlined the cress (gap `1e7da2ca`). `GameTargetPolicyTest` keeps vanilla picks out of the
+  actions. Fabric and NeoForge on 26.1.2 and Fabric on 26.2.
+
 ## Unreleased (branch `linux`) - workflow helpers
 
 - `cma-instance.ps1 list` reports Minecraft version, loader, installed CMA jars and bridge settings;

@@ -111,6 +111,9 @@ benchmarks, Spark, JEI and recipe automation. Those endpoints return HTTP 503.
 
 Behaviour notes:
 
+- `world.inspect.crosshair`, `world.aim.block` and `world.use.block` target exactly like the game
+  crosshair (`LocalPlayer.raycastHitResult`): an entity in the way is the target, and mods that
+  retarget the crosshair (for example to content drawn below its own block) are respected.
 - `world.aim.block` aims at the block's real shape, so slabs and lowered paths are hit on their
   actual faces. `face` and `verticalFraction` select an exact point; 0.75 on a side face targets
   the upper half, where a slab item places a top slab.

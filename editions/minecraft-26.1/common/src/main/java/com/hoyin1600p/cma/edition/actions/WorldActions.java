@@ -47,10 +47,10 @@ final class WorldActions {
                 required("x", "integer", "Block X."),
                 required("y", "integer", "Block Y."),
                 required("z", "integer", "Block Z."));
-        builder.add("world.inspect.crosshair", "world", true, "Inspect the current crosshair target.",
+        builder.add("world.inspect.crosshair", "world", true, "Inspect the block or entity the game targets, including mods that retarget the crosshair.",
                 arguments -> SimpleAction.immediate("world.inspect.crosshair", "Inspect crosshair", context -> {
                     LocalPlayer player = Describe.requirePlayer(context.minecraft());
-                    HitResult hit = player.pick(player.blockInteractionRange(), 1.0F, false);
+                    HitResult hit = GameTarget.current(context.minecraft(), player);
                     return ActionOutcome.success("Crosshair read", Describe.hit(context.minecraft(), hit));
                 }));
         builder.add("world.inspect.blocks", "world", true,
@@ -190,7 +190,7 @@ final class WorldActions {
         for (Direction direction : faces) {
             Vec3 point = facePoint(bounds, direction, verticalFraction);
             ViewActions.lookAt(player, point);
-            HitResult hit = player.pick(player.blockInteractionRange(), 1.0F, false);
+            HitResult hit = GameTarget.current(minecraft, player);
             if (hit instanceof BlockHitResult blockHit
                     && hit.getType() == HitResult.Type.BLOCK
                     && blockHit.getBlockPos().equals(pos)
@@ -234,7 +234,7 @@ final class WorldActions {
         return new SimpleAction("world.use.block", "Use item on " + expectedId, context -> {
             Minecraft minecraft = context.minecraft();
             LocalPlayer player = Describe.requirePlayer(minecraft);
-            HitResult pick = player.pick(player.blockInteractionRange(), 1.0F, false);
+            HitResult pick = GameTarget.current(minecraft, player);
             if (!(pick instanceof BlockHitResult hit) || pick.getType() != HitResult.Type.BLOCK) {
                 throw new IllegalStateException("The crosshair is not on a block");
             }
