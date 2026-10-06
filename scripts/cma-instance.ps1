@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true, Position = 0)]
-    [ValidateSet('status', 'build', 'deploy', 'launch', 'ready', 'stop', 'quit', 'install-mod', 'restart', 'list')]
+    [ValidateSet('status', 'build', 'deploy', 'launch', 'ready', 'stop', 'quit', 'install-mod', 'restart', 'list', 'configure-bridge')]
     [string]$Operation,
     # Prism display name or folder id (resolved by prism-codex.ps1). Required for every operation except list.
     [Alias('Instance')]
@@ -20,6 +20,15 @@ param(
     # install-mod only: a backup directory printed by an earlier install-mod (mods\.cma-backups\<UTC>). Puts the jars
     # it replaced back and moves the installed test jar aside. Needs one -Instance and no -Jar; refuses while running.
     [string]$Restore = '',
+    # configure-bridge only: loopback port, and 'true'/'false' to change autoArmOnStart or allowMultiplayerControl (left
+    # unchanged when omitted). -DisableBridge turns the bridge off instead of on.
+    [ValidateRange(0, 65535)]
+    [int]$BridgePort = 0,
+    [ValidateSet('', 'true', 'false')]
+    [string]$AutoArmOnStart = '',
+    [ValidateSet('', 'true', 'false')]
+    [string]$AllowMultiplayerControl = '',
+    [switch]$DisableBridge,
     # install-mod / restart: accepted for symmetry; these operations always print JSON.
     [switch]$Json,
     [ValidateRange(-1, 2147483647)]
@@ -46,6 +55,7 @@ $ErrorActionPreference = 'Stop'
 
 . (Join-Path $PSScriptRoot 'cma-platform.ps1')
 . (Join-Path $PSScriptRoot 'cma-shutdown.ps1')
+. (Join-Path $PSScriptRoot 'CmaBridgeConfig.Common.ps1')
 
 $repositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $prism = Join-Path $PSScriptRoot 'prism-codex.ps1'
@@ -439,6 +449,41 @@ function Restore-ModIntoInstance {
     return $out
 }
 
+function Get-BridgePortConflicts {
+    param([int]$Port, [string]$ExcludeGameRoot)
+    $listed = (& $prism list -PrismRoot $PrismRoot) | ConvertFrom-Json
+    foreach ($other in @($listed.instances)) {
+        $otherRoot = [string]$other.gameRoot
+        if ([System.IO.Path]::GetFullPath($otherRoot) -eq [System.IO.Path]::GetFullPath($ExcludeGameRoot)) { continue }
+        $otherBridge = Get-CmaBridgeConfig -GameRoot $otherRoot
+        if ($otherBridge.enabled -and $otherBridge.port -eq $Port) { "$($other.instanceId) ($($other.name))" }
+    }
+}
+
+function Set-CmaInstanceBridge {
+    param($Instance)
+    if (Test-InstanceGameRunning -Instance $Instance) {
+        throw "Refusing to change the bridge config while '$($Instance.name)' is running (PID $($Instance.processId)); quit it first."
+    }
+    $gameRoot = [string]$Instance.gameRoot
+    $before = Get-CmaBridgeConfig -GameRoot $gameRoot
+    $values = [ordered]@{ enabled = -not [bool]$DisableBridge }
+    if (-not $DisableBridge) {
+        $port = if ($BridgePort -gt 0) { $BridgePort } else { [int]$before.port }
+        if ($port -lt 1024) { throw 'configure-bridge needs -BridgePort 1024-65535; the instance has no configured port.' }
+        $conflicts = @(Get-BridgePortConflicts -Port $port -ExcludeGameRoot $gameRoot)
+        if ($conflicts.Count -gt 0) { throw "Bridge port $port is already enabled for: $($conflicts -join ', '). Choose another -BridgePort." }
+        $values.port = $port
+    }
+    if ($AutoArmOnStart) { $values.autoArmOnStart = ($AutoArmOnStart -eq 'true') }
+    if ($AllowMultiplayerControl) { $values.allowMultiplayerControl = ($AllowMultiplayerControl -eq 'true') }
+    $after = if ($DryRun) { $null } else { Set-CmaBridgeConfig -GameRoot $gameRoot -Values $values }
+    return [ordered]@{
+        schemaVersion = 1; operation = 'configure-bridge'; instance = [string]$Instance.name; instanceId = [string]$Instance.instanceId
+        config = (Get-CmaBridgeConfigPath -GameRoot $gameRoot); requested = $values; before = $before; after = $after; dryRun = [bool]$DryRun
+    }
+}
+
 function Get-SourceJar {
     if ([string]::IsNullOrWhiteSpace($ModJar) -or -not (Test-Path -LiteralPath $ModJar -PathType Leaf)) { return $null }
     return Get-Item -LiteralPath $ModJar
@@ -450,7 +495,11 @@ try {
         # Prism folder id, display name and verified running state, so a display name is never guessed.
         $listed = (& $prism list -PrismRoot $PrismRoot) | ConvertFrom-Json
         $rows = @($listed.instances | ForEach-Object {
-            [ordered]@{ instanceId = [string]$_.instanceId; name = [string]$_.name; running = [bool](Test-InstanceGameRunning -Instance $_); processId = [int]$_.processId }
+            [ordered]@{
+                instanceId = [string]$_.instanceId; name = [string]$_.name; running = [bool](Test-InstanceGameRunning -Instance $_); processId = [int]$_.processId
+                minecraftVersion = [string]$_.minecraftVersion; loader = [string]$_.loader; loaderVersion = [string]$_.loaderVersion
+                cmaJars = @(Get-CmaInstalledJars -GameRoot ([string]$_.gameRoot)); bridge = Get-CmaBridgeConfig -GameRoot ([string]$_.gameRoot)
+            }
         })
         [ordered]@{ schemaVersion = 1; operation = 'list'; count = $rows.Count; instances = $rows } | ConvertTo-Json -Depth 6
         exit 0
@@ -529,6 +578,12 @@ try {
     }
     $resolved = Resolve-Instance
     $instance = $resolved.instance
+    if ($Operation -eq 'configure-bridge') {
+        $configured = Set-CmaInstanceBridge -Instance $instance
+        Write-Event 'result' 'configure-bridge completed.' $configured
+        $configured | ConvertTo-Json -Depth 6
+        exit 0
+    }
     if ($Operation -eq 'quit') {
         $quit = Invoke-QuitOperation -Instance $instance
         Write-Event 'result' "quit completed." $quit

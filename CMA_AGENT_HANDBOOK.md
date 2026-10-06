@@ -1,5 +1,19 @@
 # Codex Minecraft Augment Agent Handbook
 
+## Unreleased (branch `linux`) workflow helpers
+
+`scripts/cma-instance.ps1 list` also reports each instance's `minecraftVersion`, `loader`,
+`loaderVersion`, installed `cmaJars` and `bridge` settings (`configured`, `enabled`, `port`,
+`autoArmOnStart`, `allowMultiplayerControl`) from `config/cma/cma-client.toml`. The new
+`configure-bridge` operation sets those keys for one instance (`-BridgePort`, `-AutoArmOnStart true|false`,
+`-AllowMultiplayerControl true|false`, `-DisableBridge`, `-DryRun`). It leaves other keys, sections and
+comments alone, refuses while the client is running, refuses a port another instance has enabled, and
+never changes the arming or multiplayer keys unless they are passed. From Bash, `scripts/agent/cma`
+wraps the evidence workflow: `run` (logged command from stdin), `event`, `artifact`, `session-id`,
+`fingerprint` (`scripts/agent/Add-CmaChangeFingerprint.ps1`), `rebind-skill`
+(`scripts/package/Set-CmaClaudeSkillBinding.ps1`) and `gap-repeat`
+(`scripts/limitations/Report-CmaWorkflowGapRepeat.ps1`, a linked repeat of an existing report).
+
 ## Unreleased (branch `linux`) 26.1 edition for Fabric and NeoForge
 
 `editions/minecraft-26.1` is a standalone build of CMA for Minecraft 26.1.2 with a shared

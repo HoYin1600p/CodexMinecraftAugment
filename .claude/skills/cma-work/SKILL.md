@@ -2,7 +2,7 @@
 name: cma-work
 description: Develop or release CMA itself, install or update it, launch or ready a CMA client, or use CMA for in-game control, observation, diagnostics, and benchmarking. Do not invoke merely because a Minecraft or Vault Hunters instance contains CMA; exclude unrelated mod coding, mixin merging, assets, particles, models, and offline JAR or source inspection.
 metadata:
-  skill-version: "1.5.6-claude.3-linux.5"
+  skill-version: "1.5.6-claude.3-linux.6"
   package-sequence: "21"
   agent: "claude-code"
   derived-from: ".agents/skills/cma-work (see UPSTREAM.json)"
@@ -160,6 +160,23 @@ After startup, run every terminal command through `scripts/agent/Invoke-CmaLogge
   `-Command "$CMD"`. With the native PowerShell tool, put the text in a
   single-quoted here-string (`$cmd = @'` … `'@`) and pass `-Command $cmd`.
   The wrapper propagates non-zero exits (native exit codes and `throw`).
+- From Bash, prefer the `scripts/agent/cma` entry point over hand-built wrapper
+  calls: `scripts/agent/cma run <<'EOF'` / *PowerShell text* / `EOF` logs the
+  command (no quoting boilerplate), and `cma event <type> <message> [ref]`,
+  `cma artifact <path> <description>`, `cma session-id`,
+  `cma fingerprint <purpose> [commit]` (adds the CHANGE_FINGERPRINTS.md row for
+  the active session), `cma rebind-skill [version]` (after editing
+  `.claude/skills/cma-work`; increments the last version number by default) and
+  `cma gap-repeat <report-id> <note>` replace the matching hand-written steps.
+- Instance setup: `scripts/cma-instance.ps1 list` shows each instance's Minecraft
+  version, loader, installed CMA jars and bridge config; `configure-bridge
+  -Instance <id> -BridgePort <port> [-AutoArmOnStart true|false]
+  [-AllowMultiplayerControl true|false] [-DisableBridge] [-DryRun]` edits
+  `config/cma/cma-client.toml` and refuses a running client or a port another
+  instance already has enabled.
+- Waiting: do not poll with `sleep` loops. Run long work with `run_in_background`
+  and wait for its notification, or block once with
+  `~/.claude/tools/wait-until` (log regex, file, port, process exit; see its `--help`).
 - The same logging rule applies to the native PowerShell tool: after startup,
   every PowerShell tool call that runs a command also goes through the wrapper.
 - Claude Code's command guard may refuse any PowerShell command whose text contains
@@ -373,9 +390,10 @@ python $bs drift --repo . --mine linux --theirs main
 4. List pending and newly recorded items in the final handoff.
 
 A new machine's shadow workspace may not contain `branch_sync.py` or the feature
-log yet. Then file a private gap, use `git log linux..main` and `main..linux` for
-drift, tell the user pending Codex features cannot be listed, and record any new
-commits once the shared tool is available.
+log yet. Then use `git log linux..main` and `main..linux` for drift, tell the user
+pending Codex features cannot be listed, and record any new commits once the shared
+tool is available. File the gap once per session as a linked repeat of the newest
+earlier report (`cma gap-repeat <id> '<commits owed>'`), not as a new investigation.
 
 ## Finish
 

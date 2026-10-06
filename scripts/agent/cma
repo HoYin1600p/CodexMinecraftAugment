@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# One entry point for the CMA evidence workflow from Bash (Linux, macOS, Git Bash).
+#   cma run [powershell text]          logged command; reads the PowerShell text from stdin when no text is given
+#   cma event <type> <message> [ref]   Write-CmaAgentEvent (finding, source, decision, change, test, note, handoff)
+#   cma artifact <path> <description>  Add-CmaAgentArtifact
+#   cma session-id                     print the active evidence session id (exit 1 when none)
+#   cma fingerprint <purpose> [commit] add a CHANGE_FINGERPRINTS.md row for the active session (logged)
+#   cma rebind-skill [version]         rebind the Claude skill version and fingerprint in the manifest (logged)
+#   cma gap-repeat <report-id> <note>  file a repeat of an existing workflow-gap report (logged)
+set -euo pipefail
+
+repository_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+agent_scripts="$repository_root/scripts/agent"
+powershell="$(command -v pwsh || command -v powershell || true)"
+if [[ -z "$powershell" ]]; then
+    echo "cma: PowerShell 7 (pwsh) is required" >&2
+    exit 2
+fi
+
+run_logged_command() {
+    "$powershell" -NoProfile -File "$agent_scripts/Invoke-CmaLoggedCommand.ps1" -Command "$1" -WorkingDirectory "$PWD"
+}
+
+run_logged_script() {
+    local script="$1"
+    shift
+    "$powershell" -NoProfile -File "$agent_scripts/Invoke-CmaLoggedCommand.ps1" -File "$script" -WorkingDirectory "$PWD" "$@"
+}
+
+require_arguments() {
+    local needed="$1" actual="$2" usage="$3"
+    if (( actual < needed )); then
+        echo "usage: cma $usage" >&2
+        exit 2
+    fi
+}
+
+subcommand="${1:-}"
+[[ $# -gt 0 ]] && shift
+case "$subcommand" in
+    run)
+        if (( $# > 0 )); then
+            command_text="$*"
+        else
+            command_text="$(cat)"
+        fi
+        if [[ -z "${command_text//[[:space:]]/}" ]]; then
+            echo "cma run: no PowerShell command given (pass it as arguments or on stdin)" >&2
+            exit 2
+        fi
+        run_logged_command "$command_text"
+        ;;
+    event)
+        require_arguments 2 $# "event <type> <message> [reference]"
+        event_arguments=(-Type "$1" -Message "$2")
+        [[ $# -ge 3 ]] && event_arguments+=(-Reference "$3")
+        "$powershell" -NoProfile -File "$agent_scripts/Write-CmaAgentEvent.ps1" "${event_arguments[@]}"
+        ;;
+    artifact)
+        require_arguments 2 $# "artifact <path> <description>"
+        "$powershell" -NoProfile -File "$agent_scripts/Add-CmaAgentArtifact.ps1" -Path "$1" -Description "$2"
+        ;;
+    session-id)
+        CMA_AGENT_SCRIPTS="$agent_scripts" "$powershell" -NoProfile -Command \
+            '. (Join-Path $env:CMA_AGENT_SCRIPTS "AgentLog.Common.ps1"); $session = Get-CmaActiveSession; if ($null -eq $session) { [Console]::Error.WriteLine("No active CMA evidence session"); exit 1 }; [string]$session.sessionId'
+        ;;
+    fingerprint)
+        require_arguments 1 $# "fingerprint <purpose> [commit]"
+        fingerprint_arguments=(-Purpose "$1")
+        [[ $# -ge 2 ]] && fingerprint_arguments+=(-Commit "$2")
+        run_logged_script "$agent_scripts/Add-CmaChangeFingerprint.ps1" "${fingerprint_arguments[@]}"
+        ;;
+    rebind-skill)
+        rebind_arguments=()
+        [[ $# -ge 1 ]] && rebind_arguments+=(-Version "$1")
+        run_logged_script "$repository_root/scripts/package/Set-CmaClaudeSkillBinding.ps1" "${rebind_arguments[@]}"
+        ;;
+    gap-repeat)
+        require_arguments 2 $# "gap-repeat <report-id> <note>"
+        run_logged_script "$repository_root/scripts/limitations/Report-CmaWorkflowGapRepeat.ps1" -RepeatOf "$1" -Note "$2"
+        ;;
+    ""|-h|--help|help)
+        sed -n '2,9p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+        ;;
+    *)
+        echo "cma: unknown subcommand '$subcommand' (run 'cma help')" >&2
+        exit 2
+        ;;
+esac

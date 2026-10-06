@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased (branch `linux`) - workflow helpers
+
+- `cma-instance.ps1 list` reports Minecraft version, loader, installed CMA jars and bridge settings;
+  new `configure-bridge` edits `config/cma/cma-client.toml` safely (refuses running clients and ports
+  already enabled elsewhere).
+- `scripts/agent/cma` is a Bash entry point for logged commands, evidence events, artifacts, the
+  session id, change fingerprints, Claude skill rebinding and repeat gap reports, replacing hand-built
+  wrapper calls (`scripts/tests/Test-CmaWorkflowHelpers.ps1`).
+
 ## Unreleased (branch `linux`) - 26.1 edition chat capture
 
 - 26.1 edition 0.2.2 (port of HoY `ef55c7d`): `state.chat` also records chat lines and action-bar text
