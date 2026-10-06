@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased (branch `linux`) - edition parity check
+
+- New `scripts/cma-edition-parity.ps1` compares the Forge and 26.1 edition action lists and classifies
+  each commit in a range as `port-candidate`, `review`, `forge-only` or `automatic`, so upstream fixes
+  that the 26.1 edition needs are listed after each merge (`scripts/tests/Test-CmaEditionParity.ps1`).
+  The edition README documents the share-on-port rule for `sharedProtocolSources`.
+
 ## Unreleased (branch `linux`) - 26.1 edition for Fabric and NeoForge
 
 - The 26.1 edition also builds for Minecraft 26.2 on Fabric (`-Pminecraft_version=26.2` and matching

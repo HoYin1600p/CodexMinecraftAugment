@@ -2,7 +2,7 @@
 name: cma-work
 description: Develop or release CMA itself, install or update it, launch or ready a CMA client, or use CMA for in-game control, observation, diagnostics, and benchmarking. Do not invoke merely because a Minecraft or Vault Hunters instance contains CMA; exclude unrelated mod coding, mixin merging, assets, particles, models, and offline JAR or source inspection.
 metadata:
-  skill-version: "1.5.6-claude.3-linux.3"
+  skill-version: "1.5.6-claude.3-linux.4"
   package-sequence: "21"
   agent: "claude-code"
   derived-from: ".agents/skills/cma-work (see UPSTREAM.json)"
@@ -65,7 +65,9 @@ Before the startup command, and without other inspection:
    would otherwise install the older `.agents` skill over Codex's copy, or try to install
    a conflict-marked Claude skill. Record these pre-startup steps as events afterwards.
    Until `claudeSkill` is rebound, startup's update check refuses with a fingerprint
-   mismatch; that refusal is expected and installs nothing.
+   mismatch; that refusal is expected and installs nothing. After the merge commit, run
+   `scripts/cma-edition-parity.ps1 -CommitRange '<merge>^1..<merge>^2'` and report its
+   `port-candidate` commits as fixes the 26.1 edition may need.
 3. Read `.claude/skills/cma-work/UPSTREAM.json`. If its `skillSha256` differs from
    `skill.sha256` in `updates/manifest.json`, the Codex skill changed: after
    startup, update this Claude copy (verbatim references/scripts plus any new

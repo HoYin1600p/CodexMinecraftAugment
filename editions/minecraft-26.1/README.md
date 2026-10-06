@@ -18,6 +18,24 @@ It is a separate, standalone Gradle build; the root Forge build does not include
   the Forge edition's sources (`build.gradle` lists them). They do not touch Minecraft and define
   the wire formats. If one of them moves, the `verifySharedProtocolSources` task fails the build.
 
+## Keeping up with the Forge edition
+
+Fixes to the Forge edition reach this edition only through the shared sources above; everything
+else is ported by hand. After merging upstream changes, list what needs a port:
+
+```powershell
+./scripts/cma-edition-parity.ps1 -CommitRange '<merge commit>^1..<merge commit>^2'
+```
+
+The JSON report compares the Forge and edition action lists and classifies every commit in the range
+that changed `src/main/java`: `port-candidate` (touches an action this edition also has), `review`
+(no recognised action), `forge-only`, or `automatic` (only shared sources). Action names come from the
+changed code and the commit message.
+
+Share on port: when a port needs a Forge class that does not touch Minecraft (for example
+`RawKeyNames` for `key.raw`), add it to `sharedProtocolSources` instead of copying it, so later fixes to
+it arrive automatically. Do not share classes the edition does not use yet.
+
 ## Build
 
 ```bash
