@@ -2,7 +2,7 @@
 name: cma-work
 description: Develop or release CMA itself, install or update it, launch or ready a CMA client, or use CMA for in-game control, observation, diagnostics, and benchmarking. Do not invoke merely because a Minecraft or Vault Hunters instance contains CMA; exclude unrelated mod coding, mixin merging, assets, particles, models, and offline JAR or source inspection.
 metadata:
-  skill-version: "1.5.6-claude.3-linux.4"
+  skill-version: "1.5.6-claude.3-linux.5"
   package-sequence: "21"
   agent: "claude-code"
   derived-from: ".agents/skills/cma-work (see UPSTREAM.json)"
@@ -299,9 +299,10 @@ Lessons from long runtime sweeps; check these before scripting a test loop:
   capture batches longer than that with `run_in_background` (or split them into
   chunks under the limit) and wait for the completion notification; a blocking
   `sleep` loop or an outer `timeout` that is too short leaves the run half done.
-- Screenshots of GUI work: send F2 with `window.key` (`keyCode` 291, `action` tap) and copy the newest
-  file from the instance's `screenshots/`; park the pointer outside the screen
-  (`window.pointer` to a corner) first unless hover state is what is being captured.
+- Screenshots of GUI work: use `PngShot 'name' [-Crop w,h]` from `CmaGuiHelpers.ps1`. It parks the
+  pointer in a corner (skip with `-KeepPointer` when hover state is under test), sends F2 and keeps the new
+  full-framebuffer PNG, cropped to a centered `w,h` or an exact `x,y,w,h`. For a recapture, crop at the
+  same framebuffer size and offset as the image it replaces.
 - A `DisconnectedScreen` right after login is not always the client's fault: check
   the server log for a flood of `ArgumentTypes ... Could not serialize` (a corrupt
   commands packet from a bad server start) before relaunching the client; a clean
