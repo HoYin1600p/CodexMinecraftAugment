@@ -18,6 +18,8 @@ Claude-specific requirements (details in the skill):
   runs Minecraft (Windows, or Linux with PowerShell 7 and `setsid`; never WSL or a sandbox).
   Never commit to or check out `main` here; never push, merge into `main` or
   publish without explicit user authorization.
+- The package installs this skill to `%USERPROFILE%\.claude\skills\cma-work` (verified copy, kept
+  current by startup; manual: `scripts/package/Install-CmaSkill.ps1 -Agent claude`).
 - Complete the skill's branch preflight, then run the startup command with
   `pwsh -NoProfile -File .\.claude\skills\cma-work\scripts\Start-CmaWork.ps1 -Agent 'Claude Code' -Purpose '<specific task>'`.
 - After startup, route every Bash tool command through
@@ -32,3 +34,8 @@ Claude-specific requirements (details in the skill):
   Merging into or pushing `main` still needs explicit approval.
 - Finish with `.claude/skills/cma-work/scripts/Finish-CmaWork.ps1` and an explicit
   `-GapReview`.
+- Never delete files in this shared repository or in its shadow workspace that Claude did not create
+  in the current work. Report leftovers (stray files, old backups, other agents' output) to the user instead.
+- Before visual, chat-output, multi-instance or camera tests, read
+  [`docs/agent/KNOWN_PITFALLS.md`](docs/agent/KNOWN_PITFALLS.md); the Claude skill's
+  `references/gui-and-updates.md` covers `Get-CmaUpdates.ps1`, `CmaGuiHelpers.ps1` and `install-mod -Restore`.

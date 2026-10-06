@@ -30,6 +30,22 @@ if ($skillText -notmatch ('skill-version:\s*["'']?' + [regex]::Escape([string]$m
     throw 'SKILL.md version does not match the package manifest.'
 }
 
+$claudeSkillHash = ''
+if (Test-CmaClaudeSkillBound -Manifest $manifest) {
+    $claudeEntry = $manifest.claudeSkill
+    if ([string]::IsNullOrWhiteSpace([string]$claudeEntry.name) -or [string]$claudeEntry.name -ne [string]$manifest.skill.name) {
+        throw 'Package Claude skill must use the same skill name as the Codex skill.'
+    }
+    $claudePath = Join-Path $root ([string]$claudeEntry.path)
+    if (-not (Test-Path -LiteralPath (Join-Path $claudePath 'SKILL.md') -PathType Leaf)) { throw 'Package Claude skill is missing SKILL.md.' }
+    $claudeSkillHash = Get-CmaTreeFingerprint -Path $claudePath
+    if ($claudeSkillHash -ne ([string]$claudeEntry.sha256).ToLowerInvariant()) { throw 'Package Claude skill fingerprint does not match manifest.' }
+    $claudeText = Get-Content -LiteralPath (Join-Path $claudePath 'SKILL.md') -Raw
+    if ($claudeText -notmatch ('skill-version:\s*["'']?' + [regex]::Escape([string]$claudeEntry.version) + '["'']?\s*(\r?\n|$)')) {
+        throw 'Claude SKILL.md version does not match the package manifest.'
+    }
+}
+
 $feedPath = Join-Path $root ([string]$manifest.feedPath)
 $entries = @(Get-CmaFeedEntries -Path $feedPath)
 if ($entries.Count -eq 0) { throw 'Update feed must contain at least one entry.' }
@@ -56,4 +72,5 @@ if (Test-Path -LiteralPath $gapPath -PathType Leaf) {
     skillVersion = [string]$manifest.skill.version
     jarSha256 = $jarHash
     skillSha256 = $skillHash
+    claudeSkillSha256 = $claudeSkillHash
 } | ConvertTo-Json -Depth 10

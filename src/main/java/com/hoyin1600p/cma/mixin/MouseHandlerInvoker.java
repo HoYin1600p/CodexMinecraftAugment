@@ -8,4 +8,7 @@ import org.spongepowered.asm.mixin.gen.Invoker;
 public interface MouseHandlerInvoker {
     @Invoker("onScroll")
     void cma$invokeScroll(long window, double horizontal, double vertical);
+
+    @Invoker("onPress")
+    void cma$invokePress(long window, int button, int action, int modifiers);
 }

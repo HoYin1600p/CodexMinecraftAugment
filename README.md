@@ -12,8 +12,11 @@ reference, configuration defaults, output contracts, safety model, troubleshooti
 and agent handoff instructions, read the
 [CMA Agent Handbook](CMA_AGENT_HANDBOOK.md).
 
-Repository work uses the discoverable [`cma-work` skill](.agents/skills/cma-work/SKILL.md).
-It performs a lightweight combined skill/mod update check, retains private action
+Repository work uses the discoverable [`cma-work` skill](.agents/skills/cma-work/SKILL.md)
+(Codex; the Claude Code edition is `.claude/skills/cma-work`). The package installer copies
+both to the user skill folders (`.agents/skills` and `.claude/skills`):
+`.\scripts\package\Install-CmaSkill.ps1 -Agent all`; the update workflow keeps them current.
+The skill performs a lightweight combined skill/mod update check, retains private action
 history in the local clone, and owns the mandatory evidence workflow without
 requiring every agent to load this entire handbook.
 
@@ -329,6 +332,7 @@ build/libs/CodexMinecraftAugment-0.16.1-dev.jar
 - [External orchestration](docs/ORCHESTRATION.md)
 - [Fast session runner](docs/FAST_SESSION.md)
 - [Agent lightweight control guide](docs/AGENT_LIGHTWEIGHT_CONTROL.md)
+- [Known pitfalls when testing with CMA](docs/agent/KNOWN_PITFALLS.md)
 - [Agent skill, updates, and Windows-control gaps](docs/AGENT_SKILL_AND_UPDATES.md)
 - [Four-pack VRO benchmark campaign](docs/FOUR_PACK_BENCHMARK_CAMPAIGN.md)
 - [Codex Client Control audit](docs/CODEX_CLIENT_CONTROL_AUDIT.md)

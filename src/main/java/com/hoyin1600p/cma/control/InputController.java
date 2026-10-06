@@ -15,6 +15,7 @@ import java.util.Set;
 
 public final class InputController {
     private final Set<KeyMapping> controlled = new LinkedHashSet<>();
+    private final Set<Integer> rawKeys = new LinkedHashSet<>();
 
     public Optional<KeyMapping> find(String translationKey) {
         if (translationKey == null || translationKey.isBlank()) {
@@ -79,6 +80,7 @@ public final class InputController {
             mapping.setDown(false);
         }
         controlled.clear();
+        rawKeys.clear();
         if (WindowInput.active()) {
             Map<String, Object> windowRelease = Minecraft.getInstance().isSameThread()
                     ? WindowInput.release(Minecraft.getInstance())
@@ -96,7 +98,17 @@ public final class InputController {
         return Collections.unmodifiableSet(keys);
     }
 
+    /** Raw keys held by key.raw, so vanilla InputConstants.isKeyDown sees e.g. F3 held during an F3 combo. */
+    public void setRawKey(int code, boolean down) {
+        if (down) rawKeys.add(code); else rawKeys.remove(code);
+    }
+
+    public boolean rawKeyDown(int code) {
+        return rawKeys.contains(code);
+    }
+
     public boolean virtualKeyDown(int code) {
+        if (rawKeys.contains(code)) return true;
         return controlled.stream().anyMatch(key -> key.isDown() &&
                 key.getKey().getType() == com.mojang.blaze3d.platform.InputConstants.Type.KEYSYM && key.getKey().getValue() == code);
     }

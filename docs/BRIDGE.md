@@ -56,6 +56,17 @@ Categories/recipes are paginated and report visibility, including explicitly
 requested hidden entries. The live schema documents all arguments. RecipeManager
 search is not JEI visibility evidence. GUI input includes Forge screen hooks.
 
+## Vault Hunters actions (category `vault`)
+
+The optional `vault.*` actions read a running Vault Hunters vault and, in a
+singleplayer world only, adjust it for testing. `vault.status`, `vault.state`,
+`vault.cake`, `vault.room.scan`, `vault.modifiers.available` and
+`vault.template_cache` are read-only. `vault.time.add`, `vault.time.set`,
+`vault.time.hold`, `vault.modifier.add`, `vault.modifier.remove`,
+`vault.objective.complete`, `vault.exit` and `vault.teleport` are mutations subject
+to the arming and multiplayer gates, and additionally fail without an integrated
+server. See [VAULT.md](VAULT.md) for arguments and results.
+
 ## Status
 
 CMA implements protocol version 1 over authenticated HTTP/1.1 on IPv4

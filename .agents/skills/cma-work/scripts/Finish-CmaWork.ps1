@@ -6,7 +6,9 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$Summary,
     [string]$RepositoryRoot = '',
-    [string]$GapReview = ''
+    [string]$GapReview = '',
+    [string]$ClientDisposition = '',
+    [string]$ClientNote = ''
 )
 
 Set-StrictMode -Version Latest
@@ -21,10 +23,13 @@ if ([string]::IsNullOrWhiteSpace($RepositoryRoot)) {
 }
 
 . (Join-Path $RepositoryRoot 'scripts\limitations\CmaWorkflowGap.Common.ps1')
+. (Join-Path $RepositoryRoot 'scripts\agent\CmaClientDisposition.Common.ps1')
+$clients = Assert-CmaClientDisposition -ClientDisposition $ClientDisposition -ClientNote $ClientNote -Session (Get-CmaActiveSession)
 $review = Assert-CmaWorkflowGapReview -GapReview $GapReview
 Write-CmaAgentEventInternal -Type 'finding' -Message 'Completed mandatory CMA workflow-gap review' -Data @{
     review=$review.review; reportIds=$review.reportIds
 }
+Write-CmaAgentEventInternal -Type 'finding' -Message 'Completed mandatory Minecraft client disposition check' -Data $clients
 
 & (Join-Path $RepositoryRoot 'scripts\agent\Invoke-CmaLoggedCommand.ps1') `
     -Command '.\scripts\history\Sync-CmaLocalAuditHistory.ps1' `

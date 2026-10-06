@@ -93,6 +93,34 @@ even if the companion succeeds. Keep fallback sessions bounded to that operation
 verify cleanup, and return to normal CMA. Skill 1.5.1 and companion 0.1.1 expose
 this rule to agents; MCP registration is opt-in and never launches the game.
 
+## Vault Hunters integration
+
+Optional `vault.*` actions for testing Vault Hunters (`the_vault`); the full
+contract, output examples and version notes are in [docs/VAULT.md](docs/VAULT.md).
+Vault classes are resolved through a fixed allowlist on first use; there is no
+generic reflection and no compile dependency. `vault.status` always succeeds and
+reports `available`, a `reason`, `capabilities` and `missingCapabilities`.
+
+- Reads (read-only, client-synced data, work in multiplayer): `vault.status`,
+  `vault.state` (level, theme, start, clock and time left, modifiers, objective tree,
+  cake, player region and discovered room, live stats; `integrated=true` adds the
+  server-resolved room template ID in singleplayer), `vault.cake` (position,
+  distance, count/target, pending region, `ready`/`generating`/`complete`/`none`),
+  `vault.room.scan` (`regionX`/`regionZ`, `radiusRegions` 0..2, `limit` 1..512,
+  `kinds`: chests, spawners, doors, pylons, monoliths, cakes, crates, coins) and
+  `vault.modifiers.available` (`filter`, `offset`, `limit`).
+- Singleplayer-only read: `vault.template_cache` (`limit` 1..256).
+- Singleplayer-only mutations (integrated server; otherwise they fail with "vault
+  writes require a singleplayer world; server-side testing is not supported yet"):
+  `vault.time.add` (`seconds` ±86400, not 0), `vault.time.set` (`seconds` 0..86400),
+  `vault.time.hold` (`enabled`), `vault.modifier.add` (`id`, `stacks` 1..100,
+  `display`), `vault.modifier.remove` (`id`, optional `stacks`),
+  `vault.objective.complete`, `vault.exit` (`complete`, default true) and
+  `vault.teleport` (`target` cake, start, pos with `x`/`y`/`z`, or region with
+  `regionX`/`regionZ`).
+- Forced completion bypasses objective side effects; `vault.exit` skips the reward
+  crate; the next cake room cannot be predicted client-side.
+
 ## Skill 1.4.5 mandatory limitation filing
 
 Encountered CMA workflow failures, missing capabilities, unverifiable required
@@ -101,7 +129,9 @@ results and necessary Windows fallbacks require an immediate private report via
 No stable release, skipped updates, failed fallbacks or successful workarounds
 excuse filing. Reports remain in shadow `logs/workflow-gaps/<session>/<id>.json`.
 Finish requires `-GapReview no_gaps` or `reported` and verifies current-session
-records. Public submissions and latest-stable classification remain separate.
+records. Since skill 1.5.5 it also requires `-ClientDisposition` (`none`, `closed`,
+`kept-open-owner-request` or `kept-open-owner-playing` with `-ClientNote`) and refuses
+while a client of an instance the session used is still running. Public submissions and latest-stable classification remain separate.
 See `docs/AGENT_SKILL_AND_UPDATES.md` for the reporting contract.
 
 ## Unreleased 0.17.4 held-hover capture
@@ -148,7 +178,7 @@ checks. Repository changes alone do not install a JAR or publish a stable releas
 
 ## Unreleased 0.17.1 runtime additions
 
-- `client.quit` is a standalone authenticated mutation: leave/save the world, return a shutdown-request acknowledgement, then call normal Minecraft shutdown after two seconds. Verify the exact process exits before JAR replacement. It never force-kills; `cma-instance.ps1 stop -ForceAfterShutdownSeconds <n>` is the separate opt-in for verified-shutdown stalls. `client.disconnect` remains a standalone leave-world action; neither belongs inside a native plan or scenario.
+- `client.quit` is a standalone authenticated mutation: leave/save the world, return a shutdown-request acknowledgement, then call normal Minecraft shutdown after two seconds. Verify the exact process exits before JAR replacement. It never force-kills; `cma-instance.ps1 stop -ForceAfterShutdownSeconds <n>` is the separate opt-in for verified-shutdown stalls. If the integrated server crashes while stopping and a crash-handler screen (for example NotEnoughCrashes) keeps the client open, CMA requests normal shutdown again every 5 s, at most 3 times, and logs a `cma/shutdown` warning naming the screen. `client.disconnect` remains a standalone leave-world action; neither belongs inside a native plan or scenario.
 - `jei.status` reports optional runtime availability. `jei.categories` pages actual JEI categories; `jei.recipes` requires an exact `category` and pages its recipes. Both accept `offset` (0..1000000), `limit` (1..512), optional `item`, `role` (`input`, `output`, `catalyst`), and `includeHidden` (default false). Hidden entries are explicitly labeled; no hidden recipes are unhidden or registered by CMA.
 - `jei.filter` sets `text` through JEI's runtime API. `jei.show` opens either a `category` or an `item` focus with `role`. Item focus uses a default item stack; it is not an arbitrary NBT/subtype query. Custom JEI recipes may have no registry ID or vanilla ingredient representation. JEI remains optional and is not bundled.
 - `recipe.search` reads only Minecraft RecipeManager and returns `jeiEquivalent: false`. For JEI cache/visibility tests, use the JEI actions and inspect their explicit visibility fields.
@@ -567,6 +597,22 @@ queues one click on that mapping even when another binding shares its key) and,
 like a real key press with no screen open, post Forge `InputEvent.KeyInputEvent`
 for keyboard-bound mappings, so mods that react to key events instead of polling
 the mapping also see the input. The event carries the mapping's Forge key modifier.
+
+Keys that are not mappings, such as F3, are rejected by those actions with
+`Unknown key binding`. Use `key.raw` for them: it presses, holds (`ticks`, default 2,
+at most 100; 40 under a background lease) and releases a raw keyboard key or mouse
+button through Minecraft's own `KeyboardHandler.keyPress` / `MouseHandler.onPress`.
+Vanilla hardcoded keys and mods that read raw `KeyInputEvent` / `MouseInputEvent`
+then react as to a physical press. `{"key":"F3"}` toggles the debug screen (its
+result reports `renderDebug`; with BetterF3 it stays `true` until the close animation ends, so confirm with a screenshot); `{"key":"B","holdKey":"F3"}` sends the F3+B combo with
+F3 reported as held; `{"key":"middle"}` clicks the middle mouse button. F11 and F3+C
+are refused because they act on the owner's desktop or crash the client.
+
+Some mods only act on their keybinds while `Minecraft.isWindowActive()` is true (Curios'
+"open Curios" key, for example). Under a background lease the game window is usually
+not the active OS window, so `key.tap` and `key.raw` succeed but the mod ignores them.
+CMA never fakes OS focus. Open the mod's screen another way instead: `ui.click` its
+inventory button, or a command the mod provides.
 
 #### `/cma ui scroll <x> <y> <amount>`
 
@@ -1241,6 +1287,14 @@ running or launches the named instance through Prism, adaptively waits for CMA,
 optionally enters a selected singleplayer test world, and executes 1-512 actions
 from one process with 25-150 ms result polling.
 
+Each step is one bridge POST. The bridge allows `requestsPerMinute` POSTs per fixed
+60 s window (default 240); on HTTP 429 the script waits for the window to reset and
+resubmits the same idempotent request ID (up to 75 s) instead of failing part-way.
+For hundreds of bulk commands (summons, setblocks) prefer native plans: one POST runs
+many steps, but a plan body must stay under `maxRequestBytes` (64 KiB by default), so
+split large builds into plans of about 150 compact steps. `cma-native-plan.ps1` clamps
+`-WaitMillis` to the bridge's `maxEventWaitMillis` (default 25000).
+
 When an instance has multiple saves, pass `-WorldName '<exact name>'` or
 `-WorldIndex <zero-based index>` instead of relying on sole-world selection. The
 launcher trusts the active CMA runtime PID and waits for GLFW to publish the game
@@ -1631,7 +1685,7 @@ The following names and argument keys are exact.
 | `teleport` | `x`, `y`, `z`, `yaw`, `pitch` | Send permission-controlled teleport command. |
 | `move` | `x`, `y`, `z`, `yaw`, `pitch`, `blocksPerSecond` | Direct local spectator-style movement. |
 | `agent.context` | none | Compact player, screen, inventory, crosshair, and next-action planning context. |
-| `state.chat` | optional `afterSequence`, `limit` | Read up to 100 retained incoming chat messages after a sequence cursor. |
+| `state.chat` | optional `afterSequence`, `limit` | Read up to 100 retained chat messages after a sequence cursor (1024 retained). Besides network chat (`CHAT`, `SYSTEM`, `GAME_INFO`) it records text shown without a network message: client-side command output and mod messages added straight to chat (`CLIENT`, also returned as `feedback` for `client_handled` commands) and action-bar overlay text (`ACTION_BAR`). `CLIENT` and `ACTION_BAR` never count as server acknowledgement. |
 | `state.players` | none | Read current tab-list names, UUIDs, display names, game modes, latency, and local-player marker. |
 | `state.full` | optional `afterSequence`, `chatLimit`, `compact` | Read compact agent context, synchronized inventory, chat, player list, and controlled keys without framebuffer capture. `compact=true` uses the compact inventory form (recommended). |
 | `wait` | `ticks` | Wait client ticks. |
@@ -1646,6 +1700,7 @@ The following names and argument keys are exact.
 | `key.press` | `key` | Hold translation-key mapping; like a physical press it also clicks the mapping once (`consumeClick()` readers react). |
 | `key.release` | `key` | Release mapping. |
 | `key.tap` | `key`, optional `ticks` | Tap mapping; default one tick. |
+| `key.raw` | `key`, optional `holdKey`, `ticks`, `modifiers` | Raw keyboard key or mouse button through KeyboardHandler/MouseHandler (F3, F3 combos, mouse-bound mod keys). |
 | `key.release_all` | none | Release all CMA-owned input. |
 | `window.pointer` | `x`, `y` (GLFW window coordinates, top-left origin) | Move a virtual pointer through the game window's installed GLFW cursor callback. Starts window input: while it is active, compat mixins answer the GLFW polls of known in-game Dear ImGui backends (currently Axiom's `CustomImGuiImplGlfw`, `EditorUI`, `Keybind` and `InputHelper`: cursor, buttons, keys, focus; Axiom's in-game keybinds such as Ctrl+R rotate-placement therefore see `window.key` too, but the GLFW polls inside the `Tool`/`BuilderTool` interfaces do not) from the virtual state. End with `window.release`; `key.release_all` and resets also release it. |
 | `window.button` | `action` (`press`/`release`), optional `button` (0-7), `modifiers` | Press or release a virtual mouse button through the window callback after `window.pointer`; combine with `window.pointer` moves for drags. |
@@ -1667,7 +1722,7 @@ The following names and argument keys are exact.
 | `observe.click` | `frameId`, `elementId`, optional `button`, `modifiers` | Stale-safe semantic widget click with optional scoped modifier mask. |
 | `observe.click_current` | `elementId`, optional `button`, `modifiers` | Resolve and click a stable ID on the live screen without an exact-frame dependency. |
 | `observe.status` | none | Observation state. |
-| `screen.inspect` | optional `actionableOnly`, `includeText`, `frames` (1-5), `overlays` | Semantic widget tree of the open screen (IDs, text, bounds, state, values) in one call, without a framebuffer capture. `includeText=true` also returns `text`: every string (`font`), item icon (`item`, registry ID and count) and tooltip line (`tooltip`) drawn during the next rendered frame(s), with GUI positions, so labels, tabs and panels that mod screens draw without widgets are readable. Overlays (JEI's ingredient list and bookmarks, and anything other mods draw after the screen) are excluded unless `overlays=true`; `overlayEntriesOmitted` counts what was left out. `textCapture` is `complete`, `truncated` (500 entries), `no_font_calls` (a mod replaced the font renderer) or `no_frame` (nothing rendered, for example a minimized window). Use `observe.capture` whenever appearance itself is under test. |
+| `screen.inspect` | optional `actionableOnly`, `includeText`, `frames` (1-5), `overlays` | Semantic widget tree of the open screen (IDs, text, bounds, state, values) in one call, without a framebuffer capture. `includeText=true` also returns `text`: every string (`font`), item icon (`item`, registry ID and count) and tooltip line (`tooltip`) drawn during the next rendered frame(s), with GUI positions, so labels, tabs and panels that mod screens draw without widgets are readable. Overlays (JEI's ingredient list and bookmarks, and anything other mods draw after the screen) are excluded unless `overlays=true`; `overlayEntriesOmitted` counts what was left out. `textCapture` is `complete`, `truncated` (500 entries), `no_font_calls` (a mod replaced the font renderer) or `no_frame` (nothing rendered, for example a minimized window). Use `observe.capture` whenever appearance itself is under test. Bounds are GUI coordinates even on screens that scale or translate their own canvas; such widgets also report `canvasX`/`canvasY`/`canvasWidth`/`canvasHeight`/`canvasScale`. Masked or secret text fields report `value` as `<redacted>`. |
 | `observe.heartbeat` | optional `intervalTicks` (0-72000) | Turn periodic heartbeat captures on for this session (100 = every 5 s), off (0), or back to the config (omit). **Enable it yourself, without being asked, for visual/render testing**: rendering mods (Distant Horizons, VRO, Embeddium, shaders), suspected flicker or corruption, frozen-frame hunting, or watching a scene change over time. Turn it off when that test ends. Cleared on logout. |
 | `inventory.inspect` | optional `compact` | Read synchronized menu, selected/carried stacks, slots, roles, complete structured/SNBT item data, and NBT-sensitive fingerprint. `compact=true` (recommended for agents) returns only non-empty slots with SNBT, empty-slot counts by role, and no class names or GUI coordinates; `menuId`, slot indexes and `fingerprint` still support guarded clicks. |
 | `inventory.select` | `item`, optional `preferredHotbarSlot` | Select an item by registry ID and safely swap it into the hotbar when needed. |
@@ -1714,11 +1769,11 @@ The following names and argument keys are exact.
 | `baritone.goto` | integer `x`, `y`, `z`, optional `radius`, `maximumFallbackRadius` | Conservative navigation with a reported bounded near-goal fallback. |
 | `baritone.stop` | none | Stop navigation. |
 | `baritone.policy` | none | Reapply/report policy. |
-| `benchmark.status` | none | Read native CMA benchmark structured status. |
+| `benchmark.status` | none | Read native CMA benchmark structured status. Runs alongside an active `benchmark.run` instead of queueing behind it. |
 | `benchmark.configure` | optional `speed`, `preloadRuns`, `warmupTicks`, `maxTrialTicks`, `compareCycles`, `frameCsv`, `forceSpectator`, `reportScreenshots`, `speedLadder`, `renderDistanceLadder`, `factoryState`, `worldSnapshotId`, `hitchThresholdMs`, `maxHitches` | Configure the current benchmark session, load ladder, reproducibility labels, hitch capture, and unmeasured report screenshots. |
 | `benchmark.preflight` | optional deterministic guard fields | Validate benchmark conditions without starting measurement. Defaults require overworld spectator mode, noon +/- 20 ticks, daylight cycle off, clear weather, 32 chunks, VSync off, frame limit 260+, focused Minecraft, shaders/DH off, and a live render heartbeat. |
 | `benchmark.run` | `mode`, `profile`, optional `count`, `routeFile`, `timeoutTicks`, `disableAfter`, deterministic guard fields | Start, guard, await, and correlate a native benchmark result; VRO is required only for `compare` and `compare-exact`. |
-| `benchmark.abort` | none | Abort active benchmark work. |
+| `benchmark.abort` | none | Abort active benchmark work. Runs alongside an active `benchmark.run`; the run then fails with its abort reason. A run whose window stays unfocused (or has a screen open) for 60 s fails with `focus_lost`. |
 | `world.checkpoint.save` | `name` | Save process-local pose. |
 | `world.checkpoint.list` | none | List checkpoints. |
 | `world.checkpoint.delete` | `name` | Delete checkpoint. |
@@ -2009,6 +2064,7 @@ blast radius of automation. Increase them only for a measured reason.
 | `world` | Checkpoints, movement, aim, scans, verified interaction. |
 | `baritone` | Embedded engine adapter and policy-bound actions. |
 | `diagnostic` | Telemetry, bundles, input tracing, Oculus/DH reflection adapters. |
+| `vault` | Optional Vault Hunters adapter (fixed allowlisted reflection), client-synced vault reads and singleplayer test operations; see `docs/VAULT.md`. |
 | `scenario` | Strict JSON model, action catalog, validation, execution, restore. |
 | `transport` | Authenticated loopback HTTP, token lifecycle, schemas, events, approved transfers, protocol bounds, and timeout wrapper. |
 
@@ -2353,6 +2409,7 @@ After all commits, pushes, deployment commands, and final status checks:
 .\.agents\skills\cma-work\scripts\Finish-CmaWork.ps1 `
   -Outcome complete `
   -GapReview no_gaps `
+  -ClientDisposition none `
   -Summary 'Implemented bridge framing, tests passed, commit abc1234, no instance changed.'
 ```
 

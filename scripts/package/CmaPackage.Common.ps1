@@ -113,6 +113,8 @@ function Get-CmaPackageState {
             lastLearnedSequence = 0
             installedSkillVersion = ''
             installedSkillFingerprint = ''
+            installedClaudeSkillVersion = ''
+            installedClaudeSkillFingerprint = ''
             repositoryRoot = ''
             pendingPackageSequence = 0
             updatedAt = ''
@@ -134,6 +136,21 @@ function Get-CmaUserSkillRoot {
     $userProfile = [Environment]::GetFolderPath([Environment+SpecialFolder]::UserProfile)
     if ([string]::IsNullOrWhiteSpace($userProfile)) { throw 'Cannot resolve the user profile for skill installation.' }
     return Join-Path $userProfile '.agents\skills'
+}
+
+function Get-CmaClaudeSkillRoot {
+    if (-not [string]::IsNullOrWhiteSpace($env:CMA_CLAUDE_SKILLS_ROOT)) {
+        return [System.IO.Path]::GetFullPath($env:CMA_CLAUDE_SKILLS_ROOT)
+    }
+    $userProfile = [Environment]::GetFolderPath([Environment+SpecialFolder]::UserProfile)
+    if ([string]::IsNullOrWhiteSpace($userProfile)) { throw 'Cannot resolve the user profile for Claude skill installation.' }
+    return Join-Path $userProfile '.claude\skills'
+}
+
+# True when the manifest binds a Claude Code skill copy (absent in older manifests).
+function Test-CmaClaudeSkillBound {
+    param([Parameter(Mandatory = $true)]$Manifest)
+    return ($Manifest.PSObject.Properties.Name -contains 'claudeSkill') -and ($null -ne $Manifest.claudeSkill)
 }
 
 function ConvertTo-CmaRemoteIdentity {

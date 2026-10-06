@@ -3,6 +3,8 @@ param()
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '../cma-platform.ps1')
+$hidden = Get-CmaHiddenWindowParameters
 
 $repository = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $script = Join-Path $repository 'scripts/cma-instance.ps1'
@@ -75,6 +77,292 @@ try {
         -RuntimeDirectory $runtime -DryRun) | ConvertFrom-Json
     if ($stop.operation -ne 'stop' -or $stop.stop.state -ne 'not-running') { throw 'Stop did not report a stopped synthetic instance.' }
     Write-Output 'CMA instance lifecycle dry-run test passed.'
+
+    # quit: stubbed resolver and CMA action submitter, a disposable pwsh process stands in for the game.
+    $stubs = Join-Path $workspace 'stubs'
+    New-Item -ItemType Directory -Path $stubs -Force | Out-Null
+    $resolveStub = Join-Path $stubs 'resolve.ps1'
+    $agentStub = Join-Path $stubs 'agent.ps1'
+    $callLog = Join-Path $stubs 'calls.txt'
+    Set-Content -LiteralPath $resolveStub -Encoding utf8NoBOM -Value @'
+param([Parameter(Position = 0)]$Operation, $Instance, $PrismRoot, $PrismLauncher)
+$id = [int]$env:CMA_TEST_PID
+[ordered]@{ instance = [ordered]@{ name = 'Quit Test'; instanceId = 'quit-test'; running = ($id -gt 0); processId = $id } } | ConvertTo-Json
+'@
+    # Kills the stand-in process on call number $env:CMA_TEST_KILL_ON (never called by the script under test).
+    Set-Content -LiteralPath $agentStub -Encoding utf8NoBOM -Value @'
+param([Parameter(Position = 0)]$Operation, $InstanceName, $Action, $ArgumentsJson, $PrismRoot)
+Add-Content -LiteralPath $env:CMA_TEST_CALLS -Value "$Operation $InstanceName $Action"
+$count = @(Get-Content -LiteralPath $env:CMA_TEST_CALLS).Count
+if ($env:CMA_TEST_THROW -eq '1') { throw 'bridge unavailable' }
+if ($count -ge [int]$env:CMA_TEST_KILL_ON) { Stop-Process -Id ([int]$env:CMA_TEST_PID) -Force }
+'{}'
+'@
+    function Invoke-QuitCase {
+        param([int]$KillOn, [bool]$Running = $true, [string]$Throw = '0', [int]$Timeout = 2)
+        $env:CMA_TEST_CALLS = $callLog
+        Remove-Item -LiteralPath $callLog -ErrorAction SilentlyContinue
+        New-Item -ItemType File -Path $callLog -Force | Out-Null
+        $proc = $null
+        if ($Running) { $proc = Start-Process -FilePath $hostExecutable -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 120' -PassThru @hidden }
+        $env:CMA_TEST_PID = if ($Running) { [string]$proc.Id } else { '0' }
+        $env:CMA_TEST_KILL_ON = [string]$KillOn
+        $env:CMA_TEST_THROW = $Throw
+        try {
+            $json = & $script quit -Instance 'Quit Test' -PrismRoot $prismRoot -RuntimeDirectory $runtime `
+                -TimeoutSec $Timeout -ResolveScript $resolveStub -AgentScript $agentStub -GameProcessPattern '^pwsh$'
+            $code = $LASTEXITCODE
+            return [pscustomobject]@{
+                result = ($json | ConvertFrom-Json); code = $code; pid = $env:CMA_TEST_PID
+                calls = @(Get-Content -LiteralPath $callLog).Count
+                alive = ($null -ne $proc -and $null -ne (Get-Process -Id $proc.Id -ErrorAction SilentlyContinue))
+            }
+        } finally {
+            if ($null -ne $proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
+        }
+    }
+    $case = Invoke-QuitCase -KillOn 1
+    if ($case.code -ne 0 -or -not $case.result.exited -or $case.result.retried -or $case.result.reason -ne 'exited' -or
+        $case.calls -ne 1 -or [string]$case.result.pid -ne $case.pid -or $case.result.clientDisposition -ne 'closed') {
+        throw "quit (exits on first client.quit) gave an unexpected result: $($case.result | ConvertTo-Json -Compress)"
+    }
+    $case = Invoke-QuitCase -KillOn 2
+    if ($case.code -ne 0 -or -not $case.result.exited -or -not $case.result.retried -or
+        $case.result.reason -ne 'exited_after_retry' -or $case.calls -ne 2) {
+        throw "quit (exits after retry) gave an unexpected result: $($case.result | ConvertTo-Json -Compress)"
+    }
+    $case = Invoke-QuitCase -KillOn 99 -Throw '1'
+    if ($case.code -ne 1 -or $case.result.exited -or -not $case.result.retried -or $case.calls -ne 2 -or
+        $case.result.reason -ne 'still_running_after_retry' -or -not $case.alive -or
+        $null -ne $case.result.PSObject.Properties['clientDisposition'] -or @($case.result.quitErrors).Count -ne 1) {
+        throw "quit (stuck process) must retry once, report it and never kill it: $($case.result | ConvertTo-Json -Compress)"
+    }
+    $case = Invoke-QuitCase -KillOn 1 -Running $false
+    if ($case.code -ne 0 -or -not $case.result.exited -or $case.result.reason -ne 'already_closed' -or
+        $null -ne $case.result.pid -or $case.calls -ne 0) {
+        throw "quit (not running) must report already_closed without sending anything: $($case.result | ConvertTo-Json -Compress)"
+    }
+    # Reused PID: a live process whose name is not the game's (default pattern) is not "the game running".
+    $env:CMA_TEST_CALLS = $callLog
+    New-Item -ItemType File -Path $callLog -Force | Out-Null
+    $stand = Start-Process -FilePath $hostExecutable -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 60' -PassThru @hidden
+    try {
+        $env:CMA_TEST_PID = [string]$stand.Id; $env:CMA_TEST_KILL_ON = '99'; $env:CMA_TEST_THROW = '0'
+        $json = & $script quit -Instance 'Quit Test' -PrismRoot $prismRoot -RuntimeDirectory $runtime `
+            -ResolveScript $resolveStub -AgentScript $agentStub
+        $reused = $json | ConvertFrom-Json
+        if ($LASTEXITCODE -ne 0 -or $reused.reason -ne 'already_closed' -or @(Get-Content -LiteralPath $callLog).Count -ne 0) {
+            throw "quit must not treat a recycled PID of a non-game process as the game: $json"
+        }
+    } finally { Stop-Process -Id $stand.Id -Force -ErrorAction SilentlyContinue }
+    Write-Output 'CMA instance quit tests passed.'
+
+    # install-mod / restart: per-instance resolver stub over temp game roots; running state from CMA_TEST_RUNNING ("name=pid;...").
+    $roots = Join-Path $workspace 'roots'
+    $resolveMulti = Join-Path $stubs 'resolve-multi.ps1'
+    Set-Content -LiteralPath $resolveMulti -Encoding utf8NoBOM -Value @'
+param([Parameter(Position = 0)]$Operation, $Instance, $PrismRoot, $PrismLauncher)
+$pidValue = 0
+foreach ($pair in ($env:CMA_TEST_RUNNING -split ';')) { if ($pair -like "$Instance=*") { $pidValue = [int]($pair -split '=')[1] } }
+[ordered]@{ instance = [ordered]@{ name = $Instance; instanceId = "id-$Instance"; running = ($pidValue -gt 0); processId = $pidValue; gameRoot = (Join-Path $env:CMA_TEST_ROOTS $Instance) } } | ConvertTo-Json
+'@
+    $fastStub = Join-Path $stubs 'fast.ps1'
+    $fastLog = Join-Path $stubs 'fast.txt'
+    Set-Content -LiteralPath $fastStub -Encoding utf8NoBOM -Value @'
+param([Parameter(Position = 0)]$Operation, $InstanceName, $PrismRoot, $PrismLauncher, $LaunchTimeoutSeconds, $WorldName)
+Add-Content -LiteralPath $env:CMA_TEST_FASTLOG -Value "$Operation $InstanceName $WorldName"
+if ($env:CMA_TEST_FASTFAIL -eq '1') { throw 'world did not load' }
+'{"status":"SUCCEEDED"}'
+'@
+    $env:CMA_TEST_ROOTS = $roots
+    $env:CMA_TEST_FASTLOG = $fastLog
+    $env:CMA_TEST_CALLS = $callLog
+    $env:CMA_TEST_THROW = '0'
+    function New-ModsFolder([string]$Name, [string[]]$Files) {
+        $mods = Join-Path $roots "$Name/mods"
+        New-Item -ItemType Directory -Path $mods -Force | Out-Null
+        foreach ($f in $Files) { Set-Content -LiteralPath (Join-Path $mods $f) -Value "old $Name $f" }
+        return $mods
+    }
+    function Invoke-Mod {
+        param([string[]]$ScriptArgs)
+        $env:CMA_TEST_FASTFAIL = '0'
+        # Array splatting would pass "-Name" as a positional string, so fold "-Name value" pairs into a hashtable.
+        $named = @{}
+        for ($i = 1; $i -lt $ScriptArgs.Count; $i++) {
+            $isSwitch = ($i + 1 -ge $ScriptArgs.Count) -or $ScriptArgs[$i + 1].StartsWith('-')
+            $key = $ScriptArgs[$i].TrimStart('-')
+            if ($isSwitch) { $named[$key] = [switch]$true } else { $i++; $named[$key] = $ScriptArgs[$i] }
+        }
+        $json = & $script $ScriptArgs[0] @named -PrismRoot $prismRoot -RuntimeDirectory $runtime -ResolveScript $resolveMulti `
+            -AgentScript $agentStub -FastSessionScript $fastStub -GameProcessPattern '^pwsh$'
+        return [pscustomobject]@{ code = $LASTEXITCODE; result = if ($json) { ($json -join "`n") | ConvertFrom-Json } else { $null } }
+    }
+    $devJar = Join-Path $workspace 'vault_render_optimization.0.5.0-dev.jar'   # dev build, hash is in no allow-list
+    Set-Content -LiteralPath $devJar -Value 'new dev build'
+    $devHash = (Get-FileHash -LiteralPath $devJar -Algorithm SHA256).Hash.ToLowerInvariant()
+    $env:CMA_TEST_RUNNING = ''
+    $modsA = New-ModsFolder 'IA' @('vault_render_optimization.0.4.0.jar', 'vault_render_optimization-extra-1.0.jar', 'other-1.2.jar')
+    $modsB = New-ModsFolder 'IB' @('vault_render_optimization.0.3.0.jar.disabled')
+    $run = Invoke-Mod @('install-mod', '-Instance', 'IA,IB', '-Jar', $devJar, '-Json')
+    $ia = $run.result.instances[0]; $ib = $run.result.instances[1]
+    if ($run.code -ne 0 -or -not $run.result.ok -or $ia.sha256 -ne $devHash -or $ib.sha256 -ne $devHash -or
+        @($ia.replaced).Count -ne 1 -or $ia.replaced[0] -ne 'vault_render_optimization.0.4.0.jar' -or
+        @($ib.replaced).Count -ne 1 -or $ib.replaced[0] -ne 'vault_render_optimization.0.3.0.jar.disabled') {
+        throw "install-mod multi-instance/dev build gave an unexpected result: $($run.result | ConvertTo-Json -Depth 6 -Compress)"
+    }
+    if ((Get-FileHash -LiteralPath (Join-Path $modsA (Split-Path $devJar -Leaf))).Hash.ToLowerInvariant() -ne $devHash -or
+        -not (Test-Path -LiteralPath (Join-Path $ia.backup 'vault_render_optimization.0.4.0.jar')) -or
+        (Test-Path -LiteralPath (Join-Path $modsA 'vault_render_optimization.0.4.0.jar')) -or
+        -not (Test-Path -LiteralPath (Join-Path $modsA 'vault_render_optimization-extra-1.0.jar')) -or
+        -not (Test-Path -LiteralPath (Join-Path $modsA 'other-1.2.jar')) -or
+        -not (Test-Path -LiteralPath (Join-Path $ib.backup 'vault_render_optimization.0.3.0.jar.disabled'))) {
+        throw 'install-mod must back up (not delete) the old jar, leave unrelated mods alone and install the new jar.'
+    }
+    # Refuses while the instance's game process is running (live stand-in); other instances still install.
+    $modsC = New-ModsFolder 'IC' @('vault_render_optimization.0.1.0.jar')
+    $modsD = New-ModsFolder 'ID' @('vault_render_optimization.0.1.0.jar')
+    $stand = Start-Process -FilePath $hostExecutable -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 60' -PassThru @hidden
+    try {
+        $env:CMA_TEST_RUNNING = "IC=$($stand.Id)"
+        $run = Invoke-Mod @('install-mod', '-Instance', 'IC,ID', '-Jar', $devJar)
+        if ($run.code -ne 1 -or $run.result.instances[0].ok -or $run.result.instances[0].error -notmatch 'running' -or -not $run.result.instances[1].ok -or
+            -not (Test-Path -LiteralPath (Join-Path $modsC 'vault_render_optimization.0.1.0.jar')) -or
+            (Test-Path -LiteralPath (Join-Path $modsC (Split-Path $devJar -Leaf)))) {
+            throw "install-mod must refuse a running instance, untouched, with exit 1: $($run.result | ConvertTo-Json -Depth 6 -Compress)"
+        }
+        # restart: quit cannot stop it (agent never kills it) -> exit 1, nothing installed or launched.
+        Remove-Item -LiteralPath $fastLog -ErrorAction SilentlyContinue
+        $env:CMA_TEST_PID = [string]$stand.Id; $env:CMA_TEST_KILL_ON = '99'
+        $run = Invoke-Mod @('restart', '-Instance', 'IC', '-World', 'W1', '-Jar', $devJar, '-TimeoutSec', '1')
+        if ($run.code -ne 1 -or $run.result.failedPhase -ne 'quit' -or $null -ne $run.result.phases.PSObject.Properties['install'] -or
+            (Test-Path -LiteralPath $fastLog) -or (Test-Path -LiteralPath (Join-Path $modsC (Split-Path $devJar -Leaf)))) {
+            throw "restart must stop at a failed quit without installing or launching: $($run.result | ConvertTo-Json -Depth 6 -Compress)"
+        }
+    } finally { Stop-Process -Id $stand.Id -Force -ErrorAction SilentlyContinue }
+    # Ambiguous -Match (two different mods) is refused and changes nothing.
+    $env:CMA_TEST_RUNNING = ''
+    $run = Invoke-Mod @('install-mod', '-Instance', 'IA', '-Jar', $devJar, '-Match', '*-*.jar')
+    if ($run.code -ne 1 -or $run.result.instances[0].error -notmatch 'more than one mod' -or
+        -not (Test-Path -LiteralPath (Join-Path $modsA 'other-1.2.jar'))) {
+        throw "install-mod must refuse an ambiguous -Match: $($run.result | ConvertTo-Json -Depth 6 -Compress)"
+    }
+    # Bad input -> exit 2.
+    $run = Invoke-Mod @('install-mod', '-Instance', 'IA', '-Jar', (Join-Path $workspace 'missing.jar'))
+    if ($run.code -ne 2) { throw "install-mod with a missing jar must exit 2, got $($run.code)." }
+    $run = Invoke-Mod @('restart', '-Instance', 'IA')
+    if ($run.code -ne 2) { throw "restart without -World must exit 2, got $($run.code)." }
+    Write-Output 'CMA instance install-mod tests passed.'
+
+    # restart happy path with -Jar: already closed, installs, then fast-session ready -WorldName.
+    $modsE = New-ModsFolder 'IE' @('vault_render_optimization.0.2.0.jar')
+    Remove-Item -LiteralPath $fastLog -ErrorAction SilentlyContinue
+    $run = Invoke-Mod @('restart', '-Instance', 'IE', '-World', 'My World', '-Jar', $devJar)
+    if ($run.code -ne 0 -or -not $run.result.ok -or $run.result.phases.quit.reason -ne 'already_closed' -or
+        $run.result.phases.install.sha256 -ne $devHash -or $run.result.phases.ready.status -ne 'SUCCEEDED' -or
+        (Get-Content -LiteralPath $fastLog) -ne 'ready id-IE My World') {
+        throw "restart (with -Jar) happy path failed: $($run.result | ConvertTo-Json -Depth 6 -Compress)"
+    }
+    # Without -Jar: no install phase. A failing ready is reported as the failed phase.
+    Remove-Item -LiteralPath $fastLog -ErrorAction SilentlyContinue
+    $run = Invoke-Mod @('restart', '-Instance', 'IE', '-World', 'W')
+    if ($run.code -ne 0 -or $null -ne $run.result.phases.PSObject.Properties['install']) { throw 'restart without -Jar must skip install.' }
+    $env:CMA_TEST_FASTFAIL = '1'
+    $json = & $script restart -Instance IE -World W -PrismRoot $prismRoot -RuntimeDirectory $runtime -ResolveScript $resolveMulti `
+        -AgentScript $agentStub -FastSessionScript $fastStub -GameProcessPattern '^pwsh$'
+    $code = $LASTEXITCODE
+    $failed = ($json -join "`n") | ConvertFrom-Json
+    if ($code -ne 1 -or $failed.failedPhase -ne 'ready') { throw "restart must report a failed ready phase with exit 1: $json" }
+    Write-Output 'CMA instance restart tests passed.'
+
+    # restore (stub resolver): refuses while running, verifies hashes, wrong-instance and bad-input handling.
+    $modsR = New-ModsFolder 'IR' @('vault_render_optimization.0.6.0.jar')
+    $env:CMA_TEST_RUNNING = ''
+    $installRun = Invoke-Mod @('install-mod', '-Instance', 'IR', '-Jar', $devJar)
+    $backupR = $installRun.result.instances[0].backup
+    if (-not (Test-Path -LiteralPath (Join-Path $backupR 'restore.json') -PathType Leaf)) { throw 'install-mod must write restore.json into its backup folder.' }
+    $stand = Start-Process -FilePath $hostExecutable -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 60' -PassThru @hidden
+    try {
+        $env:CMA_TEST_RUNNING = "IR=$($stand.Id)"
+        $run = Invoke-Mod @('install-mod', '-Instance', 'IR', '-Restore', $backupR)
+        if ($run.code -ne 1 -or $run.result.instances[0].error -notmatch 'running' -or
+            -not (Test-Path -LiteralPath (Join-Path $modsR (Split-Path $devJar -Leaf)))) {
+            throw "install-mod -Restore must refuse a running instance, untouched: $($run.result | ConvertTo-Json -Depth 6 -Compress)"
+        }
+    } finally { Stop-Process -Id $stand.Id -Force -ErrorAction SilentlyContinue }
+    $env:CMA_TEST_RUNNING = ''
+    $run = Invoke-Mod @('install-mod', '-Instance', 'IA', '-Restore', $backupR)
+    if ($run.code -ne 1 -or $run.result.instances[0].error -notmatch 'belongs to') { throw "-Restore must refuse another instance's backup: $($run.result | ConvertTo-Json -Compress)" }
+    $run = Invoke-Mod @('install-mod', '-Instance', 'IR', '-Restore', $backupR, '-Jar', $devJar)
+    if ($run.code -ne 2) { throw "-Restore with -Jar must exit 2, got $($run.code)." }
+    $run = Invoke-Mod @('install-mod', '-Instance', 'IR', '-Restore', (Join-Path $workspace 'no-such-backup'))
+    if ($run.code -ne 2) { throw "-Restore with a missing directory must exit 2, got $($run.code)." }
+    # A tampered backup is refused before anything changes.
+    $backedUp = Join-Path $backupR 'vault_render_optimization.0.6.0.jar'
+    $original = Get-Content -LiteralPath $backedUp -Raw
+    Set-Content -LiteralPath $backedUp -Value 'tampered'
+    $run = Invoke-Mod @('install-mod', '-Instance', 'IR', '-Restore', $backupR)
+    if ($run.code -ne 1 -or $run.result.instances[0].error -notmatch 'SHA-256' -or
+        -not (Test-Path -LiteralPath (Join-Path $modsR (Split-Path $devJar -Leaf))) -or
+        (Test-Path -LiteralPath (Join-Path $modsR 'vault_render_optimization.0.6.0.jar'))) {
+        throw "-Restore must refuse a backup whose hash no longer matches: $($run.result | ConvertTo-Json -Depth 6 -Compress)"
+    }
+    Set-Content -LiteralPath $backedUp -Value $original -NoNewline
+    $run = Invoke-Mod @('install-mod', '-Instance', 'IR', '-Restore', $backupR)
+    $item = $run.result.instances[0]
+    if ($run.code -ne 0 -or -not $run.result.ok -or @($item.restored).Count -ne 1 -or $item.movedAside[0] -ne (Split-Path $devJar -Leaf) -or
+        (Test-Path -LiteralPath (Join-Path $modsR (Split-Path $devJar -Leaf))) -or
+        -not (Test-Path -LiteralPath (Join-Path $item.movedAsideTo (Split-Path $devJar -Leaf))) -or
+        (Get-Content -LiteralPath (Join-Path $modsR 'vault_render_optimization.0.6.0.jar') -Raw).Trim() -ne 'old IR vault_render_optimization.0.6.0.jar') {
+        throw "-Restore did not put the old jar back and move the test jar aside: $($run.result | ConvertTo-Json -Depth 6 -Compress)"
+    }
+    Write-Output 'CMA instance restore tests passed.'
+
+    # Display names, list and candidates: real resolver over the synthetic Prism root.
+    function New-PrismInstance([string]$Folder, [string]$Display) {
+        $dir = Join-Path $instances $Folder
+        New-Item -ItemType Directory -Path (Join-Path $dir '.minecraft/mods') -Force | Out-Null
+        [System.IO.File]::WriteAllText((Join-Path $dir 'instance.cfg'), "[General]`nname=$Display`n", [System.Text.UTF8Encoding]::new($false))
+        return (Join-Path $dir '.minecraft/mods')
+    }
+    $modsRemastered = New-PrismInstance 'Buildscape 4 test' 'CMA Remastered'
+    $null = New-PrismInstance 'Remastered' 'Remastered'
+    $null = New-PrismInstance 'Dup One' 'Shared Name'
+    $null = New-PrismInstance 'Dup Two' 'Shared Name'
+    Set-Content -LiteralPath (Join-Path $modsRemastered 'mymod-1.0.jar') -Value 'old one'
+    $jarTwo = Join-Path $workspace 'mymod-2.0.jar'
+    Set-Content -LiteralPath $jarTwo -Value 'new two'
+    $listed = (& $script list -PrismRoot $prismRoot -RuntimeDirectory $runtime) | ConvertFrom-Json
+    $row = @($listed.instances | Where-Object { $_.instanceId -eq 'Buildscape 4 test' })
+    if ($LASTEXITCODE -ne 0 -or $listed.operation -ne 'list' -or $row.Count -ne 1 -or $row[0].name -ne 'CMA Remastered' -or $row[0].running -ne $false -or
+        @($listed.instances | Where-Object { $_.name -eq 'Shared Name' }).Count -ne 2) {
+        throw "cma-instance list must show folder id, display name and running state: $($listed | ConvertTo-Json -Depth 5 -Compress)"
+    }
+    $json = & $script install-mod -Instance 'CMA Remastered' -Jar $jarTwo -PrismRoot $prismRoot -RuntimeDirectory $runtime
+    $code = $LASTEXITCODE
+    $byName = $json | ConvertFrom-Json
+    if ($code -ne 0 -or -not $byName.ok -or -not (Test-Path -LiteralPath (Join-Path $modsRemastered 'mymod-2.0.jar')) -or
+        (Test-Path -LiteralPath (Join-Path $modsRemastered 'mymod-1.0.jar')) -or -not (Test-Path -LiteralPath (Join-Path $byName.instances[0].backup 'mymod-1.0.jar'))) {
+        throw "install-mod must accept a Prism display name that differs from the folder: $json"
+    }
+    # The same instance by folder id, then restore it through the display name.
+    $restored = (& $script install-mod -Instance 'Buildscape 4 test' -Restore $byName.instances[0].backup -PrismRoot $prismRoot -RuntimeDirectory $runtime) | ConvertFrom-Json
+    if ($LASTEXITCODE -ne 0 -or -not $restored.ok -or (Get-Content -LiteralPath (Join-Path $modsRemastered 'mymod-1.0.jar') -Raw).Trim() -ne 'old one' -or
+        (Test-Path -LiteralPath (Join-Path $modsRemastered 'mymod-2.0.jar'))) {
+        throw "install-mod -Restore did not revert a display-name install: $($restored | ConvertTo-Json -Depth 6 -Compress)"
+    }
+    # Ambiguous and unknown names list candidates and change nothing.
+    $json = & $script install-mod -Instance 'Shared Name' -Jar $jarTwo -PrismRoot $prismRoot -RuntimeDirectory $runtime
+    $ambiguous = $json | ConvertFrom-Json
+    if ($LASTEXITCODE -ne 1 -or $ambiguous.instances[0].error -notmatch 'ambiguous' -or $ambiguous.instances[0].error -notmatch 'Dup One') {
+        throw "An ambiguous display name must be refused with the candidate folders: $json"
+    }
+    $json = & $script install-mod -Instance 'Remaster' -Jar $jarTwo -PrismRoot $prismRoot -RuntimeDirectory $runtime
+    $unknown = $json | ConvertFrom-Json
+    if ($LASTEXITCODE -ne 1 -or $unknown.instances[0].error -notmatch 'Close matches' -or $unknown.instances[0].error -notmatch 'CMA Remastered') {
+        throw "An unknown name must be refused with close matches: $json"
+    }
+    Write-Output 'CMA instance display-name and list tests passed.'
 } finally {
     Remove-Item -LiteralPath $workspace -Recurse -Force -ErrorAction SilentlyContinue
 }

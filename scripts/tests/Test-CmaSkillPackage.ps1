@@ -18,10 +18,12 @@ function Assert-CmaTest {
 $temporaryRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('cma-skill-package-' + [Guid]::NewGuid().ToString('N'))
 $oldLocalAppData = $env:LOCALAPPDATA
 $oldSkillRoot = $env:CMA_USER_SKILLS_ROOT
+$oldClaudeSkillRoot = $env:CMA_CLAUDE_SKILLS_ROOT
 New-Item -ItemType Directory -Path $temporaryRoot -Force | Out-Null
 try {
     $env:LOCALAPPDATA = Join-Path $temporaryRoot 'state'
     $env:CMA_USER_SKILLS_ROOT = Join-Path $temporaryRoot 'skills'
+    $env:CMA_CLAUDE_SKILLS_ROOT = Join-Path $temporaryRoot 'claude-skills'
 
     Assert-CmaTest `
         ((ConvertTo-CmaRemoteIdentity 'https://github.com/HoYin1600p/CodexMinecraftAugment.git') -eq
@@ -76,6 +78,82 @@ try {
     $status = (& (Join-Path $root 'scripts\package\Get-CmaPackageStatus.ps1') -RepositoryRoot $root) | ConvertFrom-Json
     Assert-CmaTest ([string]$status.remoteStatus -eq 'not_checked') 'A local-only status check unexpectedly used the network.'
     Assert-CmaTest $status.installedSkillCurrent 'The isolated installed skill was not recognized.'
+
+    # --- Claude Code skill copy (temp roots only) ---
+    $manifest = Get-CmaPackageManifest -RepositoryRoot $root
+    Assert-CmaTest ((Test-CmaClaudeSkillBound -Manifest $manifest)) 'The manifest does not bind the Claude skill.'
+    Assert-CmaTest ($validation.claudeSkillSha256 -eq $manifest.claudeSkill.sha256) 'Package validation did not report the Claude skill fingerprint.'
+    $claudeDest = Join-Path $env:CMA_CLAUDE_SKILLS_ROOT ([string]$manifest.claudeSkill.name)
+    Assert-CmaTest (-not (Test-Path -LiteralPath $env:CMA_CLAUDE_SKILLS_ROOT)) 'Default Codex-only installs touched the Claude skills root.'
+    Assert-CmaTest (-not $status.installedClaudeSkillCurrent) 'Status reported a Claude copy that is not installed.'
+
+    $dry = (& (Join-Path $root 'scripts\package\Install-CmaSkill.ps1') -RepositoryRoot $root -Agent claude -DryRun) | ConvertFrom-Json
+    Assert-CmaTest ($dry.dryRun -and $dry.wouldInstall -and -not $dry.installed) 'Claude dry run did not report a pending install.'
+    Assert-CmaTest (-not (Test-Path -LiteralPath $env:CMA_CLAUDE_SKILLS_ROOT)) 'Claude dry run wrote to the skills root.'
+
+    $claudeOnly = (& (Join-Path $root 'scripts\package\Install-CmaSkill.ps1') -RepositoryRoot $root -Agent claude) | ConvertFrom-Json
+    Assert-CmaTest ($claudeOnly.installed -and $claudeOnly.agent -eq 'claude' -and $claudeOnly.destination -eq $claudeDest) 'Claude-only install did not install to the Claude root.'
+    Assert-CmaTest ((Get-CmaTreeFingerprint -Path $claudeDest) -eq [string]$manifest.claudeSkill.sha256) 'Installed Claude copy does not match the manifest fingerprint.'
+    Assert-CmaTest (Test-Path -LiteralPath (Join-Path $claudeDest 'scripts\Start-CmaWork.ps1')) 'Installed Claude copy lacks its startup script.'
+    $claudeAgain = (& (Join-Path $root 'scripts\package\Install-CmaSkill.ps1') -RepositoryRoot $root -Agent claude) | ConvertFrom-Json
+    Assert-CmaTest ($claudeAgain.current -and -not $claudeAgain.installed) 'Second Claude install was not a verified no-op.'
+    # The installed copy's helpers resolve the checkout from the saved package state, outside the checkout.
+    foreach ($helper in 'CmaSkillCommon.ps1', 'Get-CmaUpdates.ps1', 'CmaGuiHelpers.ps1') {
+        Assert-CmaTest (Test-Path -LiteralPath (Join-Path $claudeDest "scripts\$helper") -PathType Leaf) "Installed Claude copy lacks scripts\$helper."
+        $parseErrors = $null
+        [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $claudeDest "scripts\$helper"), [ref]$null, [ref]$parseErrors) | Out-Null
+        Assert-CmaTest ($parseErrors.Count -eq 0) "Installed scripts\$helper does not parse."
+    }
+    $seenFile = Join-Path $temporaryRoot 'feed-seen.txt'
+    $newestSequence = [int]$manifest.sequence
+    Push-Location $temporaryRoot
+    try {
+        $unread = (& pwsh -NoProfile -File (Join-Path $claudeDest 'scripts\Get-CmaUpdates.ps1') -SeenFile $seenFile) -join "`n"
+        Assert-CmaTest ($unread -match "newest $newestSequence\)" -and $unread -match "== #$newestSequence ") 'Installed Get-CmaUpdates did not list the unread feed from outside the checkout.'
+        $null = & pwsh -NoProfile -File (Join-Path $claudeDest 'scripts\Get-CmaUpdates.ps1') -SeenFile $seenFile -Acknowledge
+        Assert-CmaTest ([int](Get-Content -LiteralPath $seenFile -Raw) -eq $newestSequence) 'Get-CmaUpdates -Acknowledge did not record the newest sequence.'
+        $again = (& pwsh -NoProfile -File (Join-Path $claudeDest 'scripts\Get-CmaUpdates.ps1') -SeenFile $seenFile) -join "`n"
+        Assert-CmaTest ($again -match 'nothing new') 'Get-CmaUpdates still listed acknowledged entries.'
+    } finally {
+        Pop-Location
+    }
+    $bothStatus = (& (Join-Path $root 'scripts\package\Get-CmaPackageStatus.ps1') -RepositoryRoot $root) | ConvertFrom-Json
+    Assert-CmaTest ($bothStatus.installedSkillCurrent -and $bothStatus.installedClaudeSkillCurrent) 'Status did not report both skill copies current.'
+    Assert-CmaTest ($bothStatus.installedClaudeSkillPath -eq $claudeDest) 'Status reported the wrong Claude skill path.'
+    $claudeState = Get-Content -LiteralPath (Join-Path $env:LOCALAPPDATA 'CodexMinecraftAugment\package\state.json') -Raw | ConvertFrom-Json
+    Assert-CmaTest ([string]$claudeState.installedClaudeSkillFingerprint -eq [string]$manifest.claudeSkill.sha256) 'State did not record the Claude skill fingerprint.'
+
+    # A locally modified copy is backed up and restored (same convention as the Codex copy).
+    [System.IO.File]::AppendAllText((Join-Path $claudeDest 'SKILL.md'), "`nlocal edit`n")
+    $modifiedStatus = (& (Join-Path $root 'scripts\package\Get-CmaPackageStatus.ps1') -RepositoryRoot $root) | ConvertFrom-Json
+    Assert-CmaTest (-not $modifiedStatus.installedClaudeSkillCurrent -and $modifiedStatus.installedSkillCurrent) 'Status did not isolate a modified Claude copy.'
+    $dryModified = (& (Join-Path $root 'scripts\package\Install-CmaSkill.ps1') -RepositoryRoot $root -Agent claude -DryRun) | ConvertFrom-Json
+    Assert-CmaTest ($dryModified.wouldReplaceExisting -and -not $dryModified.installed) 'Dry run did not report the replacement.'
+    Assert-CmaTest ((Get-Content -LiteralPath (Join-Path $claudeDest 'SKILL.md') -Raw).Contains('local edit')) 'Dry run changed the modified Claude copy.'
+    # The automatic update path (no network) restores it and keeps the Codex copy current.
+    $updated = (& (Join-Path $root 'scripts\package\Update-CmaPackage.ps1') -Operation auto -RepositoryRoot $root -NoFetch) | ConvertFrom-Json
+    Assert-CmaTest ($updated.skill.current -and $updated.skill.claude.installed -and $updated.skill.claude.backup) 'Automatic update did not refresh the modified Claude copy with a backup.'
+    Assert-CmaTest ((Get-CmaTreeFingerprint -Path $claudeDest) -eq [string]$manifest.claudeSkill.sha256) 'Automatic update left a stale Claude copy.'
+    Assert-CmaTest (Test-Path -LiteralPath $updated.skill.claude.backup) 'The Claude skill backup was not retained.'
+
+    Push-Location $temporaryRoot
+    try {
+        $resolvedFromClaudeCopy = & (Join-Path $claudeDest 'scripts\Start-CmaWork.ps1') -Agent 'isolated test' -Purpose 'resolve repository' -ResolveRepositoryOnly
+    } finally { Pop-Location }
+    Assert-CmaTest ([string]$resolvedFromClaudeCopy -eq $root) 'The installed Claude copy could not resolve the canonical repository.'
+
+    # All: fresh roots get both copies through one command.
+    $allCodex = Join-Path $temporaryRoot 'all-codex'
+    $allClaude = Join-Path $temporaryRoot 'all-claude'
+    $all = (& (Join-Path $root 'scripts\package\Install-CmaSkill.ps1') -RepositoryRoot $root -Agent all `
+        -DestinationRoot $allCodex -ClaudeDestinationRoot $allClaude) | ConvertFrom-Json
+    Assert-CmaTest ($all.installed -and $all.claude.installed) 'Install -Agent all did not install both copies.'
+    Assert-CmaTest ((Get-CmaTreeFingerprint -Path (Join-Path $allCodex 'cma-work')) -eq [string]$manifest.skill.sha256) 'All: Codex copy mismatch.'
+    Assert-CmaTest ((Get-CmaTreeFingerprint -Path (Join-Path $allClaude 'cma-work')) -eq [string]$manifest.claudeSkill.sha256) 'All: Claude copy mismatch.'
+    $dryAll = Join-Path $temporaryRoot 'dry-all'
+    $null = & (Join-Path $root 'scripts\package\Install-CmaSkill.ps1') -RepositoryRoot $root -Agent all -DryRun `
+        -DestinationRoot (Join-Path $dryAll 'c') -ClaudeDestinationRoot (Join-Path $dryAll 'a')
+    Assert-CmaTest (-not (Test-Path -LiteralPath $dryAll)) 'Dry run -Agent all created directories.'
 
     $prismRoot = Join-Path $temporaryRoot 'PrismLauncher'
     $instanceRoot = Join-Path $prismRoot 'instances\cma-package-test'
@@ -144,6 +222,7 @@ try {
 } finally {
     $env:LOCALAPPDATA = $oldLocalAppData
     $env:CMA_USER_SKILLS_ROOT = $oldSkillRoot
+    $env:CMA_CLAUDE_SKILLS_ROOT = $oldClaudeSkillRoot
     $fullTemporaryRoot = [System.IO.Path]::GetFullPath($temporaryRoot)
     $systemTemporaryRoot = [System.IO.Path]::GetFullPath([System.IO.Path]::GetTempPath())
     if ($fullTemporaryRoot.StartsWith($systemTemporaryRoot, [StringComparison]::OrdinalIgnoreCase) -and

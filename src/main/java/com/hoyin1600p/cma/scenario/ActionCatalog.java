@@ -20,6 +20,7 @@ import com.hoyin1600p.cma.screen.ScreenActions;
 import com.hoyin1600p.cma.state.ClientStateActions;
 import com.hoyin1600p.cma.task.TaskActions;
 import com.hoyin1600p.cma.task.TaskContract;
+import com.hoyin1600p.cma.vault.VaultActions;
 import com.hoyin1600p.cma.world.HarvestActions;
 import com.hoyin1600p.cma.world.WorldActions;
 import net.minecraft.core.BlockPos;
@@ -107,6 +108,8 @@ public final class ActionCatalog {
             case "key.press" -> MinecraftActions.setKey(string(values, "key"), true);
             case "key.release" -> MinecraftActions.setKey(string(values, "key"), false);
             case "key.tap" -> MinecraftActions.tapKey(string(values, "key"), integer(values, "ticks", 1));
+            case "key.raw" -> com.hoyin1600p.cma.control.RawKeyActions.press(string(values, "key"),
+                    optionalString(values, "holdKey", ""), integer(values, "ticks", 2), integer(values, "modifiers", 0));
             case "key.release_all" -> MinecraftActions.releaseInputs();
             case "window.pointer" -> com.hoyin1600p.cma.control.WindowInputActions.pointer(decimal(values, "x"), decimal(values, "y"));
             case "window.button" -> com.hoyin1600p.cma.control.WindowInputActions.button(
@@ -270,6 +273,28 @@ public final class ActionCatalog {
                     string(values, "expectedId"), optionalUuid(values, "uuid"));
             case "world.attack.entity" -> WorldActions.verifiedAttackEntity(
                     string(values, "expectedId"), optionalUuid(values, "uuid"));
+            case "vault.status" -> VaultActions.status();
+            case "vault.state" -> VaultActions.state(bool(values, "integrated", false));
+            case "vault.cake" -> VaultActions.cake();
+            case "vault.room.scan" -> VaultActions.roomScan(
+                    optionalInteger(values, "regionX"), optionalInteger(values, "regionZ"),
+                    integer(values, "radiusRegions", 0), integer(values, "limit", 128),
+                    optionalString(values, "kinds", ""));
+            case "vault.modifiers.available" -> VaultActions.modifiersAvailable(
+                    optionalString(values, "filter", ""), integer(values, "offset", 0), integer(values, "limit", 128));
+            case "vault.template_cache" -> VaultActions.templateCache(integer(values, "limit", 20));
+            case "vault.time.add" -> VaultActions.timeAdd(integer(values, "seconds"));
+            case "vault.time.set" -> VaultActions.timeSet(integer(values, "seconds"));
+            case "vault.time.hold" -> VaultActions.timeHold(bool(values, "enabled"));
+            case "vault.modifier.add" -> VaultActions.modifierAdd(
+                    string(values, "id"), integer(values, "stacks", 1), bool(values, "display", true));
+            case "vault.modifier.remove" -> VaultActions.modifierRemove(
+                    string(values, "id"), optionalInteger(values, "stacks"));
+            case "vault.objective.complete" -> VaultActions.objectiveComplete();
+            case "vault.exit" -> VaultActions.exit(bool(values, "complete", true));
+            case "vault.teleport" -> VaultActions.teleport(
+                    string(values, "target"), optionalDecimal(values, "x"), optionalDecimal(values, "y"),
+                    optionalDecimal(values, "z"), optionalInteger(values, "regionX"), optionalInteger(values, "regionZ"));
             case "wait.world" -> ScenarioActions.waitForWorld(integer(values, "timeoutTicks", 1200));
             case "wait.screen" -> ScenarioActions.waitForScreen(
                     string(values, "contains"), integer(values, "timeoutTicks", 1200));
@@ -482,6 +507,10 @@ public final class ActionCatalog {
 
     private static double decimal(JsonObject args, String key) {
         return required(args, key).getAsDouble();
+    }
+
+    private static Double optionalDecimal(JsonObject args, String key) {
+        return args.has(key) && !args.get(key).isJsonNull() ? args.get(key).getAsDouble() : null;
     }
 
     private static double decimal(JsonObject args, String key, double fallback) {

@@ -5,7 +5,10 @@
 The Git repository is the single canonical package:
 
 - `.agents/skills/cma-work/` contains the Codex skill and compact task references.
-- `updates/manifest.json` binds package, mod, JAR, skill, compatibility, and remote.
+- `.claude/skills/cma-work/` contains the Claude Code edition of that skill (see its
+  `UPSTREAM.json` for how it tracks the Codex skill).
+- `updates/manifest.json` binds package, mod, JAR, skill (`skill`, Codex), Claude skill
+  (`claudeSkill`), compatibility, and remote.
 - `updates/feed.jsonl` is an append-only machine-readable change feed.
 - `scripts/package/` validates, configures, checks, installs, and updates the package.
 - `limitations/` stores sanitized capability-gap records and known exemptions.
@@ -16,8 +19,18 @@ The Git repository is the single canonical package:
   repository. It is never part of Git, packages or GitHub publication.
 
 The skill is never compiled into the Minecraft JAR. A repository checkout can be
-used directly, while `Install-CmaSkill.ps1` copies a verified skill into the user's
-Codex skill directory for discovery outside the checkout.
+used directly, while `Install-CmaSkill.ps1` copies each verified skill into the user's
+skill directory for discovery outside the checkout: the Codex skill to
+`%USERPROFILE%\.agents\skills\cma-work` (root override `CMA_USER_SKILLS_ROOT`) and the
+Claude Code skill to `%USERPROFILE%\.claude\skills\cma-work` (root override
+`CMA_CLAUDE_SKILLS_ROOT`). `Install-CmaSkill.ps1 -Agent codex|claude|all` chooses the
+target (default `codex`, the historical behaviour; `-DryRun` verifies and reports
+without writing; `-DestinationRoot` is the Codex root and `-ClaudeDestinationRoot` the
+Claude root). Both copies use the same safety conventions: the source tree must match
+its manifest fingerprint, the copy is staged and re-verified, an existing copy is backed
+up under the shadow workspace `logs/package-backups/` before replacement (a modified user
+copy is restored, not preserved), and an identical copy is a verified no-op. There is no
+separate marker file; the manifest fingerprint is the managed-copy check.
 
 ## Startup and update policy
 
@@ -32,7 +45,11 @@ The local preference file chooses `automatic` or `ask` for JAR installation and 
 `stable` or `development` update channel. The updater accepts only the official CMA
 remote from the manifest, fast-forward updates, matching skill tree fingerprints,
 and the expected complete-JAR SHA-256. Skill replacement is automatic after these
-checks. JAR replacement honors the preference, refuses a running client, makes a
+checks and covers both user copies: `Update-CmaPackage.ps1` (run by `Start-CmaWork`)
+installs with `-Agent all`, so a changed `skill.sha256` or `claudeSkill.sha256` refreshes
+the matching copy, and a first run creates a missing Claude copy. `-SkillAgent` restricts
+this. `Get-CmaPackageStatus.ps1` reports both (`installedSkillCurrent`,
+`installedClaudeSkillCurrent`). JAR replacement honors the preference, refuses a running client, makes a
 backup, verifies the installed hash, and verifies that only one active non-slim CMA
 JAR remains. The installer then registers the stopped instance with the current
 checkout and imports its existing central audit. The history pointer is local to
@@ -51,7 +68,8 @@ For each package update:
 1. Change the implementation, skill, or both.
 2. Add one concise feed item describing what agents must learn or download.
 3. Increment `updates/manifest.json.sequence` and the affected component versions.
-4. Recompute the skill tree fingerprint and complete-JAR SHA-256.
+4. Recompute the skill tree fingerprints (`skill.sha256` and `claudeSkill.sha256`) and the
+   complete-JAR SHA-256.
 5. Run `Test-CmaPackage.ps1`, the skill validator, focused PowerShell tests, and the
    verification tier required by the changed runtime files.
 6. Publish the same commit and manifest with the release artifacts.
@@ -77,6 +95,13 @@ archive the session. It verifies current-session reports, rejects contradictory
 declarations and fails closed on malformed records. Agents must disclose filing
 failures and supply report IDs/paths in their final handoff. This enforces an
 explicit review and report existence, not automatic discovery of unreported facts.
+
+Finish also requires `-ClientDisposition`. Agents close every Minecraft client they
+launched or used with `client.quit` and verify the process exited before finishing.
+`scripts/agent/CmaClientDisposition.Common.ps1` collects the Prism instances named in
+the session's logged commands and refuses `none`/`closed` while a game process for one of
+them still runs. `kept-open-owner-request` and `kept-open-owner-playing` need a
+`-ClientNote` and are recorded in the session evidence.
 Do not bypass the review using the lower-level evidence-archive script.
 
 ## Sanitized Windows-control gaps

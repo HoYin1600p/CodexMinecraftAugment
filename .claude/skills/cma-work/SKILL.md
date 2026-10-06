@@ -2,8 +2,8 @@
 name: cma-work
 description: Develop or release CMA itself, install or update it, launch or ready a CMA client, or use CMA for in-game control, observation, diagnostics, and benchmarking. Do not invoke merely because a Minecraft or Vault Hunters instance contains CMA; exclude unrelated mod coding, mixin merging, assets, particles, models, and offline JAR or source inspection.
 metadata:
-  skill-version: "1.5.3"
-  package-sequence: "14"
+  skill-version: "1.5.6-claude.3-linux.1"
+  package-sequence: "21"
   agent: "claude-code"
   derived-from: ".agents/skills/cma-work (see UPSTREAM.json)"
 ---
@@ -52,10 +52,12 @@ Before the startup command, and without other inspection:
    never switch this worktree to `main`, and never push, merge into `main`,
    or publish without explicit user authorization.
 2. `git diff --quiet main -- .agents/skills/cma-work updates/manifest.json updates/feed.jsonl`
-   must succeed. The package updater run by startup installs this branch's
-   `.agents` skill into the managed user skill shared with Codex, so a
+   must succeed, unless the user authorized a Claude-side package release (the
+   manifest then also binds `claudeSkill`). The package updater run by startup installs this
+   branch's `.agents` skill into the managed user skill shared with Codex, so a
    stale or divergent copy here would overwrite Codex's installation. If it
-   differs, stop and ask the user to authorize merging `main` into `claude` first.
+   differs without that authorization, stop and ask the user to authorize merging
+   `main` into `claude` first.
 3. Read `.claude/skills/cma-work/UPSTREAM.json`. If its `skillSha256` differs from
    `skill.sha256` in `updates/manifest.json`, the Codex skill changed: after
    startup, update this Claude copy (verbatim references/scripts plus any new
@@ -77,7 +79,29 @@ Claude-side package release. Skill-only changes for Claude go in
 `.claude/skills/cma-work`; package, skill and JAR releases are made from `main`
 after Codex imports the feature through the branch-sync log.
 
+## Claude Code: managed user copy
+
+The package installs this skill, verified against `claudeSkill.sha256` in
+`updates/manifest.json`, to `%USERPROFILE%\.claude\skills\cma-work` (override root:
+`CMA_CLAUDE_SKILLS_ROOT`), and `Start-CmaWork` refreshes it with the Codex copy. Outside
+the repository, run that copy's `scripts\Start-CmaWork.ps1` by its installed path; it
+resolves the canonical checkout from the saved package state, so use the checkout's
+worktree/branch rules above for any repository change. Do not edit the installed copy:
+change `.claude/skills/cma-work` in the repository and let the updater refresh it.
+
 ## Start first
+
+Evidence is scoped to the checkout and agent context. Codex uses `CODEX_THREAD_ID`
+automatically. Other agents sharing one checkout must set a unique, stable
+`CMA_SESSION_CONTEXT` for the task and pass it to every command process. Do not use
+another agent's selector. For legacy-session recovery or concurrency details, read
+[`docs/agent/EVIDENCE_CONCURRENCY.md`](../../../docs/agent/EVIDENCE_CONCURRENCY.md)
+in the resolved repository; an installed skill copy must use that repository path.
+
+**Claude Code:** the Claude worktree is its own checkout, so its evidence never
+mixes with Codex's `main` checkout. If Claude ever works in a checkout another
+agent also uses, set `CMA_SESSION_CONTEXT` to a unique value such as
+`claude-code-<task>` before startup and keep it for every command of that task.
 
 Before inspecting or changing anything except this file, the repository root `CLAUDE.md`
 and `AGENTS.md`, and the preflight above, run:
@@ -89,6 +113,12 @@ pwsh -NoProfile -File .\.claude\skills\cma-work\scripts\Start-CmaWork.ps1 `
 ```
 
 This starts or reuses the mandatory evidence session, checks the verified package/update feed once, synchronizes legacy CMA action audits into this clone's shadow workspace, and records the result. Pass `-SkipUpdateCheck` only when the user explicitly asks to skip the CMA update check for the current task. Never infer a skip; skipping the update check does not skip private-history retention.
+
+**Claude Code: read the feed next.** Right after startup, run the installed copy's
+`pwsh -NoProfile -File "$HOME\.claude\skills\cma-work\scripts\Get-CmaUpdates.ps1"` (through the logged-command
+wrapper), read every unread entry in full before launching or controlling a client, and never filter the
+`Start-CmaWork` output. Run it with `-Acknowledge` only after acting on the entries. Details:
+[gui-and-updates.md](references/gui-and-updates.md).
 
 **Claude Code:** on the `claude` branch a development-channel update performs
 `git merge --ff-only origin/main`. If it reports that the update did not
@@ -153,6 +183,9 @@ not add a `.claude/` settings file, local memory or transcript to Git
 
 - For repository edits, builds, tests, commits, or releases, read [repository-work.md](references/repository-work.md).
 - For Minecraft control, diagnostics, observations, plans, or Prism work, read [client-control.md](references/client-control.md).
+- For script parameters, exit codes and one-line invocations, read the Claude-side [script-parameters.md](references/script-parameters.md).
+- For the update-feed step (`Get-CmaUpdates.ps1`), in-game GUI checks of mod screens (`CmaGuiHelpers.ps1`, owner permission only), and `cma-instance.ps1 list` / `install-mod -Restore`, read [gui-and-updates.md](references/gui-and-updates.md).
+- Before visual, screenshot, chat-output, multi-instance or camera tests, read the shared [KNOWN_PITFALLS.md](../../../docs/agent/KNOWN_PITFALLS.md) in the resolved repository (window size, client-side chat, overwritten captures, one jar for every instance, shared world names, spectator for camera scenes).
 - Only when normal CMA cannot perform or verify the required operation, read [minecraft-control.md](references/minecraft-control.md) before using the fallback companion tools.
 - For installation, update policy, compatibility, or package synchronization, read [updates-and-installation.md](references/updates-and-installation.md).
 - On any encountered CMA workflow gap, failed capability, missing verification, or Windows fallback, read [windows-control.md](references/windows-control.md).
@@ -175,6 +208,29 @@ The reference files are verbatim copies of the Codex skill's references. Read
   NBT; use `screen.inspect` for widgets (`includeText=true` also reads text, item icons and
   tooltips that mod screens draw without widgets), and `cma-native-plan.ps1 run` for one-call plans
   whose `save` values come back in `plan.variables`.
+- Connect with `-InstanceName '<Prism name>'` on `cma-agent.ps1`, `cma-cli.ps1` and
+  `cma-native-plan.ps1`; they resolve the live bridge URL and token the same way. Do not paste
+  `-BaseUrl` / `-TokenFile` by hand (an explicit one still wins if you must).
+- Scene setup (many `/tp`, `/summon`, `/setblock`, `/fill`, `/time` commands): write one command per
+  line to a text file in the shadow workspace and run
+  `cma-native-plan.ps1 commands -InstanceName '<name>' -File <cmds.txt> [-Chunk 150] [-FeedbackTicks 3]
+  [-OnFailure continue|stop] [-Json]`. It builds chunked native plans, paces itself under the bridge's
+  240 POSTs/minute and 64 KiB limits, retries HTTP 429, and reports failures by file line (exit 0 all ok,
+  1 some failed, 2 bad input or no bridge). Do not hand-build chunked plan scripts and do not send hundreds
+  of single `do` or fast-session steps. The file is commands only: `shader.set` and other non-command actions
+  are rejected inside native plans, so run those with `cma-agent.ps1 do` between command files.
+- Install a mod build with `cma-instance.ps1 install-mod -Instance '<A,B>' -Jar <jar> [-Match <glob>]`:
+  it refuses running instances, backs the old jars up to `mods\.cma-backups\<UTC>`, verifies SHA-256,
+  restores the backups on failure, and accepts dev builds. Do not hand-copy jars into `mods`.
+  `-Instance` takes a Prism display name or a folder id (ambiguous or unknown names are refused with the
+  candidates; `cma-instance.ps1 list` shows folder, display name and running state). Revert a test jar with
+  `install-mod -Instance '<X>' -Restore <backup dir printed by install-mod>` (hash-verified, refuses while running).
+- Restart into a world with `cma-instance.ps1 restart -Instance '<X>' -World '<W>' [-Jar <jar>]`:
+  quit, optional install, then fast-session ready; it stops at the first failed phase and names it.
+- For a long script, write it to a file and run
+  `Invoke-CmaLoggedCommand.ps1 -File <script.ps1> [-ArgumentList ...]` instead of quoting a one-liner; the
+  wrapper logs the path, SHA-256 and full text and keeps a copy in the evidence session. Details in
+  [script-parameters.md](references/script-parameters.md).
 - Screenshots stay essential for GUI, new-block and render-mod work; semantic reads
   save tokens but never replace looking at the pixels when appearance is under test.
   Heartbeat captures are off by default: for visual or render testing (Distant
@@ -182,6 +238,15 @@ The reference files are verbatim copies of the Codex skill's references. Read
   scene over time) enable them yourself with `observe.heartbeat intervalTicks=100`
   (shorter for flicker) and turn them off when that test ends. Do not wait for the
   user to ask.
+- Vault Hunters (`the_vault`) testing: read `docs/VAULT.md` before using the
+  `vault.*` actions. Start with `vault.status`, then read with `vault.state`,
+  `vault.cake` (cake position and ready/generating/complete state),
+  `vault.room.scan` (chests, spawners, doors, pylons, monoliths, cakes, crates, coins in
+  a region) and `vault.modifiers.available` instead of screenshots or chat commands.
+  The test aids `vault.time.*`, `vault.modifier.*`, `vault.objective.complete`,
+  `vault.exit`, `vault.teleport` and `vault.template_cache` work only in a
+  singleplayer world; never try them on a server. Prefer them over `/the_vault`
+  commands (the modifier command applies modifiers twice).
 - "Windows control" / desktop input means any desktop-control tool available in
   the Claude session. It remains the last resort with scoped user authority.
 - `gradlew.bat` (Linux: `./gradlew`, which must be executable) runs through the
@@ -240,6 +305,7 @@ Lessons from long runtime sweeps; check these before scripting a test loop:
 - Preserve the conservative Baritone defaults. Destructive behavior must be explicit, narrow, verified, and cleaned up.
 - Never expose the bridge token or add arbitrary shell, filesystem, or reflection access to the bridge/action catalog.
 - Release owned input, stop navigation, and run declared cleanup on every exit path.
+- Close every Minecraft client this task launched or used when the work with it ends, before the handoff and before stopping for any reason (done, blocked, waiting on the owner). Run `pwsh -NoProfile -File .\scripts\cma-instance.ps1 quit -Instance '<name>' [-TimeoutSec 60]`: it sends standalone `client.quit`, waits for the exact game process (PID plus start time) to exit, retries once, never force-kills, and prints `{instance, pid, exited, retried, reason}` (exit 0 when exited or already closed, 1 when still running: report that PID to the owner). Do not hand-roll the quit/poll loop. Keep a client open only when the owner asked for that or is playing on it, and say so in the handoff.
 - Install only the complete CMA JAR, never the `-slim` JAR or a second Baritone JAR.
 - Never replace a JAR used by a running client. A disk update does not change the version already loaded in memory.
 - Keep CMA audits and runtime artifacts under `<shadow-workspace>/logs/client-runtime/`. Never stage, commit, package, publish, or submit private history or evidence.
@@ -308,12 +374,18 @@ Before finishing, review encountered gaps. `-GapReview no_gaps` explicitly attes
 that none occurred; use `-GapReview reported` when they did. The finish script
 rejects missing review, missing current-session reports, contradictory no-gap
 claims, and malformed reports. Do not bypass it with the lower-level close script.
+Finish also requires `-ClientDisposition`: `none` (no client used), `closed` (every client
+used was quit and its process exited; `scripts\cma-instance.ps1 quit` output carries `clientDisposition` with this value), or `kept-open-owner-request` / `kept-open-owner-playing`
+with `-ClientNote` naming the instance and the owner's instruction. It refuses to finish while a
+game process still runs for any Prism instance this session's commands named, unless kept open
+at the owner's request. A client left idle for hours is a defect, not a convenience.
 It then performs one last lightweight audit-history sync and closes the session:
 
 ```powershell
 pwsh -NoProfile -File .\.claude\skills\cma-work\scripts\Finish-CmaWork.ps1 `
   -Outcome complete `
   -GapReview no_gaps `
+  -ClientDisposition closed `
   -Summary '<changes, tests, commit/push, JAR, deployment state, and branch-sync records>'
 ```
 

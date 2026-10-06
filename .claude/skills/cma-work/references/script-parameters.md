@@ -1,0 +1,87 @@
+# CMA script parameters (Claude Code quick reference)
+
+Claude-side cheat sheet for the scripts agents call most. Authoritative sources are the scripts'
+`param()` blocks and `CMA_AGENT_HANDBOOK.md`. Run each as `pwsh -NoProfile -File .\scripts\<name>.ps1 ...`
+from the worktree root, through the logged-command wrapper. Use `-InstanceName <Prism name or id>` everywhere;
+do not paste `-BaseUrl` / `-TokenFile` by hand.
+
+## Connection rule
+
+`cma-agent.ps1`, `cma-cli.ps1` and `cma-native-plan.ps1` all take `-InstanceName` (optional `-PrismRoot`) and resolve
+the live bridge URL and `config/cma/bridge-token.txt` through `scripts/cma-instance-bridge.ps1`. An explicit
+`-BaseUrl` / `-TokenFile` still wins for that one value (a full explicit pair skips resolution). `-InstanceName`
+beats the `CMA_BASE_URL` / `CMA_TOKEN_FILE` environment defaults. The instance must be running (a live runtime
+registry), otherwise resolution fails with "Launch the instance first".
+
+## Scripts
+
+| Script | Operations | Key parameters (default) |
+| --- | --- | --- |
+| `cma-agent.ps1` | `context`, `state`, `chat`, `players`, `do`, `guide` | `-InstanceName` (required), `-Action`, `-ArgumentsJson '{}'`, `-Goal` (guide filter), `-AfterSequence 0`, `-Limit 50` (1-100), `-TimeoutTicks 1200`, `-WallTimeoutSeconds 180`, `-CompactInventory`, `-PrismRoot` |
+| `cma-cli.ps1` | `ready`, `health`, `status`, `actions`, `schema`, `submit`, `invoke`, `result`, `results`, `cancel`, `reset`, `events`, `observation`, `image`, `artifacts`, `artifact` | `-InstanceName`, `-PrismRoot`, `-BaseUrl`, `-TokenFile`, `-Action`, `-ArgumentsJson '{}'`, `-RequestId`, `-AfterSequence`, `-WaitMillis 0`, `-Category`, `-ArtifactId`, `-OutputPath`, `-TimeoutTicks 1200`, `-WallTimeoutSeconds 180`, `-Compact`, `-Limit 64` |
+| `cma-native-plan.ps1` | `submit`, `run`, `status`, `wait`, `events`, `cancel`, `list`, `commands` | `-InstanceName`, `-PrismRoot`, `-BaseUrl`, `-TokenFile`, `-PlanPath`, `-PlanId`, `-WaitMillis 25000` (clamped to the bridge limit), `-AfterSequence`, `-Limit 64`, `-Compact`; `commands` only: `-File`, `-Chunk 150` (1-500), `-FeedbackTicks 3`, `-OnFailure continue\|stop`, `-Json`, `-ChunkTimeoutSeconds 600`, `-RateLimitDelaySeconds 5` |
+| `cma-fast-session.ps1` | `ready`, `run` | `-InstanceName` (required), `-WorldName` / `-WorldFolderId` / `-WorldIndex` (pick a save), `-SequencePath` (run: 1-512 steps), `-MenuOnly`, `-EnterOnlyWorld $true`, `-KeepForeground $false`, `-LaunchTimeoutSeconds 900`, `-WorldTimeoutSeconds 900`, `-PrismRoot`, `-PrismLauncher`, `-GameRoot`, `-Port`, `-RuntimeDirectory` |
+| `cma-instance.ps1` | `status`, `build`, `deploy`, `launch`, `ready`, `quit`, `install-mod`, `restart`, `list` | `-InstanceName` (alias `-Instance`; Prism display name or folder id; install-mod takes `A,B`; not needed for list), `-Restore <backup dir>` (install-mod only), `-WorldName` (alias `-World`), `-ModJar` (alias `-Jar`), `-Match` (install-mod glob of jars to replace), `-TimeoutSeconds 900`, `-QuitTimeoutSeconds 60` (alias `-TimeoutSec`), `-DryRun`, `-Json`, `-PrismRoot` |
+| `agent\Invoke-CmaLoggedCommand.ps1` | (wrapper) | exactly one of `-Command <text>` or `-File <script.ps1>`; `-ArgumentList` (File only); `-WorkingDirectory` (default: repo root) |
+
+Exit codes: `cma-native-plan.ps1 commands` returns 0 all steps ok, 1 some step or chunk failed, 2 bad input or
+unreachable bridge. `cma-instance.ps1 quit` returns 0 when the client exited or was already closed, 1 when it is
+still running.
+
+## Common one-liners
+
+```powershell
+pwsh -NoProfile -File .\scripts\cma-agent.ps1 state -InstanceName 'CMA Remastered' -CompactInventory
+pwsh -NoProfile -File .\scripts\cma-agent.ps1 do -InstanceName 'CMA Remastered' -Action teleport -ArgumentsJson '{"x":0,"y":80,"z":0}'
+pwsh -NoProfile -File .\scripts\cma-cli.ps1 status -InstanceName 'CMA Remastered'
+pwsh -NoProfile -File .\scripts\cma-native-plan.ps1 run -InstanceName 'CMA Remastered' -PlanPath <plan.json> -Compact
+pwsh -NoProfile -File .\scripts\cma-native-plan.ps1 commands -InstanceName 'CMA Remastered' -File <cmds.txt> [-Chunk 150] [-FeedbackTicks 3] [-OnFailure continue|stop] [-Json]
+pwsh -NoProfile -File .\scripts\cma-instance.ps1 install-mod -Instance 'A,B' -Jar <path> -Match <glob>
+pwsh -NoProfile -File .\scripts\cma-instance.ps1 restart -Instance 'X' -World 'W' [-Jar <path>]
+pwsh -NoProfile -File .\scripts\cma-instance.ps1 quit -Instance 'X'
+pwsh -NoProfile -File .\scripts\cma-instance.ps1 list
+pwsh -NoProfile -File .\scripts\cma-instance.ps1 install-mod -Instance 'X' -Restore <backup dir>
+pwsh -NoProfile -File "$HOME\.claude\skills\cma-work\scripts\Get-CmaUpdates.ps1" [-Acknowledge]
+```
+
+See [gui-and-updates.md](gui-and-updates.md) for `Get-CmaUpdates.ps1`, `CmaGuiHelpers.ps1`, `list` and `-Restore`.
+
+## `cma-native-plan.ps1 commands` (scene setup)
+
+Use it for any run of more than a handful of slash commands (`/tp`, `/summon`, `/setblock`, `/fill`, `/time`):
+one POST per chunk instead of one per command, so it stays far below the bridge's 240 POSTs/minute limit and the
+64 KiB request body limit.
+
+- The file is commands only: one slash command per line (leading `/` optional), blank lines and lines starting
+  with `#` are skipped. Native plans reject non-command actions such as `shader.set`; run those separately
+  with `cma-agent.ps1 do` between command files.
+- Each command becomes a step `{id: "L<file line>", action: "command", arguments: {command, feedbackTicks},
+  onFailure}` in a plan with `defaults {timeoutTicks: 200, maxAttempts: 1}`. Chunks hold at most `-Chunk`
+  commands and at most about 60 KB of steps, whichever comes first.
+- Chunks run one after another (submit, wait for the terminal state, read the plan's event journal). HTTP 429 is
+  retried, honoring `Retry-After`, otherwise after `-RateLimitDelaySeconds`, for up to 180 s.
+- Output: `chunk n/m lines a-b: N steps, X ok, Y failed [STATUS]`, then up to five failures as
+  `line <file line>: <command> -> <reason>`, then a total. `-Json` prints one JSON object with every chunk and all
+  failures instead. With `-OnFailure stop` the first failing chunk halts the run and later chunks report `not run`.
+- Commands that actually ran but whose chat feedback never arrived within `-FeedbackTicks` are reported as failed;
+  raise `-FeedbackTicks` for slow or heavy commands.
+
+## `Invoke-CmaLoggedCommand.ps1 -File`
+
+Write the script to a file in the shadow workspace (`scratch\`) and run it instead of quoting a long one-liner:
+
+```powershell
+pwsh -NoProfile -File .\scripts\agent\Invoke-CmaLoggedCommand.ps1 -File <shadow>\scratch\probe.ps1 -Name value
+pwsh -NoProfile -File .\scripts\agent\Invoke-CmaLoggedCommand.ps1 -File <script.ps1> -ArgumentList 'plain value'
+```
+
+- The script runs with real `-File` semantics: named parameters bind, its exit code is the wrapper's exit code.
+  Put the script's own arguments last and without a keyword (every unmatched token is passed on), or use
+  `-ArgumentList` for values that do not start with `-`.
+- `command.start` records the invocation, the SHA-256, byte count and the full script text (so finish-time
+  instance detection sees `-InstanceName` inside it), and the session keeps an exact copy at
+  `commands/<id>.script.ps1`. Edit the script and re-run to get a new hash and copy; never overwrite evidence.
+- `<shadow>` is `E:\Git Repo's\Codex Workspaces\CodexMinecraftAugment`, which contains an apostrophe. In Git Bash
+  pass it only inside double quotes (`"$REPOS/Codex Workspaces/CodexMinecraftAugment/scratch/probe.ps1"`; if
+  `$REPOS` is unset it is `E:/Git Repo's`): an unquoted apostrophe silently joins the path into a different one.
+  In PowerShell use `'E:\Git Repo''s\...'`. The native PowerShell tool avoids the Bash problem.

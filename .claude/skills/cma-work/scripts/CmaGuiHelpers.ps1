@@ -1,0 +1,118 @@
+# CMA GUI verification helpers for mod screens (dot-source inside an open CMA evidence session and through
+# Invoke-CmaLoggedCommand.ps1, per the cma-work skill; only with the owner's permission). Works from the installed
+# skill copy: the CMA checkout is resolved like Start-CmaWork.ps1 (CmaSkillCommon.ps1) and the live bridge URL and
+# token come from the checkout's cma-instance-bridge.ps1 (the same resolver as cma-agent.ps1 -InstanceName).
+#
+#   . "$HOME\.claude\skills\cma-work\scripts\CmaGuiHelpers.ps1" -InstanceName '<Prism name or folder>' [-ShotDir '<dir>']
+#   Open-ModConfig 'mymod'            # pause menu -> Forge config factory
+#   Set-CanvasScale -CanvasWidth 980 -CanvasHeight 560   # only for screens that scale their own canvas
+#   Describe                          # widget list (text-field values of secret-looking fields are hidden)
+#   ClickText '^Save$'                # click a widget by its text (regex)
+#   SetField 'title' 'New value'      # focus a text field by id/text and replace its value
+#   Shot 'T01-settings'               # capture and keep a named copy of the framebuffer
+#   Close-AllScreens                  # close open screens before finishing
+# -ShotDir defaults to <shadow workspace>\artifacts\screenshots\<yyyy-MM-dd>.
+#
+# Why the canvas scale (older CMA only; Set-CanvasScale auto-detects): screens that draw on a fixed virtual canvas and scale it with the PoseStack report widget
+# bounds in canvas units through screen.inspect, while ui.click expects real GUI units. Multiply by the scale
+# (min(1, guiWidth/canvasWidth, guiHeight/canvasHeight)) or clicks near the bottom/right miss.
+# SECURITY: screen.inspect and CMA observation snapshots contain the REAL value of masked text boxes. Never print
+# text-field values on login/connection screens; afterwards run Remove-SecretFromLogs.ps1.
+param(
+    [Parameter(Mandatory = $true)][Alias('InstanceFolder', 'Instance')][string]$InstanceName,
+    [string]$ShotDir = '',
+    [string]$RepositoryRoot = '',
+    [string]$PrismRoot = ''
+)
+. (Join-Path $PSScriptRoot 'CmaSkillCommon.ps1')
+$script:CmaRoot = Get-CmaCheckoutRoot -Explicit $RepositoryRoot
+. (Join-Path $script:CmaRoot 'scripts\cma-instance-bridge.ps1')
+$script:Cli = Join-Path $script:CmaRoot 'scripts\cma-cli.ps1'
+$bridge = Resolve-CmaInstanceBridge -InstanceName $InstanceName -PrismRoot $PrismRoot
+$script:TokenFile = $bridge.TokenFile
+$script:BaseUrl = $bridge.BaseUrl
+if ([string]::IsNullOrWhiteSpace($ShotDir)) {
+    $ShotDir = Join-Path (Get-CmaCheckoutShadowWorkspace -Root $script:CmaRoot) ('artifacts\screenshots\' + (Get-Date -Format 'yyyy-MM-dd'))
+}
+$script:ShotDir = $ShotDir
+$script:Scale = 1.0
+New-Item -ItemType Directory -Force $ShotDir | Out-Null
+
+function Cma([string]$Action, [string]$Json = '{}', [int]$Ticks = 400, [int]$Wall = 60) {
+    $raw = & $script:Cli invoke -BaseUrl $script:BaseUrl -TokenFile $script:TokenFile -Action $Action `
+        -ArgumentsJson $Json -TimeoutTicks $Ticks -WallTimeoutSeconds $Wall -Compact
+    return ($raw | Out-String | ConvertFrom-Json)
+}
+
+function CmaCli([string]$Operation, [hashtable]$Extra = @{}) {
+    & $script:Cli $Operation -BaseUrl $script:BaseUrl -TokenFile $script:TokenFile @Extra
+}
+
+function Set-CanvasScale([int]$CanvasWidth, [int]$CanvasHeight) {
+    # Older CMA reported widget bounds in the screen's canvas units; CMA from 2026-10-03 reports them already
+    # transformed to GUI units. Detect which: canvas-unit bounds overflow the GUI size on a scaled screen.
+    $d = (Cma 'screen.inspect' '{"actionableOnly":true}').data
+    $v = $d.viewport
+    $scale = [Math]::Min(1.0, [Math]::Min($v.guiWidth / [double]$CanvasWidth, $v.guiHeight / [double]$CanvasHeight))
+    $maxRight = ($d.widgets | ForEach-Object { [double]$_.x + [double]$_.width } | Measure-Object -Maximum).Maximum
+    $maxBottom = ($d.widgets | ForEach-Object { [double]$_.y + [double]$_.height } | Measure-Object -Maximum).Maximum
+    $canvasUnits = $scale -lt 1.0 -and ($maxRight -gt $v.guiWidth -or $maxBottom -gt $v.guiHeight)
+    $script:Scale = if ($canvasUnits) { $scale } else { 1.0 }
+    "click scale $($script:Scale) (canvas scale $scale, bounds look like $(if ($canvasUnits) { 'canvas' } else { 'GUI' }) units; gui $($v.guiWidth)x$($v.guiHeight))"
+}
+function Shot([string]$Name) {
+    $c = Cma 'observe.capture' (@{ reason = $Name } | ConvertTo-Json -Compress)
+    $source = [string]$c.data.latestImagePath
+    $target = Join-Path $script:ShotDir ($Name + [IO.Path]::GetExtension($source))
+    Copy-Item -LiteralPath $source -Destination $target -Force
+    return $target
+}
+
+function Widgets() { return @((Cma 'screen.inspect' '{"actionableOnly":true}').data.widgets) }
+
+function Val($w) {
+    if ([string]$w.id -match '(?i)token|secret|password|client_id|api_key|oauth') { return '<hidden>' }
+    if ($w.PSObject.Properties['attributes'] -and $w.attributes.PSObject.Properties['value']) { return [string]$w.attributes.value }
+    return ''
+}
+
+function Describe() {
+    $d = (Cma 'screen.inspect' '{"actionableOnly":true}').data
+    "screen: $($d.screen.className) pause=$($d.screen.pauseScreen) gui=$($d.viewport.guiWidth)x$($d.viewport.guiHeight)"
+    ($d.widgets | ForEach-Object { "$($_.type):$($_.text)=$(Val $_)" }) -join ' | '
+}
+
+function ClickText([string]$Pattern, [int]$Index = 0) {
+    $w = @(Widgets | Where-Object { $_.text -match $Pattern })
+    if ($w.Count -le $Index) { throw "No widget matching '$Pattern' (found $($w.Count))" }
+    $t = $w[$Index]
+    $x = ([double]$t.x + [double]$t.width / 2) * $script:Scale; $y = ([double]$t.y + [double]$t.height / 2) * $script:Scale
+    $r = Cma 'ui.click' (@{ x = $x; y = $y } | ConvertTo-Json -Compress)
+    Start-Sleep -Milliseconds 250
+    return "$($r.status) click '$($t.text)'"
+}
+
+function SetField([string]$Pattern, [string]$Text) {
+    $w = @(Widgets | Where-Object { $_.type -eq 'text_field' -and ($_.text -match $Pattern -or $_.id -match $Pattern) })
+    if ($w.Count -eq 0) { throw "No text field matching '$Pattern'" }
+    $t = $w[0]
+    $x = ([double]$t.x + [double]$t.width / 2) * $script:Scale; $y = ([double]$t.y + [double]$t.height / 2) * $script:Scale
+    Cma 'ui.click' (@{ x = $x; y = $y } | ConvertTo-Json -Compress) | Out-Null
+    $epoch = [int](Cma 'screen.inspect' '{"actionableOnly":true}').data.screenEpoch
+    $r = Cma 'ui.replace_text' (@{ text = $Text; screenEpoch = $epoch } | ConvertTo-Json -Compress)
+    return "$($r.status) set '$($t.text)'"
+}
+
+function Open-ModConfig([string]$ModId) {
+    Cma 'screen.open_pause_menu' | Out-Null
+    $r = Cma 'screen.open_mod_config' (@{ modId = $ModId } | ConvertTo-Json -Compress)
+    return "$($r.status) $($r.message)"
+}
+
+function Close-AllScreens([int]$Max = 4) {
+    for ($i = 0; $i -lt $Max; $i++) {
+        $s = (Cma 'screen.inspect' '{"actionableOnly":true}').data.screen.className
+        if (-not $s -or $s -eq 'none') { break }
+        Cma 'screen.close' | Out-Null; Start-Sleep -Milliseconds 300
+    }
+}

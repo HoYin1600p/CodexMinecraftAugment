@@ -6,6 +6,9 @@ param(
         'cancel', 'reset', 'events', 'observation', 'image', 'artifacts', 'artifact'
     )]
     [string]$Operation,
+    # -InstanceName resolves the live bridge URL and token like cma-agent.ps1; explicit -BaseUrl/-TokenFile win.
+    [string]$InstanceName = '',
+    [string]$PrismRoot = '',
     [string]$BaseUrl = '',
     [string]$TokenFile = '',
     [string]$Action = '',
@@ -24,6 +27,13 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+
+if (-not [string]::IsNullOrWhiteSpace($InstanceName) -and ([string]::IsNullOrWhiteSpace($BaseUrl) -or [string]::IsNullOrWhiteSpace($TokenFile))) {
+    . (Join-Path $PSScriptRoot 'cma-instance-bridge.ps1')
+    $bridge = Resolve-CmaInstanceBridge -InstanceName $InstanceName -PrismRoot $PrismRoot
+    if ([string]::IsNullOrWhiteSpace($BaseUrl)) { $BaseUrl = $bridge.BaseUrl }
+    if ([string]::IsNullOrWhiteSpace($TokenFile)) { $TokenFile = $bridge.TokenFile }
+}
 
 if ([string]::IsNullOrWhiteSpace($BaseUrl)) {
     $BaseUrl = if ($env:CMA_BASE_URL) { $env:CMA_BASE_URL } else { 'http://127.0.0.1:47653' }

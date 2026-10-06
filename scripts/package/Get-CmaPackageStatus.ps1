@@ -50,6 +50,12 @@ $installedSkillHash = ''
 if (Test-Path -LiteralPath $skillDestination -PathType Container) {
     $installedSkillHash = Get-CmaTreeFingerprint -Path $skillDestination
 }
+$claudeBound = Test-CmaClaudeSkillBound -Manifest $manifest
+$claudeSkillDestination = if ($claudeBound) { Join-Path (Get-CmaClaudeSkillRoot) ([string]$manifest.claudeSkill.name) } else { '' }
+$installedClaudeSkillHash = ''
+if ($claudeBound -and (Test-Path -LiteralPath $claudeSkillDestination -PathType Container)) {
+    $installedClaudeSkillHash = Get-CmaTreeFingerprint -Path $claudeSkillDestination
+}
 $newEntries = @(Get-CmaFeedEntries -Path (Join-Path $root ([string]$manifest.feedPath)) -AfterSequence ([int]$state.lastLearnedSequence))
 
 [ordered]@{
@@ -62,6 +68,9 @@ $newEntries = @(Get-CmaFeedEntries -Path (Join-Path $root ([string]$manifest.fee
     skillVersion = [string]$manifest.skill.version
     installedSkillPath = $skillDestination
     installedSkillCurrent = ($installedSkillHash -eq ([string]$manifest.skill.sha256).ToLowerInvariant())
+    claudeSkillVersion = if ($claudeBound) { [string]$manifest.claudeSkill.version } else { '' }
+    installedClaudeSkillPath = $claudeSkillDestination
+    installedClaudeSkillCurrent = ($claudeBound -and $installedClaudeSkillHash -eq ([string]$manifest.claudeSkill.sha256).ToLowerInvariant())
     updateChannel = [string]$config.updateChannel
     jarInstallPolicy = [string]$config.jarInstallPolicy
     configuredInstances = @($config.instances)
