@@ -2,7 +2,7 @@
 name: cma-work
 description: Develop or release CMA itself, install or update it, launch or ready a CMA client, or use CMA for in-game control, observation, diagnostics, and benchmarking. Do not invoke merely because a Minecraft or Vault Hunters instance contains CMA; exclude unrelated mod coding, mixin merging, assets, particles, models, and offline JAR or source inspection.
 metadata:
-  skill-version: "1.5.6-claude.3-linux.2"
+  skill-version: "1.5.6-claude.3-linux.3"
   package-sequence: "21"
   agent: "claude-code"
   derived-from: ".agents/skills/cma-work (see UPSTREAM.json)"
@@ -59,6 +59,13 @@ Before the startup command, and without other inspection:
    stale or divergent copy here would overwrite Codex's installation. If it
    differs without that authorization, stop and ask the user to authorize merging
    `main` into `linux` first.
+   When the user has authorized merging `main` or `upstream/claude`, start that merge
+   (`git merge --no-ff --no-commit <ref>`) before startup so `.agents` already matches
+   `main`, and resolve any conflict inside `.claude/skills/cma-work` first: startup
+   would otherwise install the older `.agents` skill over Codex's copy, or try to install
+   a conflict-marked Claude skill. Record these pre-startup steps as events afterwards.
+   Until `claudeSkill` is rebound, startup's update check refuses with a fingerprint
+   mismatch; that refusal is expected and installs nothing.
 3. Read `.claude/skills/cma-work/UPSTREAM.json`. If its `skillSha256` differs from
    `skill.sha256` in `updates/manifest.json`, the Codex skill changed: after
    startup, update this Claude copy (verbatim references/scripts plus any new
@@ -370,6 +377,16 @@ commits once the shared tool is available.
 ## Finish
 
 Use proportionate verification. Runtime, Java, Gradle, resource, mixin, or packaging changes require `gradlew.bat clean build` (Linux: `./gradlew clean build`); skill/docs/log-only changes require the skill/package validators and focused script tests. Update the handbook only where behavior or operating contracts changed, append the change fingerprint, and state what was not tested in-game.
+
+**Claude Code:** there is no aggregate test runner. Run each `scripts/tests/Test-*.ps1` with
+`pwsh -NoProfile -NonInteractive -File`, so a test with mandatory parameters fails instead of
+waiting for input. On Linux skip `Test-MinecraftControlLive.ps1` and
+`Test-MinecraftControlMcp.ps1` (Windows-only companion tests; the live one also needs an
+instance). `Test-CmaPackage.ps1` and `Test-CmaSkillPackage.ps1` fail until `claudeSkill` in
+`updates/manifest.json` is rebound to the edited `.claude/skills/cma-work` (version in both
+`SKILL.md` and the manifest, fingerprint from `Get-CmaTreeFingerprint`). A merge or edit that
+touches `src/main/java` also needs `./gradlew clean buildAll` in `editions/minecraft-26.1`,
+which compiles shared protocol sources from the Forge tree.
 
 Before finishing, review encountered gaps. `-GapReview no_gaps` explicitly attests
 that none occurred; use `-GapReview reported` when they did. The finish script
