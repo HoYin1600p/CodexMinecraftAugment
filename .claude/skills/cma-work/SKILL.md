@@ -220,6 +220,17 @@ Lessons from long runtime sweeps; check these before scripting a test loop:
 - After a client or server-side disconnect CMA disarms unless both
   `autoArmOnStart` and `allowMultiplayerControl` are enabled; relaunch with
   `prism-codex.ps1 launch -Server` rather than waiting on a disarmed bridge.
+- The Bash tool times out after 2 minutes. Run client launches, server restarts and
+  capture batches longer than that with `run_in_background` (or split them into
+  chunks under the limit) and wait for the completion notification; a blocking
+  `sleep` loop or an outer `timeout` that is too short leaves the run half done.
+- Screenshots of GUI work: send F2 with `window.key` (`keyCode` 291, `action` tap) and copy the newest
+  file from the instance's `screenshots/`; park the pointer outside the screen
+  (`window.pointer` to a corner) first unless hover state is what is being captured.
+- A `DisconnectedScreen` right after login is not always the client's fault: check
+  the server log for a flood of `ArgumentTypes ... Could not serialize` (a corrupt
+  commands packet from a bad server start) before relaunching the client; a clean
+  server restart fixes it.
 
 ## Non-negotiable boundaries
 
