@@ -8,7 +8,11 @@
 `configure-bridge` operation sets those keys for one instance (`-BridgePort`, `-AutoArmOnStart true|false`,
 `-AllowMultiplayerControl true|false`, `-DisableBridge`, `-DryRun`). It leaves other keys, sections and
 comments alone, refuses while the client is running, refuses a port another instance has enabled, and
-never changes the arming or multiplayer keys unless they are passed. From Bash, `scripts/agent/cma`
+never changes the arming or multiplayer keys unless they are passed. It warns (`warnings` in the JSON) when the
+port is inside the OS ephemeral range (Linux `ip_local_port_range`, normally 32768-60999; Windows 49152-65535),
+because an outbound connection can hold such a port; prefer a port below that range. If the port is taken at
+client start, the bridge retries the bind after 2, 5, 10, 20, 30 and 60 s (`bridge.bind_retry` events) before
+giving up (`bridge.bind_failed`); `/cma bridge start` then starts it manually once the port is free. From Bash, `scripts/agent/cma`
 wraps the evidence workflow: `run` (logged command from stdin), `event`, `artifact`, `session-id`,
 `fingerprint` (`scripts/agent/Add-CmaChangeFingerprint.ps1`), `rebind-skill`
 (`scripts/package/Set-CmaClaudeSkillBinding.ps1`) and `gap-repeat`
@@ -1109,7 +1113,9 @@ multiplayer state/gate, and current action. It never prints the bearer token.
 #### `/cma bridge start`
 
 Starts protocol-v1 HTTP on the configured IPv4 loopback port for this process. It
-creates `config/cma/bridge-token.txt` when absent and leaves the bridge disarmed.
+creates `config/cma/bridge-token.txt` when absent and leaves the bridge disarmed. It also
+cancels a pending startup bind retry. Type it in the chat screen: it is a client command,
+so `LocalPlayer.chat` (as used by some automation mods) sends it to the server instead.
 
 #### `/cma bridge stop`
 

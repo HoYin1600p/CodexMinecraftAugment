@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased (branch `linux`) - bridge port conflicts
+
+- Forge: when the configured bridge port is in use at client start, `BridgeService` retries the bind after
+  2, 5, 10, 20, 30 and 60 s (`BridgeBindRetryPolicy`) instead of leaving the bridge down for the session.
+  Each retry logs the port and publishes `bridge.bind_retry`; giving up publishes `bridge.bind_failed`.
+  `/cma bridge start` and `/cma bridge stop` cancel a pending retry. Other startup errors still fail once.
+  Found when a local game server's outbound backend WebSocket took the bridge port as its ephemeral port.
+- `cma-instance.ps1 configure-bridge` warns (and returns `warnings`) when the port is inside the OS
+  ephemeral range (Linux `ip_local_port_range`, Windows 49152-65535). Prefer a port below that range.
+  `Test-CmaInstance` covers the range parsing and the warning.
+
 ## Unreleased (branch `linux`) - install-mod dry run
 
 - `cma-instance.ps1 install-mod -DryRun` now only reports the jars it would replace and the target path;

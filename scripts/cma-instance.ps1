@@ -476,12 +476,15 @@ function Set-CmaInstanceBridge {
     $gameRoot = [string]$Instance.gameRoot
     $before = Get-CmaBridgeConfig -GameRoot $gameRoot
     $values = [ordered]@{ enabled = -not [bool]$DisableBridge }
+    $warnings = @()
     if (-not $DisableBridge) {
         $port = if ($BridgePort -gt 0) { $BridgePort } else { [int]$before.port }
         if ($port -lt 1024) { throw 'configure-bridge needs -BridgePort 1024-65535; the instance has no configured port.' }
         $conflicts = @(Get-BridgePortConflicts -Port $port -ExcludeGameRoot $gameRoot)
         if ($conflicts.Count -gt 0) { throw "Bridge port $port is already enabled for: $($conflicts -join ', '). Choose another -BridgePort." }
         $values.port = $port
+        $warnings = @(Get-CmaBridgePortWarnings -Port $port -EphemeralRange (Get-CmaEphemeralPortRange))
+        foreach ($warning in $warnings) { Write-Warning $warning }
     }
     if ($AutoArmOnStart) { $values.autoArmOnStart = ($AutoArmOnStart -eq 'true') }
     if ($AllowMultiplayerControl) { $values.allowMultiplayerControl = ($AllowMultiplayerControl -eq 'true') }
@@ -489,6 +492,7 @@ function Set-CmaInstanceBridge {
     return [ordered]@{
         schemaVersion = 1; operation = 'configure-bridge'; instance = [string]$Instance.name; instanceId = [string]$Instance.instanceId
         config = (Get-CmaBridgeConfigPath -GameRoot $gameRoot); requested = $values; before = $before; after = $after; dryRun = [bool]$DryRun
+        warnings = $warnings
     }
 }
 

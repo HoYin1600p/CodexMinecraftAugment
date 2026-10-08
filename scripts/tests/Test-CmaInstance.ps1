@@ -49,6 +49,18 @@ try {
     if (@(Get-ChildItem -LiteralPath (Join-Path $instance '.minecraft/mods') -File).Count -ne 0) {
         throw 'CMA instance pipeline modified the synthetic instance during dry-run.'
     }
+    $range = [pscustomobject]@{ first = 32768; last = 60999; source = 'test' }
+    if (@(Get-CmaBridgePortWarnings -Port 47690 -EphemeralRange $range).Count -ne 1) { throw 'A bridge port inside the ephemeral range was not warned about.' }
+    if (@(Get-CmaBridgePortWarnings -Port 29690 -EphemeralRange $range).Count -ne 0) { throw 'A bridge port below the ephemeral range was warned about.' }
+    if (@(Get-CmaBridgePortWarnings -Port 47690 -EphemeralRange $null).Count -ne 0) { throw 'An unknown ephemeral range produced a warning.' }
+    if (-not (Test-CmaWindowsPlatform)) {
+        $rangeFile = Join-Path $workspace 'ip_local_port_range'
+        [System.IO.File]::WriteAllText($rangeFile, "32768`t60999`n")
+        $parsed = Get-CmaEphemeralPortRange -LinuxRangePath $rangeFile
+        if ($parsed.first -ne 32768 -or $parsed.last -ne 60999) { throw 'The Linux ephemeral port range was not parsed.' }
+        if ($null -ne (Get-CmaEphemeralPortRange -LinuxRangePath (Join-Path $workspace 'missing'))) { throw 'A missing range file did not return null.' }
+    }
+
     . (Join-Path $repository 'scripts/cma-shutdown.ps1')
     $singleplayer = @(
         '[00:20:41] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Stopping server',

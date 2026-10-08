@@ -6,6 +6,23 @@ function Test-CmaWindowsPlatform {
     return [System.OperatingSystem]::IsWindows()
 }
 
+function Get-CmaEphemeralPortRange {
+    param([string]$LinuxRangePath = '/proc/sys/net/ipv4/ip_local_port_range')
+    if (Test-CmaWindowsPlatform) {
+        return [pscustomobject]@{ first = 49152; last = 65535; source = 'windows-default' }
+    }
+    if (-not (Test-Path -LiteralPath $LinuxRangePath -PathType Leaf)) { return $null }
+    $parts = @((Get-Content -LiteralPath $LinuxRangePath -Raw).Trim() -split '\s+')
+    if ($parts.Count -ne 2) { throw "Unexpected ephemeral port range in ${LinuxRangePath}: $($parts -join ' ')" }
+    return [pscustomobject]@{ first = [int]$parts[0]; last = [int]$parts[1]; source = $LinuxRangePath }
+}
+
+function Get-CmaBridgePortWarnings {
+    param([int]$Port, $EphemeralRange)
+    if ($null -eq $EphemeralRange -or $Port -lt $EphemeralRange.first -or $Port -gt $EphemeralRange.last) { return @() }
+    return @("Bridge port $Port is inside the operating system's ephemeral port range $($EphemeralRange.first)-$($EphemeralRange.last) ($($EphemeralRange.source)). An outbound connection, such as a local game server's backend socket, can hold it and stop the bridge from binding. Prefer a port below $($EphemeralRange.first).")
+}
+
 function Get-CmaXdgDataHome {
     if (-not [string]::IsNullOrWhiteSpace($env:XDG_DATA_HOME)) {
         return [System.IO.Path]::GetFullPath($env:XDG_DATA_HOME)
