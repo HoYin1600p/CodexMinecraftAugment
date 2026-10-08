@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased (branch `linux`) - install-mod dry run
+
+- `cma-instance.ps1 install-mod -DryRun` now only reports the jars it would replace and the target path;
+  before, it ignored `-DryRun` and installed (found updating every instance to package 22). The JSON
+  output carries `dryRun`. `Test-CmaInstance` checks that a dry run moves, copies and backs up nothing.
+
 ## Unreleased (branch `linux`) - Forge line keeps running without focus
 
 - Forge 0.18.2-dev (package 22): the same Pause on Lost Focus policy as 26.1 edition 0.2.4.

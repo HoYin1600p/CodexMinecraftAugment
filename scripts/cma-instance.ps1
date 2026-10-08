@@ -333,6 +333,14 @@ function Install-ModIntoInstance {
         }
         $backup = Join-Path $mods ('.cma-backups\' + [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ'))
         $sourceHash = (Get-FileHash -LiteralPath $SourceJar.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($DryRun) {
+            $out.dryRun = $true
+            $out.replaced = @($existing | ForEach-Object { $_.Name })
+            $out.installed = $destination
+            $out.sha256 = $sourceHash
+            $out.ok = $true
+            return $out
+        }
         New-Item -ItemType Directory -Path $mods -Force | Out-Null
         if ($existing.Count -gt 0) {
             New-Item -ItemType Directory -Path $backup -Force | Out-Null
@@ -528,7 +536,7 @@ try {
         }
         $items = @($names | ForEach-Object { Install-ModIntoInstance -Name $_ -SourceJar $source })
         $allOk = (@($items | Where-Object { -not $_.ok }).Count -eq 0)
-        [ordered]@{ schemaVersion = 1; operation = 'install-mod'; jar = $source.FullName; ok = $allOk; instances = $items } |
+        [ordered]@{ schemaVersion = 1; operation = 'install-mod'; jar = $source.FullName; ok = $allOk; dryRun = [bool]$DryRun; instances = $items } |
             ConvertTo-Json -Depth 10
         if (-not $allOk) { exit 1 }
         exit 0

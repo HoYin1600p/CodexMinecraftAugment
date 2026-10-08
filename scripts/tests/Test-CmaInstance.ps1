@@ -204,6 +204,14 @@ if ($env:CMA_TEST_FASTFAIL -eq '1') { throw 'world did not load' }
     $env:CMA_TEST_RUNNING = ''
     $modsA = New-ModsFolder 'IA' @('vault_render_optimization.0.4.0.jar', 'vault_render_optimization-extra-1.0.jar', 'other-1.2.jar')
     $modsB = New-ModsFolder 'IB' @('vault_render_optimization.0.3.0.jar.disabled')
+    $dry = Invoke-Mod @('install-mod', '-Instance', 'IA', '-Jar', $devJar, '-DryRun')
+    if ($dry.code -ne 0 -or -not $dry.result.dryRun -or -not $dry.result.instances[0].dryRun -or
+        @($dry.result.instances[0].replaced) -notcontains 'vault_render_optimization.0.4.0.jar' -or
+        -not (Test-Path -LiteralPath (Join-Path $modsA 'vault_render_optimization.0.4.0.jar')) -or
+        (Test-Path -LiteralPath (Join-Path $modsA (Split-Path $devJar -Leaf))) -or
+        (Test-Path -LiteralPath (Join-Path $modsA '.cma-backups'))) {
+        throw "install-mod -DryRun must report the plan without moving, copying or backing up anything: $($dry.result | ConvertTo-Json -Depth 6 -Compress)"
+    }
     $run = Invoke-Mod @('install-mod', '-Instance', 'IA,IB', '-Jar', $devJar, '-Json')
     $ia = $run.result.instances[0]; $ib = $run.result.instances[1]
     if ($run.code -ne 0 -or -not $run.result.ok -or $ia.sha256 -ne $devHash -or $ib.sha256 -ne $devHash -or
