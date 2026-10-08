@@ -2,7 +2,7 @@
 name: cma-work
 description: Develop or release CMA itself, install or update it, launch or ready a CMA client, or use CMA for in-game control, observation, diagnostics, and benchmarking. Do not invoke merely because a Minecraft or Vault Hunters instance contains CMA; exclude unrelated mod coding, mixin merging, assets, particles, models, and offline JAR or source inspection.
 metadata:
-  skill-version: "1.5.6-claude.3-linux.6"
+  skill-version: "1.5.6-claude.3-linux.7"
   package-sequence: "21"
   agent: "claude-code"
   derived-from: ".agents/skills/cma-work (see UPSTREAM.json)"
@@ -246,6 +246,19 @@ The reference files are verbatim copies of the Codex skill's references. Read
   1 some failed, 2 bad input or no bridge). Do not hand-build chunked plan scripts and do not send hundreds
   of single `do` or fast-session steps. The file is commands only: `shader.set` and other non-command actions
   are rejected inside native plans, so run those with `cma-agent.ps1 do` between command files.
+- Gradle dev runs of a mod project (`./gradlew :<loader>:runClient`, game directory `<project>/<loader>/run`)
+  are not Prism instances. Drive them with `scripts/cma-devrun.ps1 <operation> -Project <dir> -Loader <loader>`:
+  `install -Jar <complete CMA jar> -BridgePort <unique port>` (previous CMA jar moves to `run/mods-previous-cma`,
+  bridge auto-armed, multiplayer control off), `launch` (detached, passes `-p <project>` so the caller's directory
+  cannot pick another build, waits for the bridge), `create-world` (creative superflat through the real Create World
+  screen), `invoke -Action <name> -ArgumentsJson '<json>'`, `screenshot -Name <n> -OutputPath <png>` (downloads and
+  hash-checks) and `quit` (waits for the exact game process). Give side-by-side dev runs different ports.
+- The 26.1 edition (Fabric/NeoForge 26.1.x and 26.2) has a smaller action set than the Forge line: no native
+  plans (so no `cma-native-plan.ps1 commands`; send scene setup as a datapack function plus one `command`), no
+  observations, and the Forge-line `compact` / `includeText` arguments are rejected with HTTP 400:
+  `inventory.inspect` and `screen.inspect` take no arguments, `state.full` only `afterSequence` and `chatLimit`. Screenshot artifact IDs are not the image
+  SHA-256; look the capture up by `relativePath` in the `screenshots` artifact listing (`cma-devrun.ps1
+  screenshot` does this). Read `GET /v1/actions?index=true` on the running client before planning.
 - Install a mod build with `cma-instance.ps1 install-mod -Instance '<A,B>' -Jar <jar> [-Match <glob>]`:
   it refuses running instances, backs the old jars up to `mods\.cma-backups\<UTC>`, verifies SHA-256,
   restores the backups on failure, and accepts dev builds. Do not hand-copy jars into `mods`.

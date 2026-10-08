@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased (branch `linux`) - Gradle dev-run clients
+
+- New `scripts/cma-devrun.ps1` drives Gradle mod dev runs (`<project>/<loader>/run`), which are not Prism
+  instances: `install` (complete CMA jar, previous one kept in `run/mods-previous-cma`, auto-armed
+  single-player bridge on a given port), `launch` (detached, `gradlew -p <project>` so the caller's directory
+  cannot select another build, waits for the bridge), `create-world` (creative superflat through the real
+  Create World screen), `invoke`, `screenshot` (downloads by artifact listing and checks the SHA-256) and
+  `quit` (waits for the exact game process). Linux only. `scripts/tests/Test-CmaDevRun.ps1` (15 checks).
+  Promoted from helpers written twice by hand for the Tilled Trails and Forest Floor dev runs.
+- Claude cma-work skill 1.5.6-claude.3-linux.7: documents `cma-devrun.ps1` and the 26.1 edition's
+  smaller action set (no native plans, no `compact` / `includeText` arguments, screenshot artifact IDs are
+  not the image hash) (gap `ea091c4f`).
+
 ## Unreleased (branch `linux`) - 26.1 edition keeps running without focus
 
 - 26.1 edition 0.2.4: "Pause on Lost Focus" is always off. `CmaClientCore.onClientTick` switches it
