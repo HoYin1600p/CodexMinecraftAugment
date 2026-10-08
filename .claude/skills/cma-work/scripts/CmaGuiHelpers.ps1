@@ -164,14 +164,25 @@ function ClickText([string]$Pattern, [int]$Index = 0) {
 }
 
 function SetField([string]$Pattern, [string]$Text) {
-    $w = @(Widgets | Where-Object { $_.type -eq 'text_field' -and ($_.text -match $Pattern -or $_.id -match $Pattern) })
-    if ($w.Count -eq 0) { throw "No text field matching '$Pattern'" }
-    $t = $w[0]
-    $x = ([double]$t.x + [double]$t.width / 2) * $script:Scale; $y = ([double]$t.y + [double]$t.height / 2) * $script:Scale
-    Cma 'ui.click' (@{ x = $x; y = $y } | ConvertTo-Json -Compress) | Out-Null
-    $epoch = [int](Cma 'screen.inspect' '{"actionableOnly":true}').data.screenEpoch
-    $r = Cma 'ui.replace_text' (@{ text = $Text; screenEpoch = $epoch } | ConvertTo-Json -Compress)
-    return "$($r.status) set '$($t.text)'"
+    $all = @(Widgets)
+    $w = @($all | Where-Object { $_.type -eq 'text_field' -and ($_.text -match $Pattern -or $_.id -match $Pattern) })
+    if ($w.Count -gt 0) {
+        $t = $w[0]
+        $x = ([double]$t.x + [double]$t.width / 2) * $script:Scale; $y = ([double]$t.y + [double]$t.height / 2) * $script:Scale
+        Cma 'ui.click' (@{ x = $x; y = $y } | ConvertTo-Json -Compress) | Out-Null
+        $epoch = [int](Cma 'screen.inspect' '{"actionableOnly":true}').data.screenEpoch
+        $r = Cma 'ui.replace_text' (@{ text = $Text; screenEpoch = $epoch } | ConvertTo-Json -Compress)
+        return "$($r.status) set '$($t.text)'"
+    }
+    # Mod text inputs that are not EditBox subclasses show up as generic widgets: focus by click, select all, then type.
+    $custom = @($all | Where-Object { $_.type -ne 'button' -and ($_.text -match $Pattern -or $_.id -match $Pattern -or $_.className -match $Pattern) })
+    if ($custom.Count -eq 0) { throw "No text field or custom input widget matching '$Pattern'" }
+    $t = $custom[0]
+    $x = ([double]$t.x + [math]::Min(20.0, [double]$t.width / 2)) * $script:Scale; $y = ([double]$t.y + [double]$t.height / 2) * $script:Scale
+    if ((Cma 'ui.click' (@{ x = $x; y = $y } | ConvertTo-Json -Compress)).status -ne 'SUCCEEDED') { throw "Could not focus '$($t.text)'" }
+    if ((Cma 'ui.key' '{"keyCode":65,"modifiers":2}').status -ne 'SUCCEEDED') { throw "Could not select the text of '$($t.text)'" }
+    $r = Cma 'ui.type' (@{ text = $Text } | ConvertTo-Json -Compress)
+    return "$($r.status) typed into custom widget '$($t.text)' ($($t.className))"
 }
 
 function Open-ModConfig([string]$ModId) {
