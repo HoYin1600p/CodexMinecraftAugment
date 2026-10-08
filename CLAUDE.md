@@ -28,8 +28,8 @@ Claude-specific requirements (details in the skill):
   changes, tests, decisions and the handoff with `scripts/agent/Write-CmaAgentEvent.ps1`.
 - Keep all Claude-created support material (logs, transcripts, scratch, reports,
   captures) in the shared shadow workspace, never in this repository.
-- Check and update the shared cross-agent branch-sync log in the shadow workspace
-  at the start and after each commit, so Codex and Claude can import each other's features.
+- At the start, check `git log linux..upstream/claude` for upstream changes `linux` lacks
+  and report them; there is no cross-agent feature log on this fork.
 - The owner has authorized Claude-side changes to `.agents/skills/cma-work`, `updates/`
   and `libs/` on `linux` when they improve CMA; `linux` may run ahead of `main`.
   Merging into or pushing `main` still needs explicit approval.

@@ -2,7 +2,7 @@
 name: cma-work
 description: Develop or release CMA itself, install or update it, launch or ready a CMA client, or use CMA for in-game control, observation, diagnostics, and benchmarking. Do not invoke merely because a Minecraft or Vault Hunters instance contains CMA; exclude unrelated mod coding, mixin merging, assets, particles, models, and offline JAR or source inspection.
 metadata:
-  skill-version: "1.5.6-claude.3-linux.7"
+  skill-version: "1.5.6-claude.3-linux.8"
   package-sequence: "21"
   agent: "claude-code"
   derived-from: ".agents/skills/cma-work (see UPSTREAM.json)"
@@ -86,8 +86,7 @@ Before the startup command, and without other inspection:
 Keep `.agents/skills/cma-work`, `updates/manifest.json`, `updates/feed.jsonl`
 and `libs/` identical to `main` unless the user explicitly authorizes a
 Claude-side package release. Skill-only changes for Claude go in
-`.claude/skills/cma-work`; package, skill and JAR releases are made from `main`
-after Codex imports the feature through the branch-sync log.
+`.claude/skills/cma-work`.
 
 ## Claude Code: managed user copy
 
@@ -132,8 +131,8 @@ wrapper), read every unread entry in full before launching or controlling a clie
 
 **Claude Code:** on the `linux` branch a development-channel update performs
 `git merge --ff-only origin/main`. If it reports that the update did not
-fast-forward, `main` has moved ahead: do not force anything; report it and use
-the branch-sync procedure below (merge `main` into `linux` only with user approval).
+fast-forward, `main` has moved ahead: do not force anything; report it (merge
+`main` into `linux` only with user approval).
 The package state and learned feed sequence are machine-wide and shared with
 Codex; mention any `learnedEntries` in the handoff so they are not lost to the user.
 
@@ -378,35 +377,20 @@ All reports stay in the CMA shadow workspace, never Git. Public issue submission
 still needs explicit approval. If filing fails, disclose the reporting blocker;
 do not claim a report was filed or a gap-bearing task is fully complete.
 
-## Claude Code: cross-agent branch sync
+## Claude Code: upstream drift
 
-Codex develops on `main`; Claude develops on `linux`. Both use one append-only
-log in the shared shadow workspace (`logs/branch-sync/feature-log.jsonl`) through
-`<shadow>/artifacts/branch-sync/branch_sync.py`; read its `README.md` once per session.
+On the Masuary fork `linux` is the only line anyone develops; nobody works on `main`,
+so there is no cross-agent feature log to keep. The only other source of changes is
+HoY's repository (`upstream`). Right after startup, through the logged-command wrapper:
 
 ```powershell
-$bs = Join-Path (& { . .\scripts\agent\AgentLog.Common.ps1; Get-CmaShadowWorkspace }) 'artifacts\branch-sync\branch_sync.py'
-python $bs pending --agent claude
-python $bs drift --repo . --mine linux --theirs main
+git fetch upstream
+git log --oneline linux..upstream/claude
 ```
 
-1. Right after startup, run `pending` and `drift` (through the logged-command
-   wrapper) and tell the user what Codex landed on `main` that `linux` lacks.
-   Import it only when the current task covers it or the user asks, preferring
-   `git merge main` (with approval) over re-implementation.
-2. After each commit on `linux` that adds or changes behaviour, scripts, skill
-   rules, documented contracts or packaging, `record` it (`--agent claude
-   --branch linux --commit <sha> --repo . --title --summary --path ...
-   --evidence-session <id>`). Use `--not-portable` for Claude-only adapter work.
-3. After importing a Codex feature, `port --feature <id>` with the new commit;
-   if it should not be imported, `decline` it with a reason.
-4. List pending and newly recorded items in the final handoff.
-
-A new machine's shadow workspace may not contain `branch_sync.py` or the feature
-log yet. Then use `git log linux..main` and `main..linux` for drift, tell the user
-pending Codex features cannot be listed, and record any new commits once the shared
-tool is available. File the gap once per session as a linked repeat of the newest
-earlier report (`cma gap-repeat <id> '<commits owed>'`), not as a new investigation.
+Tell the user what upstream landed that `linux` lacks. Import it only when the current
+task covers it or the user asks, preferring `git merge upstream/claude` (with approval)
+over re-implementation. Mention new upstream commits in the final handoff.
 
 ## Finish
 
@@ -438,11 +422,10 @@ pwsh -NoProfile -File .\.claude\skills\cma-work\scripts\Finish-CmaWork.ps1 `
   -Outcome complete `
   -GapReview no_gaps `
   -ClientDisposition closed `
-  -Summary '<changes, tests, commit/push, JAR, deployment state, and branch-sync records>'
+  -Summary '<changes, tests, commit/push, JAR, deployment state, and upstream drift>'
 ```
 
-**Claude Code:** fingerprint rows use the agent name `Claude Code`. Before the
-finish script, complete the branch-sync step for every commit made in this session.
+**Claude Code:** fingerprint rows use the agent name `Claude Code`.
 
 **Claude Code: never leave a session half-closed.** Claude tools kill the logged-command wrapper when a
 call times out (2 min by default, 10 min at most), is interrupted, or is stopped with TaskStop. The
