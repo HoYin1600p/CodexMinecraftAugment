@@ -141,6 +141,7 @@ archive must be removed, add a new row explaining why and identifying its SHA-25
 
 | UTC time | Agent | Purpose/change | Evidence session | Commit |
 | --- | --- | --- | --- | --- |
+| 2026-10-08T20:34:44Z | Claude Code | cma-devrun.ps1 create-world waits for a start screen after launch (it failed on a loading message screen). Exercised live on four dev runs; Test-CmaDevRun 16 checks. | `2026-10-08T20-22-14.287Z-claude-code-verify-tilled-trails-1.3.3-to-forest-floor-plant-3cae6845` | This commit (branch `linux`) |
 | 2026-10-08T20:04:23Z | Claude Code | Claude cma-work skill: SetField falls back to click + Ctrl+A + type for non-EditBox mod inputs; script-parameters documents the -Name:$true bool syntax under pwsh -File | `2026-10-08T20-03-15.031Z-claude-code-cma-skill-fixes-setfield-fallback-for-non-editbo-4213159f` | This commit (branch `linux`) |
 | 2026-10-08T13:56:47Z | Claude Code | Bridge startup bind retry and ephemeral-port warning (gap c4f1d024) | `2026-10-08T13-29-53.617Z-claude-code-masucompanion-m1-m2-live-qa-remastered-prism-ins-a4d1a447` | 9f7616d |
 | 2026-10-08T08:27:56Z | Claude Code | Claude cma-work skill 1.5.6-claude.3-linux.8: the cross-agent branch-sync step (branch_sync.py, never present on Linux) is replaced by an upstream drift check (git log linux..upstream/claude); repo CLAUDE.md likewise. Skill and package validators pass. | `2026-10-08T08-27-04.776Z-claude-code-replace-the-cross-agent-branch-sync-step-in-the--37b5e28a` | This commit (branch `linux`) |

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased (branch `linux`) - cma-devrun create-world waits for the title screen
+
+- `cma-devrun.ps1 create-world` waits up to `-TimeoutSeconds` for a screen it can start from (onboarding, title,
+  world selection, Create World). Right after `launch` the client can still show a loading message screen, which
+  made it fail.
+
 ## Unreleased (branch `linux`) - bridge port conflicts
 
 - Forge: when the configured bridge port is in use at client start, `BridgeService` retries the bind after

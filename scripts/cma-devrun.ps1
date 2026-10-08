@@ -201,7 +201,13 @@ switch ($Operation) {
         if ($remaining.Count -gt 0) { exit 1 }
     }
     'create-world' {
+        $startScreens = 'AccessibilityOnboardingScreen|TitleScreen|SelectWorldScreen|CreateWorldScreen'
+        $deadline = [DateTimeOffset]::UtcNow.AddSeconds($TimeoutSeconds)
         $screen = Get-DevRunScreen
+        while ($screen.class -notmatch $startScreens -and [DateTimeOffset]::UtcNow -lt $deadline) {
+            Start-Sleep -Milliseconds 500
+            $screen = Get-DevRunScreen
+        }
         if ($screen.class -match 'AccessibilityOnboardingScreen') {
             Invoke-DevRunClickWidget { $_.text -eq 'Continue' } "'Continue'"
             $screen = Wait-DevRunScreen 'TitleScreen'
