@@ -111,6 +111,9 @@ benchmarks, Spark, JEI and recipe automation. Those endpoints return HTTP 503.
 
 Behaviour notes:
 
+- "Pause on Lost Focus" is always off: every client tick switches it off again (and saves
+  `options.txt`) if it was on, so a controlled client keeps running while another window, such as a
+  second test client, has focus.
 - `world.inspect.crosshair`, `world.aim.block` and `world.use.block` target exactly like the game
   crosshair (`LocalPlayer.raycastHitResult`): an entity in the way is the target, and mods that
   retarget the crosshair (for example to content drawn below its own block) are respected.

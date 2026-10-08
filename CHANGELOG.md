@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased (branch `linux`) - 26.1 edition keeps running without focus
+
+- 26.1 edition 0.2.4: "Pause on Lost Focus" is always off. `CmaClientCore.onClientTick` switches it
+  off and saves `options.txt` whenever it is on (including after F3+P), so a controlled client no
+  longer drops into the Game Menu when another window takes focus. Found running Fabric and NeoForge
+  dev clients side by side: the client launched first paused as soon as the second one opened.
+  `PauseOnLostFocusPolicyTest` covers the policy and its tick wiring.
+
 ## Unreleased (branch `linux`) - 26.1 edition crosshair targeting
 
 - 26.1 edition 0.2.3: `world.inspect.crosshair`, `world.aim.block` and `world.use.block` compute their

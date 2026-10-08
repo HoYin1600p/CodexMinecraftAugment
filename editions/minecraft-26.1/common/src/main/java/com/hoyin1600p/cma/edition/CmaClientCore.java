@@ -5,6 +5,7 @@ import com.hoyin1600p.cma.edition.actions.ActionCatalog;
 import com.hoyin1600p.cma.edition.bridge.BridgeController;
 import com.hoyin1600p.cma.edition.bridge.RuntimeRegistry;
 import com.hoyin1600p.cma.edition.client.BridgeCommands;
+import com.hoyin1600p.cma.edition.client.PauseOnLostFocusPolicy;
 import com.hoyin1600p.cma.edition.config.EditionSettings;
 import com.hoyin1600p.cma.edition.control.ActionContext;
 import com.hoyin1600p.cma.edition.control.ActionQueue;
@@ -19,6 +20,7 @@ import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.logging.LogUtils;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.Options;
 import net.minecraft.network.chat.Component;
 import org.slf4j.Logger;
 
@@ -74,6 +76,9 @@ public final class CmaClientCore {
     }
 
     public void onClientTick(Minecraft minecraft) {
+        if (PauseOnLostFocusPolicy.enforce(new OptionsPauseSetting(minecraft.options))) {
+            LOGGER.info("CMA turned off Pause on Lost Focus so the client keeps running without window focus");
+        }
         bridge.setMultiplayerConnected(minecraft.getConnection() != null && !minecraft.isLocalServer());
         if (minecraft.level == null) {
             heldKeys.releaseAll();
@@ -108,6 +113,23 @@ public final class CmaClientCore {
         registry.close(minecraft, queue, finalStatus);
         if (audit != null) {
             audit.close();
+        }
+    }
+
+    private record OptionsPauseSetting(Options options) implements PauseOnLostFocusPolicy.Setting {
+        @Override
+        public boolean enabled() {
+            return options.pauseOnLostFocus;
+        }
+
+        @Override
+        public void disable() {
+            options.pauseOnLostFocus = false;
+        }
+
+        @Override
+        public void save() {
+            options.save();
         }
     }
 
