@@ -31,7 +31,9 @@ and fails its build if they move. A CMA-held `key.attack` continues attacks even
 window is unfocused (0.2.1); real input and the OS cursor are unaffected. Since 0.2.2 `state.chat`
 also records text shown without a chat event (`kind` `display`: `/title` action bars, F3 debug
 feedback, mods writing to the chat directly) and keeps 1024 messages; `display` text is not server
-acknowledgement.
+acknowledgement. Every CMA client (Forge line from package 22, 26.1 edition from 0.2.4) keeps Minecraft's
+Pause on Lost Focus off: each client tick switches it off and saves `options.txt` if it was on (also after
+F3+P), so a controlled client keeps running while another window, such as a second test client, has focus.
 
 ## Unreleased (branch `linux`) upstream 0.18.2-dev merge on Linux
 

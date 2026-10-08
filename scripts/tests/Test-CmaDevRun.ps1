@@ -38,6 +38,14 @@ try {
     $slimJar = Join-Path $fixture 'CodexMinecraftAugment-fabric-26.1.2-0.2.4+26.1.2-slim.jar'
     [System.IO.File]::WriteAllText($slimJar, 'slim')
 
+    $prismRoot = Join-Path $fixture 'prism'
+    $prismInstance = Join-Path $prismRoot 'instances/port-holder'
+    [System.IO.Directory]::CreateDirectory((Join-Path $prismInstance 'minecraft')) | Out-Null
+    [System.IO.File]::WriteAllText((Join-Path $prismRoot 'prismlauncher.cfg'), "[General]`nInstanceDir=instances`n")
+    [System.IO.File]::WriteAllText((Join-Path $prismInstance 'instance.cfg'), "[General]`nname=Port Holder`n")
+    [System.IO.File]::WriteAllText((Join-Path $prismInstance 'mmc-pack.json'), (@{ components = @(@{ uid = 'net.minecraft'; version = '1.18.2' }) } | ConvertTo-Json -Depth 5))
+    Set-CmaBridgeConfig -GameRoot (Join-Path $prismInstance 'minecraft') -Values ([ordered]@{ enabled = $true; port = 47991 }) | Out-Null
+
     $status = & $devRun status -Project $project -Loader fabric | ConvertFrom-Json
     Assert-DevRunTest (-not $status.running -and -not $status.bridge.configured -and -not $status.bridgeListening) 'A fresh dev run must report no client and no bridge config.'
 
@@ -45,17 +53,19 @@ try {
     Assert-DevRunThrows { & $devRun install -Project $project -Loader fabric -Jar $slimJar -BridgePort 47990 } 'install must refuse the slim jar.'
     Assert-DevRunThrows { & $devRun install -Project $project -Loader fabric -Jar $newJar } 'install must require a bridge port.'
 
-    $planned = & $devRun install -Project $project -Loader fabric -Jar $newJar -BridgePort 47990 -DryRun | ConvertFrom-Json
+    Assert-DevRunThrows { & $devRun install -Project $project -Loader fabric -Jar $newJar -BridgePort 47991 -PrismRoot $prismRoot } 'install must refuse a port a Prism instance already has enabled.'
+
+    $planned = & $devRun install -Project $project -Loader fabric -Jar $newJar -BridgePort 47990 -PrismRoot $prismRoot -DryRun | ConvertFrom-Json
     Assert-DevRunTest ($planned.dryRun -and @($planned.replace) -contains (Split-Path -Leaf $oldJar) -and (Test-Path -LiteralPath $oldJar)) 'install -DryRun must list the replaced jar and change nothing.'
 
-    $installed = & $devRun install -Project $project -Loader fabric -Jar $newJar -BridgePort 47990 | ConvertFrom-Json
+    $installed = & $devRun install -Project $project -Loader fabric -Jar $newJar -BridgePort 47990 -PrismRoot $prismRoot | ConvertFrom-Json
     Assert-DevRunTest ((Test-Path -LiteralPath $installed.installed) -and -not (Test-Path -LiteralPath $oldJar)) 'install must replace the previous CMA jar.'
     Assert-DevRunTest (Test-Path -LiteralPath (Join-Path $run 'mods-previous-cma/CodexMinecraftAugment-fabric-26.1.2-0.2.3+26.1.2.jar')) 'The previous CMA jar must be kept in mods-previous-cma.'
     Assert-DevRunTest (Test-Path -LiteralPath (Join-Path $run 'mods/other-mod.jar')) 'Other mods must stay in place.'
     $config = Get-CmaBridgeConfig -GameRoot $run
     Assert-DevRunTest ($config.enabled -and $config.port -eq 47990 -and $config.autoArmOnStart -and -not $config.allowMultiplayerControl) 'install must enable an auto-armed, single-player-only bridge on the given port.'
 
-    $reinstalled = & $devRun install -Project $project -Loader fabric -Jar $newJar -BridgePort 47990 | ConvertFrom-Json
+    $reinstalled = & $devRun install -Project $project -Loader fabric -Jar $newJar -BridgePort 47990 -PrismRoot $prismRoot | ConvertFrom-Json
     Assert-DevRunTest ((Test-Path -LiteralPath $reinstalled.installed) -and @($reinstalled.movedToBackup).Count -eq 0) 'Reinstalling the same jar must work and move nothing.'
 
     $launch = & $devRun launch -Project $project -Loader fabric -DryRun | ConvertFrom-Json

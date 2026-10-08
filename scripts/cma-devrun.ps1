@@ -26,6 +26,8 @@ param(
     [string]$WorldType = 'Superflat',
     [ValidateRange(10, 1800)]
     [int]$TimeoutSeconds = 180,
+    # install: Prism root whose instances must not already use -BridgePort (default: the user's Prism Launcher).
+    [string]$PrismRoot = '',
     [switch]$DryRun
 )
 
@@ -48,6 +50,16 @@ function Get-DevRunGamePids {
     return @(Get-CmaJavaProcesses | Where-Object {
         try { (Get-Item -LiteralPath "/proc/$($_.ProcessId)/cwd" -ErrorAction Stop).Target.TrimEnd('/') -eq $target } catch { $false }
     } | ForEach-Object { $_.ProcessId })
+}
+
+function Get-DevRunPortConflicts([int]$Port) {
+    $root = if ([string]::IsNullOrWhiteSpace($PrismRoot)) { Get-CmaDefaultPrismRoot } else { $PrismRoot }
+    if (-not (Test-Path -LiteralPath (Join-Path $root 'instances') -PathType Container)) { return @() }
+    $listed = (& (Join-Path $PSScriptRoot 'prism-codex.ps1') list -PrismRoot $root) | ConvertFrom-Json
+    return @(foreach ($instance in @($listed.instances)) {
+        $bridge = Get-CmaBridgeConfig -GameRoot ([string]$instance.gameRoot)
+        if ($bridge.enabled -and $bridge.port -eq $Port) { "$($instance.instanceId) ($($instance.name))" }
+    })
 }
 
 function Get-DevRunBaseUrl {
@@ -127,6 +139,8 @@ switch ($Operation) {
             throw "Install the complete CMA jar, not $($jarFile.Name)."
         }
         if (@(Get-DevRunGamePids).Count -gt 0) { throw "The $Loader dev client is running; quit it before installing." }
+        $conflicts = @(Get-DevRunPortConflicts $BridgePort)
+        if ($conflicts.Count -gt 0) { throw "Bridge port $BridgePort is already enabled for Prism instance(s): $($conflicts -join ', '). Choose another -BridgePort." }
         $modsDirectory = Join-Path $runDirectory 'mods'
         $backupDirectory = Join-Path $runDirectory 'mods-previous-cma'
         $previous = @(Get-ChildItem -LiteralPath $modsDirectory -Filter 'CodexMinecraftAugment-*.jar' -ErrorAction SilentlyContinue |

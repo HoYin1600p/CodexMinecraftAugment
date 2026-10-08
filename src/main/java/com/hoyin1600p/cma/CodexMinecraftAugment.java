@@ -8,6 +8,7 @@ import com.hoyin1600p.cma.client.CmaKeys;
 import com.hoyin1600p.cma.client.ControlHud;
 import com.hoyin1600p.cma.config.CmaConfig;
 import com.hoyin1600p.cma.control.ControlService;
+import com.hoyin1600p.cma.control.ClientFocus;
 import com.hoyin1600p.cma.control.ClientShutdown;
 import com.hoyin1600p.cma.control.FrameMonitor;
 import com.hoyin1600p.cma.control.SparkMonitor;
@@ -162,6 +163,7 @@ public final class CodexMinecraftAugment {
                 minecraft.player.displayClientMessage(new TextComponent("CMA: emergency reset affected " + affected + " item(s)"), false);
             }
         }
+        ClientFocus.tick(Minecraft.getInstance());
         CONTROL.clientTick();
         BENCHMARK.clientTick();
         if (!com.hoyin1600p.cma.benchmark.BenchmarkIsolation.owned() && !com.hoyin1600p.cma.control.BackgroundInput.isolated()) {

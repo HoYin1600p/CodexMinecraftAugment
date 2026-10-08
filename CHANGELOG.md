@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased (branch `linux`) - Forge line keeps running without focus
+
+- Forge 0.18.2-dev (package 22): the same Pause on Lost Focus policy as 26.1 edition 0.2.4.
+  `ClientFocus.tick` (called first in the client tick) switches `Options.pauseOnLostFocus` off and saves
+  `options.txt` whenever it is on. Previously the Forge line only skipped the pause during background
+  isolation (`BackgroundFocusMixin`). `PauseOnLostFocusPolicyTest` covers the policy and tick wiring.
+- `cma-devrun.ps1 install` refuses a `-BridgePort` that a Prism instance already has enabled (checked
+  through `prism-codex.ps1 list`, like `cma-instance.ps1 configure-bridge`).
+
 ## Unreleased (branch `linux`) - Gradle dev-run clients
 
 - New `scripts/cma-devrun.ps1` drives Gradle mod dev runs (`<project>/<loader>/run`), which are not Prism
