@@ -141,6 +141,7 @@ archive must be removed, add a new row explaining why and identifying its SHA-25
 
 | UTC time | Agent | Purpose/change | Evidence session | Commit |
 | --- | --- | --- | --- | --- |
+| 2026-10-09T08:02:14Z | Claude Code | cma-work reference: call array-parameter scripts such as Report-CmaWorkflowGap in-process | `2026-10-09T08-01-22.600Z-claude-code-masucompanion-right-edge-hud-column-live-check-a-c73e3707` | This commit (branch `linux`) |
 | 2026-10-08T20:34:44Z | Claude Code | cma-devrun.ps1 create-world waits for a start screen after launch (it failed on a loading message screen). Exercised live on four dev runs; Test-CmaDevRun 16 checks. | `2026-10-08T20-22-14.287Z-claude-code-verify-tilled-trails-1.3.3-to-forest-floor-plant-3cae6845` | This commit (branch `linux`) |
 | 2026-10-08T20:04:23Z | Claude Code | Claude cma-work skill: SetField falls back to click + Ctrl+A + type for non-EditBox mod inputs; script-parameters documents the -Name:$true bool syntax under pwsh -File | `2026-10-08T20-03-15.031Z-claude-code-cma-skill-fixes-setfield-fallback-for-non-editbo-4213159f` | This commit (branch `linux`) |
 | 2026-10-08T13:56:47Z | Claude Code | Bridge startup bind retry and ephemeral-port warning (gap c4f1d024) | `2026-10-08T13-29-53.617Z-claude-code-masucompanion-m1-m2-live-qa-remastered-prism-ins-a4d1a447` | 9f7616d |

@@ -88,3 +88,10 @@ pwsh -NoProfile -File .\scripts\agent\Invoke-CmaLoggedCommand.ps1 -File <script.
   pass it only inside double quotes (`"$REPOS/Codex Workspaces/CodexMinecraftAugment/scratch/probe.ps1"`; if
   `$REPOS` is unset it is `E:/Git Repo's`): an unquoted apostrophe silently joins the path into a different one.
   In PowerShell use `'E:\Git Repo''s\...'`. The native PowerShell tool avoids the Bash problem.
+
+## Array parameters (`Report-CmaWorkflowGap.ps1 -AttemptedRoutes`)
+
+A nested `pwsh -NoProfile -File <script> -AttemptedRoutes 'a','b'` passes each route as a separate native argument,
+so the second route binds to the next positional parameter (for the reporter, `-WindowsControl`, which then fails
+validation). Call scripts that take `[string[]]` parameters in-process inside the logged command instead:
+`& ./scripts/limitations/Report-CmaWorkflowGap.ps1 ... -AttemptedRoutes @('first route', 'second route')`.
