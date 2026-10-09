@@ -2,7 +2,7 @@
 name: cma-work
 description: Develop or release CMA itself, install or update it, launch or ready a CMA client, or use CMA for in-game control, observation, diagnostics, and benchmarking. Do not invoke merely because a Minecraft or Vault Hunters instance contains CMA; exclude unrelated mod coding, mixin merging, assets, particles, models, and offline JAR or source inspection.
 metadata:
-  skill-version: "1.5.6-claude.3-linux.10"
+  skill-version: "1.5.6-claude.3-linux.11"
   package-sequence: "21"
   agent: "claude-code"
   derived-from: ".agents/skills/cma-work (see UPSTREAM.json)"
@@ -286,6 +286,12 @@ The reference files are verbatim copies of the Codex skill's references. Read
   `vault.exit`, `vault.teleport` and `vault.template_cache` work only in a
   singleplayer world; never try them on a server. Prefer them over `/the_vault`
   commands (the modifier command applies modifiers twice).
+  `vault.objective.complete` satisfies only the top-level gate (gap 5a621ce2): in
+  VH3 Remastered 20.0.3 elixir vaults the crate and victory sit behind a nested
+  `the_vault:lodestone` gate, so no crate follows. Read the tree with `vault.state`;
+  if a lodestone child still lists no `completedPlayers`, `setblock` a
+  `the_vault:lodestone` beside the runner and `world.use.block` it (any unconsumed
+  lodestone in the vault counts) and the crate award follows at once.
 - "Windows control" / desktop input means any desktop-control tool available in
   the Claude session. It remains the last resort with scoped user authority.
 - `gradlew.bat` (Linux: `./gradlew`, which must be executable) runs through the
