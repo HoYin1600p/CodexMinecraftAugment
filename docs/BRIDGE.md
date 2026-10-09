@@ -65,7 +65,8 @@ singleplayer world only, adjust it for testing. `vault.status`, `vault.state`,
 `vault.time.hold`, `vault.modifier.add`, `vault.modifier.remove`,
 `vault.objective.complete`, `vault.exit` and `vault.teleport` are mutations subject
 to the arming and multiplayer gates, and additionally fail without an integrated
-server. See [VAULT.md](VAULT.md) for arguments and results.
+server. `vault.portal.enter` is a mutation under the same gates that also works in
+multiplayer, where it needs operator permission to build the frame. See [VAULT.md](VAULT.md) for arguments and results.
 
 ## Status
 

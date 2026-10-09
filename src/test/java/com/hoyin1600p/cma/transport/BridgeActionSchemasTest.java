@@ -61,7 +61,7 @@ class BridgeActionSchemasTest {
                 "vault.room.scan", "vault.modifiers.available", "vault.template_cache");
         java.util.List<String> writes = java.util.List.of("vault.time.add", "vault.time.set", "vault.time.hold",
                 "vault.modifier.add", "vault.modifier.remove", "vault.objective.complete", "vault.exit",
-                "vault.teleport");
+                "vault.teleport", "vault.portal.enter");
         for (String name : reads) {
             assertTrue(schemas.readOnlyActions().contains(name), name);
             assertEquals("vault", schemas.get(name).category(), name);

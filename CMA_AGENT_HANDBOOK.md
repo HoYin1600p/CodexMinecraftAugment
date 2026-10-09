@@ -141,6 +141,14 @@ reports `available`, a `reason`, `capabilities` and `missingCapabilities`.
   `vault.objective.complete`, `vault.exit` (`complete`, default true) and
   `vault.teleport` (`target` cake, start, pos with `x`/`y`/`z`, or region with
   `regionX`/`regionZ`).
+- Entering a vault: `vault.portal.enter` (`build` true, `giveCrystal` true,
+  `timeoutTicks` 60..1200, default 300) builds a vault stone frame around the player
+  (bottom bar under the feet, two-wide opening to the player's right), gives a default
+  crystal when none is carried, looks straight down, uses the crystal on the block
+  under the feet and succeeds once the player is in a vault dimension. Singleplayer
+  builds on the integrated server; multiplayer needs operator permission (it sends
+  `/fill`, `/tp` and `/give`), or `build=false` while standing in an existing frame's
+  opening. It replaces hand-built frames, aiming and teleports into the portal.
 - Forced completion bypasses objective side effects; `vault.exit` skips the reward
   crate; the next cake room cannot be predicted client-side.
 

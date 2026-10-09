@@ -119,4 +119,29 @@ class VaultMathTest {
         assertEquals(VaultMath.CompletionRule.UNSUPPORTED,
                 VaultMath.completionRule("the_vault:bingo", Set.of("GOALS"), false));
     }
+
+    @Test
+    void portalFrameSurroundsThePlayerWithTheBottomBarUnderTheirFeet() {
+        VaultMath.PortalFrame north = VaultMath.portalFrame(10, 64, -5, 180.0F);
+        assertEquals("x", north.axis());
+        assertEquals(new VaultMath.Cell(10, 63, -5), north.below());
+        assertEquals(14, north.frame().size());
+        assertEquals(VaultMath.PORTAL_OPENING_WIDTH * VaultMath.PORTAL_OPENING_HEIGHT, north.opening().size());
+        assertTrue(north.opening().contains(north.feet()));
+        assertTrue(north.opening().contains(new VaultMath.Cell(11, 64, -5)), "facing north the opening extends east");
+        assertTrue(north.opening().contains(new VaultMath.Cell(10, 66, -5)));
+        assertTrue(north.frame().contains(north.below()));
+        assertTrue(north.frame().contains(new VaultMath.Cell(9, 67, -5)));
+        assertTrue(north.frame().contains(new VaultMath.Cell(12, 63, -5)));
+        assertTrue(north.frame().stream().allMatch(cell -> cell.z() == -5));
+
+        VaultMath.PortalFrame east = VaultMath.portalFrame(0, 70, 0, -90.0F);
+        assertEquals("z", east.axis());
+        assertTrue(east.opening().contains(new VaultMath.Cell(0, 70, 1)), "facing east the opening extends south");
+        assertTrue(east.frame().stream().allMatch(cell -> cell.x() == 0));
+
+        assertEquals(VaultMath.portalFrame(0, 70, 0, 0.0F), VaultMath.portalFrame(0, 70, 0, 359.0F), "yaw wraps around");
+        assertTrue(VaultMath.portalFrame(0, 70, 0, 0.0F).opening().contains(new VaultMath.Cell(-1, 70, 0)),
+                "facing south the opening extends west");
+    }
 }

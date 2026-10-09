@@ -21,6 +21,7 @@ import com.hoyin1600p.cma.state.ClientStateActions;
 import com.hoyin1600p.cma.task.TaskActions;
 import com.hoyin1600p.cma.task.TaskContract;
 import com.hoyin1600p.cma.vault.VaultActions;
+import com.hoyin1600p.cma.vault.VaultPortalEntry;
 import com.hoyin1600p.cma.world.HarvestActions;
 import com.hoyin1600p.cma.world.WorldActions;
 import net.minecraft.core.BlockPos;
@@ -295,6 +296,8 @@ public final class ActionCatalog {
             case "vault.teleport" -> VaultActions.teleport(
                     string(values, "target"), optionalDecimal(values, "x"), optionalDecimal(values, "y"),
                     optionalDecimal(values, "z"), optionalInteger(values, "regionX"), optionalInteger(values, "regionZ"));
+            case "vault.portal.enter" -> VaultPortalEntry.enter(
+                    bool(values, "build", true), bool(values, "giveCrystal", true), integer(values, "timeoutTicks", 300));
             case "wait.world" -> ScenarioActions.waitForWorld(integer(values, "timeoutTicks", 1200));
             case "wait.screen" -> ScenarioActions.waitForScreen(
                     string(values, "contains"), integer(values, "timeoutTicks", 1200));
