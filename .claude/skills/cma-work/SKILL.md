@@ -2,7 +2,7 @@
 name: cma-work
 description: Develop or release CMA itself, install or update it, launch or ready a CMA client, or use CMA for in-game control, observation, diagnostics, and benchmarking. Do not invoke merely because a Minecraft or Vault Hunters instance contains CMA; exclude unrelated mod coding, mixin merging, assets, particles, models, and offline JAR or source inspection.
 metadata:
-  skill-version: "1.5.6-claude.3-linux.12"
+  skill-version: "1.5.6-claude.3-linux.13"
   package-sequence: "21"
   agent: "claude-code"
   derived-from: ".agents/skills/cma-work (see UPSTREAM.json)"
@@ -56,9 +56,11 @@ Before the startup command, and without other inspection:
    must succeed, unless the user authorized a Claude-side package release (the
    manifest then also binds `claudeSkill`). The package updater run by startup installs this
    branch's `.agents` skill into the managed user skill shared with Codex, so a
-   stale or divergent copy here would overwrite Codex's installation. If it
-   differs without that authorization, stop and ask the user to authorize merging
-   `main` into `linux` first.
+   stale or divergent copy here would overwrite Codex's installation. The owner
+   allows `linux` (skill, manifest, feed and package releases) to run ahead of
+   `main`, so a difference does not block CMA work: proceed from `linux` and name
+   the divergence in the handoff. Merging into or pushing `main` still needs
+   explicit approval.
    When the user has authorized merging `main` or `upstream/claude`, start that merge
    (`git merge --no-ff --no-commit <ref>`) before startup so `.agents` already matches
    `main`, and resolve any conflict inside `.claude/skills/cma-work` first: startup
@@ -347,6 +349,11 @@ Lessons from long runtime sweeps; check these before scripting a test loop:
   the server log for a flood of `ArgumentTypes ... Could not serialize` (a corrupt
   commands packet from a bad server start) before relaunching the client; a clean
   server restart fixes it.
+- Vault Hunters queues one summary screen per finished run when a server ends it while the
+  player is away from the screen (for example `/the_vault vault kick`). They stay open over the
+  next scene, and `vault.portal.enter` then silently enters nothing. Before each new vault, check
+  `status` for a screen and click its Claim button (GUI 362,219 in VH3 Remastered; the screen
+  ignores Escape) until none is left.
 
 ## Non-negotiable boundaries
 

@@ -25,9 +25,9 @@
   },
   "claudeSkill": {
     "name": "cma-work",
-    "version": "1.5.6-claude.3-linux.12",
+    "version": "1.5.6-claude.3-linux.13",
     "path": ".claude/skills/cma-work",
-    "sha256": "a0a479d5e2936474e12fc41669933b2a28a70aeb3c8f313b4253eb0257b9384e"
+    "sha256": "01094782712f6682e4ac02ad8d36d0784612a101c5e44ad708d9291327b29df6"
   },
   "companion": {
     "version": "0.1.2",
