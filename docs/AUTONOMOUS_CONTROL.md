@@ -73,7 +73,10 @@ Every `/v1/actions` schema contains `focusRequirement`:
 
 `cma-fast-session.ps1` defaults to focus-free operation and foregrounds only
 `focused` actions. `-KeepForeground $true` keeps the client foregrounded for an
-entire run when repeatable visual benchmarking requires it.
+entire run when repeatable visual benchmarking requires it. On Linux, focus is
+read from the runtime registry's `windowFocused` and requested through KWin
+scripting, `xdotool` or `wmctrl`; if none can focus the window, a `focused` step
+fails with a request to focus it manually instead of sending input unfocused.
 
 ## Per-instance hotkey awareness
 

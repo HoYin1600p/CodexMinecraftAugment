@@ -1,0 +1,13 @@
+{
+  "required": true,
+  "package": "com.hoyin1600p.cma.edition.mixin",
+  "client": [
+    "MinecraftHeldAttackMixin",
+    "ChatListenerDispatchMixin",
+    "ChatComponentDisplayCaptureMixin",
+    "OverlayMessageCaptureMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

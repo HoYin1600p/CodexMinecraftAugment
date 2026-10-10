@@ -67,6 +67,10 @@ function Test-CmaCommandLineUsesPath {
     $line = $CommandLine.Replace('/', '\')
     $target = [System.IO.Path]::GetFullPath($Path).Replace('/', '\').TrimEnd('\')
     # Java arguments reference files inside the instance, so the directory is followed by a separator, a
-    # closing quote or a classpath ';'. Whitespace is not a boundary: "<id>" must not match "<id> 2".
-    return [regex]::IsMatch($line, '(?i)' + [regex]::Escape($target) + '(?=[\\";]|$)')
+    # closing quote or a classpath separator. Whitespace is not a boundary: "<id>" must not match "<id> 2".
+    if ([System.OperatingSystem]::IsWindows()) {
+        return [regex]::IsMatch($line, '(?i)' + [regex]::Escape($target) + '(?=[\\";]|$)')
+    }
+    # POSIX paths are case-sensitive and separate classpath entries with ':'.
+    return [regex]::IsMatch($line, [regex]::Escape($target) + '(?=[\\":]|$)')
 }

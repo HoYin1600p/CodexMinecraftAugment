@@ -187,6 +187,34 @@ default 128). Returns sorted registry IDs: `{"total": 311, "returned": 128, "ids
 | `vault.exit` | `complete` (true) | Sets the player's `StatCollector.COMPLETION` to `COMPLETED` or `BAILED`, then `Listeners.remove(world, vault, listener)`, the `/the_vault vault kick` path. |
 | `vault.teleport` | `target` cake, start, pos or region; `x`,`y`,`z` for pos; `regionX`,`regionZ` for region | Teleports the local player inside the vault dimension: cake stands on the cake (`x+0.5, y+1, z+0.5`), start uses `ClassicPortalLogic.getPlayerStartPos`, pos is exact, region goes to the centre column at the nearest loaded standing spot within 48 blocks of the start height (`safeStanding`). |
 
+## Entering a vault (`vault.portal.enter`)
+
+Works in singleplayer and on servers; it uses no Vault Hunters internals, only the
+registered `the_vault:vault_stone`, `the_vault:vault_crystal` and `the_vault:vault_portal`.
+
+| Argument | Default | Meaning |
+| --- | --- | --- |
+| `build` | true | Build the frame around the player. false uses the frame whose opening the player already stands in. |
+| `giveCrystal` | true | Give one default vault crystal when the inventory has none. |
+| `timeoutTicks` | 300 (60..1200) | Limit for the whole action. |
+
+Steps: the frame is planned from the player's block and yaw (opening two wide and
+three tall, the player's cell plus the cell to their right; the border's bottom bar
+is under the feet). Singleplayer sets the 14 frame blocks and clears the opening on
+the integrated server, centres the player in their cell and adds the crystal.
+Multiplayer requires permission level 2 and sends `/fill` (frame plane, then the
+opening as air), `/tp @s` to the cell centre and `/give @s the_vault:vault_crystal`.
+The action then waits until the client sees the frame and the centred player,
+selects the crystal into the hotbar, looks straight down, verifies the crosshair is
+the top face of the block under the feet and presses use. Vault Hunters opens the
+portal in the cell next to the clicked face, which is the player's own cell, so the
+player enters at once. Success reports `mode` (`integrated_server`,
+`operator_commands` or `existing_frame`), `axis`, `feet`, `crystalTarget`,
+`crystalGiven`, the vault `dimension` and `elapsedTicks`. It fails when the player is
+already in a vault or not standing on the ground, a screen is open, Vault Hunters is missing, the frame does not
+appear within 100 ticks, no crystal arrives within 40 ticks, or no portal block forms
+within 60 ticks of the use (frame or crystal not accepted).
+
 Objective completion rules (main objective = first top-level objective that is not
 bail or death):
 
@@ -239,4 +267,5 @@ R = Remastered (20.0.3). Behaviour is gated on member presence, not version numb
   `vault.modifier.add` shows them).
 - ispawner details depend on the block entity data the client received with the
   chunk; spawners that fired and removed themselves are not listed.
-- Server-side (dedicated server) writes are not supported.
+- Server-side (dedicated server) writes are not supported, except `vault.portal.enter`,
+  which builds through operator commands.

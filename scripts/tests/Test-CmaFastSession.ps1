@@ -11,6 +11,7 @@ if ($PSVersionTable.PSEdition -ne 'Core') {
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '../cma-platform.ps1')
 
 $repository = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $fastScript = Join-Path $repository 'scripts/cma-fast-session.ps1'
@@ -47,7 +48,8 @@ try {
         '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$serverScript`"",
         '-Port', $port, '-Token', $token, '-StopPath', "`"$stopPath`""
     ) -join ' '
-    $server = Start-Process -FilePath $hostExecutable -ArgumentList $serverArguments -WindowStyle Hidden -PassThru
+    $hidden = Get-CmaHiddenWindowParameters
+    $server = Start-Process -FilePath $hostExecutable -ArgumentList $serverArguments -PassThru @hidden
 
     $headers = @{ Authorization = "Bearer $token" }
     $ready = $false

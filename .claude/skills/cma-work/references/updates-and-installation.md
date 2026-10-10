@@ -42,6 +42,13 @@ permission for these configuration changes from automatic JAR-update policy or
 ordinary installation permission. Preview with `-DryRun`; see
 `docs/agent/OPEN_GAPS_BATCH1.md` in the resolved repository.
 
+`Install-CmaJar.ps1 -PrepareAutomation` is a separate, explicit opt-in for a
+stopped instance. It backs up and sets bridge enablement, auto-arm, and Minecraft
+pause-on-lost-focus configuration; it does not fabricate a token. Do not infer
+permission for these configuration changes from automatic JAR-update policy or
+ordinary installation permission. Preview with `-DryRun`; see
+`docs/agent/OPEN_GAPS_BATCH1.md` in the resolved repository.
+
 Stable checks use authenticated GitHub CLI access when available and distinguish
 `no_stable_release`, `missing_manifest_asset`, and `unavailable`. None proves that
 the local package is latest stable; do not switch channels or publish a release

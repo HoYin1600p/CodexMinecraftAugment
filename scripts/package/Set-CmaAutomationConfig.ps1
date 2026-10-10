@@ -3,6 +3,7 @@ param(
     [Parameter(Mandatory = $true)][string]$GameRoot,
     [switch]$DryRun,
     # Extra image names searched in addition to the mandatory java.exe/javaw.exe (tests add a fixture host).
+    # Off Windows the .exe suffix is dropped and processes are matched by name (java, javaw).
     [ValidatePattern('^[A-Za-z0-9_.-]+$')][string[]]$AdditionalProcessNames = @()
 )
 
@@ -18,6 +19,18 @@ $ErrorActionPreference = 'Stop'
 $GameRoot = [System.IO.Path]::GetFullPath($GameRoot)
 if (-not (Test-Path -LiteralPath $GameRoot -PathType Container)) { throw "Game root does not exist: $GameRoot" }
 
+
+function Get-CmaClientProcessCandidates {
+    param([string[]]$Names)
+    if ([OperatingSystem]::IsWindows()) {
+        $filter = (@($Names | ForEach-Object { "Name='$_'" }) -join ' OR ')
+        return @(Get-CimInstance Win32_Process -Filter $filter -ErrorAction Stop | ForEach-Object {
+            [pscustomobject]@{ Name = [string]$_.Name; ProcessId = [int]$_.ProcessId; CommandLine = [string]$_.CommandLine } })
+    }
+    $processNames = @($Names | ForEach-Object { $_ -replace '\.exe$', '' } | Select-Object -Unique)
+    return @(Get-Process -Name $processNames -ErrorAction SilentlyContinue | ForEach-Object {
+        [pscustomobject]@{ Name = $_.ProcessName; ProcessId = $_.Id; CommandLine = [string]$_.CommandLine } })
+}
 
 function Assert-CmaInstanceStopped {
     # Fails closed: any live registered PID, any client process naming this root, or an unreadable candidate refuses.
@@ -48,8 +61,7 @@ function Assert-CmaInstanceStopped {
     $targets = @($normalized)
     $leaf = Split-Path -Leaf $normalized
     if ($leaf -eq '.minecraft' -or $leaf -eq 'minecraft') { $targets += Split-Path -Parent $normalized }
-    $filter = (@($Names | ForEach-Object { "Name='$_'" }) -join ' OR ')
-    try { $candidates = @(Get-CimInstance Win32_Process -Filter $filter -ErrorAction Stop) }
+    try { $candidates = @(Get-CmaClientProcessCandidates -Names $Names) }
     catch { throw "Cannot enumerate client processes to confirm the instance is stopped: $($_.Exception.Message)" }
     foreach ($candidate in $candidates) {
         if ([string]::IsNullOrEmpty([string]$candidate.CommandLine)) {

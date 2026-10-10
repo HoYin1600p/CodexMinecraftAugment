@@ -1,5 +1,210 @@
 # Changelog
 
+## Unreleased (branch `linux`) - cma-devrun create-world waits for the title screen
+
+- `cma-devrun.ps1 create-world` waits up to `-TimeoutSeconds` for a screen it can start from (onboarding, title,
+  world selection, Create World). Right after `launch` the client can still show a loading message screen, which
+  made it fail.
+
+## Unreleased (branch `linux`) - bridge port conflicts
+
+- Forge: when the configured bridge port is in use at client start, `BridgeService` retries the bind after
+  2, 5, 10, 20, 30 and 60 s (`BridgeBindRetryPolicy`) instead of leaving the bridge down for the session.
+  Each retry logs the port and publishes `bridge.bind_retry`; giving up publishes `bridge.bind_failed`.
+  `/cma bridge start` and `/cma bridge stop` cancel a pending retry. Other startup errors still fail once.
+  Found when a local game server's outbound backend WebSocket took the bridge port as its ephemeral port.
+- `cma-instance.ps1 configure-bridge` warns (and returns `warnings`) when the port is inside the OS
+  ephemeral range (Linux `ip_local_port_range`, Windows 49152-65535). Prefer a port below that range.
+  `Test-CmaInstance` covers the range parsing and the warning.
+
+## Unreleased (branch `linux`) - install-mod dry run
+
+- `cma-instance.ps1 install-mod -DryRun` now only reports the jars it would replace and the target path;
+  before, it ignored `-DryRun` and installed (found updating every instance to package 22). The JSON
+  output carries `dryRun`. `Test-CmaInstance` checks that a dry run moves, copies and backs up nothing.
+
+## Unreleased (branch `linux`) - Forge line keeps running without focus
+
+- Forge 0.18.2-dev (package 22): the same Pause on Lost Focus policy as 26.1 edition 0.2.4.
+  `ClientFocus.tick` (called first in the client tick) switches `Options.pauseOnLostFocus` off and saves
+  `options.txt` whenever it is on. Previously the Forge line only skipped the pause during background
+  isolation (`BackgroundFocusMixin`). `PauseOnLostFocusPolicyTest` covers the policy and tick wiring.
+- `cma-devrun.ps1 install` refuses a `-BridgePort` that a Prism instance already has enabled (checked
+  through `prism-codex.ps1 list`, like `cma-instance.ps1 configure-bridge`).
+
+## Unreleased (branch `linux`) - Gradle dev-run clients
+
+- New `scripts/cma-devrun.ps1` drives Gradle mod dev runs (`<project>/<loader>/run`), which are not Prism
+  instances: `install` (complete CMA jar, previous one kept in `run/mods-previous-cma`, auto-armed
+  single-player bridge on a given port), `launch` (detached, `gradlew -p <project>` so the caller's directory
+  cannot select another build, waits for the bridge), `create-world` (creative superflat through the real
+  Create World screen), `invoke`, `screenshot` (downloads by artifact listing and checks the SHA-256) and
+  `quit` (waits for the exact game process). Linux only. `scripts/tests/Test-CmaDevRun.ps1` (15 checks).
+  Promoted from helpers written twice by hand for the Tilled Trails and Forest Floor dev runs.
+- Claude cma-work skill 1.5.6-claude.3-linux.7: documents `cma-devrun.ps1` and the 26.1 edition's
+  smaller action set (no native plans, no `compact` / `includeText` arguments, screenshot artifact IDs are
+  not the image hash) (gap `ea091c4f`).
+
+## Unreleased (branch `linux`) - 26.1 edition keeps running without focus
+
+- 26.1 edition 0.2.4: "Pause on Lost Focus" is always off. `CmaClientCore.onClientTick` switches it
+  off and saves `options.txt` whenever it is on (including after F3+P), so a controlled client no
+  longer drops into the Game Menu when another window takes focus. Found running Fabric and NeoForge
+  dev clients side by side: the client launched first paused as soon as the second one opened.
+  `PauseOnLostFocusPolicyTest` covers the policy and its tick wiring.
+
+## Unreleased (branch `linux`) - 26.1 edition crosshair targeting
+
+- 26.1 edition 0.2.3: `world.inspect.crosshair`, `world.aim.block` and `world.use.block` compute their
+  target the way the game crosshair does (`LocalPlayer.raycastHitResult`) instead of a fresh
+  vanilla `player.pick`, so entities in the way and mod retargeting count. Found when Tilled Trails
+  retargets the crosshair to Rock Cress on slab tops: the crosshair read showed the slab while the
+  game outlined the cress (gap `1e7da2ca`). `GameTargetPolicyTest` keeps vanilla picks out of the
+  actions. Fabric and NeoForge on 26.1.2 and Fabric on 26.2.
+
+## Unreleased (branch `linux`) - workflow helpers
+
+- `cma-instance.ps1 list` reports Minecraft version, loader, installed CMA jars and bridge settings;
+  new `configure-bridge` edits `config/cma/cma-client.toml` safely (refuses running clients and ports
+  already enabled elsewhere).
+- `scripts/agent/cma` is a Bash entry point for logged commands, evidence events, artifacts, the
+  session id, change fingerprints, Claude skill rebinding and repeat gap reports, replacing hand-built
+  wrapper calls (`scripts/tests/Test-CmaWorkflowHelpers.ps1`).
+
+## Unreleased (branch `linux`) - 26.1 edition chat capture
+
+- 26.1 edition 0.2.2 (port of HoY `ef55c7d`): `state.chat` also records chat lines and action-bar text
+  that bypass the chat listener as `kind` `display` (`/title ... actionbar`, F3 debug feedback,
+  game-event notices, mods writing to the chat component). Text the chat listener handles is still
+  recorded once from the loader event; unchanged repeated action-bar text is recorded once; the feed
+  keeps 1024 messages. Fabric and NeoForge on 26.1.2 and Fabric on 26.2.
+
+## Unreleased (branch `linux`) - edition parity check
+
+- New `scripts/cma-edition-parity.ps1` compares the Forge and 26.1 edition action lists and classifies
+  each commit in a range as `port-candidate`, `review`, `forge-only` or `automatic`, so upstream fixes
+  that the 26.1 edition needs are listed after each merge (`scripts/tests/Test-CmaEditionParity.ps1`).
+  The edition README documents the share-on-port rule for `sharedProtocolSources`.
+
+## Unreleased (branch `linux`) - 26.1 edition for Fabric and NeoForge
+
+- The 26.1 edition also builds for Minecraft 26.2 on Fabric (`-Pminecraft_version=26.2` and matching
+  Fabric API/Loader/mod_version properties). Client APIs that moved in 26.2 go through `ClientCompat`,
+  selected per Minecraft version; the edition label now reports the running Minecraft version.
+- The 26.1 edition moved to `editions/minecraft-26.1` with a shared `common` core and Fabric and
+  NeoForge launchers (version 0.2.0). Both loaders expose the same 41 actions and bridge.
+- New `scripts/cma-side-by-side.ps1` runs one step file on several clients in lockstep and reports
+  every differing result field, with per-client screenshots (`scripts/tests/Test-CmaSideBySide.ps1`).
+- 26.1 edition 0.2.1: `key.press key.attack` now mines in an unfocused client. Vanilla only continues
+  a held attack while the cursor is grabbed; while CMA itself holds the attack mapping that check
+  counts as grabbed (`MinecraftHeldAttackMixin`). The OS cursor and physical input are unchanged.
+
+- New standalone `editions/fabric-26.1` build (Minecraft 26.1.2, Fabric Loader 0.19.3,
+  Fabric API 0.155.2, Java 25). It keeps the protocol v1 bridge so `cma-cli.ps1` works
+  unchanged, and has a block-mod QA action subset: state and chat reads, verified
+  commands, teleport and view, shape-aware block aiming, use and mining, block scans,
+  inventory selection, screenshots with artifact download, creative-tab selection
+  through the Fabric API, GUI clicks and keys, window resize, world entry and quit.
+- `BridgeArtifactStore.ArtifactTooLargeException` declares a `serialVersionUID`.
+- Fabric 26.1 edition: block aiming and mining keep retrying while the target chunk is
+  still loading after a teleport (100-tick settle window).
+
+## Unreleased (branch `linux`) - window input for in-game ImGui
+
+- New `window.pointer`, `window.button`, `window.click`, `window.scroll`, `window.key`,
+  `window.type` and `window.release` deliver synthetic input through the game window's
+  installed GLFW callbacks. While active, `compat.AxiomImGuiGlfwPollMixin` (optional,
+  `@Pseudo`) answers Axiom's per-frame GLFW polls from the virtual state, so CMA can
+  drive the Axiom editor. `key.release_all` and resets release window input.
+- Window callbacks run as synthetic input (`BackgroundInput.dispatch`), so CMA's
+  isolation mixins no longer cancel them as physical input on Minecraft's keyboard
+  and mouse handlers or trigger an emergency takeover; `window.key` now reaches
+  Minecraft key handling.
+- `observe.capture` completes on the frame that carries its own request and source
+  (new `CompletedCaptureLog`) and returns that frame's `frameId`, `source`, `reasons`
+  and history `imagePath`. Before, any newer frame finished it, so under hitch load a
+  `source=window` request could report an automatic world frame.
+- World captures yield while a window capture is pending; under a stream of hitch
+  captures the window capture otherwise never got the shared in-flight slot.
+- `window.type` also invokes the window's plain char callback (after the char-mods
+  callback, skipped with Ctrl/Alt like GLFW). Axiom 6 feeds ImGui text input from the
+  plain callback, so typed characters never reached its fields (gap d0d76b71).
+- `key.press` also clicks the mapping once, as a physical press does, so mods that read
+  `KeyMapping.consumeClick()` (for example the Axiom context menu) react to it.
+- The optional Axiom poll compat also covers `EditorUI`, `Keybind` and `InputHelper`, so Axiom's
+  in-game keybinds (polled with `glfwGetKey` outside the editor) see `window.key` input.
+- Window captures size the back buffer from GLFW (Axiom rewrites Minecraft's Window
+  framebuffer size to its editor viewport).
+
+## Unreleased (branch `linux`) - composited window capture
+
+- `observe.capture` takes `source=window` to read the composited window back buffer
+  just before the swap (`MinecraftWindowCaptureMixin`, `WindowFramebufferReader`).
+  Overlays drawn onto the default framebuffer, such as Dear ImGui editors, were not
+  in `world` captures, which read the main render target. `world` stays the default.
+- The Claude skill copy is synced to skill 1.5.4; the owner fork
+  `Masuary/CodexMinecraftAugment` is an official remote, so the package and update
+  checks run from the Linux worktree.
+
+## Unreleased (branch `linux`) - upstream 0.18.2-dev merge
+
+- Merged upstream `main` through `c2925b4`; the `screenEpoch` exposure now uses
+  upstream's `ScreenEpochTracker`, with `ui.replace_text` x/y focus kept on top.
+- Linux fixes for the merged scripts: portable evidence path checks, correct
+  `Get-CmaRelativePath` output, POSIX process snapshots for startup diagnostics and
+  automation preparation, and symlink-based redirect fixtures in
+  `Test-CmaEvidenceConcurrency`.
+- `Add-CmaUtf8Line` appends under an exclusive lock off Windows. With a shared lock,
+  concurrent writers such as parallel session closes lost or corrupted evidence and
+  archive index lines (8 writers x 50 lines kept only 314 intact).
+- `BenchmarkProbe` reads system CPU load through `getCpuLoad()` instead of the
+  deprecated `getSystemCpuLoad()`.
+
+## Unreleased (branch `linux`) - QA recovery and shutdown
+
+- `state.full` and `screen.inspect` return `screenEpoch` (merged with upstream).
+- `ui.replace_text` takes optional `x`/`y` to focus the EditBox at that GUI point.
+- New `screen.respawn` action presses the death screen's Respawn button and verifies
+  the player is alive; `state.full` recommends it on a `DeathScreen`.
+- `screen.enter_world` and `screen.join_server` work from a `DisconnectedScreen` or
+  Forge `ModMismatchDisconnectedScreen`;
+  `screen.join_server` also opens the server list from the title screen.
+- New `screen.connect` direct-connects to `localhost` or a loopback/private-network IP
+  literal without a saved entry; public addresses and host names are rejected.
+- `cma-instance.ps1 stop` quits a client and waits for exit, reporting clients that
+  finish shutdown but hang in native exit handlers. `-ForceAfterShutdownSeconds`
+  opts into killing that exact process only after the shutdown log evidence.
+
+## Unreleased (branch `linux`) - offline QA launches
+
+- `prism-codex.ps1 launch -OfflineName <name>` starts a Prism instance offline with an
+  explicit player name (`--offline`) for local offline-mode test networks, so QA
+  clients without Prism accounts no longer need a launcher call outside CMA. The name
+  must be a valid 3-16 character Minecraft username and cannot be combined with `-Profile`.
+
+## Unreleased (branch `linux`) - multiplayer QA reconnect
+
+- Keep an explicit `autoArmOnStart` arm across a multiplayer disconnect when
+  `allowMultiplayerControl` is also enabled, so disposable QA clients can click through
+  a proxy kick or server-transfer reconnect. Without both opt-ins a multiplayer logout
+  still disarms. Verified live against a Velocity/Ambassador test network.
+
+## Unreleased (branch `linux`) - Linux tooling
+
+- Run the repository tooling on Linux with PowerShell 7: shared `scripts/cma-platform.ps1`
+  resolves XDG/Flatpak Prism roots, `prismlauncher` on `PATH`, Java processes without
+  CIM and the POSIX Gradle wrapper; Windows keeps its existing routes.
+- Launch Prism through `setsid` with private stdio so a logged caller returns and the
+  client survives the caller's session. Focus-requiring fast-session steps verify the
+  registry's `windowFocused` and activate through KWin scripting, `xdotool` or `wmctrl`.
+- Match POSIX instance command lines case-sensitively with `:` classpath boundaries;
+  default the shadow workspace to `$XDG_DATA_HOME/codex-workspaces` off Windows.
+- Create the bridge token's temporary file owner-only and fail the bridge start closed
+  when POSIX permissions cannot be applied.
+- Commit `gradlew` and hooks executable; reject a non-executable wrapper instead of
+  letting PowerShell open it as a document. Windows-only scripts fail immediately
+  elsewhere. Add a Linux CI job and `Test-CmaPlatform.ps1`.
+
 ## 0.18.1-dev / skill 1.5.2
 
 - Fix normal synthetic Shift-clicks for container slots that poll InputConstants,

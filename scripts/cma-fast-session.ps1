@@ -38,13 +38,14 @@ if ($MenuOnly) {
 }
 $enterWorld = $EnterOnlyWorld -and -not $MenuOnly
 . (Join-Path $PSScriptRoot 'cma-runtime-paths.ps1')
+. (Join-Path $PSScriptRoot 'cma-platform.ps1')
 
 $repositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $prismControl = Join-Path $PSScriptRoot 'prism-codex.ps1'
 $startupDiagnosticsScript = Join-Path $PSScriptRoot 'cma-startup-diagnostics.ps1'
 $resolvedInstancePath = ''
 if ([string]::IsNullOrWhiteSpace($PrismRoot)) {
-    $PrismRoot = Join-Path $env:APPDATA 'PrismLauncher'
+    $PrismRoot = Get-CmaDefaultPrismRoot
 }
 $PrismRoot = [System.IO.Path]::GetFullPath($PrismRoot)
 if ([string]::IsNullOrWhiteSpace($GameRoot)) {
@@ -106,7 +107,8 @@ $script:startupDiagnostics = $null
 
 New-Item -ItemType Directory -Path $sessionDirectory -Force | Out-Null
 
-Add-Type -TypeDefinition @"
+if (Test-CmaWindowsPlatform) {
+    Add-Type -TypeDefinition @"
 using System;
 using System.Runtime.InteropServices;
 public static class CmaFastSessionWindow {
@@ -114,6 +116,7 @@ public static class CmaFastSessionWindow {
     [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr hWnd, int nCmdShow);
 }
 "@
+}
 
 function Write-SessionEvent {
     param([string]$Type, [string]$Message, $Data = $null)
@@ -251,16 +254,20 @@ function Get-MinecraftProcess {
             $registryPid = [int]$registry.processId
             if ([bool]$registry.processActive -and $registryPid -gt 0) {
                 $registered = Get-Process -Id $registryPid -ErrorAction SilentlyContinue
-                if ($null -ne $registered -and $registered.MainWindowHandle -ne 0) {
+                # Only Windows exposes a native window handle; elsewhere the live registered process is the window owner.
+                if ($null -ne $registered -and (-not (Test-CmaWindowsPlatform) -or $registered.MainWindowHandle -ne 0)) {
                     return $registered
                 }
             }
         } catch {}
     }
     $gameRootNeedle = $GameRoot.Replace('\', '\\')
-    $candidates = @(Get-CimInstance Win32_Process -Filter "Name='javaw.exe' OR Name='java.exe'" -ErrorAction SilentlyContinue |
-        Where-Object { $_.CommandLine -and ($_.CommandLine -like "*$GameRoot*" -or $_.CommandLine -like "*$gameRootNeedle*") })
+    $candidates = @(Get-CmaJavaProcesses |
+        Where-Object { $_.CommandLine -like "*$GameRoot*" -or $_.CommandLine -like "*$gameRootNeedle*" })
     if ($candidates.Count -eq 0) {
+        if (-not (Test-CmaWindowsPlatform)) {
+            return $null
+        }
         $visible = @(Get-Process -Name java, javaw -ErrorAction SilentlyContinue |
             Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -like 'Minecraft*1.18.2*' })
         if ($visible.Count -eq 1) {
@@ -277,7 +284,7 @@ function Wait-MinecraftWindow {
     $deadline = [DateTimeOffset]::UtcNow.AddSeconds($TimeoutSeconds)
     do {
         $process = Get-MinecraftProcess
-        if ($null -ne $process -and $process.MainWindowHandle -ne 0) {
+        if ($null -ne $process -and (-not (Test-CmaWindowsPlatform) -or $process.MainWindowHandle -ne 0)) {
             return $process
         }
         Start-Sleep -Milliseconds 250
@@ -291,11 +298,51 @@ function Set-MinecraftForeground {
         return
     }
     $process = Wait-MinecraftWindow
+    if (-not (Test-CmaWindowsPlatform)) {
+        Set-DesktopMinecraftForeground -Process $process -Required:$Required
+        return
+    }
     if ($null -eq $process -or $process.MainWindowHandle -eq 0) {
         throw "Unable to identify the Minecraft window for $InstanceName"
     }
     [void][CmaFastSessionWindow]::ShowWindowAsync($process.MainWindowHandle, 9)
     [void][CmaFastSessionWindow]::SetForegroundWindow($process.MainWindowHandle)
+}
+
+function Test-RegisteredWindowFocused {
+    try {
+        $registry = Get-Content -LiteralPath (Get-CmaRuntimeRegistryPath -GameRoot $GameRoot) -Raw | ConvertFrom-Json
+        return [bool]$registry.windowFocused
+    } catch {
+        return $false
+    }
+}
+
+function Set-DesktopMinecraftForeground {
+    param($Process, [switch]$Required)
+    if ($null -eq $Process) {
+        throw "Unable to identify the Minecraft process for $InstanceName"
+    }
+    if (Test-RegisteredWindowFocused) {
+        return
+    }
+    $route = Invoke-CmaDesktopWindowActivation -ProcessId $Process.Id
+    # The CMA runtime registry republishes window focus once per second.
+    $deadline = [DateTimeOffset]::UtcNow.AddSeconds(3)
+    do {
+        if (Test-RegisteredWindowFocused) {
+            Write-SessionEvent 'focus.activated' "Focused the Minecraft window through $route." @{ route = $route; processId = $Process.Id }
+            return
+        }
+        Start-Sleep -Milliseconds 250
+    } while ([DateTimeOffset]::UtcNow -lt $deadline)
+    $message = "The Minecraft window for $InstanceName is not focused" +
+        $(if ([string]::IsNullOrWhiteSpace($route)) { ' and this desktop offers no supported activation route (KWin scripting, xdotool or wmctrl). ' } else { " after $route activation. " }) +
+        'Focus it manually and retry.'
+    if ($Required) {
+        throw $message
+    }
+    Write-Warning $message
 }
 
 function Initialize-ActionMetadata {

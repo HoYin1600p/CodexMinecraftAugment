@@ -3,6 +3,8 @@ param()
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '../cma-platform.ps1')
+$hidden = Get-CmaHiddenWindowParameters
 
 $repository = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $planScript = Join-Path $repository 'scripts/cma-plan.ps1'
@@ -54,7 +56,7 @@ function Invoke-PlanCommand {
     $stderr = Join-Path $workspace ([Guid]::NewGuid().ToString('N') + '.stderr.log')
     $process = Start-Process -FilePath $hostExecutable -ArgumentList $argumentLine `
         -RedirectStandardOutput $stdout -RedirectStandardError $stderr `
-        -WindowStyle Hidden -Wait -PassThru
+        -Wait -PassThru @hidden
     $exitCode = $process.ExitCode
     if ($exitCode -notin $ExpectedExitCodes) {
         $errorText = if (Test-Path -LiteralPath $stderr) {
@@ -80,7 +82,7 @@ try {
         '-StopPath', "`"$stopPath`""
     ) -join ' '
     $server = Start-Process -FilePath $hostExecutable -ArgumentList $serverArguments `
-        -WindowStyle Hidden -PassThru
+        -PassThru @hidden
 
     $headers = @{ Authorization = "Bearer $token" }
     $ready = $false
@@ -233,7 +235,7 @@ try {
         '"' + ([string]$_).Replace('"', '\"') + '"'
     }) -join ' '
     $controller = Start-Process -FilePath $hostExecutable -ArgumentList $controllerArgumentLine `
-        -WindowStyle Hidden -PassThru
+        -PassThru @hidden
     $controllerComplete = $false
     for ($attempt = 1; $attempt -le 200; $attempt++) {
         $runStates = @(

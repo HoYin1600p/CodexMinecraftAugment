@@ -150,6 +150,14 @@ roots. The persistent PowerShell controller retains its own cursor, commands,
 responses, observations, and JSONL activity log without becoming a second action
 engine.
 
+Repository tooling isolates operating-system differences in
+`scripts/cma-platform.ps1`: Prism data and launcher discovery, Java process command
+lines, hidden or detached process start, the Gradle wrapper, window activation and
+Windows-only guards. Callers keep one code path; Windows branches retain the original
+APPDATA, CIM and user32 behavior, while Linux uses XDG paths, `/proc` command lines,
+`setsid` with private stdio, and KWin scripting or X11 tools verified through the
+runtime registry. The Minecraft Control companion remains a Windows-only component.
+
 Protocol-v1 also exposes native plans under `/v1/plans`. Submission is idempotent
 by plan UUID and exact JSON content. Status supports bounded blocking waits and
 plan events use an independent resumable sequence cursor. Bridge arming,

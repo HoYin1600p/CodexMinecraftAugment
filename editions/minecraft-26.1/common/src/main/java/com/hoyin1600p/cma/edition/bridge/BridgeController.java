@@ -1,0 +1,126 @@
+package com.hoyin1600p.cma.edition.bridge;
+
+import com.hoyin1600p.cma.edition.actions.ActionCatalog;
+import com.hoyin1600p.cma.edition.config.EditionSettings;
+import com.hoyin1600p.cma.edition.control.ActionQueue;
+import com.hoyin1600p.cma.edition.runtime.EditionRuntimePaths;
+import com.hoyin1600p.cma.transport.BridgeArtifactStore;
+import com.hoyin1600p.cma.transport.BridgeEventLog;
+import com.hoyin1600p.cma.transport.BridgeTokenStore;
+import com.mojang.logging.LogUtils;
+import org.slf4j.Logger;
+
+import java.io.IOException;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.function.Supplier;
+
+/** Owns the bridge lifecycle and arming state; every bridge start or token rotation begins disarmed. */
+public final class BridgeController {
+    private static final Logger LOGGER = LogUtils.getLogger();
+
+    private final String edition;
+    private final EditionSettings settings;
+    private final ActionCatalog catalog;
+    private final ActionQueue queue;
+    private final BridgeEventLog events;
+    private final BridgeArtifactStore artifacts;
+    private final BridgeTokenStore tokenStore;
+    private final Supplier<String> lifecyclePhase;
+
+    private volatile boolean armed;
+    private volatile boolean multiplayerConnected;
+    private LoopbackBridge bridge;
+
+    public BridgeController(
+            String edition,
+            EditionSettings settings,
+            EditionRuntimePaths paths,
+            ActionCatalog catalog,
+            ActionQueue queue,
+            BridgeEventLog events,
+            Supplier<String> lifecyclePhase
+    ) {
+        this.edition = edition;
+        this.settings = settings;
+        this.lifecyclePhase = lifecyclePhase;
+        this.catalog = catalog;
+        this.queue = queue;
+        this.events = events;
+        this.artifacts = new BridgeArtifactStore(paths.gameDirectory(), paths.runtimeDirectory(), paths.auditLog(),
+                settings.bridge().maxArtifactBytes());
+        this.tokenStore = new BridgeTokenStore(paths.configDirectory());
+    }
+
+    public void setMultiplayerConnected(boolean connected) {
+        multiplayerConnected = connected;
+    }
+
+    public synchronized void start(boolean armOnStart) throws IOException {
+        if (bridge != null && bridge.isRunning()) {
+            return;
+        }
+        armed = false;
+        LoopbackBridge created = new LoopbackBridge(edition, settings.bridge(), tokenStore.loadOrCreate(), catalog, events,
+                artifacts, () -> armed, () -> multiplayerConnected, lifecyclePhase);
+        created.start(queue);
+        bridge = created;
+        events.publish("bridge.started", Map.of("port", created.boundPort()));
+        if (armOnStart) {
+            armed = true;
+            LOGGER.warn("CMA bridge was armed automatically by autoArmOnStart; use only in isolated automation instances");
+            events.publish("bridge.armed", Map.of("automatic", true));
+        }
+    }
+
+    public synchronized void stop() {
+        if (bridge == null) {
+            return;
+        }
+        armed = false;
+        bridge.revokeAuthorization();
+        bridge.close();
+        bridge = null;
+        events.publish("bridge.stopped", Map.of());
+    }
+
+    public synchronized void arm() {
+        requireRunning();
+        armed = true;
+        events.publish("bridge.armed", Map.of("automatic", false));
+    }
+
+    public synchronized int disarm() {
+        armed = false;
+        int cancelled = bridge == null ? 0 : bridge.revokeAuthorization();
+        events.publish("bridge.disarmed", Map.of("cancelled", cancelled));
+        return cancelled;
+    }
+
+    public synchronized void rotateToken() throws IOException {
+        boolean wasRunning = bridge != null && bridge.isRunning();
+        stop();
+        tokenStore.rotate();
+        if (wasRunning) {
+            start(false);
+        }
+    }
+
+    public synchronized Map<String, Object> status() {
+        if (bridge == null) {
+            Map<String, Object> stopped = new LinkedHashMap<>();
+            stopped.put("protocolVersion", LoopbackBridge.PROTOCOL_VERSION);
+            stopped.put("edition", edition);
+            stopped.put("running", false);
+            stopped.put("armed", false);
+            return stopped;
+        }
+        return bridge.status();
+    }
+
+    private void requireRunning() {
+        if (bridge == null || !bridge.isRunning()) {
+            throw new IllegalStateException("The CMA bridge is not running; start it with /cma bridge start");
+        }
+    }
+}

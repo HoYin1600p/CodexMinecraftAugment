@@ -145,7 +145,8 @@ submission. Private evidence references are rejected. User approval remains requ
 review the generated public draft rather than attaching private audit/evidence logs.
 
 New agent/operational support output defaults to the verified external shadow
-workspace, with `CMA_CODEX_WORKSPACES_ROOT` available for other machines. Explicit
+workspace, with `CMA_CODEX_WORKSPACES_ROOT` available for other machines. Linux
+defaults to `$XDG_DATA_HOME/codex-workspaces` (or `~/.local/share/codex-workspaces`). Explicit
 migration uses `scripts/history/Move-CmaSupportToShadow.ps1 -Apply`: copy, verify
 SHA-256 and file metadata, then remove exact unchanged originals. It never runs
 implicitly at task startup. The earlier repository-local history exception is

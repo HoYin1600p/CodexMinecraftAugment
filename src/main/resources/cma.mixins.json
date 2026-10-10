@@ -11,6 +11,8 @@
     "ConnectionBenchmarkMixin",
     "LevelRendererBenchmarkMixin",
     "MinecraftBenchmarkMixin",
+    "MinecraftWindowCaptureMixin",
+    "compat.AxiomImGuiGlfwPollMixin",
     "MouseHandlerInvoker",
     "AbstractWidgetPoseMixin",
     "MouseHandlerHoverMixin",

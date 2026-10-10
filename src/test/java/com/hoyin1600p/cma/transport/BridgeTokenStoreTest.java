@@ -5,10 +5,13 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class BridgeTokenStoreTest {
     @TempDir
@@ -27,5 +30,25 @@ class BridgeTokenStoreTest {
         String rotated = store.rotate();
         assertNotEquals(created, rotated);
         assertEquals(rotated, store.loadOrCreate());
+    }
+
+    @Test
+    void keepsTokenOwnerOnlyOnPosixAndLeavesNoTemporaryFile() throws Exception {
+        assumeTrue(temporaryDirectory.getFileSystem().supportedFileAttributeViews().contains("posix"));
+        BridgeTokenStore store = new BridgeTokenStore(temporaryDirectory);
+        Path leftover = temporaryDirectory.resolve("bridge-token.txt.tmp");
+        Files.writeString(leftover, "stale");
+        Files.setPosixFilePermissions(leftover, PosixFilePermissions.fromString("rw-r--r--"));
+
+        store.loadOrCreate();
+        assertEquals(PosixFilePermissions.fromString("rw-------"), Files.getPosixFilePermissions(store.path()));
+        assertFalse(Files.exists(leftover));
+
+        Files.setPosixFilePermissions(store.path(), PosixFilePermissions.fromString("rw-r--r--"));
+        store.loadOrCreate();
+        assertEquals(PosixFilePermissions.fromString("rw-------"), Files.getPosixFilePermissions(store.path()));
+
+        store.rotate();
+        assertEquals(PosixFilePermissions.fromString("rw-------"), Files.getPosixFilePermissions(store.path()));
     }
 }

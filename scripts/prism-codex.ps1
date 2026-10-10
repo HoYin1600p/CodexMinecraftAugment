@@ -7,6 +7,7 @@ param(
     [string]$PrismRoot = '',
     [string]$PrismLauncher = '',
     [string]$Profile = '',
+    [string]$OfflineName = '',
     [string]$Server = '',
     [ValidateRange(0, 1800)]
     [int]$WaitForGameSeconds = 0,
@@ -18,10 +19,11 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'cma-runtime-paths.ps1')
+. (Join-Path $PSScriptRoot 'cma-platform.ps1')
 
 $repositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 if ([string]::IsNullOrWhiteSpace($PrismRoot)) {
-    $PrismRoot = Join-Path $env:APPDATA 'PrismLauncher'
+    $PrismRoot = Get-CmaDefaultPrismRoot
 }
 $PrismRoot = [System.IO.Path]::GetFullPath($PrismRoot)
 if ([string]::IsNullOrWhiteSpace($RuntimeDirectory)) {
@@ -76,14 +78,7 @@ function Resolve-PrismExecutable {
         return $candidate
     }
 
-    $candidates = @(
-        (Join-Path $env:LOCALAPPDATA 'Programs\PrismLauncher\prismlauncher.exe'),
-        (Join-Path $env:ProgramFiles 'PrismLauncher\prismlauncher.exe')
-    )
-    if (-not [string]::IsNullOrWhiteSpace(${env:ProgramFiles(x86)})) {
-        $candidates += Join-Path ${env:ProgramFiles(x86)} 'PrismLauncher\prismlauncher.exe'
-    }
-    foreach ($candidate in $candidates) {
+    foreach ($candidate in @(Get-CmaPrismLauncherCandidates)) {
         if (Test-Path -LiteralPath $candidate -PathType Leaf) {
             return [System.IO.Path]::GetFullPath($candidate)
         }
@@ -116,8 +111,7 @@ function Get-InstancesDirectory {
 }
 
 function Get-RunningJavaProcesses {
-    return @(Get-CimInstance Win32_Process -Filter "Name='javaw.exe' OR Name='java.exe'" -ErrorAction SilentlyContinue |
-        Where-Object { -not [string]::IsNullOrWhiteSpace($_.CommandLine) })
+    return @(Get-CmaJavaProcesses)
 }
 
 function Get-InstanceVersion {
@@ -293,11 +287,6 @@ function Resolve-InstanceRecord {
     throw "No Prism instance has the exact ID or display name '$Selector'.$candidates Run the list operation first."
 }
 
-function Quote-Argument {
-    param([string]$Value)
-    return '"' + $Value.Replace('"', '\"') + '"'
-}
-
 try {
     Write-PrismEvent 'request' $Operation @{ instance = $Instance; prismRoot = $PrismRoot }
     switch ($Operation) {
@@ -333,6 +322,14 @@ try {
             }
         }
         'launch' {
+            if (-not [string]::IsNullOrWhiteSpace($OfflineName)) {
+                if ($OfflineName -cnotmatch '^[A-Za-z0-9_]{3,16}$') {
+                    throw "OfflineName must be a 3-16 character Minecraft username (letters, digits, underscore): $OfflineName"
+                }
+                if (-not [string]::IsNullOrWhiteSpace($Profile)) {
+                    throw 'OfflineName and Profile are mutually exclusive: an offline launch does not use a Prism account.'
+                }
+            }
             $record = Resolve-InstanceRecord $Instance
             $launcher = Resolve-PrismExecutable
             $version = (Get-Item -LiteralPath $launcher).VersionInfo.ProductVersion
@@ -347,14 +344,18 @@ try {
                 $arguments.Add('--profile')
                 $arguments.Add($Profile)
             }
+            if (-not [string]::IsNullOrWhiteSpace($OfflineName)) {
+                $arguments.Add('--offline')
+                $arguments.Add($OfflineName)
+            }
 
             $alreadyRunning = [bool]$record.running
             $requestProcessId = 0
             $submitted = $false
             if (-not $alreadyRunning -or $ForceNew) {
                 if (-not $DryRun) {
-                    $argumentLine = ($arguments | ForEach-Object { Quote-Argument $_ }) -join ' '
-                    $requestProcess = Start-Process -FilePath $launcher -ArgumentList $argumentLine -WindowStyle Hidden -PassThru
+                    $requestProcess = Start-CmaDetachedProcess -FilePath $launcher -Arguments @($arguments) `
+                        -LogDirectory $RuntimeDirectory -LogName 'prism-launch'
                     $requestProcessId = $requestProcess.Id
                     $submitted = $true
                 }

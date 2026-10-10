@@ -12,7 +12,7 @@ param(
     [ValidateSet('Json', 'Object')]
     [string]$Format = 'Json',
     # Test seams: a fixed process table (ProcessId, ParentProcessId, Name, CommandLine, CreationDate) and
-    # window titles keyed by process id. Live use reads Win32_Process and Get-Process without changing them.
+    # window titles keyed by process id. Live use reads Win32_Process (Get-Process off Windows) without changing them.
     [object[]]$ProcessSnapshot = $null,
     [hashtable]$WindowTitles = $null,
     [ValidateRange(1, 8)]
@@ -210,6 +210,19 @@ function Get-WindowTitle {
     return [string]$process.MainWindowTitle
 }
 
+function Get-PosixProcessSnapshot {
+    return @(Get-Process -ErrorAction Stop | ForEach-Object {
+        $created = try { $_.StartTime } catch { $null }
+        [pscustomobject]@{
+            ProcessId = $_.Id
+            ParentProcessId = if ($null -ne $_.Parent) { $_.Parent.Id } else { 0 }
+            Name = $_.ProcessName
+            CommandLine = [string]$_.CommandLine
+            CreationDate = $created
+        }
+    })
+}
+
 function Get-ProcessAssessment {
     $result = [ordered]@{
         state = 'not_detected'
@@ -224,8 +237,10 @@ function Get-ProcessAssessment {
     try {
         $processes = if ($null -ne $ProcessSnapshot) {
             @($ProcessSnapshot)
-        } else {
+        } elseif ([OperatingSystem]::IsWindows()) {
             @(Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, Name, CommandLine, CreationDate -ErrorAction Stop)
+        } else {
+            Get-PosixProcessSnapshot
         }
     } catch {
         $result.state = 'unknown'

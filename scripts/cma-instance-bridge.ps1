@@ -3,6 +3,7 @@
 Set-StrictMode -Version Latest
 . (Join-Path $PSScriptRoot 'cma-runtime-paths.ps1')
 . (Join-Path $PSScriptRoot 'cma-shadow-paths.ps1')
+. (Join-Path $PSScriptRoot 'cma-platform.ps1')
 
 function Resolve-CmaInstanceBridge {
     [CmdletBinding()]
@@ -12,7 +13,7 @@ function Resolve-CmaInstanceBridge {
     )
 
     if ([string]::IsNullOrWhiteSpace($PrismRoot)) {
-        $PrismRoot = Join-Path $env:APPDATA 'PrismLauncher'
+        $PrismRoot = Get-CmaDefaultPrismRoot
     }
     $prism = Join-Path $PSScriptRoot 'prism-codex.ps1'
 

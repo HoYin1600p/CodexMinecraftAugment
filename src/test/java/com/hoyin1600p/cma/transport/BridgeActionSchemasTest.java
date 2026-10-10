@@ -36,6 +36,15 @@ class BridgeActionSchemasTest {
         assertFalse(schemas.readOnlyActions().contains("inventory.click"));
         assertFalse(schemas.readOnlyActions().contains("observe.click_current"));
         assertNotNull(schemas.get("screen.enter_world"));
+        assertFalse(schemas.readOnlyActions().contains("screen.respawn"));
+        assertFalse(schemas.readOnlyActions().contains("screen.connect"));
+        assertEquals("focused", schemas.get("screen.connect").focusRequirement());
+        assertEquals("focused", schemas.get("screen.respawn").focusRequirement());
+        assertTrue(schemas.get("ui.replace_text").arguments().stream()
+                .filter(argument -> argument.name().equals("x") || argument.name().equals("y"))
+                .allMatch(argument -> !argument.required() && argument.type().equals("integer")));
+        assertEquals(2, schemas.get("ui.replace_text").arguments().stream()
+                .filter(argument -> argument.name().equals("x") || argument.name().equals("y")).count());
         assertTrue(schemas.get("ui.click").arguments().stream()
                 .anyMatch(argument -> argument.name().equals("modifiers") && !argument.required()));
         assertTrue(schemas.get("baritone.goto").arguments().stream()
@@ -52,7 +61,7 @@ class BridgeActionSchemasTest {
                 "vault.room.scan", "vault.modifiers.available", "vault.template_cache");
         java.util.List<String> writes = java.util.List.of("vault.time.add", "vault.time.set", "vault.time.hold",
                 "vault.modifier.add", "vault.modifier.remove", "vault.objective.complete", "vault.exit",
-                "vault.teleport");
+                "vault.teleport", "vault.portal.enter");
         for (String name : reads) {
             assertTrue(schemas.readOnlyActions().contains(name), name);
             assertEquals("vault", schemas.get(name).category(), name);

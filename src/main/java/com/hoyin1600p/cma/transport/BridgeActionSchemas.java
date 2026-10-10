@@ -127,14 +127,46 @@ public final class BridgeActionSchemas {
                 range(opt("ticks", "integer", 2, "Ticks to hold before release."), 1, 100),
                 range(opt("modifiers", "integer", 0, "GLFW modifier bits passed with the event (1 Shift, 2 Control, 4 Alt)."), 0, 15));
         add(values, "key.release_all", "input", false, "Release all CMA-owned input.");
+        add(values, "window.pointer", "window_input", false,
+                "Move a virtual pointer through the game window's GLFW cursor callback; reaches in-game Dear ImGui UIs. "
+                        + "Coordinates are GLFW window coordinates (top-left origin). Starts window input; end with window.release.",
+                min(req("x", "number", "Window x."), 0), min(req("y", "number", "Window y."), 0));
+        add(values, "window.button", "window_input", false,
+                "Press or release a virtual mouse button through the window callback (after window.pointer); use for drags.",
+                range(opt("button", "integer", 0, "GLFW mouse button 0..7."), 0, 7),
+                enumeration(req("action", "string", "press or release."), "press", "release"),
+                range(opt("modifiers", "integer", 0, "GLFW modifier mask."), 0, 63));
+        add(values, "window.click", "window_input", false,
+                "Move the virtual pointer and click through the window callbacks, holding for ticks.",
+                min(req("x", "number", "Window x."), 0), min(req("y", "number", "Window y."), 0),
+                range(opt("button", "integer", 0, "GLFW mouse button 0..7."), 0, 7),
+                range(opt("modifiers", "integer", 0, "GLFW modifier mask."), 0, 63),
+                range(opt("ticks", "integer", 2, "Client ticks to hold the button."), 1, 40));
+        add(values, "window.scroll", "window_input", false,
+                "Move the virtual pointer and scroll through the window scroll callback.",
+                min(req("x", "number", "Window x."), 0), min(req("y", "number", "Window y."), 0),
+                opt("horizontal", "number", 0.0D, "Horizontal offset."), opt("vertical", "number", 0.0D, "Vertical offset; positive scrolls up."));
+        add(values, "window.key", "window_input", false,
+                "Tap, press or release a GLFW key through the window key callback (reaches ImGui and Minecraft).",
+                range(req("keyCode", "integer", "GLFW key code."), 32, 348),
+                opt("scanCode", "integer", 0, "Platform scan code; 0 resolves it from the key code."),
+                enumeration(opt("action", "string", "tap", "tap, press or release."), "tap", "press", "release"),
+                range(opt("modifiers", "integer", 0, "GLFW modifier mask."), 0, 63),
+                range(opt("ticks", "integer", 2, "Client ticks to hold a tap."), 1, 40));
+        add(values, "window.type", "window_input", false, "Type text through the window character callback.",
+                req("text", "string", "Text, at most 4096 characters."));
+        add(values, "window.release", "window_input", false,
+                "Release every virtual window button and key and return GLFW polling to the OS.");
         add(values, "input.pulse", "input", false, "Hold logical bindings for at most 40 ticks or two wall-clock seconds, then release.",
                 req("keys","array","1..16 logical key mapping names."),range(opt("ticks","integer",1,"Hold ticks."),1,40));
         add(values, "ui.gesture", "screen", false, "Bounded hover/click/double_click/drag, independent of the host cursor; inspect resulting pixels/state.",
                 req("kind","string","hover, click, double_click or drag."),req("points","array","1..40 GUI x/y points."),
                 req("screenEpoch","integer","Current control observation screen epoch."),range(opt("ticks","integer",2,"Hold ticks."),1,40),
                 range(opt("button","integer",0,"Mouse button."),0,2),range(opt("modifiers","integer",0,"Shift=1, Control=2, Alt=4."),0,7));
-        add(values, "ui.replace_text", "screen", false, "Replace a focused visible editable vanilla EditBox without clipboard access; return equality verification.",
-                req("text","string","At most 4096 characters."),req("screenEpoch","integer","Current control observation screen epoch."));
+        add(values, "ui.replace_text", "screen", false, "Replace a visible editable vanilla EditBox without clipboard access; focus the one at x,y first when given; return equality verification.",
+                req("text","string","At most 4096 characters."),req("screenEpoch","integer","Current screen epoch from status, state.full or screen.inspect."),
+                min(opt("x","integer",null,"Optional GUI-scaled X inside the target EditBox; requires y."),0),
+                min(opt("y","integer",null,"Optional GUI-scaled Y inside the target EditBox; requires x."),0));
         add(values, "input.apply", "input", false,
                 "Atomically apply multiple key states, optional absolute view, and optional hotbar selection.",
                 opt("keys", "object", Map.of(), "Translation-key names mapped to pressed true or released false."),
@@ -161,7 +193,11 @@ public final class BridgeActionSchemas {
                 req("text", "string", "Text to type."));
 
         add(values, "observe.capture", "observation", true, "Capture semantic state and a JPEG framebuffer.",
-                opt("reason", "string", "scenario", "Capture reason."));
+                opt("reason", "string", "scenario", "Capture reason."),
+                enumeration(opt("source", "string", "world",
+                        "world: Minecraft's main render target. window: the composited window back buffer before the swap, "
+                                + "including overlays drawn outside the main target (for example Dear ImGui editors); "
+                                + "needs a visible, unobscured window."), "world", "window"));
         add(values, "observe.hover_capture", "observation", false,
                 "Hold a virtual GUI hover and Screen modifiers through rendered frames, then capture a private PNG. Use menuId + slotIndex OR x + y. Ten second deadline; inspect pixels before claiming tooltip content.",
                 min(opt("menuId", "integer", null, "Expected synchronized menu ID; required with slotIndex."), 0),
@@ -259,21 +295,28 @@ public final class BridgeActionSchemas {
                 opt("name", "string", "", "Exact world display name."),
                 min(opt("index", "integer", null, "Optional current list index."), 0));
         add(values, "screen.enter_world", "screen", false,
-                "From the title menu or world list, open one exact world; without a selector, require exactly one world.",
+                "From the title menu, world list or disconnected screen, open one exact world; without a selector, require exactly one world.",
                 opt("folderId", "string", null, "Exact unique save folder ID; use alone, not name or index."),
                 opt("name", "string", "", "Exact world display name."),
                 min(opt("index", "integer", null, "Optional current list index."), 0));
         add(values, "screen.servers", "screen", true, "List visible multiplayer server entries semantically.");
         add(values, "screen.close", "screen", false, "Close the current screen and verify world control returns.");
+        add(values, "screen.respawn", "screen", false,
+                "On the death screen, press Respawn (Spectate in hardcore) once it activates and verify the player is alive.");
         add(values, "screen.open_pause_menu", "screen", false,
                 "Open the vanilla pause menu from gameplay and verify its screen on the next tick; no simulated Escape or OS focus required.");
         add(values, "screen.open_mod_config", "screen", false,
                 "Open a registered Forge config screen from Pause, Title or Mods; verify the exact resulting screen without discarding custom screens.",
                 req("modId", "string", "Exact loaded Forge mod ID; unsupported configuration integrations fail explicitly."));
-        add(values, "screen.join_server", "screen", false, "Join one exact multiplayer server entry.",
+        add(values, "screen.join_server", "screen", false,
+                "Join one exact multiplayer server entry; opens the server list from the title or disconnected screen first.",
                 opt("name", "string", "", "Exact saved server name."),
                 opt("address", "string", "", "Exact server address."),
                 min(opt("index", "integer", null, "Optional current list index."), 0));
+
+        add(values, "screen.connect", "screen", false,
+                "Connect directly to a localhost or loopback/private-network IP server from the title, server list or disconnected screen; no saved entry needed.",
+                req("address", "string", "host[:port]; localhost or a loopback/private IPv4 or IPv6 literal. Public addresses and host names are rejected."));
 
         add(values, "task.begin", "task", false, "Validate and begin a bounded task contract.",
                 opt("name", "string", "unnamed", "Task name."),
@@ -532,6 +575,11 @@ public final class BridgeActionSchemas {
                 opt("z", "number", null, "Z for target pos."),
                 opt("regionX", "integer", null, "Region X for target region."),
                 opt("regionZ", "integer", null, "Region Z for target region."));
+        add(values, "vault.portal.enter", "vault", false,
+                "Build a vault portal frame around the player (bottom bar under the feet, two-wide opening to the right), use a vault crystal on the block under the feet and wait until the player is in the vault. Singleplayer builds on the integrated server; multiplayer needs operator permission for /fill, /tp and /give, or build=false inside an existing frame.",
+                opt("build", "boolean", true, "Build the frame around the player; false uses the frame the player already stands in."),
+                opt("giveCrystal", "boolean", true, "Give a default vault crystal when the player has none."),
+                range(opt("timeoutTicks", "integer", 300, "Ticks to wait for the frame, the portal and the vault."), 60, 1200));
 
         add(values, "wait.world", "wait", true, "Wait for a playable client world.",
                 range(opt("timeoutTicks", "integer", 1200, "Wait timeout."), 1, 144000));
@@ -598,9 +646,11 @@ public final class BridgeActionSchemas {
                 || name.startsWith("benchmark.")
                 || name.equals("inventory.select")
                 || name.equals("screen.close")
+                || name.equals("screen.respawn")
                 || name.equals("screen.open_world")
                 || name.equals("screen.enter_world")
-                || name.equals("screen.join_server")) {
+                || name.equals("screen.join_server")
+                || name.equals("screen.connect")) {
             return "focused";
         }
         if (name.equals("screenshot") || name.equals("observe.capture") || name.equals("observe.hover_capture")

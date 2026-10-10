@@ -3,6 +3,8 @@ param()
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '../cma-platform.ps1')
+$hidden = Get-CmaHiddenWindowParameters
 
 $repository = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $script = Join-Path $repository 'scripts/cma-instance.ps1'
@@ -47,6 +49,45 @@ try {
     if (@(Get-ChildItem -LiteralPath (Join-Path $instance '.minecraft/mods') -File).Count -ne 0) {
         throw 'CMA instance pipeline modified the synthetic instance during dry-run.'
     }
+    $range = [pscustomobject]@{ first = 32768; last = 60999; source = 'test' }
+    if (@(Get-CmaBridgePortWarnings -Port 47690 -EphemeralRange $range).Count -ne 1) { throw 'A bridge port inside the ephemeral range was not warned about.' }
+    if (@(Get-CmaBridgePortWarnings -Port 29690 -EphemeralRange $range).Count -ne 0) { throw 'A bridge port below the ephemeral range was warned about.' }
+    if (@(Get-CmaBridgePortWarnings -Port 47690 -EphemeralRange $null).Count -ne 0) { throw 'An unknown ephemeral range produced a warning.' }
+    if (-not (Test-CmaWindowsPlatform)) {
+        $rangeFile = Join-Path $workspace 'ip_local_port_range'
+        [System.IO.File]::WriteAllText($rangeFile, "32768`t60999`n")
+        $parsed = Get-CmaEphemeralPortRange -LinuxRangePath $rangeFile
+        if ($parsed.first -ne 32768 -or $parsed.last -ne 60999) { throw 'The Linux ephemeral port range was not parsed.' }
+        if ($null -ne (Get-CmaEphemeralPortRange -LinuxRangePath (Join-Path $workspace 'missing'))) { throw 'A missing range file did not return null.' }
+    }
+
+    . (Join-Path $repository 'scripts/cma-shutdown.ps1')
+    $singleplayer = @(
+        '[00:20:41] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Stopping server',
+        '[00:20:42] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: ThreadedAnvilChunkStorage: All dimensions are saved',
+        '[00:20:44] [Render thread/INFO] [net.minecraft.client.Minecraft/]: Stopping!'
+    )
+    if (-not (Get-CmaShutdownEvidence -LogLines $singleplayer).complete) { throw 'A saved singleplayer shutdown was not recognized.' }
+    if ((Get-CmaShutdownEvidence -LogLines $singleplayer[0, 2]).complete) { throw 'An unsaved singleplayer shutdown was treated as complete.' }
+    if (-not (Get-CmaShutdownEvidence -LogLines $singleplayer[2]).complete) { throw 'A multiplayer client shutdown was not recognized.' }
+    if ((Get-CmaShutdownEvidence -LogLines @()).complete) { throw 'Missing shutdown evidence was treated as complete.' }
+    $complete = Get-CmaShutdownEvidence -LogLines $singleplayer
+    $incomplete = Get-CmaShutdownEvidence -LogLines @()
+    $cases = @(
+        @{ alive = $false; evidence = $incomplete; seconds = 0; force = 0; expected = 'exited' },
+        @{ alive = $true; evidence = $incomplete; seconds = 99; force = 5; expected = 'waiting' },
+        @{ alive = $true; evidence = $complete; seconds = 99; force = 0; expected = 'stalled' },
+        @{ alive = $true; evidence = $complete; seconds = 2; force = 5; expected = 'waiting' },
+        @{ alive = $true; evidence = $complete; seconds = 5; force = 5; expected = 'force' }
+    )
+    foreach ($case in $cases) {
+        $decision = Get-CmaStopDecision -ProcessAlive $case.alive -Evidence $case.evidence -SecondsSinceEvidence $case.seconds `
+            -ForceAfterShutdownSeconds $case.force
+        if ($decision -ne $case.expected) { throw "Stop decision was '$decision', expected '$($case.expected)'." }
+    }
+    $stop = (& $script stop -InstanceName 'CMA Pipeline Test' -PrismRoot $prismRoot -PrismLauncher $hostExecutable `
+        -RuntimeDirectory $runtime -DryRun) | ConvertFrom-Json
+    if ($stop.operation -ne 'stop' -or $stop.stop.state -ne 'not-running') { throw 'Stop did not report a stopped synthetic instance.' }
     Write-Output 'CMA instance lifecycle dry-run test passed.'
 
     # quit: stubbed resolver and CMA action submitter, a disposable pwsh process stands in for the game.
@@ -75,7 +116,7 @@ if ($count -ge [int]$env:CMA_TEST_KILL_ON) { Stop-Process -Id ([int]$env:CMA_TES
         Remove-Item -LiteralPath $callLog -ErrorAction SilentlyContinue
         New-Item -ItemType File -Path $callLog -Force | Out-Null
         $proc = $null
-        if ($Running) { $proc = Start-Process -FilePath $hostExecutable -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 120' -PassThru -WindowStyle Hidden }
+        if ($Running) { $proc = Start-Process -FilePath $hostExecutable -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 120' -PassThru @hidden }
         $env:CMA_TEST_PID = if ($Running) { [string]$proc.Id } else { '0' }
         $env:CMA_TEST_KILL_ON = [string]$KillOn
         $env:CMA_TEST_THROW = $Throw
@@ -116,7 +157,7 @@ if ($count -ge [int]$env:CMA_TEST_KILL_ON) { Stop-Process -Id ([int]$env:CMA_TES
     # Reused PID: a live process whose name is not the game's (default pattern) is not "the game running".
     $env:CMA_TEST_CALLS = $callLog
     New-Item -ItemType File -Path $callLog -Force | Out-Null
-    $stand = Start-Process -FilePath $hostExecutable -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 60' -PassThru -WindowStyle Hidden
+    $stand = Start-Process -FilePath $hostExecutable -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 60' -PassThru @hidden
     try {
         $env:CMA_TEST_PID = [string]$stand.Id; $env:CMA_TEST_KILL_ON = '99'; $env:CMA_TEST_THROW = '0'
         $json = & $script quit -Instance 'Quit Test' -PrismRoot $prismRoot -RuntimeDirectory $runtime `
@@ -175,6 +216,14 @@ if ($env:CMA_TEST_FASTFAIL -eq '1') { throw 'world did not load' }
     $env:CMA_TEST_RUNNING = ''
     $modsA = New-ModsFolder 'IA' @('vault_render_optimization.0.4.0.jar', 'vault_render_optimization-extra-1.0.jar', 'other-1.2.jar')
     $modsB = New-ModsFolder 'IB' @('vault_render_optimization.0.3.0.jar.disabled')
+    $dry = Invoke-Mod @('install-mod', '-Instance', 'IA', '-Jar', $devJar, '-DryRun')
+    if ($dry.code -ne 0 -or -not $dry.result.dryRun -or -not $dry.result.instances[0].dryRun -or
+        @($dry.result.instances[0].replaced) -notcontains 'vault_render_optimization.0.4.0.jar' -or
+        -not (Test-Path -LiteralPath (Join-Path $modsA 'vault_render_optimization.0.4.0.jar')) -or
+        (Test-Path -LiteralPath (Join-Path $modsA (Split-Path $devJar -Leaf))) -or
+        (Test-Path -LiteralPath (Join-Path $modsA '.cma-backups'))) {
+        throw "install-mod -DryRun must report the plan without moving, copying or backing up anything: $($dry.result | ConvertTo-Json -Depth 6 -Compress)"
+    }
     $run = Invoke-Mod @('install-mod', '-Instance', 'IA,IB', '-Jar', $devJar, '-Json')
     $ia = $run.result.instances[0]; $ib = $run.result.instances[1]
     if ($run.code -ne 0 -or -not $run.result.ok -or $ia.sha256 -ne $devHash -or $ib.sha256 -ne $devHash -or
@@ -193,7 +242,7 @@ if ($env:CMA_TEST_FASTFAIL -eq '1') { throw 'world did not load' }
     # Refuses while the instance's game process is running (live stand-in); other instances still install.
     $modsC = New-ModsFolder 'IC' @('vault_render_optimization.0.1.0.jar')
     $modsD = New-ModsFolder 'ID' @('vault_render_optimization.0.1.0.jar')
-    $stand = Start-Process -FilePath $hostExecutable -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 60' -PassThru -WindowStyle Hidden
+    $stand = Start-Process -FilePath $hostExecutable -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 60' -PassThru @hidden
     try {
         $env:CMA_TEST_RUNNING = "IC=$($stand.Id)"
         $run = Invoke-Mod @('install-mod', '-Instance', 'IC,ID', '-Jar', $devJar)
@@ -252,7 +301,7 @@ if ($env:CMA_TEST_FASTFAIL -eq '1') { throw 'world did not load' }
     $installRun = Invoke-Mod @('install-mod', '-Instance', 'IR', '-Jar', $devJar)
     $backupR = $installRun.result.instances[0].backup
     if (-not (Test-Path -LiteralPath (Join-Path $backupR 'restore.json') -PathType Leaf)) { throw 'install-mod must write restore.json into its backup folder.' }
-    $stand = Start-Process -FilePath $hostExecutable -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 60' -PassThru -WindowStyle Hidden
+    $stand = Start-Process -FilePath $hostExecutable -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 60' -PassThru @hidden
     try {
         $env:CMA_TEST_RUNNING = "IR=$($stand.Id)"
         $run = Invoke-Mod @('install-mod', '-Instance', 'IR', '-Restore', $backupR)

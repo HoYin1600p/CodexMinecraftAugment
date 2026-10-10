@@ -1,0 +1,85 @@
+plugins {
+    id "base"
+}
+
+def forgeEditionSources = file("../../src/main/java")
+
+// These Minecraft-independent classes define the protocol v1 token, event, artifact and result formats.
+// Compiling them from the Forge edition keeps every edition byte-for-byte compatible on the wire.
+def sharedProtocolSources = [
+        "com/hoyin1600p/cma/api/ActionOutcome.java",
+        "com/hoyin1600p/cma/api/ActionStatus.java",
+        "com/hoyin1600p/cma/api/ControlResult.java",
+        "com/hoyin1600p/cma/transport/BridgeArtifactStore.java",
+        "com/hoyin1600p/cma/transport/BridgeEventLog.java",
+        "com/hoyin1600p/cma/transport/BridgeSettings.java",
+        "com/hoyin1600p/cma/transport/BridgeTokenStore.java",
+]
+
+allprojects {
+    group = providers.gradleProperty("mod_group_id").get()
+    version = providers.gradleProperty("mod_version").get()
+
+    repositories {
+        mavenCentral()
+    }
+}
+
+def verifySharedProtocolSources = tasks.register("verifySharedProtocolSources") {
+    group = "verification"
+    description = "Fails when a shared protocol source moved or disappeared from the Forge edition."
+    def required = sharedProtocolSources.collect { new File(forgeEditionSources, it) }
+    inputs.files(required)
+    doLast {
+        def missing = required.findAll { !it.isFile() }
+        if (!missing.isEmpty()) {
+            throw new GradleException("Shared protocol sources are missing from the Forge edition: ${missing}")
+        }
+    }
+}
+
+def minecraftVersion = providers.gradleProperty("minecraft_version").get()
+def versionAdapterDirectory = minecraftVersion.startsWith("26.1") ? "mc26.1" : "mc26.2"
+
+subprojects {
+    plugins.withId("java") {
+        sourceSets {
+            main {
+                java {
+                    srcDir(rootProject.file("common/src/main/java"))
+                    // Accessors for client APIs that moved between Minecraft versions (see ClientCompat).
+                    srcDir(rootProject.file("common/src/${versionAdapterDirectory}/java"))
+                    srcDir(forgeEditionSources)
+                    include("com/hoyin1600p/cma/edition/**")
+                    sharedProtocolSources.each { include(it) }
+                }
+                resources {
+                    srcDir(rootProject.file("common/src/main/resources"))
+                }
+            }
+        }
+
+        dependencies {
+            // Gson's class files reference these annotations; without them javac reports classfile lint warnings.
+            compileOnly "com.google.errorprone:error_prone_annotations:2.41.0"
+            testCompileOnly "com.google.errorprone:error_prone_annotations:2.41.0"
+        }
+
+        java {
+            toolchain.languageVersion = JavaLanguageVersion.of(25)
+        }
+
+        tasks.withType(JavaCompile).configureEach {
+            dependsOn(verifySharedProtocolSources)
+            options.encoding = "UTF-8"
+            options.release = 25
+            options.compilerArgs.addAll("-Xlint:all", "-Werror")
+        }
+    }
+}
+
+tasks.register("buildAll") {
+    group = "build"
+    description = "Builds and tests the Fabric and NeoForge 26.1 edition jars."
+    dependsOn(":fabric:build", ":neoforge:build")
+}

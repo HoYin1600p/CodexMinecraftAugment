@@ -33,3 +33,36 @@ jobs:
       - name: Build and test
         shell: pwsh
         run: .\gradlew.bat clean build
+
+  validate-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Prepare external test workspace
+        shell: pwsh
+        run: |
+          $shadowRoot = Join-Path $env:RUNNER_TEMP 'cma-shadow-workspaces'
+          New-Item -ItemType Directory -Path $shadowRoot -Force | Out-Null
+          "CMA_CODEX_WORKSPACES_ROOT=$shadowRoot" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Validate Linux script routes
+        shell: pwsh
+        run: |
+          ./scripts/tests/Test-CmaPlatform.ps1
+          ./scripts/tests/Test-PrismCodex.ps1
+          ./scripts/tests/Test-CmaInstance.ps1
+          ./scripts/tests/Test-CmaFastSession.ps1
+          ./scripts/tests/Test-CmaPlan.ps1
+      - name: Validate skill and package workflows
+        shell: pwsh
+        run: ./scripts/tests/Test-CmaSkillPackage.ps1
+      - name: Verify audit hardening regressions
+        shell: pwsh
+        run: ./scripts/tests/Test-CmaAuditRemediation.ps1
+      - name: Build and test
+        run: ./gradlew clean build

@@ -20,7 +20,8 @@ $jar = Get-Item -LiteralPath $JarPath -ErrorAction Stop
 if ($jar.Name -match '-slim\.jar$') { throw 'Refusing to install the slim CMA JAR.' }
 $sourceHash = (Get-FileHash -LiteralPath $jar.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
 if ($sourceHash -ne ([string]$manifest.mod.sha256).ToLowerInvariant()) { throw 'CMA JAR hash does not match the package manifest.' }
-if ([string]::IsNullOrWhiteSpace($PrismRoot)) { $PrismRoot = Join-Path $env:APPDATA 'PrismLauncher' }
+. (Join-Path $root 'scripts/cma-platform.ps1')
+if ([string]::IsNullOrWhiteSpace($PrismRoot)) { $PrismRoot = Get-CmaDefaultPrismRoot }
 
 $resolved = (& (Join-Path $root 'scripts\prism-codex.ps1') resolve -Instance $InstanceName -PrismRoot $PrismRoot) | ConvertFrom-Json
 $instance = $resolved.instance

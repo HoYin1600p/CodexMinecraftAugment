@@ -2,6 +2,7 @@
 param()
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+$directoryLinkType = if ([OperatingSystem]::IsWindows()) { 'Junction' } else { 'SymbolicLink' }
 . (Join-Path $PSScriptRoot '..\agent\AgentLog.Common.ps1')
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
@@ -110,7 +111,7 @@ try {
             Write-CmaUtf8Text -Path $sentinel -Text 'untouched'
             $sentinelHash = Get-FileHashOrNull $sentinel
             $startupJunction = Join-Path $startupEvidence $redirectedParent
-            New-Item -ItemType Junction -Path $startupJunction -Target $startupOutside | Out-Null
+            New-Item -ItemType $directoryLinkType -Path $startupJunction -Target $startupOutside | Out-Null
             try {
                 Assert-ConcurrencyThrows { & $start -Agent 'redirected' -Purpose 'must not write' } "Startup accepted junctioned $redirectedParent."
                 Assert-ConcurrencyTest ((Get-FileHashOrNull $sentinel) -eq $sentinelHash -and
@@ -242,7 +243,7 @@ try {
     $outside = Join-Path $fixture 'outside-target'
     [IO.Directory]::CreateDirectory($outside) | Out-Null
     $junction = Join-Path $evidence 'work\junction-session'
-    New-Item -ItemType Junction -Path $junction -Target $outside | Out-Null
+    New-Item -ItemType $directoryLinkType -Path $junction -Target $outside | Out-Null
     $redirect = $fieldsText | ConvertFrom-Json
     $redirect.sessionId = 'junction-session'; $redirect.sessionDirectory = $junction
     Write-CmaUtf8Text -Path $fieldsPointer -Text ($redirect | ConvertTo-Json)
@@ -252,7 +253,7 @@ try {
     Write-CmaUtf8Text -Path $fieldsPointer -Text $fieldsText
     $childJunction = Join-Path $fields.sessionDirectory 'commands'
     [IO.Directory]::Delete($childJunction)
-    New-Item -ItemType Junction -Path $childJunction -Target $outside | Out-Null
+    New-Item -ItemType $directoryLinkType -Path $childJunction -Target $outside | Out-Null
     Assert-ConcurrencyThrows { & $writeEvent -Type note -Message 'redirected' } 'Junctioned evidence child accepted.'
     Assert-ConcurrencyThrows { & $close -Summary 'redirected' } 'Close accepted a junctioned evidence child.'
     [IO.Directory]::Delete($childJunction)

@@ -1,12 +1,14 @@
 package com.hoyin1600p.cma.vault;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
  * Pure Vault Hunters arithmetic with no Vault or Minecraft types, so it is unit-testable: region grid math (the
  * Vault's {@code RegionPos.ofBlockPos} floor division and {@code GridGenerator} block bounds), clock time-left and
- * time edits, and the cake objective state.
+ * time edits, the cake objective state and the vault portal frame built around a player.
  */
 public final class VaultMath {
     public static final int TICKS_PER_SECOND = 20;
@@ -201,5 +203,44 @@ public final class VaultMath {
             return CompletionRule.GOALS;
         }
         return CompletionRule.UNSUPPORTED;
+    }
+
+    /** A block position, kept as plain integers so the portal geometry stays testable without Minecraft. */
+    public record Cell(int x, int y, int z) {
+    }
+
+    /**
+     * A vault portal frame built around a player standing at {@code feet}: a two-wide, three-tall opening holding the feet
+     * cell and the cell to the player's right, closed by a one-block border whose bottom bar is under the player's feet.
+     * {@code axis} is the horizontal axis the opening runs along ({@code x} or {@code z}).
+     */
+    public record PortalFrame(Cell feet, Cell below, String axis, List<Cell> frame, List<Cell> opening) {
+    }
+
+    public static final int PORTAL_OPENING_WIDTH = 2;
+    public static final int PORTAL_OPENING_HEIGHT = 3;
+
+    /**
+     * Plans the frame for a player at the given block facing {@code yaw} (Minecraft degrees: 0 south, 90 west, 180 north,
+     * 270 east). The opening extends to the player's right, so the player stands in its left column looking through it.
+     */
+    public static PortalFrame portalFrame(int x, int y, int z, float yaw) {
+        int quadrant = Math.floorMod(Math.round(yaw / 90.0F), 4);
+        int[][] facings = {{0, 1}, {-1, 0}, {0, -1}, {1, 0}};
+        int facingX = facings[quadrant][0];
+        int facingZ = facings[quadrant][1];
+        int rightX = -facingZ;
+        int rightZ = facingX;
+        List<Cell> frame = new ArrayList<>();
+        List<Cell> opening = new ArrayList<>();
+        for (int column = -1; column <= PORTAL_OPENING_WIDTH; column++) {
+            for (int row = -1; row <= PORTAL_OPENING_HEIGHT; row++) {
+                Cell cell = new Cell(x + rightX * column, y + row, z + rightZ * column);
+                boolean border = column == -1 || column == PORTAL_OPENING_WIDTH || row == -1 || row == PORTAL_OPENING_HEIGHT;
+                (border ? frame : opening).add(cell);
+            }
+        }
+        return new PortalFrame(new Cell(x, y, z), new Cell(x, y - 1, z), rightX != 0 ? "x" : "z", List.copyOf(frame),
+                List.copyOf(opening));
     }
 }

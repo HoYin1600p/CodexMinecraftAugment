@@ -6,6 +6,7 @@ param(
     [string]$Executable=''
 )
 $ErrorActionPreference='Stop'
+if (-not [OperatingSystem]::IsWindows()) { throw 'The Minecraft Control live test is Windows-only; it depends on Win32 window, process or companion APIs.' }
 if(-not $AllowDisposableWorldMutations){throw 'Live movement/UI checks require disposable-world authorization.'}
 . (Join-Path $PSScriptRoot '..\agent\AgentLog.Common.ps1')
 $repo=Get-CmaRepositoryRoot; $shadow=Get-CmaShadowWorkspace

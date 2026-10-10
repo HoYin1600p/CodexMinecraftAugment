@@ -17,6 +17,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+if (-not [OperatingSystem]::IsWindows()) { throw 'Set-PrismJavaProfile is Windows-only; it depends on Win32 window, process or companion APIs.' }
 
 function Invoke-JavaVersion {
     param(

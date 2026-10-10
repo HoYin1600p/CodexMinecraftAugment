@@ -13,6 +13,7 @@ class GuiGestureTest {
     }
     @Test void backgroundActionsAreAllowlistedNotDefaultAllowed() {
         assertTrue(BackgroundCapabilities.allows("input.pulse"));
+        assertTrue(BackgroundCapabilities.allows("screen.respawn"));
         for(var name:new String[]{"input.apply","key.press","benchmark.run","client.fullscreen","new.unknown.action"}) assertFalse(BackgroundCapabilities.allows(name));
     }
     @Test void overlongOrDynamicHoldsRejectedAtAdmission() {

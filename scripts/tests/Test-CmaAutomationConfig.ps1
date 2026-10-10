@@ -81,7 +81,8 @@ try {
     # Running client that has not written a registry yet: found by its command line naming the game root.
     $earlyRoot = New-Fixture 'pre-registry' "[bridge]`n`tenabled = false`n"
     $hostExecutable = (Get-Process -Id $PID).Path
-    $sleeper = Start-Process -FilePath $hostExecutable -WindowStyle Hidden -PassThru `
+    $hiddenWindow = if ([OperatingSystem]::IsWindows()) { @{ WindowStyle = 'Hidden' } } else { @{} }
+    $sleeper = Start-Process -FilePath $hostExecutable @hiddenWindow -PassThru `
         -ArgumentList "-NoProfile -Command `"Start-Sleep -Seconds 60 # $earlyRoot`""
     Start-Sleep -Milliseconds 500
     $hostName = [System.IO.Path]::GetFileName($hostExecutable)

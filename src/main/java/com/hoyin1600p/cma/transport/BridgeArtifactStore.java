@@ -267,6 +267,8 @@ public final class BridgeArtifactStore {
     }
 
     public static final class ArtifactTooLargeException extends IOException {
+        private static final long serialVersionUID = 1L;
+
         private final long bytes;
         private final long limit;
 

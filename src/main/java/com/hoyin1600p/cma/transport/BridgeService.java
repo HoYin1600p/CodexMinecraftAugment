@@ -14,11 +14,17 @@ import org.apache.logging.log4j.Logger;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 import net.minecraft.client.Minecraft;
 
 public final class BridgeService implements AutoCloseable {
@@ -38,6 +44,9 @@ public final class BridgeService implements AutoCloseable {
     private volatile BridgeRuntimeRegistry runtimeRegistry;
     private volatile PlanService planService;
     private volatile boolean shutdownHookRegistered;
+    private ScheduledExecutorService bindRetryScheduler;
+    private ScheduledFuture<?> pendingBindRetry;
+    private int failedBindAttempts;
 
     public synchronized void initialize(
             ControlGateway gateway,
@@ -76,11 +85,7 @@ public final class BridgeService implements AutoCloseable {
                 "runtimeDirectory", runtimeDirectory.toString()
         ));
         if (CmaConfig.BRIDGE_ENABLED.get()) {
-            try {
-                start();
-            } catch (IOException | RuntimeException exception) {
-                LOGGER.error("Unable to start the configured CMA bridge", exception);
-            }
+            attemptConfiguredStart();
         }
     }
 
@@ -95,6 +100,8 @@ public final class BridgeService implements AutoCloseable {
         created.start(gateway);
         transport = created;
         armed = false;
+        cancelPendingBindRetry();
+        failedBindAttempts = 0;
         events.publish("bridge.started", Map.of(
                 "address", "127.0.0.1:" + created.boundPort(),
                 "protocolVersion", LoopbackHttpTransport.PROTOCOL_VERSION
@@ -104,6 +111,7 @@ public final class BridgeService implements AutoCloseable {
     }
 
     public synchronized int stop() {
+        cancelPendingBindRetry();
         armed = false;
         LoopbackHttpTransport current = transport;
         transport = null;
@@ -198,18 +206,26 @@ public final class BridgeService implements AutoCloseable {
         }
     }
 
+    static boolean preservesArmAfterLogout(boolean multiplayerConnected, boolean autoArmOnStart,
+                                           boolean allowMultiplayerControl, boolean running) {
+        return running && autoArmOnStart && (!multiplayerConnected || allowMultiplayerControl);
+    }
+
     public synchronized void onLogout() {
-        boolean preserveTitleControl = !multiplayerConnected
-                && CmaConfig.BRIDGE_AUTO_ARM_ON_START.get()
-                && isRunning();
+        boolean wasMultiplayer = multiplayerConnected;
+        boolean preserveTitleControl = preservesArmAfterLogout(wasMultiplayer,
+                CmaConfig.BRIDGE_AUTO_ARM_ON_START.get(),
+                CmaConfig.BRIDGE_ALLOW_MULTIPLAYER_CONTROL.get(),
+                isRunning());
         multiplayerConnected = false;
         int cancelled;
         if (preserveTitleControl) {
             LoopbackHttpTransport current = transport;
             cancelled = current == null ? 0 : current.cancelOutstanding();
-            LOGGER.warn("CMA bridge preserved its explicit auto-arm after a safe singleplayer logout");
+            String reason = wasMultiplayer ? "multiplayer logout with multiplayer control allowed" : "singleplayer logout";
+            LOGGER.warn("CMA bridge preserved its explicit auto-arm after a {}", reason);
             events.publish("bridge.arm_preserved", Map.of(
-                    "reason", "singleplayer logout",
+                    "reason", reason,
                     "cancelled", cancelled
             ));
         } else {
@@ -268,9 +284,72 @@ public final class BridgeService implements AutoCloseable {
     @Override
     public synchronized void close() {
         stop();
+        if (bindRetryScheduler != null) {
+            bindRetryScheduler.shutdownNow();
+            bindRetryScheduler = null;
+        }
         BridgeRuntimeRegistry registry = runtimeRegistry;
         if (registry != null) {
             registry.close(Minecraft.getInstance(), gateway instanceof ControlService service ? service : null, status());
+        }
+    }
+
+    private synchronized void attemptConfiguredStart() {
+        pendingBindRetry = null;
+        if (isRunning() || !CmaConfig.BRIDGE_ENABLED.get()) {
+            return;
+        }
+        int previousFailedAttempts = failedBindAttempts;
+        try {
+            start();
+            if (previousFailedAttempts > 0) {
+                LOGGER.info("CMA bridge started after {} failed bind attempts", previousFailedAttempts);
+            }
+        } catch (IOException | RuntimeException exception) {
+            if (!BridgeBindRetryPolicy.isPortConflict(exception)) {
+                LOGGER.error("Unable to start the configured CMA bridge", exception);
+                return;
+            }
+            scheduleBindRetry();
+        }
+    }
+
+    private void scheduleBindRetry() {
+        failedBindAttempts++;
+        int port = CmaConfig.BRIDGE_PORT.get();
+        Optional<Duration> delay = BridgeBindRetryPolicy.delayAfterFailedAttempts(failedBindAttempts);
+        if (delay.isEmpty()) {
+            LOGGER.error("CMA bridge port {} stayed in use after {} attempts. Another process, possibly an outbound"
+                    + " connection using it as an ephemeral port, holds it. Choose a bridge port outside the"
+                    + " operating system's ephemeral range, or run /cma bridge start once it is free.",
+                    port, failedBindAttempts);
+            events.publish("bridge.bind_failed", Map.of("port", port, "attempts", failedBindAttempts));
+            return;
+        }
+        LOGGER.warn("CMA bridge port {} is in use; retrying in {} s (attempt {} of {})",
+                port, delay.get().toSeconds(), failedBindAttempts, BridgeBindRetryPolicy.RETRY_DELAYS.size());
+        events.publish("bridge.bind_retry", Map.of(
+                "port", port,
+                "failedAttempts", failedBindAttempts,
+                "delaySeconds", delay.get().toSeconds()
+        ));
+        if (bindRetryScheduler == null) {
+            bindRetryScheduler = Executors.newSingleThreadScheduledExecutor(runnable -> {
+                Thread thread = new Thread(runnable, "cma-bridge-bind-retry");
+                thread.setDaemon(true);
+                return thread;
+            });
+        }
+        pendingBindRetry = bindRetryScheduler.schedule(
+                () -> Minecraft.getInstance().execute(this::attemptConfiguredStart),
+                delay.get().toMillis(),
+                TimeUnit.MILLISECONDS);
+    }
+
+    private void cancelPendingBindRetry() {
+        if (pendingBindRetry != null) {
+            pendingBindRetry.cancel(false);
+            pendingBindRetry = null;
         }
     }
 

@@ -51,7 +51,7 @@ public final class AgentActions {
             data.put("worldReady", false);
             data.put("recommendedActions", minecraft.screen instanceof net.minecraft.client.gui.screens.worldselection.SelectWorldScreen
                     ? List.of("screen.worlds", "screen.enter_world", "screen.inspect")
-                    : List.of("screen.enter_world", "screen.inspect", "state.full"));
+                    : List.of("screen.enter_world", "screen.join_server", "screen.inspect", "state.full"));
             return Map.copyOf(data);
         }
 
@@ -79,6 +79,9 @@ public final class AgentActions {
 
         // Task-neutral semantic next steps. observe.capture stays the route whenever appearance is under test.
         List<String> recommendations = new ArrayList<>();
+        if (minecraft.screen instanceof net.minecraft.client.gui.screens.DeathScreen) {
+            recommendations.add("screen.respawn");
+        }
         if (minecraft.screen != null) {
             recommendations.add("screen.inspect");
             if (minecraft.screen instanceof net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?>) {

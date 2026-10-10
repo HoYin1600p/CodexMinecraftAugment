@@ -56,7 +56,8 @@ or silently interrupt unrelated chats.
 3. Use `minecraft_schema` for one installed action. `minecraft_observe` queues
    `state.full`; `minecraft_wait` returns the action result and control metadata.
 4. `minecraft_act` requires a UUID request ID, action, arguments and deadline.
-   GUI mutations also require the current `screenEpoch`. Native plans use
+   GUI mutations also require the current `screenEpoch` (returned by `state.full`
+   and `screen.inspect`). Native plans use
    `minecraft_run`; each background GUI step includes its own guarded epoch.
 5. Retrieve fresh CMA captures as JPEG or PNG for visual assertions. For
    `observe.capture`, request `imageCategory=observations` and

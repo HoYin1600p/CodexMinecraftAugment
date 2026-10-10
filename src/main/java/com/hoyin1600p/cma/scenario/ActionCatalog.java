@@ -21,6 +21,7 @@ import com.hoyin1600p.cma.state.ClientStateActions;
 import com.hoyin1600p.cma.task.TaskActions;
 import com.hoyin1600p.cma.task.TaskContract;
 import com.hoyin1600p.cma.vault.VaultActions;
+import com.hoyin1600p.cma.vault.VaultPortalEntry;
 import com.hoyin1600p.cma.world.HarvestActions;
 import com.hoyin1600p.cma.world.WorldActions;
 import net.minecraft.core.BlockPos;
@@ -111,9 +112,23 @@ public final class ActionCatalog {
             case "key.raw" -> com.hoyin1600p.cma.control.RawKeyActions.press(string(values, "key"),
                     optionalString(values, "holdKey", ""), integer(values, "ticks", 2), integer(values, "modifiers", 0));
             case "key.release_all" -> MinecraftActions.releaseInputs();
+            case "window.pointer" -> com.hoyin1600p.cma.control.WindowInputActions.pointer(decimal(values, "x"), decimal(values, "y"));
+            case "window.button" -> com.hoyin1600p.cma.control.WindowInputActions.button(
+                    integer(values, "button", 0), string(values, "action"), integer(values, "modifiers", 0));
+            case "window.click" -> com.hoyin1600p.cma.control.WindowInputActions.click(
+                    decimal(values, "x"), decimal(values, "y"), integer(values, "button", 0), integer(values, "modifiers", 0),
+                    integer(values, "ticks", 2));
+            case "window.scroll" -> com.hoyin1600p.cma.control.WindowInputActions.scroll(
+                    decimal(values, "x"), decimal(values, "y"), decimal(values, "horizontal", 0.0D), decimal(values, "vertical", 0.0D));
+            case "window.key" -> com.hoyin1600p.cma.control.WindowInputActions.key(
+                    integer(values, "keyCode"), integer(values, "scanCode", 0), optionalString(values, "action", "tap"),
+                    integer(values, "modifiers", 0), integer(values, "ticks", 2));
+            case "window.type" -> com.hoyin1600p.cma.control.WindowInputActions.type(string(values, "text"));
+            case "window.release" -> com.hoyin1600p.cma.control.WindowInputActions.release();
             case "input.pulse" -> com.hoyin1600p.cma.control.BackgroundActions.pulse(values);
             case "ui.gesture" -> com.hoyin1600p.cma.control.BackgroundActions.gesture(com.hoyin1600p.cma.control.GuiGesture.parse(values));
-            case "ui.replace_text" -> com.hoyin1600p.cma.control.BackgroundActions.replaceText(string(values,"text"),longInteger(values,"screenEpoch",-1));
+            case "ui.replace_text" -> com.hoyin1600p.cma.control.BackgroundActions.replaceText(string(values,"text"),longInteger(values,"screenEpoch",-1),
+                    optionalInteger(values,"x"),optionalInteger(values,"y"));
             case "input.apply" -> MinecraftActions.applyInput(
                     booleanMap(values, "keys"), optionalFloat(values, "yaw"), optionalFloat(values, "pitch"),
                     optionalInteger(values, "hotbarSlot"), bool(values, "releaseUnspecified", false));
@@ -127,7 +142,9 @@ public final class ActionCatalog {
             case "ui.key" -> MinecraftActions.pressScreenKey(
                     integer(values, "keyCode"), integer(values, "scanCode", 0), integer(values, "modifiers", 0));
             case "ui.type" -> MinecraftActions.typeScreenText(string(values, "text"));
-            case "observe.capture" -> ObservationActions.capture(optionalString(values, "reason", "scenario"));
+            case "observe.capture" -> ObservationActions.capture(
+                    optionalString(values, "reason", "scenario"),
+                    com.hoyin1600p.cma.observation.ObservationService.CaptureSource.parse(optionalString(values, "source", "world")));
             case "observe.hover_capture" -> com.hoyin1600p.cma.observation.HoverCaptureActions.capture(
                     optionalInteger(values, "menuId"), optionalInteger(values, "slotIndex"),
                     values.has("x") ? decimal(values, "x") : null, values.has("y") ? decimal(values, "y") : null,
@@ -177,6 +194,7 @@ public final class ActionCatalog {
             case "input.conflicts" -> DiagnosticActions.inputConflicts();
             case "input.catalog" -> DiagnosticActions.inputCatalog();
             case "screen.close" -> ScreenActions.close();
+            case "screen.respawn" -> ScreenActions.respawn();
             case "screen.open_pause_menu" -> com.hoyin1600p.cma.screen.MenuActions.pauseMenu();
             case "screen.open_mod_config" -> com.hoyin1600p.cma.screen.MenuActions.modConfig(string(values, "modId"));
             case "screen.worlds" -> ScreenActions.worlds();
@@ -188,6 +206,7 @@ public final class ActionCatalog {
             case "screen.join_server" -> ScreenActions.joinServer(
                     optionalString(values, "name", ""), optionalString(values, "address", ""),
                     optionalInteger(values, "index"));
+            case "screen.connect" -> ScreenActions.connect(string(values, "address"));
             case "task.begin" -> TaskActions.begin(taskContract(values));
             case "task.status" -> TaskActions.status();
             case "task.complete" -> TaskActions.complete();
@@ -277,6 +296,8 @@ public final class ActionCatalog {
             case "vault.teleport" -> VaultActions.teleport(
                     string(values, "target"), optionalDecimal(values, "x"), optionalDecimal(values, "y"),
                     optionalDecimal(values, "z"), optionalInteger(values, "regionX"), optionalInteger(values, "regionZ"));
+            case "vault.portal.enter" -> VaultPortalEntry.enter(
+                    bool(values, "build", true), bool(values, "giveCrystal", true), integer(values, "timeoutTicks", 300));
             case "wait.world" -> ScenarioActions.waitForWorld(integer(values, "timeoutTicks", 1200));
             case "wait.screen" -> ScenarioActions.waitForScreen(
                     string(values, "contains"), integer(values, "timeoutTicks", 1200));

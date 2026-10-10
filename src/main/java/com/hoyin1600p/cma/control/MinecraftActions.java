@@ -139,6 +139,10 @@ public final class MinecraftActions {
                 return ActionOutcome.failure(blocked);
             }
             context.inputs().set(mapping, down);
+            if (down) {
+                // A physical press also clicks the mapping once; mods that read consumeClick() depend on it.
+                context.inputs().click(mapping);
+            }
             context.inputs().fireKeyInput(mapping, down ? GLFW.GLFW_PRESS : GLFW.GLFW_RELEASE);
             return ActionOutcome.success(
                     down ? "Pressed key binding" : "Released key binding",

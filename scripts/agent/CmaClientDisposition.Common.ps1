@@ -1,4 +1,5 @@
 . (Join-Path $PSScriptRoot 'AgentLog.Common.ps1')
+. (Join-Path $PSScriptRoot '../cma-platform.ps1')
 
 $script:CmaClientDispositions = @('none', 'closed', 'kept-open-owner-request', 'kept-open-owner-playing')
 
@@ -27,8 +28,7 @@ function Get-CmaRunningInstanceClients {
     param([string[]]$InstanceNames = @(), $JavaProcesses = $null)
     if (@($InstanceNames).Count -eq 0) { return @() }
     if ($null -eq $JavaProcesses) {
-        $JavaProcesses = @(Get-CimInstance Win32_Process -Filter "Name='javaw.exe' OR Name='java.exe'" -ErrorAction SilentlyContinue |
-            Where-Object { -not [string]::IsNullOrWhiteSpace($_.CommandLine) })
+        $JavaProcesses = Get-CmaJavaProcesses
     }
     $running = foreach ($name in $InstanceNames) {
         $pattern = '(?i)[\\/]instances[\\/]+' + [regex]::Escape($name) + '[\\/]'

@@ -43,8 +43,9 @@ must be running with a live bridge.
 | `Set-CanvasScale -CanvasWidth w -CanvasHeight h` | Only for screens that scale their own canvas; auto-detects whether bounds are GUI units (CMA from 2026-10-03) or canvas units |
 | `Describe` | Widget list; text-field values of secret-looking fields print `<hidden>` |
 | `ClickText '<regex>' [-Index n]` | Click the widget whose text matches |
-| `SetField '<id or text regex>' 'value'` | Focus a text field and replace its value |
+| `SetField '<id or text regex>' 'value'` | Focus a text field and replace its value. A mod input that is not an `EditBox` (listed as a generic widget) is matched by text, id or class name, clicked, emptied with Ctrl+A and typed into |
 | `Shot 'name'` | Capture and keep a named copy (the capture itself is overwritten by the next one) |
+| `PngShot 'name' [-Crop w,h \| x,y,w,h] [-KeepPointer]` | Full-quality PNG through F2 (lossless, full framebuffer; `Shot` is the bridge capture). Parks the pointer in the corner first unless `-KeepPointer` (hover states), waits for the new file, and crops to `w,h` centered or an exact `x,y,w,h` in framebuffer pixels. Cropping uses System.Drawing on Windows and python3 with Pillow elsewhere. Consecutive calls wait until 11 s after the previous one, because each F2 posts a "Saved screenshot" chat line that stays visible behind open screens for 10 s. Use it for showcase and before/after images |
 | `Close-AllScreens` | Close open screens before finishing |
 | `Cma`, `CmaCli`, `Widgets`, `Val` | Low-level calls the above are built from |
 

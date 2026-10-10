@@ -21,7 +21,17 @@ function Get-CmaShadowWorkspace {
     }
     $name = if ($remote) { ($identity -split '/')[-1] } else { Split-Path $root -Leaf }
     if ($name -notmatch '^[A-Za-z0-9._-]+$') { throw 'Remote repository name cannot safely name a shadow workspace.' }
-    $base = if ($env:CMA_CODEX_WORKSPACES_ROOT) { $env:CMA_CODEX_WORKSPACES_ROOT } else { "E:\Git Repo's\Codex Workspaces" }
+    $base = if ($env:CMA_CODEX_WORKSPACES_ROOT) {
+        $env:CMA_CODEX_WORKSPACES_ROOT
+    } elseif ([OperatingSystem]::IsWindows()) {
+        "E:\Git Repo's\Codex Workspaces"
+    } else {
+        # The per-user XDG data directory always exists on Linux, unlike a removable Windows drive.
+        $dataHome = if ($env:XDG_DATA_HOME) { $env:XDG_DATA_HOME } else { Join-Path $HOME '.local/share' }
+        $default = Join-Path $dataHome 'codex-workspaces'
+        [IO.Directory]::CreateDirectory($default) | Out-Null
+        $default
+    }
     if (-not (Test-Path -LiteralPath $base -PathType Container)) { throw 'External Codex workspace root is unavailable. Set CMA_CODEX_WORKSPACES_ROOT to an external directory.' }
     $workspace = Join-Path $base $name
     for ($ancestor = [IO.Path]::GetFullPath($workspace); $ancestor; $ancestor = Split-Path -Parent $ancestor) {
@@ -100,8 +110,8 @@ function Read-CmaSessionPointer {
         throw "Malformed CMA evidence session pointer: $Path"
     }
     $id = [string]$state.sessionId
-    $work = [IO.Path]::GetFullPath((Join-Path (Get-CmaEvidenceRoot) 'work')).TrimEnd('\')
-    $directory = [IO.Path]::GetFullPath([string]$state.sessionDirectory).TrimEnd('\')
+    $work = [IO.Path]::GetFullPath((Join-Path (Get-CmaEvidenceRoot) 'work')).TrimEnd([IO.Path]::DirectorySeparatorChar)
+    $directory = [IO.Path]::GetFullPath([string]$state.sessionDirectory).TrimEnd([IO.Path]::DirectorySeparatorChar)
     if ($id -notmatch '^[A-Za-z0-9._-]+$' -or $id -match '^\.+$' -or
             (Split-Path -Leaf $directory) -cne $id -or (Split-Path -Parent $directory) -ne $work) {
         throw 'Active evidence session points outside its exact external work directory.'
@@ -116,9 +126,11 @@ function Read-CmaSessionPointer {
 # so a symlink or junction cannot redirect evidence writes outside the exact session.
 function Assert-CmaNoReparsePoint {
     param([Parameter(Mandatory = $true)][string]$Path)
-    $shadow = [IO.Path]::GetFullPath((Split-Path -Parent (Split-Path -Parent (Get-CmaEvidenceRoot)))).TrimEnd('\')
-    $full = [IO.Path]::GetFullPath($Path).TrimEnd('\')
-    if (-not $full.StartsWith($shadow + '\', [StringComparison]::OrdinalIgnoreCase)) {
+    $separator = [IO.Path]::DirectorySeparatorChar
+    $comparison = if ([OperatingSystem]::IsWindows()) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+    $shadow = [IO.Path]::GetFullPath((Split-Path -Parent (Split-Path -Parent (Get-CmaEvidenceRoot)))).TrimEnd($separator)
+    $full = [IO.Path]::GetFullPath($Path).TrimEnd($separator)
+    if (-not $full.StartsWith($shadow + $separator, $comparison)) {
         throw 'Evidence path escapes the shadow workspace.'
     }
     for ($item = $full; $item.Length -gt $shadow.Length; $item = Split-Path -Parent $item) {
@@ -252,9 +264,11 @@ function Add-CmaUtf8Line {
     $bytes = (New-Object System.Text.UTF8Encoding($false)).GetBytes($Line + [Environment]::NewLine)
     # Exclusive append with bounded retry, so concurrent writers (such as closes sharing the
     # archive index) never interleave lines or fail on a transient sharing violation.
+    # Off Windows, FileShare.Read maps to a shared advisory lock, so only FileShare.None serializes appenders.
+    $share = if ([OperatingSystem]::IsWindows()) { [System.IO.FileShare]::Read } else { [System.IO.FileShare]::None }
     for ($attempt = 1; ; $attempt++) {
         try {
-            $stream = [System.IO.File]::Open($Path, [System.IO.FileMode]::Append, [System.IO.FileAccess]::Write, [System.IO.FileShare]::Read)
+            $stream = [System.IO.File]::Open($Path, [System.IO.FileMode]::Append, [System.IO.FileAccess]::Write, $share)
             break
         } catch {
             $sharing = $_.Exception
@@ -430,7 +444,6 @@ function Get-CmaRelativePath {
         [Parameter(Mandatory = $true)][string]$Path
     )
 
-    $baseUri = New-Object System.Uri(((Resolve-Path -LiteralPath $BasePath).Path.TrimEnd('\') + '\'))
-    $pathUri = New-Object System.Uri((Resolve-Path -LiteralPath $Path).Path)
-    return [System.Uri]::UnescapeDataString($baseUri.MakeRelativeUri($pathUri).ToString())
+    $relative = [System.IO.Path]::GetRelativePath((Resolve-Path -LiteralPath $BasePath).Path, (Resolve-Path -LiteralPath $Path).Path)
+    return $relative.Replace('\', '/')
 }

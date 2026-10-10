@@ -1,0 +1,33 @@
+plugins {
+    id "java-library"
+    id "net.neoforged.moddev" version "${moddevgradle_version}"
+}
+
+base {
+    archivesName = "CodexMinecraftAugment-neoforge-${minecraft_version}"
+}
+
+neoForge {
+    version = neoforge_version
+
+    runs {
+        client {
+            client()
+        }
+    }
+
+    mods {
+        cma {
+            sourceSet(sourceSets.main)
+        }
+    }
+}
+
+def resolvedModVersion = project.version.toString()
+
+processResources {
+    inputs.property("version", resolvedModVersion)
+    filesMatching("META-INF/neoforge.mods.toml") {
+        expand("version": resolvedModVersion)
+    }
+}

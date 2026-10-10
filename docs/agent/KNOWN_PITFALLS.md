@@ -18,6 +18,15 @@ for action contracts.
 - `state.chat` is a cursor read: keep `nextSequence` and pass it as `afterSequence`; do not
   re-read from 0 and mistake old lines for new output.
 
+## Bridge port in use
+
+- `Unable to start the configured CMA bridge` / `Address already in use` with nothing listening on the
+  port means another socket uses it, often an outbound connection that took it as an ephemeral port
+  (check `ss -tanp | grep :<port>`). The bridge retries for about two minutes; a long-lived connection
+  (for example a local game server's backend WebSocket) outlasts that. Give QA instances bridge ports
+  below the OS ephemeral range (`configure-bridge` warns), and recover a running client with
+  `/cma bridge start` typed in the chat screen once the port is free.
+
 ## Window size and screenshots
 
 - A CMA launch gets its window size from the game's `options.txt` (`overrideWidth` and

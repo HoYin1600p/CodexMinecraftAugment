@@ -14,6 +14,7 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'cma-runtime-paths.ps1')
+. (Join-Path $PSScriptRoot 'cma-platform.ps1')
 
 if (-not [string]::IsNullOrWhiteSpace($InstanceName)) {
     $prismScript = Join-Path $PSScriptRoot 'prism-codex.ps1'
@@ -354,9 +355,10 @@ function Invoke-PlanProcess {
             stdout = $stdoutPath
             stderr = $stderrPath
         }
+    $hidden = Get-CmaHiddenWindowParameters
     $process = Start-Process -FilePath $hostExecutable -ArgumentList $argumentLine `
         -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath `
-        -WindowStyle Hidden -Wait -PassThru
+        -Wait -PassThru @hidden
     Write-ControllerLog -Type 'plan.process_exit' -Message "Plan $RunId exited with $($process.ExitCode)." `
         -Data @{
             operation = $Operation

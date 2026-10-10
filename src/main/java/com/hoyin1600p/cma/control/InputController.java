@@ -1,5 +1,6 @@
 package com.hoyin1600p.cma.control;
 
+import java.util.Map;
 import com.hoyin1600p.cma.mixin.KeyMappingAccessor;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.KeyMapping;
@@ -80,6 +81,12 @@ public final class InputController {
         }
         controlled.clear();
         rawKeys.clear();
+        if (WindowInput.active()) {
+            Map<String, Object> windowRelease = Minecraft.getInstance().isSameThread()
+                    ? WindowInput.release(Minecraft.getInstance())
+                    : WindowInput.abandon();
+            released += (Integer) windowRelease.get("releasedButtons") + (Integer) windowRelease.get("releasedKeys");
+        }
         return released;
     }
 

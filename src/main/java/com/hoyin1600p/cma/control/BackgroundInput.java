@@ -20,7 +20,8 @@ public final class BackgroundInput {
     public static boolean isolated() { ControlService value=service; return value!=null && value.ownership().occupied(); }
     public static boolean active() { ControlService value=service; return value!=null && value.ownership().active(); }
     public static boolean onGameThread() { return service!=null && Minecraft.getInstance().isSameThread(); }
-    public static boolean suppressPhysical() { return isolated() && synthetic.get()==0; }
+    public static boolean suppressPhysical() { return isolated() && !dispatchingSynthetic(); }
+    static boolean dispatchingSynthetic() { return synthetic.get()>0; }
     public static void takeover() { if (service!=null && isolated()) service.emergencyReset(); }
     public static <T> T dispatch(java.util.function.Supplier<T> action) {
         int previous=synthetic.get(); synthetic.set(previous+1);

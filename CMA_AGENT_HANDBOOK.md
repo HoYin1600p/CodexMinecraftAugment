@@ -1,5 +1,84 @@
 # Codex Minecraft Augment Agent Handbook
 
+## Unreleased (branch `linux`) workflow helpers
+
+`scripts/cma-instance.ps1 list` also reports each instance's `minecraftVersion`, `loader`,
+`loaderVersion`, installed `cmaJars` and `bridge` settings (`configured`, `enabled`, `port`,
+`autoArmOnStart`, `allowMultiplayerControl`) from `config/cma/cma-client.toml`. The new
+`configure-bridge` operation sets those keys for one instance (`-BridgePort`, `-AutoArmOnStart true|false`,
+`-AllowMultiplayerControl true|false`, `-DisableBridge`, `-DryRun`). It leaves other keys, sections and
+comments alone, refuses while the client is running, refuses a port another instance has enabled, and
+never changes the arming or multiplayer keys unless they are passed. It warns (`warnings` in the JSON) when the
+port is inside the OS ephemeral range (Linux `ip_local_port_range`, normally 32768-60999; Windows 49152-65535),
+because an outbound connection can hold such a port; prefer a port below that range. If the port is taken at
+client start, the bridge retries the bind after 2, 5, 10, 20, 30 and 60 s (`bridge.bind_retry` events) before
+giving up (`bridge.bind_failed`); `/cma bridge start` then starts it manually once the port is free. From Bash, `scripts/agent/cma`
+wraps the evidence workflow: `run` (logged command from stdin), `event`, `artifact`, `session-id`,
+`fingerprint` (`scripts/agent/Add-CmaChangeFingerprint.ps1`), `rebind-skill`
+(`scripts/package/Set-CmaClaudeSkillBinding.ps1`) and `gap-repeat`
+(`scripts/limitations/Report-CmaWorkflowGapRepeat.ps1`, a linked repeat of an existing report).
+
+## Unreleased (branch `linux`) 26.1 edition for Fabric and NeoForge
+
+`editions/minecraft-26.1` is a standalone build of CMA for Minecraft 26.1.2 with a shared
+`common` core plus thin Fabric and NeoForge launchers. It keeps the protocol v1 loopback bridge,
+token, event, artifact and result formats, so `scripts/cma-cli.ps1` works unchanged on both loaders.
+It provides a block-mod QA subset of 41 actions, including `wait.chunks`, `world.inspect.block` and
+`screen.creative_tab`, which the Forge edition lacks. Plans, background control, observations,
+Baritone, benchmarks, Spark and JEI are not part of it. `scripts/cma-side-by-side.ps1` runs one step
+file against several clients in lockstep (for example a Fabric and a NeoForge client on different
+ports) and reports every result field that differs, with per-client screenshots. Build,
+configuration, instance registration, the action table and the comparison format are in
+[`editions/minecraft-26.1/README.md`](editions/minecraft-26.1/README.md). The root Forge build is
+unaffected. The edition compiles seven Minecraft-independent protocol classes from `src/main/java`
+and fails its build if they move. A CMA-held `key.attack` continues attacks even when the client
+window is unfocused (0.2.1); real input and the OS cursor are unaffected. Since 0.2.2 `state.chat`
+also records text shown without a chat event (`kind` `display`: `/title` action bars, F3 debug
+feedback, mods writing to the chat directly) and keeps 1024 messages; `display` text is not server
+acknowledgement. Every CMA client (Forge line from package 22, 26.1 edition from 0.2.4) keeps Minecraft's
+Pause on Lost Focus off: each client tick switches it off and saves `options.txt` if it was on (also after
+F3+P), so a controlled client keeps running while another window, such as a second test client, has focus.
+
+## Unreleased (branch `linux`) upstream 0.18.2-dev merge on Linux
+
+`linux` includes upstream `main` through `c2925b4` (0.18.2-dev, package 15). The
+merged evidence, startup-diagnostics and automation-preparation scripts run on
+Linux: evidence path checks use the platform separator and case-sensitive
+comparison off Windows, `Get-CmaRelativePath` no longer repeats the base folder,
+`cma-startup-diagnostics.ps1` reads the process table through `Get-Process` off
+Windows, `Set-CmaAutomationConfig.ps1` matches `java`/`javaw` processes by
+name there, and evidence appends take an exclusive lock so concurrent writers no
+longer lose lines. Evidence sessions are now scoped per Claude Code conversation
+(`CLAUDE_CODE_SESSION_ID`); a session started by the pre-merge scripts is reached
+with `CMA_LEGACY_SESSION_ID=<exact session id>`.
+
+## Unreleased (branch `linux`) QA recovery and shutdown
+
+- `state.full`, `screen.inspect` and `observe.status` return a freshly computed
+  `screenEpoch` (upstream batch 1), so GUI mutations need no separate `status` read.
+- `ui.replace_text` accepts optional `x` and `y` (GUI-scaled, both or neither). The
+  visible EditBox under that point is focused before replacement; without them the
+  already focused EditBox is still required.
+- `screen.respawn` presses the death screen's Respawn button (Spectate in hardcore)
+  once it activates after Minecraft's 20-tick delay, then waits until the player is
+  alive and no death screen is open. It fails on any other screen. `state.full`
+  recommends it while a `DeathScreen` is open.
+- `screen.enter_world` and `screen.join_server` start from a `DisconnectedScreen`
+  or Forge `ModMismatchDisconnectedScreen` by returning to the title screen first. `screen.join_server` also opens the server
+  list from the title screen through the normal Multiplayer button and fails if the
+  first-run multiplayer warning appears instead. `screen.servers` stays read-only.
+- `screen.connect address=<host[:port]>` opens a direct connection from the title,
+  server list or disconnected screen without a saved entry, for clients launched
+  with `--server`. It accepts only `localhost` and loopback or private-network IP
+  literals (10/8, 172.16/12, 192.168/16, 127/8, `::1`); public addresses and host
+  names are rejected at admission, so it cannot reach production servers.
+- `scripts/cma-instance.ps1 stop` sends `client.quit` and waits for process exit.
+  When `latest.log` shows `Stopping!` (and `All dimensions are saved` after an
+  integrated server stopped) but the process stays alive in native exit handlers,
+  it reports a stall. Only with `-ForceAfterShutdownSeconds <n>` does it kill the
+  exact instance process, and only `n` seconds after that shutdown evidence. A rerun
+  against a client whose current log already shows that shutdown skips `client.quit`.
+
 ## 0.18.1-dev block scans and synthetic modifier correction
 
 `world.inspect.blocks` accepts an exact block ID, `#namespace:tag`, `namespace:*`
@@ -62,6 +141,14 @@ reports `available`, a `reason`, `capabilities` and `missingCapabilities`.
   `vault.objective.complete`, `vault.exit` (`complete`, default true) and
   `vault.teleport` (`target` cake, start, pos with `x`/`y`/`z`, or region with
   `regionX`/`regionZ`).
+- Entering a vault: `vault.portal.enter` (`build` true, `giveCrystal` true,
+  `timeoutTicks` 60..1200, default 300) builds a vault stone frame around the player
+  (bottom bar under the feet, two-wide opening to the player's right), gives a default
+  crystal when none is carried, looks straight down, uses the crystal on the block
+  under the feet and succeeds once the player is in a vault dimension. Singleplayer
+  builds on the integrated server; multiplayer needs operator permission (it sends
+  `/fill`, `/tp` and `/give`), or `build=false` while standing in an existing frame's
+  opening. It replaces hand-built frames, aiming and teleports into the portal.
 - Forced completion bypasses objective side effects; `vault.exit` skips the reward
   crate; the next cake room cannot be predicted client-side.
 
@@ -122,7 +209,7 @@ checks. Repository changes alone do not install a JAR or publish a stable releas
 
 ## Unreleased 0.17.1 runtime additions
 
-- `client.quit` is a standalone authenticated mutation: leave/save the world, return a shutdown-request acknowledgement, then call normal Minecraft shutdown after two seconds. Verify the exact process exits before JAR replacement. It never force-kills. If the integrated server crashes while stopping and a crash-handler screen (for example NotEnoughCrashes) keeps the client open, CMA requests normal shutdown again every 5 s, at most 3 times, and logs a `cma/shutdown` warning naming the screen. `client.disconnect` remains a standalone leave-world action; neither belongs inside a native plan or scenario.
+- `client.quit` is a standalone authenticated mutation: leave/save the world, return a shutdown-request acknowledgement, then call normal Minecraft shutdown after two seconds. Verify the exact process exits before JAR replacement. It never force-kills; `cma-instance.ps1 stop -ForceAfterShutdownSeconds <n>` is the separate opt-in for verified-shutdown stalls. If the integrated server crashes while stopping and a crash-handler screen (for example NotEnoughCrashes) keeps the client open, CMA requests normal shutdown again every 5 s, at most 3 times, and logs a `cma/shutdown` warning naming the screen. `client.disconnect` remains a standalone leave-world action; neither belongs inside a native plan or scenario.
 - `jei.status` reports optional runtime availability. `jei.categories` pages actual JEI categories; `jei.recipes` requires an exact `category` and pages its recipes. Both accept `offset` (0..1000000), `limit` (1..512), optional `item`, `role` (`input`, `output`, `catalyst`), and `includeHidden` (default false). Hidden entries are explicitly labeled; no hidden recipes are unhidden or registered by CMA.
 - `jei.filter` sets `text` through JEI's runtime API. `jei.show` opens either a `category` or an `item` focus with `role`. Item focus uses a default item stack; it is not an arbitrary NBT/subtype query. Custom JEI recipes may have no registry ID or vanilla ingredient representation. JEI remains optional and is not bundled.
 - `recipe.search` reads only Minecraft RecipeManager and returns `jeiEquivalent: false`. For JEI cache/visibility tests, use the JEI actions and inspect their explicit visibility fields.
@@ -171,7 +258,7 @@ must be corrected in the same commit as the implementation.
 | Forge | `40.3.11` or a compatible newer Forge 40 release |
 | Java target | Java 17 bytecode |
 | Logical side | Client only |
-| Repository | `E:\Git Repo's\CodexMinecraftAugment` |
+| Repository | `E:\Git Repo's\CodexMinecraftAugment` (maintainer's Windows clone; any clone path works on Linux) |
 | Complete artifact | `libs/CodexMinecraftAugment-0.18.2-dev.jar` |
 | Main command | `/cma` |
 
@@ -310,6 +397,7 @@ unbounded full log.
 ### 4.1 Build requirements
 
 - Windows PowerShell or another shell capable of running the Gradle wrapper.
+  Repository scripts on Linux need PowerShell 7 (`pwsh`) and util-linux `setsid`.
 - A Java 17 JDK available to Gradle.
 - Network access on the first dependency-resolving build.
 
@@ -324,6 +412,10 @@ From the repository root:
 ```powershell
 .\gradlew.bat clean build
 ```
+
+On Linux use `./gradlew clean build`. The wrapper and `.githooks/*` must stay
+executable (`100755`): PowerShell hands a non-executable `gradlew` to the desktop
+opener and reports success without building, so `Get-CmaGradleWrapper` rejects it.
 
 The build produces:
 
@@ -1029,7 +1121,9 @@ multiplayer state/gate, and current action. It never prints the bearer token.
 #### `/cma bridge start`
 
 Starts protocol-v1 HTTP on the configured IPv4 loopback port for this process. It
-creates `config/cma/bridge-token.txt` when absent and leaves the bridge disarmed.
+creates `config/cma/bridge-token.txt` when absent and leaves the bridge disarmed. It also
+cancels a pending startup bind retry. Type it in the chat screen: it is a client command,
+so `LocalPlayer.chat` (as used by some automation mods) sends it to the server instead.
 
 #### `/cma bridge stop`
 
@@ -1042,7 +1136,10 @@ Locally permits state-changing bridge actions. It fails if the listener is not
 running. The bridge must be armed again after start or token rotation. Normal
 installs also disarm on logout. An isolated instance with explicit
 `autoArmOnStart=true` preserves its arm after safe singleplayer logout so an agent
-can continue at the title screen; outstanding actions are still cancelled.
+can continue at the title screen; outstanding actions are still cancelled. When
+`allowMultiplayerControl=true` is also set, the arm survives a multiplayer
+disconnect too, so a disposable QA client can reconnect after a proxy kick or
+server transfer. Without both opt-ins a multiplayer logout disarms.
 
 #### `/cma bridge disarm`
 
@@ -1235,11 +1332,12 @@ When an instance has multiple saves, pass `-WorldName '<exact name>'` or
 `-WorldIndex <zero-based index>` instead of relying on sole-world selection. The
 launcher trusts the active CMA runtime PID and waits for GLFW to publish the game
 window before attempting foreground control, because the bridge can become ready
-first.
+first. Linux has no native window handle: the live registered process is the
+window owner, and focus is confirmed through the runtime registry (section 6.22).
 
-Title-screen entry uses `screen.enter_world`. This action accepts either a title
-screen containing the localized Singleplayer button or an existing
-`SelectWorldScreen`; it selects by exact `name`, current `index`, or requires one
+Title-screen entry uses `screen.enter_world`. This action accepts a title
+screen containing the localized Singleplayer button, a `DisconnectedScreen` (it
+returns to the title screen first) or an existing `SelectWorldScreen`; it selects by exact `name`, current `index`, or requires one
 sole world when neither is supplied. `screen.worlds` and `screen.open_world` are
 lower-level actions and require `SelectWorldScreen` already to be open.
 
@@ -1288,11 +1386,24 @@ without taking desktop control:
 .\scripts\prism-codex.ps1 launch -Instance 'CMA Remastered'
 ```
 
+On Linux, platform differences live in `scripts/cma-platform.ps1`. Prism defaults to
+`$XDG_DATA_HOME/PrismLauncher` (or `~/.local/share/PrismLauncher`, then the Flatpak data
+directory) and the launcher to `prismlauncher` on `PATH`. Java processes are read with
+`Get-Process` command lines instead of CIM. Launch starts Prism through `setsid` with
+stdin from `/dev/null` and output in a `prism-runtime` log, so the client neither holds
+the caller's pipes open nor stops when the caller's session ends. Focus-requiring
+fast-session steps use the runtime registry's `windowFocused`, then KWin scripting
+(KDE), `xdotool` or `wmctrl` (X11); otherwise they fail with a request to focus the
+window manually. The four-pack benchmark campaign, `Set-PrismJavaProfile.ps1` and
+the Minecraft Control companion scripts remain Windows-only and say so immediately.
+
 Resolution is exact and prefers the instance folder ID before the display name.
 Ambiguous display names fail closed. Launch uses Prism's official `--launch`
 interface and returns immediately by default; Prism continues to select the saved
 account, Java executable, memory, environment, pre-launch commands, and JVM
-arguments. Every request and response is retained under
+arguments. `launch -OfflineName <name>` passes Prism's `--offline <name>` for local
+offline-mode QA players that have no Prism account; it validates the username and is
+exclusive with `-Profile`. Every request and response is retained under
 `prism-runtime/<UTC-date>/events.jsonl`. See `docs/PRISM_CONTROL.md`.
 
 Game-root discovery supports both `<instance>/.minecraft` and
@@ -1301,8 +1412,12 @@ normal populated game markers, and uses `.minecraft` only as the fallback when a
 empty instance has neither directory.
 
 Use `scripts/cma-instance.ps1` for a retained `status`, `build`, `deploy`, `launch`,
-or `ready` workflow. Deployment refuses running clients, backs up prior CMA jars,
-verifies the copied hash, and requires exactly one enabled CMA jar.
+`ready` or `stop` workflow. Deployment refuses running clients, backs up prior CMA jars,
+verifies the copied hash, and requires exactly one enabled CMA jar. `stop` sends
+`client.quit`, waits up to `-TimeoutSeconds` for exit and reports a stall when the
+log shows a completed shutdown but the process lingers; add
+`-ForceAfterShutdownSeconds <n>` to kill that exact process `n` seconds after the
+shutdown evidence.
 
 ## 7. Observation contract
 
@@ -1615,11 +1730,18 @@ The following names and argument keys are exact.
 | `client.video_settings` | `vsync`, `frameLimit` | Set and persist VSync and the 1.18.2 frame limiter; 260 is unlimited. |
 | `client.reload_resources` | none | Reload client resources. |
 | `client.disconnect` | none | Save and leave the loaded world, then wait for the title screen. |
-| `key.press` | `key` | Hold translation-key mapping. |
+| `key.press` | `key` | Hold translation-key mapping; like a physical press it also clicks the mapping once (`consumeClick()` readers react). |
 | `key.release` | `key` | Release mapping. |
 | `key.tap` | `key`, optional `ticks` | Tap mapping; default one tick. |
 | `key.raw` | `key`, optional `holdKey`, `ticks`, `modifiers` | Raw keyboard key or mouse button through KeyboardHandler/MouseHandler (F3, F3 combos, mouse-bound mod keys). |
 | `key.release_all` | none | Release all CMA-owned input. |
+| `window.pointer` | `x`, `y` (GLFW window coordinates, top-left origin) | Move a virtual pointer through the game window's installed GLFW cursor callback. Starts window input: while it is active, compat mixins answer the GLFW polls of known in-game Dear ImGui backends (currently Axiom's `CustomImGuiImplGlfw`, `EditorUI`, `Keybind` and `InputHelper`: cursor, buttons, keys, focus; Axiom's in-game keybinds such as Ctrl+R rotate-placement therefore see `window.key` too, but the GLFW polls inside the `Tool`/`BuilderTool` interfaces do not) from the virtual state. End with `window.release`; `key.release_all` and resets also release it. |
+| `window.button` | `action` (`press`/`release`), optional `button` (0-7), `modifiers` | Press or release a virtual mouse button through the window callback after `window.pointer`; combine with `window.pointer` moves for drags. |
+| `window.click` | `x`, `y`, optional `button`, `modifiers`, `ticks` (1-40, default 2) | Move the virtual pointer, press, hold for `ticks`, release. Reaches ImGui widgets and, when nothing captures the mouse, Minecraft's own mouse handler (attacks, uses). |
+| `window.scroll` | `x`, `y`, optional `horizontal`, `vertical` | Move the virtual pointer and scroll through the window scroll callback. |
+| `window.key` | `keyCode` (GLFW 32-348), optional `scanCode`, `action` (`tap`/`press`/`release`), `modifiers`, `ticks` | Key event through the window key callback (ImGui shortcuts such as Ctrl+Z, and Minecraft key handling). Use `ui.key` for Minecraft Screens and `key.tap` for key mappings: when several mods bind the same key, Forge's `KeyMapping.click` counts the press only for the first active mapping, so a raw key can miss the mapping you want. |
+| `window.type` | `text` (at most 4096 characters) | Character events through the window's char-mods callback and, as GLFW does for characters typed without Ctrl/Alt, its plain char callback (ImGui text fields; Axiom 6 reads the plain one). |
+| `window.release` | none | Release every virtual window button and key and return GLFW polling to the OS. |
 | `input.apply` | optional `keys`, `yaw`, `pitch`, `hotbarSlot`, `releaseUnspecified` | Atomically apply key states, absolute view, and zero-based hotbar selection after validating every key. |
 | `mouse.scroll` | `vertical`, optional `horizontal` | Dispatch normal Minecraft mouse-wheel input using raw offsets; one notch is normally 1 or -1. |
 | `ui.click` | `x`, `y`, optional `button`, `modifiers` | Raw GUI-scaled click; button defaults to 0 and modifiers use Shift=1, Control=2, Alt=4, Super=8. On vanilla 1.18.2 cycle buttons Shift cycles backwards and Alt selects the alternate value list, so Create World's `Debug Mode` world type needs `modifiers=4`, not 1. |
@@ -1628,8 +1750,8 @@ The following names and argument keys are exact.
 | `ui.type` | `text` | Type into focused screen field. |
 | `input.pulse` | `keys`, optional `ticks=1` | Hold 1..16 logical bindings for at most 40 ticks/two seconds; release on completion/cancel. |
 | `ui.gesture` | `kind`, `points`, `screenEpoch`, optional `ticks`, `button`, `modifiers` | Bounded hover/click/double_click/drag with GUI coordinates and fresh target validation. |
-| `ui.replace_text` | `text`, `screenEpoch` | Replace the focused editable vanilla EditBox without using the host clipboard; verify actual text. |
-| `observe.capture` | optional `reason` | Publish JSON/JPEG observation. |
+| `ui.replace_text` | `text`, `screenEpoch`, optional `x` and `y` | Replace the focused (or the one at `x`,`y`) editable vanilla EditBox without using the host clipboard; verify actual text. |
+| `observe.capture` | optional `reason`, `source` (`world` default, or `window`) | Publish JSON/JPEG observation. `world` reads Minecraft's main render target. `window` reads the composited window back buffer just before the buffer swap, so overlays drawn outside the main target (for example the Axiom editor's Dear ImGui UI, which also shrinks the main target to its viewport) are included; it needs a visible, unobscured window because covered pixels of the default framebuffer are undefined. The action completes on the frame captured for this request from this source (automatic action/hitch captures can land in between and overwrite `latest.jpg`); read `data.frameId`, `data.source` and `data.imagePath` (that frame's history image) instead of `latest.*`. |
 | `observe.click` | `frameId`, `elementId`, optional `button`, `modifiers` | Stale-safe semantic widget click with optional scoped modifier mask. |
 | `observe.click_current` | `elementId`, optional `button`, `modifiers` | Resolve and click a stable ID on the live screen without an exact-frame dependency. |
 | `observe.status` | none | Observation state. |
@@ -1659,11 +1781,13 @@ The following names and argument keys are exact.
 | `input.conflicts` | none | List mapping conflicts. |
 | `input.catalog` | none | List every live key mapping, modifier, context, state, default, and conflict for this instance. |
 | `screen.close` | none | Close the current screen and verify world control returns. |
+| `screen.respawn` | none | On the death screen, press Respawn (Spectate in hardcore) once active and verify the player is alive. |
 | `screen.worlds` | none | List semantic singleplayer world entries. |
 | `screen.open_world` | optional exact `name` or `index` | Open one exact world. |
-| `screen.enter_world` | optional exact `name` or `index` | From a title screen or world list, open an exact world; with no selector, require one sole world. |
+| `screen.enter_world` | optional exact `name` or `index` | From a title, disconnected or world-list screen, open an exact world; with no selector, require one sole world. |
 | `screen.servers` | none | List semantic saved/LAN server entries. |
-| `screen.join_server` | optional exact `name`, `address`, or `index` | Join one exact server. |
+| `screen.join_server` | optional exact `name`, `address`, or `index` | Join one exact server; opens the server list from the title or disconnected screen first. |
+| `screen.connect` | `address` | Direct connection to `localhost` or a loopback/private IP literal from the title, server list or disconnected screen; public addresses and host names are rejected. |
 | `task.begin` | optional task preconditions and item contracts | Validate and begin bounded work. |
 | `task.status` | none | Read task baseline and progress. |
 | `task.complete` | none | Verify completion and close the task. |
@@ -1945,7 +2069,7 @@ version 0.14.0 defaults and accepted ranges.
 | Setting | Default | Range/purpose |
 | --- | --- | --- |
 | `enabled` | `false` | Start listener during client setup. Runtime still starts disarmed. |
-| `autoArmOnStart` | `false` | Arm an enabled bridge for an isolated automation instance at startup and after safe singleplayer transitions, including return to title. Logout cancels outstanding work but preserves the explicit arm. This permits authenticated mutation without a local command, logs a warning, and never bypasses the multiplayer gate. |
+| `autoArmOnStart` | `false` | Arm an enabled bridge for an isolated automation instance at startup and after safe singleplayer transitions, including return to title. Logout cancels outstanding work but preserves the explicit arm; after a multiplayer logout only when `allowMultiplayerControl` is also true. This permits authenticated mutation without a local command, logs a warning, and never bypasses the multiplayer gate. |
 | `port` | `47653` | IPv4 loopback port, 1,024 through 65,535. |
 | `maxRequestBytes` | `65536` | HTTP body limit, 1,024 through 1,048,576 bytes. |
 | `maxQueueDepth` | `128` | Reject new bridge work at 1 through 4,096 queued actions. |
@@ -2029,6 +2153,8 @@ runtime-contract change runs the full build:
 ```powershell
 .\gradlew.bat clean build
 ```
+
+On Linux: `./gradlew clean build`.
 
 Inspect artifacts:
 
@@ -2222,7 +2348,7 @@ Before doing work:
 Before reporting completion:
 
 1. Run the verification tier required by the skill; runtime changes require
-   `./gradlew.bat clean build`.
+   `.\gradlew.bat clean build` (Linux: `./gradlew clean build`).
 2. Report tests and anything not tested in-game.
 3. If requested, update `libs/` and verify matching SHA-256.
 4. Confirm all behavior changes are represented in source and this handbook.
@@ -2372,7 +2498,9 @@ original.
 
 New active evidence is staged under `<shadow-workspace>/logs/agent-evidence/work/`.
 The shadow workspace is external and identity-verified; configure the external base
-with `CMA_CODEX_WORKSPACES_ROOT` when the configured default is unavailable.
+with `CMA_CODEX_WORKSPACES_ROOT` when the configured default is unavailable. The
+default is `E:\Git Repo's\Codex Workspaces` on Windows and
+`$XDG_DATA_HOME/codex-workspaces` (or `~/.local/share/codex-workspaces`) elsewhere.
 Existing repository-local support material is not migrated automatically. Closing produces:
 
 ```text

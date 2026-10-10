@@ -4,6 +4,7 @@ import com.hoyin1600p.cma.CodexMinecraftAugment;
 import com.hoyin1600p.cma.api.ActionExecution;
 import com.hoyin1600p.cma.api.ActionOutcome;
 import com.hoyin1600p.cma.api.ControlAction;
+import com.hoyin1600p.cma.control.BackgroundInput;
 import com.hoyin1600p.cma.control.ControlContext;
 
 import java.util.LinkedHashMap;
@@ -14,6 +15,10 @@ public final class ObservationActions {
     }
 
     public static ControlAction capture(String reason) {
+        return capture(reason, ObservationService.CaptureSource.WORLD);
+    }
+
+    public static ControlAction capture(String reason, ObservationService.CaptureSource source) {
         String captureReason = reason == null || reason.isBlank() ? "explicit_request" : reason;
         return new DescribedAction("observe_capture", "Capture an observation: " + captureReason) {
             @Override
@@ -21,19 +26,19 @@ public final class ObservationActions {
                 ObservationService service = CodexMinecraftAugment.observations();
                 long previousFrame = service.latestCompletedFrameId();
                 long previousFailures = service.status().failedCaptures();
-                if (!service.requestCapture(captureReason)) {
+                String normalizedReason = ObservationService.normalizeReason(captureReason);
+                if (!service.requestCapture(captureReason, source)) {
                     return tickContext -> ActionOutcome.failure("Observations are disabled in the CMA client config");
                 }
                 return tickContext -> {
-                    if (service.status().failedCaptures() > previousFailures
-                            && service.latestCompletedFrameId() <= previousFrame) {
+                    var completed = service.completedCaptureAfter(previousFrame, source, normalizedReason);
+                    if (completed.isPresent()) {
+                        return ActionOutcome.success("Captured observation frame " + completed.get().frameId(), capturedFrameData(service, completed.get()));
+                    }
+                    if (service.status().failedCaptures() > previousFailures && !service.isPending(source, normalizedReason)) {
                         return ActionOutcome.failure(service.status().latestError());
                     }
-                    if (service.latestCompletedFrameId() <= previousFrame) {
-                        return null;
-                    }
-                    ObservationService.Status status = service.status();
-                    return ActionOutcome.success("Captured observation frame " + status.latestFrameId(), statusData(status));
+                    return null;
                 };
             }
         };
@@ -149,7 +154,7 @@ public final class ObservationActions {
                 ? inspection.widgets().stream().filter(ObservationSnapshot.WidgetInfo::actionable).toList()
                 : inspection.widgets();
         Map<String, Object> data = new LinkedHashMap<>();
-        data.put("screenEpoch", com.hoyin1600p.cma.control.BackgroundInput.currentScreenEpoch(context.minecraft()));
+        data.put("screenEpoch", BackgroundInput.currentScreenEpoch(context.minecraft()));
         data.put("screen", inspection.screen());
         data.put("viewport", inspection.viewport());
         data.put("fingerprint", inspection.fingerprint());
@@ -161,9 +166,22 @@ public final class ObservationActions {
     public static ControlAction status() {
         return immediate("observe_status", "Read observation service status", context -> {
             Map<String, Object> data = statusData(CodexMinecraftAugment.observations().status());
-            data.put("screenEpoch", com.hoyin1600p.cma.control.BackgroundInput.currentScreenEpoch(context.minecraft()));
+            data.put("screenEpoch", BackgroundInput.currentScreenEpoch(context.minecraft()));
             return ActionOutcome.success("Read observation service status", data);
         });
+    }
+
+    /**
+     * Automatic captures (actions, hitches) can complete between the request and its own frame, and they may use the
+     * other source; report the frame that actually carries this request.
+     */
+    private static Map<String, Object> capturedFrameData(ObservationService service, ObservationService.CompletedCapture completed) {
+        Map<String, Object> data = statusData(service.status());
+        data.put("frameId", completed.frameId());
+        data.put("source", completed.source().name().toLowerCase(java.util.Locale.ROOT));
+        data.put("reasons", completed.reasons());
+        data.put("imagePath", completed.imagePath());
+        return data;
     }
 
     public static Map<String, Object> statusData(ObservationService.Status status) {

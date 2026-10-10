@@ -10,11 +10,12 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'cma-runtime-paths.ps1')
+. (Join-Path $PSScriptRoot 'cma-platform.ps1')
 
 $repositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 if ($PSCmdlet.ParameterSetName -eq 'Instance') {
     if ([string]::IsNullOrWhiteSpace($PrismRoot)) {
-        $PrismRoot = Join-Path $env:APPDATA 'PrismLauncher'
+        $PrismRoot = Get-CmaDefaultPrismRoot
     }
     $resolved = (& (Join-Path $PSScriptRoot 'prism-codex.ps1') resolve `
         -Instance $InstanceName -PrismRoot $PrismRoot) | ConvertFrom-Json

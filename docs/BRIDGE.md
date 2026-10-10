@@ -46,7 +46,9 @@ cancellation restores only a screen still owned by that action.
 `client.quit` is a mutating standalone action. It leaves/saves the world before
 acknowledging `shutdownRequested: true, processExitVerified: false`, then requests
 normal shutdown after two seconds. The caller must verify process exit. Use it
-after plans/scenarios complete, not as a nested step. No force-kill fallback exists.
+after plans/scenarios complete, not as a nested step. The bridge has no force-kill
+fallback; `scripts/cma-instance.ps1 stop -ForceAfterShutdownSeconds <n>` is the
+explicit opt-in for clients that finish shutdown but hang in native exit handlers.
 
 The optional `jei.status`, `jei.categories`, and `jei.recipes` actions are read-only.
 `jei.filter` and `jei.show` are mutations subject to arming/multiplayer gates.
@@ -63,7 +65,8 @@ singleplayer world only, adjust it for testing. `vault.status`, `vault.state`,
 `vault.time.hold`, `vault.modifier.add`, `vault.modifier.remove`,
 `vault.objective.complete`, `vault.exit` and `vault.teleport` are mutations subject
 to the arming and multiplayer gates, and additionally fail without an integrated
-server. See [VAULT.md](VAULT.md) for arguments and results.
+server. `vault.portal.enter` is a mutation under the same gates that also works in
+multiplayer, where it needs operator permission to build the frame. See [VAULT.md](VAULT.md) for arguments and results.
 
 ## Status
 
@@ -98,8 +101,10 @@ which removes per-step bridge polling from normal autonomous work.
 - Every route is versioned under `/v1`; `/health` is not a valid readiness probe.
 - A random 256-bit token is generated at `config/cma/bridge-token.txt` when the
   bridge first starts. The token is never printed in chat, status, or logs.
-- POSIX systems receive owner-read/write permissions. Windows inherits the ACL of
-  the instance's `config/cma` directory.
+- POSIX systems receive owner-read/write permissions, including the temporary file
+  written before the atomic move; if those permissions cannot be applied, the bridge
+  does not start and logs the failure. Windows inherits the ACL of the instance's
+  `config/cma` directory.
 - State-changing actions require local `/cma bridge arm` after every start.
 - Disarming cancels queued/running requests submitted through that transport.
 - Multiplayer state-changing actions are independently disabled by default.
@@ -407,7 +412,8 @@ wrong JSON types (for example `"4"` or `4.5` for an integer, `"yes"` for a boole
 out-of-range numbers and unlisted enum values are rejected with HTTP 400 and a message
 naming the argument and the accepted names. Absent optional arguments receive the
 published default. `additionalArgumentsIgnored` is `false`. Every `ui.*` action accepts
-`screenEpoch`, which background-lease plan steps require.
+`screenEpoch`, which background-lease plan steps require. `status`, `state.full`,
+`screen.inspect` and `observe.status` all return the current `screenEpoch`.
 
 ### `GET /v1/actions/{action}`
 

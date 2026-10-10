@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true, Position = 0)]
-    [ValidateSet('status', 'build', 'deploy', 'launch', 'ready', 'quit', 'install-mod', 'restart', 'list')]
+    [ValidateSet('status', 'build', 'deploy', 'launch', 'ready', 'stop', 'quit', 'install-mod', 'restart', 'list', 'configure-bridge')]
     [string]$Operation,
     # Prism display name or folder id (resolved by prism-codex.ps1). Required for every operation except list.
     [Alias('Instance')]
@@ -20,12 +20,23 @@ param(
     # install-mod only: a backup directory printed by an earlier install-mod (mods\.cma-backups\<UTC>). Puts the jars
     # it replaced back and moves the installed test jar aside. Needs one -Instance and no -Jar; refuses while running.
     [string]$Restore = '',
+    # configure-bridge only: loopback port, and 'true'/'false' to change autoArmOnStart or allowMultiplayerControl (left
+    # unchanged when omitted). -DisableBridge turns the bridge off instead of on.
+    [ValidateRange(0, 65535)]
+    [int]$BridgePort = 0,
+    [ValidateSet('', 'true', 'false')]
+    [string]$AutoArmOnStart = '',
+    [ValidateSet('', 'true', 'false')]
+    [string]$AllowMultiplayerControl = '',
+    [switch]$DisableBridge,
     # install-mod / restart: accepted for symmetry; these operations always print JSON.
     [switch]$Json,
     [ValidateRange(-1, 2147483647)]
     [int]$WorldIndex = -1,
     [ValidateRange(30, 1800)]
     [int]$TimeoutSeconds = 900,
+    [ValidateRange(0, 600)]
+    [int]$ForceAfterShutdownSeconds = 0,
     # quit only: seconds to wait for the game process to exit after each client.quit (sent twice at most).
     [Alias('TimeoutSec')]
     [ValidateRange(1, 600)]
@@ -42,12 +53,16 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+. (Join-Path $PSScriptRoot 'cma-platform.ps1')
+. (Join-Path $PSScriptRoot 'cma-shutdown.ps1')
+. (Join-Path $PSScriptRoot 'CmaBridgeConfig.Common.ps1')
+
 $repositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $prism = Join-Path $PSScriptRoot 'prism-codex.ps1'
 if (-not [string]::IsNullOrWhiteSpace($ResolveScript)) { $prism = $ResolveScript }
 $agentScript = if ([string]::IsNullOrWhiteSpace($AgentScript)) { Join-Path $PSScriptRoot 'cma-agent.ps1' } else { $AgentScript }
 $fastSession = if ([string]::IsNullOrWhiteSpace($FastSessionScript)) { Join-Path $PSScriptRoot 'cma-fast-session.ps1' } else { $FastSessionScript }
-if ([string]::IsNullOrWhiteSpace($PrismRoot)) { $PrismRoot = Join-Path $env:APPDATA 'PrismLauncher' }
+if ([string]::IsNullOrWhiteSpace($PrismRoot)) { $PrismRoot = Get-CmaDefaultPrismRoot }
 if ([string]::IsNullOrWhiteSpace($RuntimeDirectory)) {
     . (Join-Path $PSScriptRoot 'cma-shadow-paths.ps1')
     $RuntimeDirectory = Get-CmaOperationalDirectory -Name 'instance-runtime'
@@ -89,7 +104,7 @@ function Get-CompleteJar {
 function Build-Cma {
     Write-Event 'build.start' 'Starting clean CMA build.' @{ repository = $repositoryRoot }
     if (-not $DryRun) {
-        & (Join-Path $repositoryRoot 'gradlew.bat') clean build --no-daemon 2>&1 |
+        & (Get-CmaGradleWrapper -RepositoryRoot $repositoryRoot) clean build --no-daemon 2>&1 |
             ForEach-Object { Write-Host $_ }
         if ($LASTEXITCODE -ne 0) { throw "CMA build failed with exit code $LASTEXITCODE." }
     }
@@ -124,6 +139,65 @@ function Deploy-Cma {
     }
     Write-Event 'deploy.complete' 'CMA deployment completed.' @{ destination = $destination; backup = $backup }
     return [ordered]@{ destination = $destination; backup = $backup; dryRun = [bool]$DryRun }
+}
+
+function Stop-CmaClient {
+    param($Instance)
+    if (-not $Instance.running) {
+        Write-Event 'stop.not-running' 'Client was not running.' @{ instance = $Instance.name }
+        return [ordered]@{ state = 'not-running'; forced = $false }
+    }
+    $processId = [int]$Instance.processId
+    $logPath = Join-Path ([string]$Instance.gameRoot) 'logs/latest.log'
+    $offset = if (Test-Path -LiteralPath $logPath -PathType Leaf) { (Get-Item -LiteralPath $logPath).Length } else { 0 }
+    Write-Event 'stop.plan' 'Requesting a normal client shutdown.' @{
+        instance = $Instance.name; processId = $processId; log = $logPath
+        forceAfterShutdownSeconds = $ForceAfterShutdownSeconds; dryRun = [bool]$DryRun
+    }
+    if ($DryRun) {
+        return [ordered]@{ state = 'dry-run'; processId = $processId; forced = $false }
+    }
+    if ((Get-CmaShutdownEvidence -LogLines (Read-CmaLogLinesFrom -Path $logPath -Offset 0)).complete) {
+        Write-Event 'stop.already-shut-down' 'The running client already logged a complete shutdown; not sending client.quit.' @{ processId = $processId }
+        $offset = 0
+    } else {
+        $quit = (& $agentScript do -InstanceName ([string]$Instance.instanceId) `
+            -Action client.quit -ArgumentsJson '{}' -PrismRoot $PrismRoot) | ConvertFrom-Json
+        Write-Event 'stop.quit' 'client.quit acknowledged.' @{ status = $quit.status; message = $quit.message }
+        if ($quit.status -ne 'SUCCEEDED') { throw "client.quit was not accepted: $($quit.message)" }
+    }
+    $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
+    $evidenceSince = $null
+    while ([DateTime]::UtcNow -lt $deadline) {
+        $alive = $null -ne (Get-Process -Id $processId -ErrorAction SilentlyContinue)
+        $evidence = Get-CmaShutdownEvidence -LogLines (Read-CmaLogLinesFrom -Path $logPath -Offset $offset)
+        if ($evidence.complete -and $null -eq $evidenceSince) { $evidenceSince = [DateTime]::UtcNow }
+        $seconds = if ($null -eq $evidenceSince) { 0 } else { ([DateTime]::UtcNow - $evidenceSince).TotalSeconds }
+        $decision = Get-CmaStopDecision -ProcessAlive $alive -Evidence $evidence -SecondsSinceEvidence $seconds `
+            -ForceAfterShutdownSeconds $ForceAfterShutdownSeconds
+        if ($decision -eq 'exited') {
+            Write-Event 'stop.exited' 'Client process exited.' @{ processId = $processId; evidence = $evidence }
+            return [ordered]@{ state = 'exited'; processId = $processId; forced = $false; evidence = $evidence }
+        }
+        if ($decision -eq 'force') {
+            Write-Event 'stop.forced' 'Client stalled after a completed shutdown; ending the exact process.' @{
+                processId = $processId; evidence = $evidence; secondsAfterShutdown = [int]$seconds
+            }
+            Stop-Process -Id $processId -Force
+            Wait-Process -Id $processId -Timeout 30 -ErrorAction SilentlyContinue
+            return [ordered]@{ state = 'forced-after-shutdown'; processId = $processId; forced = $true; evidence = $evidence }
+        }
+        if ($decision -eq 'stalled' -and $seconds -ge 20) {
+            Write-Event 'stop.stalled' 'Client stalled after a completed shutdown; not forcing.' @{ processId = $processId; evidence = $evidence }
+            throw "Client process $processId stalled after a completed shutdown. Rerun stop with -ForceAfterShutdownSeconds to end it."
+        }
+        Start-Sleep -Milliseconds 1000
+    }
+    $evidence = Get-CmaShutdownEvidence -LogLines (Read-CmaLogLinesFrom -Path $logPath -Offset $offset)
+    if ($evidence.complete) {
+        throw "Client process $processId stalled after a completed shutdown. Rerun stop with -ForceAfterShutdownSeconds to end it."
+    }
+    throw "Client process $processId did not complete shutdown within $TimeoutSeconds seconds; not forcing."
 }
 
 # Identity of the exact game process: PID plus start time, so a recycled PID is never mistaken for it.
@@ -259,6 +333,14 @@ function Install-ModIntoInstance {
         }
         $backup = Join-Path $mods ('.cma-backups\' + [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ'))
         $sourceHash = (Get-FileHash -LiteralPath $SourceJar.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($DryRun) {
+            $out.dryRun = $true
+            $out.replaced = @($existing | ForEach-Object { $_.Name })
+            $out.installed = $destination
+            $out.sha256 = $sourceHash
+            $out.ok = $true
+            return $out
+        }
         New-Item -ItemType Directory -Path $mods -Force | Out-Null
         if ($existing.Count -gt 0) {
             New-Item -ItemType Directory -Path $backup -Force | Out-Null
@@ -375,6 +457,45 @@ function Restore-ModIntoInstance {
     return $out
 }
 
+function Get-BridgePortConflicts {
+    param([int]$Port, [string]$ExcludeGameRoot)
+    $listed = (& $prism list -PrismRoot $PrismRoot) | ConvertFrom-Json
+    foreach ($other in @($listed.instances)) {
+        $otherRoot = [string]$other.gameRoot
+        if ([System.IO.Path]::GetFullPath($otherRoot) -eq [System.IO.Path]::GetFullPath($ExcludeGameRoot)) { continue }
+        $otherBridge = Get-CmaBridgeConfig -GameRoot $otherRoot
+        if ($otherBridge.enabled -and $otherBridge.port -eq $Port) { "$($other.instanceId) ($($other.name))" }
+    }
+}
+
+function Set-CmaInstanceBridge {
+    param($Instance)
+    if (Test-InstanceGameRunning -Instance $Instance) {
+        throw "Refusing to change the bridge config while '$($Instance.name)' is running (PID $($Instance.processId)); quit it first."
+    }
+    $gameRoot = [string]$Instance.gameRoot
+    $before = Get-CmaBridgeConfig -GameRoot $gameRoot
+    $values = [ordered]@{ enabled = -not [bool]$DisableBridge }
+    $warnings = @()
+    if (-not $DisableBridge) {
+        $port = if ($BridgePort -gt 0) { $BridgePort } else { [int]$before.port }
+        if ($port -lt 1024) { throw 'configure-bridge needs -BridgePort 1024-65535; the instance has no configured port.' }
+        $conflicts = @(Get-BridgePortConflicts -Port $port -ExcludeGameRoot $gameRoot)
+        if ($conflicts.Count -gt 0) { throw "Bridge port $port is already enabled for: $($conflicts -join ', '). Choose another -BridgePort." }
+        $values.port = $port
+        $warnings = @(Get-CmaBridgePortWarnings -Port $port -EphemeralRange (Get-CmaEphemeralPortRange))
+        foreach ($warning in $warnings) { Write-Warning $warning }
+    }
+    if ($AutoArmOnStart) { $values.autoArmOnStart = ($AutoArmOnStart -eq 'true') }
+    if ($AllowMultiplayerControl) { $values.allowMultiplayerControl = ($AllowMultiplayerControl -eq 'true') }
+    $after = if ($DryRun) { $null } else { Set-CmaBridgeConfig -GameRoot $gameRoot -Values $values }
+    return [ordered]@{
+        schemaVersion = 1; operation = 'configure-bridge'; instance = [string]$Instance.name; instanceId = [string]$Instance.instanceId
+        config = (Get-CmaBridgeConfigPath -GameRoot $gameRoot); requested = $values; before = $before; after = $after; dryRun = [bool]$DryRun
+        warnings = $warnings
+    }
+}
+
 function Get-SourceJar {
     if ([string]::IsNullOrWhiteSpace($ModJar) -or -not (Test-Path -LiteralPath $ModJar -PathType Leaf)) { return $null }
     return Get-Item -LiteralPath $ModJar
@@ -386,7 +507,11 @@ try {
         # Prism folder id, display name and verified running state, so a display name is never guessed.
         $listed = (& $prism list -PrismRoot $PrismRoot) | ConvertFrom-Json
         $rows = @($listed.instances | ForEach-Object {
-            [ordered]@{ instanceId = [string]$_.instanceId; name = [string]$_.name; running = [bool](Test-InstanceGameRunning -Instance $_); processId = [int]$_.processId }
+            [ordered]@{
+                instanceId = [string]$_.instanceId; name = [string]$_.name; running = [bool](Test-InstanceGameRunning -Instance $_); processId = [int]$_.processId
+                minecraftVersion = [string]$_.minecraftVersion; loader = [string]$_.loader; loaderVersion = [string]$_.loaderVersion
+                cmaJars = @(Get-CmaInstalledJars -GameRoot ([string]$_.gameRoot)); bridge = Get-CmaBridgeConfig -GameRoot ([string]$_.gameRoot)
+            }
         })
         [ordered]@{ schemaVersion = 1; operation = 'list'; count = $rows.Count; instances = $rows } | ConvertTo-Json -Depth 6
         exit 0
@@ -415,7 +540,7 @@ try {
         }
         $items = @($names | ForEach-Object { Install-ModIntoInstance -Name $_ -SourceJar $source })
         $allOk = (@($items | Where-Object { -not $_.ok }).Count -eq 0)
-        [ordered]@{ schemaVersion = 1; operation = 'install-mod'; jar = $source.FullName; ok = $allOk; instances = $items } |
+        [ordered]@{ schemaVersion = 1; operation = 'install-mod'; jar = $source.FullName; ok = $allOk; dryRun = [bool]$DryRun; instances = $items } |
             ConvertTo-Json -Depth 10
         if (-not $allOk) { exit 1 }
         exit 0
@@ -465,6 +590,12 @@ try {
     }
     $resolved = Resolve-Instance
     $instance = $resolved.instance
+    if ($Operation -eq 'configure-bridge') {
+        $configured = Set-CmaInstanceBridge -Instance $instance
+        Write-Event 'result' 'configure-bridge completed.' $configured
+        $configured | ConvertTo-Json -Depth 6
+        exit 0
+    }
     if ($Operation -eq 'quit') {
         $quit = Invoke-QuitOperation -Instance $instance
         Write-Event 'result' "quit completed." $quit
@@ -490,6 +621,9 @@ try {
         }
         if (-not [string]::IsNullOrWhiteSpace($PrismLauncher)) { $launchArgs.PrismLauncher = $PrismLauncher }
         $result['launch'] = (& $prism launch @launchArgs) | ConvertFrom-Json
+    }
+    if ($Operation -eq 'stop') {
+        $result['stop'] = Stop-CmaClient -Instance $instance
     }
     if ($Operation -eq 'ready' -and -not $DryRun) {
         $result['ready'] = (& $fastSession ready -InstanceName ([string]$instance.instanceId) `

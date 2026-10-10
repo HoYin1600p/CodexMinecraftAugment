@@ -72,6 +72,11 @@ class ActionArgumentValidatorTest {
         assertFalse(scan.has("regionX"));
         JsonObject exit = ActionArgumentValidator.validate(schema("vault.exit"), json("{}"));
         assertTrue(exit.get("complete").getAsBoolean());
+        JsonObject portal = ActionArgumentValidator.validate(schema("vault.portal.enter"), json("{}"));
+        assertTrue(portal.get("build").getAsBoolean());
+        assertTrue(portal.get("giveCrystal").getAsBoolean());
+        assertEquals(300, portal.get("timeoutTicks").getAsInt());
+        assertTrue(rejection("vault.portal.enter", "{\"timeoutTicks\":20}").contains("at least 60"));
     }
 
     @Test

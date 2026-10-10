@@ -390,7 +390,7 @@ final class BenchmarkProbe {
                 try {
                     latest = new OsLoad(
                             normalizeLoad(operatingSystem.getProcessCpuLoad()),
-                            normalizeLoad(operatingSystem.getSystemCpuLoad()),
+                            normalizeLoad(operatingSystem.getCpuLoad()),
                             Math.max(0L, operatingSystem.getProcessCpuTime()),
                             Math.max(0L, operatingSystem.getCommittedVirtualMemorySize()));
                 } catch (RuntimeException ignored) {

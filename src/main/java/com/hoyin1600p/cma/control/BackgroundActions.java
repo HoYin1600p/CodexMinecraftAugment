@@ -34,19 +34,32 @@ public final class BackgroundActions {
         };
     }
     public static ControlAction replaceText(String text, long epoch) {
+        return replaceText(text, epoch, null, null);
+    }
+    public static ControlAction replaceText(String text, long epoch, Integer x, Integer y) {
         if (text.length()>4096) throw new IllegalArgumentException("Text exceeds 4096 characters");
+        if ((x==null) != (y==null)) throw new IllegalArgumentException("Specify both x and y to focus an EditBox, or neither");
         return new ControlAction() {
             public String type() { return "ui_replace_text"; }
-            public String describe() { return "Replace the focused EditBox without clipboard access"; }
+            public String describe() { return x==null ? "Replace the focused EditBox without clipboard access" : "Focus the EditBox at a GUI point and replace its text"; }
             public ActionExecution start(ControlContext ctx) {
                 ScreenEpochTracker.requireCurrent(epoch,BackgroundInput.currentScreenEpoch(ctx.minecraft()));
                 if (ctx.minecraft().screen==null) throw new IllegalStateException("No screen is open");
+                if (x!=null) focusEditBoxAt(ctx.minecraft().screen, x, y);
                 if (!(ctx.minecraft().screen.getFocused() instanceof EditBox box) || !((com.hoyin1600p.cma.mixin.EditBoxAccessor)box).cma$isEditable() || !box.isVisible()) throw new IllegalStateException("Focused widget is not an editable visible EditBox; use a typed adapter");
                 box.setValue(text);
                 boolean secret=com.hoyin1600p.cma.observation.SecretTextFields.isSecret(box);
                 return tick -> ActionOutcome.success("Focused text replaced",Map.of("dispatch","completed","verified",box.getValue().equals(text),"actualText",secret?com.hoyin1600p.cma.observation.SecretTextFields.REDACTED:box.getValue(),"redacted",secret));
             }
         };
+    }
+    private static void focusEditBoxAt(Screen screen, int x, int y) {
+        EditBox target=screen.children().stream().filter(EditBox.class::isInstance).map(EditBox.class::cast)
+                .filter(box -> box.isVisible() && box.isMouseOver(x,y)).findFirst()
+                .orElseThrow(() -> new IllegalStateException("No visible EditBox at GUI point "+x+","+y));
+        for (var child:screen.children()) if (child instanceof EditBox other && other!=target) other.setFocus(false);
+        screen.setFocused(target);
+        target.setFocus(true);
     }
     public static ControlAction gesture(GuiGesture spec) {
         return new ControlAction() {

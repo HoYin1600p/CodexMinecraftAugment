@@ -1,0 +1,1036 @@
+package com.hoyin1600p.cma.edition.bridge;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
+import com.google.gson.JsonSerializer;
+import com.hoyin1600p.cma.api.ActionStatus;
+import com.hoyin1600p.cma.api.ControlResult;
+import com.hoyin1600p.cma.edition.actions.ActionCatalog;
+import com.hoyin1600p.cma.edition.actions.ActionSchema;
+import com.hoyin1600p.cma.edition.actions.ArgumentSchema;
+import com.hoyin1600p.cma.edition.control.BridgeGateway;
+import com.hoyin1600p.cma.edition.control.EditionAction;
+import com.hoyin1600p.cma.transport.BridgeArtifactStore;
+import com.hoyin1600p.cma.transport.BridgeEventLog;
+import com.hoyin1600p.cma.transport.BridgeSettings;
+import com.hoyin1600p.cma.transport.BridgeTokenStore;
+import com.mojang.logging.LogUtils;
+import org.slf4j.Logger;
+
+import java.io.BufferedInputStream;
+import java.io.BufferedOutputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.net.SocketException;
+import java.net.URLDecoder;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.time.Instant;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
+
+/**
+ * Protocol v1 authenticated HTTP/1.1 bridge on IPv4 loopback, wire-compatible with the Forge edition's
+ * LoopbackHttpTransport for health, status, actions, requests, results, reset, events and artifacts.
+ * Native plans, background control leases and observation transfer are not part of this edition.
+ */
+public final class LoopbackBridge implements AutoCloseable {
+    public static final int PROTOCOL_VERSION = 1;
+
+    private static final Logger LOGGER = LogUtils.getLogger();
+    private static final Gson GSON = new GsonBuilder()
+            .disableHtmlEscaping()
+            .serializeNulls()
+            .registerTypeAdapter(Instant.class,
+                    (JsonSerializer<Instant>) (value, type, context) -> new JsonPrimitive(value.toString()))
+            .create();
+    private static final int MAX_HEADER_BYTES = 16 * 1024;
+    private static final int WORKER_THREADS = 8;
+    private static final int MAX_IDEMPOTENCY_RECORDS = 4096;
+    private static final Set<String> ACTION_REQUEST_FIELDS = Set.of(
+            "protocolVersion", "requestId", "action", "arguments", "timeoutTicks"
+    );
+    private static final Set<String> UNSUPPORTED_REQUEST_FIELDS = Set.of("leaseToken", "expectedScreenEpoch");
+
+    private final String edition;
+    private final BridgeSettings settings;
+    private final String token;
+    private final ActionCatalog catalog;
+    private final BridgeEventLog events;
+    private final BridgeArtifactStore artifacts;
+    private final BooleanSupplier armed;
+    private final BooleanSupplier multiplayerConnected;
+    private final Supplier<String> lifecyclePhase;
+    private final AtomicLong authorizationEpoch = new AtomicLong();
+    private final Map<UUID, Submission> submissions = new LinkedHashMap<>();
+    private final FixedWindowRateLimiter rateLimiter;
+
+    private volatile boolean running;
+    private volatile int boundPort;
+    private volatile ServerSocket serverSocket;
+    private volatile ExecutorService workers;
+    private volatile Thread acceptThread;
+    private volatile BridgeGateway gateway;
+
+    public LoopbackBridge(
+            String edition,
+            BridgeSettings settings,
+            String token,
+            ActionCatalog catalog,
+            BridgeEventLog events,
+            BridgeArtifactStore artifacts,
+            BooleanSupplier armed,
+            BooleanSupplier multiplayerConnected,
+            Supplier<String> lifecyclePhase
+    ) {
+        this.edition = Objects.requireNonNull(edition, "edition");
+        this.settings = Objects.requireNonNull(settings, "settings");
+        this.lifecyclePhase = Objects.requireNonNull(lifecyclePhase, "lifecyclePhase");
+        this.token = Objects.requireNonNull(token, "token");
+        this.catalog = Objects.requireNonNull(catalog, "catalog");
+        this.events = Objects.requireNonNull(events, "events");
+        this.artifacts = artifacts;
+        this.armed = Objects.requireNonNull(armed, "armed");
+        this.multiplayerConnected = Objects.requireNonNull(multiplayerConnected, "multiplayerConnected");
+        this.rateLimiter = new FixedWindowRateLimiter(settings.requestsPerMinute());
+    }
+
+    public synchronized void start(BridgeGateway bridgeGateway) throws IOException {
+        if (running) {
+            return;
+        }
+        this.gateway = Objects.requireNonNull(bridgeGateway, "gateway");
+        // Core size equals maximum because ThreadPoolExecutor only grows once its queue is full.
+        ThreadPoolExecutor executor = new ThreadPoolExecutor(
+                WORKER_THREADS, WORKER_THREADS, 30L, TimeUnit.SECONDS, new ArrayBlockingQueue<>(32),
+                runnable -> {
+                    Thread thread = new Thread(runnable, "cma-bridge-worker");
+                    thread.setDaemon(true);
+                    return thread;
+                },
+                new ThreadPoolExecutor.AbortPolicy());
+        executor.allowCoreThreadTimeOut(true);
+
+        ServerSocket server = new ServerSocket();
+        try {
+            server.setReuseAddress(true);
+            server.bind(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), settings.port()), 32);
+        } catch (IOException exception) {
+            executor.shutdownNow();
+            try {
+                server.close();
+            } catch (IOException closeFailure) {
+                exception.addSuppressed(closeFailure);
+            }
+            throw exception;
+        }
+
+        workers = executor;
+        serverSocket = server;
+        boundPort = server.getLocalPort();
+        running = true;
+        Thread thread = new Thread(this::acceptLoop, "cma-bridge-accept");
+        thread.setDaemon(true);
+        acceptThread = thread;
+        thread.start();
+        LOGGER.info("CMA bridge listening on 127.0.0.1:{}", boundPort);
+    }
+
+    public boolean isRunning() {
+        return running;
+    }
+
+    public int boundPort() {
+        return boundPort;
+    }
+
+    /** Invalidates every admitted mutation and cancels outstanding bridge work. */
+    public synchronized int revokeAuthorization() {
+        authorizationEpoch.incrementAndGet();
+        BridgeGateway current = gateway;
+        if (current == null) {
+            return 0;
+        }
+        int cancelled = 0;
+        synchronized (submissions) {
+            for (Submission submission : submissions.values()) {
+                Optional<ControlResult> result = current.result(submission.cmaRequestId());
+                if (result.isPresent() && !isTerminal(result.get().status()) && current.cancel(submission.cmaRequestId())) {
+                    cancelled++;
+                }
+            }
+        }
+        return cancelled;
+    }
+
+    public Map<String, Object> status() {
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("protocolVersion", PROTOCOL_VERSION);
+        result.put("edition", edition);
+        result.put("transport", "loopback-http-v1");
+        result.put("running", running);
+        result.put("address", running ? "127.0.0.1:" + boundPort : "");
+        result.put("armed", armed.getAsBoolean());
+        result.put("lifecyclePhase", lifecyclePhase.get());
+        result.put("multiplayerConnected", multiplayerConnected.getAsBoolean());
+        result.put("allowMultiplayerControl", settings.allowMultiplayerControl());
+        BridgeGateway current = gateway;
+        result.put("queueDepth", current == null ? 0 : current.queuedCount());
+        result.put("maxQueueDepth", settings.maxQueueDepth());
+        result.put("maxRequestBytes", settings.maxRequestBytes());
+        result.put("requestsPerMinute", settings.requestsPerMinute());
+        result.put("maxTimeoutTicks", settings.maxTimeoutTicks());
+        result.put("eventHistoryLimit", settings.eventHistoryLimit());
+        result.put("maxEventWaitMillis", settings.maxEventWaitMillis());
+        result.put("maxArtifactBytes", settings.maxArtifactBytes());
+        result.put("oldestEventSequence", events.oldestSequence());
+        result.put("latestEventSequence", events.latestSequence());
+        result.put("tokenFingerprint", BridgeTokenStore.fingerprint(token));
+        result.put("observationTransferAvailable", false);
+        result.put("artifactTransferAvailable", artifacts != null);
+        result.put("nativePlanExecutionAvailable", false);
+        result.put("controlSession", Map.of("supported", false));
+        if (current != null) {
+            current.active().ifPresent(active -> result.put("active", resultMap(active)));
+        }
+        return Collections.unmodifiableMap(result);
+    }
+
+    @Override
+    public synchronized void close() {
+        running = false;
+        ServerSocket server = serverSocket;
+        serverSocket = null;
+        if (server != null) {
+            try {
+                server.close();
+            } catch (IOException exception) {
+                LOGGER.debug("Unable to close CMA bridge server socket", exception);
+            }
+        }
+        ExecutorService executor = workers;
+        workers = null;
+        if (executor != null) {
+            executor.shutdownNow();
+        }
+        Thread thread = acceptThread;
+        acceptThread = null;
+        if (thread != null && thread != Thread.currentThread()) {
+            try {
+                thread.join(1000L);
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+            }
+        }
+        boundPort = 0;
+        gateway = null;
+    }
+
+    private void acceptLoop() {
+        while (running) {
+            try {
+                Socket socket = serverSocket.accept();
+                if (!socket.getInetAddress().isLoopbackAddress()) {
+                    socket.close();
+                    continue;
+                }
+                socket.setSoTimeout(5000);
+                socket.setTcpNoDelay(true);
+                ExecutorService executor = workers;
+                if (executor == null) {
+                    socket.close();
+                    continue;
+                }
+                try {
+                    executor.execute(() -> handle(socket));
+                } catch (RuntimeException exception) {
+                    socket.close();
+                    LOGGER.debug("CMA bridge worker queue rejected a connection", exception);
+                }
+            } catch (SocketException exception) {
+                if (running) {
+                    LOGGER.warn("CMA bridge accept loop stopped unexpectedly", exception);
+                }
+                return;
+            } catch (IOException exception) {
+                if (running) {
+                    LOGGER.warn("CMA bridge failed to accept a connection", exception);
+                }
+            }
+        }
+    }
+
+    private void handle(Socket socket) {
+        try (socket;
+             BufferedInputStream input = new BufferedInputStream(socket.getInputStream());
+             BufferedOutputStream output = new BufferedOutputStream(socket.getOutputStream())) {
+            HttpResponse response;
+            try {
+                HttpRequest request = readRequest(input);
+                if (request.method().equals("POST") && !rateLimiter.tryAcquire()) {
+                    throw new HttpFailure(429, "Bridge rate limit exceeded");
+                }
+                authenticate(request);
+                response = route(request);
+            } catch (HttpFailure failure) {
+                response = error(failure.status(), failure.getMessage());
+            } catch (RuntimeException exception) {
+                LOGGER.warn("CMA bridge request failed", exception);
+                response = error(500, "Internal bridge error");
+            }
+            writeResponse(output, response);
+        } catch (IOException exception) {
+            LOGGER.debug("CMA bridge connection closed with an I/O error", exception);
+        }
+    }
+
+    HttpResponse route(HttpRequest request) throws HttpFailure {
+        String path = request.path();
+        String method = request.method();
+        if (method.equals("GET") && path.equals("/v1/health")) {
+            return json(200, Map.of(
+                    "protocolVersion", PROTOCOL_VERSION,
+                    "status", "ok",
+                    "running", running,
+                    "edition", edition,
+                    "serverTime", Instant.now().toString()));
+        }
+        if (method.equals("GET") && path.equals("/v1/status")) {
+            return json(200, status());
+        }
+        if (method.equals("GET") && path.equals("/v1/actions")) {
+            return actions(request.query());
+        }
+        if (method.equals("GET") && path.startsWith("/v1/actions/")) {
+            ActionSchema schema = catalog.schema(path.substring("/v1/actions/".length()).toLowerCase(Locale.ROOT));
+            if (schema == null) {
+                throw new HttpFailure(404, "Unknown action schema");
+            }
+            return json(200, Map.of("protocolVersion", PROTOCOL_VERSION, "schema", schema));
+        }
+        if (method.equals("POST") && path.equals("/v1/actions")) {
+            return submit(request.body());
+        }
+        if (method.equals("GET") && path.equals("/v1/events")) {
+            return events(request.query());
+        }
+        if (method.equals("GET") && path.equals("/v1/artifacts")) {
+            return artifacts(request.query());
+        }
+        if (method.equals("GET") && path.startsWith("/v1/artifacts/")) {
+            return artifact(path.substring("/v1/artifacts/".length()));
+        }
+        if (method.equals("GET") && path.equals("/v1/results")) {
+            Map<String, String> parameters = queryParameters(request.query(), Set.of("limit"));
+            int limit = integerParameter(parameters, "limit", 64, 1, 256);
+            List<Map<String, Object>> results = requireGateway().recentResults(limit).stream()
+                    .map(LoopbackBridge::resultMap)
+                    .toList();
+            return json(200, Map.of("protocolVersion", PROTOCOL_VERSION, "results", results));
+        }
+        if (method.equals("POST") && path.equals("/v1/reset")) {
+            int cancelled = revokeAuthorization() + requireGateway().emergencyReset();
+            events.publish("control.reset", Map.of("cancelled", cancelled));
+            return json(202, Map.of(
+                    "protocolVersion", PROTOCOL_VERSION,
+                    "accepted", true,
+                    "completed", false,
+                    "cancelled", cancelled,
+                    "message", "Emergency cancellation requested; client-thread cleanup is pending"));
+        }
+        if (path.startsWith("/v1/requests/")) {
+            return requestRoute(request);
+        }
+        if (path.equals("/v1/plans") || path.startsWith("/v1/plans/")) {
+            throw new HttpFailure(503, "Native plan execution is not available in the " + edition + " edition");
+        }
+        if (path.equals("/v1/control") || path.startsWith("/v1/control/")) {
+            throw new HttpFailure(503, "Background control sessions are not available in the " + edition + " edition");
+        }
+        if (path.startsWith("/v1/observations/")) {
+            throw new HttpFailure(503, "Observation transfer is not available in the " + edition
+                    + " edition; use the screenshot action and artifacts endpoint");
+        }
+        throw new HttpFailure(404, "Unknown bridge endpoint");
+    }
+
+    private HttpResponse actions(String query) throws HttpFailure {
+        Map<String, String> parameters = queryParameters(query, Set.of("index"));
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("protocolVersion", PROTOCOL_VERSION);
+        result.put("edition", edition);
+        if ("true".equalsIgnoreCase(parameters.getOrDefault("index", "false"))) {
+            result.put("actions", catalog.schemas().stream().map(schema -> {
+                Map<String, Object> entry = new LinkedHashMap<>();
+                entry.put("name", schema.name());
+                entry.put("category", schema.category());
+                entry.put("readOnly", schema.readOnly());
+                entry.put("required", schema.arguments().stream()
+                        .filter(ArgumentSchema::required)
+                        .map(ArgumentSchema::name)
+                        .toList());
+                entry.put("summary", schema.summary());
+                return entry;
+            }).toList());
+            return json(200, result);
+        }
+        result.put("actions", catalog.actionNames().stream().sorted().toList());
+        result.put("readOnlyActions", catalog.readOnlyActions().stream().sorted().toList());
+        result.put("schemas", catalog.schemas());
+        return json(200, result);
+    }
+
+    private boolean mutationAuthorized(long epoch) {
+        BridgeGateway current = gateway;
+        return authorizationEpoch.get() == epoch && running && armed.getAsBoolean()
+                && current != null && !current.resetPending()
+                && (!multiplayerConnected.getAsBoolean() || settings.allowMultiplayerControl());
+    }
+
+    private HttpResponse submit(String body) throws HttpFailure {
+        long epoch = authorizationEpoch.get();
+        BridgeGateway current = requireGateway();
+        JsonObject request = parseObject(body);
+        for (String field : UNSUPPORTED_REQUEST_FIELDS) {
+            if (request.has(field)) {
+                throw new HttpFailure(400, field + " is not supported by the " + edition + " edition");
+            }
+        }
+        rejectUnknownFields(request, ACTION_REQUEST_FIELDS);
+        int version = requiredInt(request, "protocolVersion");
+        if (version != PROTOCOL_VERSION) {
+            throw new HttpFailure(400, "Unsupported protocolVersion: " + version);
+        }
+        UUID requestId = requiredUuid(request, "requestId");
+        String actionName = requiredString(request, "action").toLowerCase(Locale.ROOT);
+        JsonObject arguments = request.has("arguments") ? requireObject(request.get("arguments"), "arguments") : new JsonObject();
+        int timeoutTicks = request.has("timeoutTicks") ? requiredInt(request, "timeoutTicks") : settings.maxTimeoutTicks();
+        if (timeoutTicks < 1 || timeoutTicks > settings.maxTimeoutTicks()) {
+            throw new HttpFailure(400, "timeoutTicks must be between 1 and " + settings.maxTimeoutTicks());
+        }
+
+        if (catalog.schema(actionName) == null) {
+            throw new HttpFailure(400, "Unknown action: " + actionName);
+        }
+        boolean readOnly = catalog.isReadOnly(actionName);
+        if (!readOnly && current.resetPending()) {
+            throw new HttpFailure(409, "Client reset cleanup is pending");
+        }
+        if (!readOnly && !armed.getAsBoolean()) {
+            throw new HttpFailure(423, "Bridge is disarmed; arm it locally with /cma bridge arm");
+        }
+        if (!readOnly && multiplayerConnected.getAsBoolean() && !settings.allowMultiplayerControl()) {
+            throw new HttpFailure(403, "Bridge multiplayer control is disabled by configuration");
+        }
+
+        String signature = actionName + '\n' + GSON.toJson(arguments) + '\n' + timeoutTicks;
+        synchronized (submissions) {
+            Submission existing = submissions.get(requestId);
+            if (existing != null) {
+                if (!existing.signature().equals(signature)) {
+                    throw new HttpFailure(409, "requestId was already used with different content");
+                }
+                return json(202, submissionMap(existing, true));
+            }
+            if (current.queuedCount() >= settings.maxQueueDepth()) {
+                throw new HttpFailure(429, "CMA action queue is at the bridge limit");
+            }
+            EditionAction action;
+            try {
+                action = catalog.create(actionName, arguments);
+            } catch (RuntimeException exception) {
+                throw new HttpFailure(400, invalidArgumentsMessage(actionName, exception));
+            }
+            BooleanSupplier authorization = readOnly ? null : () -> mutationAuthorized(epoch);
+            UUID cmaRequestId = current.submit("bridge:" + requestId, new GuardedAction(action, timeoutTicks, authorization));
+            Submission submission = new Submission(requestId, cmaRequestId, actionName, signature, timeoutTicks, Instant.now());
+            submissions.put(requestId, submission);
+            trimSubmissions(current);
+            events.publish("control.accepted", Map.of(
+                    "requestId", requestId.toString(),
+                    "cmaRequestId", cmaRequestId.toString(),
+                    "action", actionName,
+                    "timeoutTicks", timeoutTicks,
+                    "readOnly", readOnly));
+            return json(202, submissionMap(submission, false));
+        }
+    }
+
+    static String invalidArgumentsMessage(String subject, RuntimeException exception) {
+        String detail = exception.getMessage() == null || exception.getMessage().isBlank()
+                ? exception.getClass().getSimpleName() : exception.getMessage();
+        if (exception instanceof IllegalArgumentException || exception instanceof IllegalStateException) {
+            return detail;
+        }
+        return "Invalid arguments for " + subject + " (" + exception.getClass().getSimpleName() + "): " + detail;
+    }
+
+    private HttpResponse events(String query) throws HttpFailure {
+        Map<String, String> parameters = queryParameters(query, Set.of("after", "limit", "waitMillis"));
+        long after = longParameter(parameters, "after", 0L, 0L, Long.MAX_VALUE);
+        int limit = integerParameter(parameters, "limit", 64, 1, 512);
+        int waitMillis = integerParameter(parameters, "waitMillis", 0, 0, settings.maxEventWaitMillis());
+        BridgeEventLog.EventBatch batch = events.awaitAfter(after, limit, waitMillis);
+        return json(200, Map.of(
+                "protocolVersion", PROTOCOL_VERSION,
+                "oldestSequence", batch.oldestSequence(),
+                "latestSequence", batch.latestSequence(),
+                "truncated", batch.truncated(),
+                "events", batch.events()));
+    }
+
+    private HttpResponse artifacts(String query) throws HttpFailure {
+        if (artifacts == null) {
+            throw new HttpFailure(503, "Artifact transfer is unavailable");
+        }
+        Map<String, String> parameters = queryParameters(query, Set.of("category", "limit"));
+        String category = parameters.getOrDefault("category", "");
+        if (category.isBlank()) {
+            return json(200, Map.of("protocolVersion", PROTOCOL_VERSION, "categories", artifacts.categories()));
+        }
+        int limit = integerParameter(parameters, "limit", 128, 1, 512);
+        try {
+            return json(200, Map.of(
+                    "protocolVersion", PROTOCOL_VERSION,
+                    "category", category,
+                    "artifacts", artifacts.list(category, limit)));
+        } catch (IllegalArgumentException exception) {
+            throw new HttpFailure(400, exception.getMessage());
+        } catch (IOException exception) {
+            throw new HttpFailure(500, "Unable to list approved artifacts");
+        }
+    }
+
+    private HttpResponse artifact(String id) throws HttpFailure {
+        if (artifacts == null) {
+            throw new HttpFailure(503, "Artifact transfer is unavailable");
+        }
+        try {
+            BridgeArtifactStore.ArtifactContent content = artifacts.read(id)
+                    .orElseThrow(() -> new HttpFailure(404, "Unknown or unavailable artifact ID"));
+            return binary(200, content.metadata().contentType(), content.bytes(), Map.of(
+                    "X-CMA-Artifact-ID", content.metadata().id(),
+                    "X-CMA-Artifact-Category", content.metadata().category()));
+        } catch (BridgeArtifactStore.ArtifactTooLargeException exception) {
+            throw new HttpFailure(413, exception.getMessage());
+        } catch (IllegalArgumentException exception) {
+            throw new HttpFailure(400, exception.getMessage());
+        } catch (IOException exception) {
+            throw new HttpFailure(500, "Unable to read approved artifact");
+        }
+    }
+
+    private HttpResponse requestRoute(HttpRequest request) throws HttpFailure {
+        BridgeGateway current = requireGateway();
+        String relative = request.path().substring("/v1/requests/".length());
+        boolean cancel = relative.endsWith("/cancel");
+        String idText = cancel ? relative.substring(0, relative.length() - "/cancel".length()) : relative;
+        UUID requestId;
+        try {
+            requestId = UUID.fromString(idText);
+        } catch (IllegalArgumentException exception) {
+            throw new HttpFailure(400, "Invalid request UUID");
+        }
+        Submission submission;
+        synchronized (submissions) {
+            submission = submissions.get(requestId);
+        }
+        if (submission == null) {
+            throw new HttpFailure(404, "Unknown bridge requestId");
+        }
+        if (cancel) {
+            if (!request.method().equals("POST")) {
+                throw new HttpFailure(405, "Cancellation requires POST");
+            }
+            boolean accepted = current.cancel(submission.cmaRequestId());
+            events.publish("control.cancel_requested", Map.of(
+                    "requestId", requestId.toString(),
+                    "cmaRequestId", submission.cmaRequestId().toString(),
+                    "accepted", accepted));
+            return json(200, Map.of(
+                    "protocolVersion", PROTOCOL_VERSION,
+                    "requestId", requestId.toString(),
+                    "cmaRequestId", submission.cmaRequestId().toString(),
+                    "cancellationAccepted", accepted));
+        }
+        if (!request.method().equals("GET")) {
+            throw new HttpFailure(405, "Request lookup requires GET");
+        }
+        Map<String, String> parameters = queryParameters(request.query(), Set.of("waitMillis"));
+        int waitMillis = integerParameter(parameters, "waitMillis", 0, 0, settings.maxEventWaitMillis());
+        Optional<ControlResult> result = awaitResult(current, submission.cmaRequestId(), waitMillis);
+        if (result.isEmpty()) {
+            throw new HttpFailure(410, "CMA result was evicted from retained history");
+        }
+        Map<String, Object> response = submissionMap(submission, false);
+        response.put("result", resultMap(result.get()));
+        return json(200, response);
+    }
+
+    private static Optional<ControlResult> awaitResult(BridgeGateway current, UUID cmaRequestId, int waitMillis)
+            throws HttpFailure {
+        Optional<ControlResult> result = current.result(cmaRequestId);
+        if (waitMillis <= 0 || result.isEmpty() || isTerminal(result.get().status())) {
+            return result;
+        }
+        long deadline = System.nanoTime() + waitMillis * 1_000_000L;
+        while (System.nanoTime() < deadline) {
+            try {
+                Thread.sleep(25L);
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+                throw new HttpFailure(503, "Request wait was interrupted");
+            }
+            result = current.result(cmaRequestId);
+            if (result.isEmpty() || isTerminal(result.get().status())) {
+                return result;
+            }
+        }
+        return result;
+    }
+
+    private BridgeGateway requireGateway() throws HttpFailure {
+        BridgeGateway current = gateway;
+        if (current == null) {
+            throw new HttpFailure(503, "Bridge is stopping");
+        }
+        return current;
+    }
+
+    private static Map<String, Object> submissionMap(Submission submission, boolean replay) {
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("protocolVersion", PROTOCOL_VERSION);
+        response.put("requestId", submission.requestId().toString());
+        response.put("cmaRequestId", submission.cmaRequestId().toString());
+        response.put("action", submission.action());
+        response.put("timeoutTicks", submission.timeoutTicks());
+        response.put("submittedAt", submission.submittedAt().toString());
+        response.put("accepted", true);
+        response.put("idempotentReplay", replay);
+        return response;
+    }
+
+    private static Map<String, Object> resultMap(ControlResult result) {
+        Map<String, Object> value = new LinkedHashMap<>();
+        value.put("id", result.id().toString());
+        value.put("source", result.source());
+        value.put("actionType", result.actionType());
+        value.put("description", result.description());
+        value.put("status", result.status().name());
+        value.put("submittedAt", instant(result.submittedAt()));
+        value.put("startedAt", instant(result.startedAt()));
+        value.put("finishedAt", instant(result.finishedAt()));
+        value.put("message", result.message());
+        value.put("data", result.data());
+        return value;
+    }
+
+    private void authenticate(HttpRequest request) throws HttpFailure {
+        String value = request.headers().getOrDefault("authorization", "");
+        String prefix = "Bearer ";
+        if (!value.startsWith(prefix)) {
+            throw new HttpFailure(401, "Missing bearer token");
+        }
+        byte[] expected = token.getBytes(StandardCharsets.UTF_8);
+        byte[] actual = value.substring(prefix.length()).getBytes(StandardCharsets.UTF_8);
+        if (!MessageDigest.isEqual(expected, actual)) {
+            throw new HttpFailure(401, "Invalid bearer token");
+        }
+    }
+
+    HttpRequest readRequest(InputStream input) throws IOException, HttpFailure {
+        int[] consumed = {0};
+        String requestLine = readLine(input, consumed);
+        if (requestLine == null || requestLine.isBlank()) {
+            throw new HttpFailure(400, "Missing HTTP request line");
+        }
+        String[] parts = requestLine.split(" ");
+        if (parts.length != 3 || (!parts[2].equals("HTTP/1.1") && !parts[2].equals("HTTP/1.0"))) {
+            throw new HttpFailure(400, "Malformed HTTP request line");
+        }
+        String method = parts[0].toUpperCase(Locale.ROOT);
+        if (!method.equals("GET") && !method.equals("POST")) {
+            throw new HttpFailure(405, "Only GET and POST are supported");
+        }
+        String target = parts[1];
+        if (!target.startsWith("/") || target.length() > 2048) {
+            throw new HttpFailure(400, "Invalid HTTP request target");
+        }
+
+        Map<String, String> headers = new LinkedHashMap<>();
+        while (true) {
+            String line = readLine(input, consumed);
+            if (line == null) {
+                throw new HttpFailure(400, "Unexpected end of HTTP headers");
+            }
+            if (line.isEmpty()) {
+                break;
+            }
+            int separator = line.indexOf(':');
+            if (separator <= 0) {
+                throw new HttpFailure(400, "Malformed HTTP header");
+            }
+            String name = line.substring(0, separator).trim().toLowerCase(Locale.ROOT);
+            String value = line.substring(separator + 1).trim();
+            if (headers.putIfAbsent(name, value) != null) {
+                throw new HttpFailure(400, "Duplicate HTTP header: " + name);
+            }
+        }
+        if (headers.containsKey("transfer-encoding")) {
+            throw new HttpFailure(400, "Transfer-Encoding is not supported");
+        }
+        if (headers.containsKey("expect")) {
+            throw new HttpFailure(417, "Expect is not supported");
+        }
+
+        int contentLength = 0;
+        String contentLengthValue = headers.get("content-length");
+        if (contentLengthValue != null) {
+            try {
+                contentLength = Integer.parseInt(contentLengthValue);
+            } catch (NumberFormatException exception) {
+                throw new HttpFailure(400, "Invalid Content-Length");
+            }
+        }
+        if (contentLength < 0 || contentLength > settings.maxRequestBytes()) {
+            throw new HttpFailure(413, "HTTP request body exceeds the configured limit");
+        }
+        byte[] body = input.readNBytes(contentLength);
+        if (body.length != contentLength) {
+            throw new HttpFailure(400, "Unexpected end of HTTP request body");
+        }
+        String decodedBody;
+        try {
+            decodedBody = StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(body))
+                    .toString();
+        } catch (CharacterCodingException exception) {
+            throw new HttpFailure(400, "HTTP request body is not valid UTF-8");
+        }
+
+        int queryIndex = target.indexOf('?');
+        String path = queryIndex >= 0 ? target.substring(0, queryIndex) : target;
+        String query = queryIndex >= 0 ? target.substring(queryIndex + 1) : "";
+        return new HttpRequest(method, path, query, Collections.unmodifiableMap(headers), decodedBody);
+    }
+
+    private static String readLine(InputStream input, int[] consumed) throws IOException, HttpFailure {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        boolean carriageReturn = false;
+        while (true) {
+            int value = input.read();
+            if (value < 0) {
+                return bytes.size() == 0 && !carriageReturn ? null : decodeAscii(bytes);
+            }
+            consumed[0]++;
+            if (consumed[0] > MAX_HEADER_BYTES) {
+                throw new HttpFailure(431, "HTTP headers exceed the bridge limit");
+            }
+            if (carriageReturn) {
+                if (value == '\n') {
+                    return decodeAscii(bytes);
+                }
+                bytes.write('\r');
+                carriageReturn = false;
+            }
+            if (value == '\r') {
+                carriageReturn = true;
+            } else if (value == '\n') {
+                throw new HttpFailure(400, "HTTP lines must use CRLF");
+            } else {
+                bytes.write(value);
+            }
+        }
+    }
+
+    private static String decodeAscii(ByteArrayOutputStream bytes) throws HttpFailure {
+        byte[] value = bytes.toByteArray();
+        for (byte item : value) {
+            if ((item & 0x80) != 0) {
+                throw new HttpFailure(400, "HTTP headers must be ASCII");
+            }
+        }
+        return new String(value, StandardCharsets.US_ASCII);
+    }
+
+    private static void writeResponse(BufferedOutputStream output, HttpResponse response) throws IOException {
+        StringBuilder headers = new StringBuilder()
+                .append("HTTP/1.1 ").append(response.status()).append(' ').append(reason(response.status())).append("\r\n")
+                .append("Content-Type: ").append(response.contentType()).append("\r\n")
+                .append("Content-Length: ").append(response.body().length).append("\r\n")
+                .append("Connection: close\r\n")
+                .append("Cache-Control: no-store\r\n")
+                .append("X-Content-Type-Options: nosniff\r\n");
+        response.headers().forEach((name, value) -> headers.append(name).append(": ").append(value).append("\r\n"));
+        headers.append("\r\n");
+        output.write(headers.toString().getBytes(StandardCharsets.US_ASCII));
+        output.write(response.body());
+        output.flush();
+    }
+
+    private static String reason(int status) {
+        return switch (status) {
+            case 200 -> "OK";
+            case 202 -> "Accepted";
+            case 400 -> "Bad Request";
+            case 401 -> "Unauthorized";
+            case 403 -> "Forbidden";
+            case 404 -> "Not Found";
+            case 405 -> "Method Not Allowed";
+            case 409 -> "Conflict";
+            case 410 -> "Gone";
+            case 413 -> "Payload Too Large";
+            case 417 -> "Expectation Failed";
+            case 423 -> "Locked";
+            case 429 -> "Too Many Requests";
+            case 431 -> "Request Header Fields Too Large";
+            case 503 -> "Service Unavailable";
+            default -> "Internal Server Error";
+        };
+    }
+
+    private static HttpResponse json(int status, Object value) {
+        return binary(status, "application/json; charset=utf-8", GSON.toJson(value).getBytes(StandardCharsets.UTF_8), Map.of());
+    }
+
+    private static HttpResponse binary(int status, String contentType, byte[] body, Map<String, String> headers) {
+        return new HttpResponse(status, contentType, body, Collections.unmodifiableMap(new LinkedHashMap<>(headers)));
+    }
+
+    static HttpResponse error(int status, String message) {
+        Map<String, Object> value = new LinkedHashMap<>();
+        value.put("protocolVersion", PROTOCOL_VERSION);
+        value.put("error", reason(status));
+        value.put("message", message == null ? "" : message);
+        value.put("status", status);
+        return json(status, value);
+    }
+
+    private static JsonObject parseObject(String body) throws HttpFailure {
+        try {
+            return requireObject(JsonParser.parseString(body), "request body");
+        } catch (RuntimeException exception) {
+            throw new HttpFailure(400, "Request body must be one valid JSON object");
+        }
+    }
+
+    private static JsonObject requireObject(JsonElement value, String name) throws HttpFailure {
+        if (value == null || !value.isJsonObject()) {
+            throw new HttpFailure(400, name + " must be a JSON object");
+        }
+        return value.getAsJsonObject();
+    }
+
+    private static void rejectUnknownFields(JsonObject object, Set<String> accepted) throws HttpFailure {
+        Set<String> unknown = new LinkedHashSet<>(object.keySet());
+        unknown.removeAll(accepted);
+        if (!unknown.isEmpty()) {
+            throw new HttpFailure(400, "Unknown request fields: " + unknown);
+        }
+    }
+
+    private static int requiredInt(JsonObject object, String name) throws HttpFailure {
+        try {
+            if (!object.has(name) || !object.get(name).isJsonPrimitive()) {
+                throw new IllegalArgumentException(name);
+            }
+            return object.get(name).getAsInt();
+        } catch (RuntimeException exception) {
+            throw new HttpFailure(400, "Missing or invalid integer field: " + name);
+        }
+    }
+
+    private static String requiredString(JsonObject object, String name) throws HttpFailure {
+        try {
+            if (!object.has(name) || !object.get(name).isJsonPrimitive()) {
+                throw new IllegalArgumentException(name);
+            }
+            String value = object.get(name).getAsString();
+            if (value.isBlank() || value.length() > 128) {
+                throw new IllegalArgumentException(name);
+            }
+            return value;
+        } catch (RuntimeException exception) {
+            throw new HttpFailure(400, "Missing or invalid string field: " + name);
+        }
+    }
+
+    private static UUID requiredUuid(JsonObject object, String name) throws HttpFailure {
+        try {
+            return UUID.fromString(requiredString(object, name));
+        } catch (IllegalArgumentException exception) {
+            throw new HttpFailure(400, "Missing or invalid UUID field: " + name);
+        }
+    }
+
+    private static Map<String, String> queryParameters(String query, Set<String> accepted) throws HttpFailure {
+        Map<String, String> result = new LinkedHashMap<>();
+        if (query == null || query.isBlank()) {
+            return result;
+        }
+        for (String pair : query.split("&")) {
+            String[] parts = pair.split("=", 2);
+            String key = decodeQueryComponent(parts[0]);
+            if (!accepted.contains(key)) {
+                throw new HttpFailure(400, "Unknown query parameter: " + key);
+            }
+            if (parts.length != 2) {
+                throw new HttpFailure(400, "Missing query value: " + key);
+            }
+            if (result.putIfAbsent(key, decodeQueryComponent(parts[1])) != null) {
+                throw new HttpFailure(400, "Duplicate query parameter: " + key);
+            }
+        }
+        return result;
+    }
+
+    private static int integerParameter(Map<String, String> parameters, String name, int fallback, int minimum, int maximum)
+            throws HttpFailure {
+        String value = parameters.get(name);
+        if (value == null) {
+            return fallback;
+        }
+        try {
+            int parsed = Integer.parseInt(value);
+            if (parsed < minimum || parsed > maximum) {
+                throw new NumberFormatException(value);
+            }
+            return parsed;
+        } catch (NumberFormatException exception) {
+            throw new HttpFailure(400, name + " must be between " + minimum + " and " + maximum);
+        }
+    }
+
+    private static long longParameter(Map<String, String> parameters, String name, long fallback, long minimum, long maximum)
+            throws HttpFailure {
+        String value = parameters.get(name);
+        if (value == null) {
+            return fallback;
+        }
+        try {
+            long parsed = Long.parseLong(value);
+            if (parsed < minimum || parsed > maximum) {
+                throw new NumberFormatException(value);
+            }
+            return parsed;
+        } catch (NumberFormatException exception) {
+            throw new HttpFailure(400, name + " must be between " + minimum + " and " + maximum);
+        }
+    }
+
+    private static String decodeQueryComponent(String value) throws HttpFailure {
+        try {
+            return URLDecoder.decode(value, StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException exception) {
+            throw new HttpFailure(400, "Malformed query encoding");
+        }
+    }
+
+    private void trimSubmissions(BridgeGateway current) {
+        while (submissions.size() > MAX_IDEMPOTENCY_RECORDS) {
+            UUID removable = submissions.entrySet().stream()
+                    .filter(entry -> current.result(entry.getValue().cmaRequestId())
+                            .map(result -> isTerminal(result.status()))
+                            .orElse(true))
+                    .map(Map.Entry::getKey)
+                    .findFirst()
+                    .orElse(null);
+            if (removable == null) {
+                return;
+            }
+            submissions.remove(removable);
+        }
+    }
+
+    private static String instant(Instant value) {
+        return value == null ? "" : value.toString();
+    }
+
+    private static boolean isTerminal(ActionStatus status) {
+        return status != ActionStatus.QUEUED && status != ActionStatus.RUNNING;
+    }
+
+    private record Submission(UUID requestId, UUID cmaRequestId, String action, String signature, int timeoutTicks,
+                              Instant submittedAt) {
+    }
+
+    record HttpRequest(String method, String path, String query, Map<String, String> headers, String body) {
+    }
+
+    record HttpResponse(int status, String contentType, byte[] body, Map<String, String> headers) {
+        HttpResponse {
+            body = body.clone();
+        }
+
+        @Override
+        public byte[] body() {
+            return body.clone();
+        }
+    }
+
+    static final class HttpFailure extends Exception {
+        private static final long serialVersionUID = 1L;
+        private final int status;
+
+        HttpFailure(int status, String message) {
+            super(message);
+            this.status = status;
+        }
+
+        int status() {
+            return status;
+        }
+    }
+
+    private static final class FixedWindowRateLimiter {
+        private final int limit;
+        private long window = -1L;
+        private int requests;
+
+        private FixedWindowRateLimiter(int limit) {
+            this.limit = limit;
+        }
+
+        private synchronized boolean tryAcquire() {
+            long current = System.currentTimeMillis() / 60_000L;
+            if (current != window) {
+                window = current;
+                requests = 0;
+            }
+            if (requests >= limit) {
+                return false;
+            }
+            requests++;
+            return true;
+        }
+    }
+}

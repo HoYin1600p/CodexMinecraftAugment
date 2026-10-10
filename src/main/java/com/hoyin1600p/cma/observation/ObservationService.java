@@ -49,6 +49,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.PriorityQueue;
 import java.util.Set;
 import java.util.TreeSet;
@@ -66,6 +67,7 @@ public final class ObservationService {
             .serializeNulls()
             .setPrettyPrinting()
             .create();
+    private static final int MAX_RECENT_COMPLETIONS = 256;
     private static final DateTimeFormatter HISTORY_TIME = DateTimeFormatter
             .ofPattern("yyyyMMdd'T'HHmmss.SSS'Z'", Locale.ROOT)
             .withZone(ZoneOffset.UTC);
@@ -74,6 +76,7 @@ public final class ObservationService {
     private final Path outputDirectory = CmaRuntimePaths.currentInstance().resolve("observations");
     private final Path historyDirectory = outputDirectory.resolve("history");
     private final Set<String> pendingReasons = new TreeSet<>();
+    private final Set<String> pendingWindowReasons = new TreeSet<>();
     private final AtomicBoolean captureInFlight = new AtomicBoolean();
     private final AtomicLong nextFrameId = new AtomicLong();
     private final PriorityQueue<ScheduledCapture> scheduledCaptures = new PriorityQueue<>(
@@ -85,6 +88,7 @@ public final class ObservationService {
         return thread;
     });
     private final List<Consumer<ObservationSnapshot>> completionListeners = new CopyOnWriteArrayList<>();
+    private final CompletedCaptureLog completedCaptureLog = new CompletedCaptureLog(MAX_RECENT_COMPLETIONS);
 
     private Screen lastPolledScreen;
     private String lastPolledFingerprint = "";
@@ -165,16 +169,35 @@ public final class ObservationService {
         heartbeatOverrideTicks = intervalTicks;
     }
 
+    /**
+     * World captures yield to a pending window capture: both share one in-flight slot, and under a stream of automatic
+     * world captures (hitches) the window capture at the buffer swap would otherwise never get it.
+     */
     public void renderTickEnd(Minecraft minecraft) {
+        if (hasPendingReasons(CaptureSource.WINDOW)) {
+            return;
+        }
+        captureIfPending(minecraft, CaptureSource.WORLD);
+    }
+
+    /**
+     * Called just before the window's back buffer is swapped, after every overlay that draws onto the default
+     * framebuffer (for example Dear ImGui) has rendered.
+     */
+    public void beforeBufferSwap(Minecraft minecraft) {
+        captureIfPending(minecraft, CaptureSource.WINDOW);
+    }
+
+    private void captureIfPending(Minecraft minecraft, CaptureSource source) {
         if (com.hoyin1600p.cma.benchmark.BenchmarkIsolation.measuring()) return;
-        if (!CmaConfig.OBSERVATIONS_ENABLED.get() || !hasPendingReasons()) {
+        if (!CmaConfig.OBSERVATIONS_ENABLED.get() || !hasPendingReasons(source)) {
             return;
         }
         if (!captureInFlight.compareAndSet(false, true)) {
             return;
         }
 
-        List<String> reasons = drainReasons();
+        List<String> reasons = drainReasons(source);
         if (reasons.isEmpty()) {
             captureInFlight.set(false);
             return;
@@ -191,7 +214,9 @@ public final class ObservationService {
             long readbackStarted = System.nanoTime();
             int width;
             int height;
-            NativeImage image = Screenshot.takeScreenshot(minecraft.getMainRenderTarget());
+            NativeImage image = source == CaptureSource.WINDOW
+                    ? WindowFramebufferReader.readBackBuffer(minecraft.getWindow())
+                    : Screenshot.takeScreenshot(minecraft.getMainRenderTarget());
             width = image.getWidth();
             height = image.getHeight();
             double readbackMilliseconds = elapsedMilliseconds(readbackStarted);
@@ -202,6 +227,7 @@ public final class ObservationService {
                     frameId,
                     capturedAt,
                     captureStarted,
+                    source,
                     reasons,
                     inspection,
                     crosshair,
@@ -225,28 +251,45 @@ public final class ObservationService {
     }
 
     public synchronized boolean requestCapture(String reason) {
+        return requestCapture(reason, CaptureSource.WORLD);
+    }
+
+    public synchronized boolean requestCapture(String reason, CaptureSource source) {
         if (!com.hoyin1600p.cma.benchmark.BenchmarkIsolation.allowsCapture(reason)) return false;
         if (!CmaConfig.OBSERVATIONS_ENABLED.get()) {
             return false;
         }
-        String normalized = reason == null || reason.isBlank() ? "requested" : reason.trim();
-        if (normalized.length() > 96) {
-            normalized = normalized.substring(0, 96);
-        }
-        boolean added = pendingReasons.add(normalized);
+        String normalized = normalizeReason(reason);
+        boolean added = (source == CaptureSource.WINDOW ? pendingWindowReasons : pendingReasons).add(normalized);
         if (!added || captureInFlight.get()) {
             recordCoalescedRequest();
         }
         return true;
     }
 
+    /** The form a capture reason takes in the pending queues and in completed frames. */
+    public static String normalizeReason(String reason) {
+        String normalized = reason == null || reason.isBlank() ? "requested" : reason.trim();
+        return normalized.length() > 96 ? normalized.substring(0, 96) : normalized;
+    }
+
+    public synchronized boolean isPending(CaptureSource source, String normalizedReason) {
+        return (source == CaptureSource.WINDOW ? pendingWindowReasons : pendingReasons).contains(normalizedReason);
+    }
+
+    /** The first frame newer than {@code afterFrameId} captured from {@code source} for {@code normalizedReason}. */
+    public Optional<CompletedCapture> completedCaptureAfter(long afterFrameId, CaptureSource source, String normalizedReason) {
+        return completedCaptureLog.firstAfter(afterFrameId, source, normalizedReason);
+    }
+
     public synchronized void discardRoutineCaptures() {
         pendingReasons.removeIf(reason -> !reason.startsWith("benchmark:"));
+        pendingWindowReasons.removeIf(reason -> !reason.startsWith("benchmark:"));
         scheduledCaptures.clear();
     }
 
     public synchronized boolean isCaptureIdle() {
-        return !captureInFlight.get() && pendingReasons.isEmpty();
+        return !captureInFlight.get() && pendingReasons.isEmpty() && pendingWindowReasons.isEmpty();
     }
 
     public void actionCompleted(ControlResult result) {
@@ -507,6 +550,10 @@ public final class ObservationService {
                     outputDirectory.resolve("latest.json").toString(),
                     outputDirectory.resolve("latest.jpg").toString()
             );
+            Path frameImage = historyImageWritten
+                    ? historyDirectory.resolve(basename + ".jpg")
+                    : outputDirectory.resolve("latest.jpg");
+            completedCaptureLog.record(new CompletedCapture(draft.frameId(), draft.source(), List.copyOf(draft.reasons()), frameImage.toString()));
             latestCompletedFrameId = draft.frameId();
             notifyCompletion(latest);
         } catch (Exception exception) {
@@ -526,14 +573,35 @@ public final class ObservationService {
         }
     }
 
-    private synchronized List<String> drainReasons() {
-        List<String> reasons = new ArrayList<>(pendingReasons);
-        pendingReasons.removeAll(reasons);
+    private synchronized List<String> drainReasons(CaptureSource source) {
+        Set<String> pending = source == CaptureSource.WINDOW ? pendingWindowReasons : pendingReasons;
+        List<String> reasons = new ArrayList<>(pending);
+        pending.removeAll(reasons);
         return reasons;
     }
 
-    private synchronized boolean hasPendingReasons() {
-        return !pendingReasons.isEmpty();
+    private synchronized boolean hasPendingReasons(CaptureSource source) {
+        return !(source == CaptureSource.WINDOW ? pendingWindowReasons : pendingReasons).isEmpty();
+    }
+
+    /** A finished capture; {@code imagePath} is the frame's own history image when history is kept, else latest.jpg. */
+    public record CompletedCapture(long frameId, CaptureSource source, List<String> reasons, String imagePath) {
+    }
+
+    /** WORLD reads Minecraft's main render target; WINDOW reads the composited window back buffer before the swap. */
+    public enum CaptureSource {
+        WORLD,
+        WINDOW;
+
+        public static CaptureSource parse(String value) {
+            if (value == null || value.isBlank() || value.equals("world")) {
+                return WORLD;
+            }
+            if (value.equals("window")) {
+                return WINDOW;
+            }
+            throw new IllegalArgumentException("Unknown capture source '" + value + "'; expected world or window");
+        }
     }
 
     private synchronized void scheduleCapture(String reason, int delayTicks) {
@@ -717,6 +785,7 @@ public final class ObservationService {
             long frameId,
             Instant capturedAt,
             long captureStartedNanos,
+            CaptureSource source,
             List<String> reasons,
             Inspection inspection,
             Map<String, Object> crosshair,
