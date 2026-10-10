@@ -4,6 +4,7 @@ Set-StrictMode -Version Latest
 . (Join-Path $PSScriptRoot 'cma-runtime-paths.ps1')
 . (Join-Path $PSScriptRoot 'cma-shadow-paths.ps1')
 . (Join-Path $PSScriptRoot 'cma-platform.ps1')
+. (Join-Path $PSScriptRoot 'cma-game-process.ps1')
 
 function Resolve-CmaInstanceBridge {
     [CmdletBinding()]
@@ -37,7 +38,13 @@ function Resolve-CmaInstanceBridge {
         $file = Get-CmaRuntimeRegistryPath -GameRoot $root
         if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { return $null }
         $value = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
-        if ($null -eq (Get-Process -Id ([int]$value.processId) -ErrorAction SilentlyContinue)) { return $null }
+        # The registry PID must still be this game (image java/javaw and the recorded start time), not a recycled PID.
+        $startedProperty = $value.PSObject.Properties['processStartedAt']
+        $updatedProperty = $value.PSObject.Properties['updatedAt']
+        $game = Resolve-CmaGameProcess -GameRoot $root -JavaProcesses @() -RegistryProcessId ([int]$value.processId) `
+            -RegistryProcessStartedAt $(if ($null -eq $startedProperty) { '' } else { [string]$startedProperty.Value }) `
+            -RegistryUpdatedAt $(if ($null -eq $updatedProperty) { '' } else { [string]$updatedProperty.Value })
+        if (-not $game.running) { return $null }
         return $value
     }
 

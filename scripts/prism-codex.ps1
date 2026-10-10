@@ -12,6 +12,8 @@ param(
     [ValidateRange(0, 1800)]
     [int]$WaitForGameSeconds = 0,
     [string]$RuntimeDirectory = '',
+    # Image-name pattern a game process must match (test seam; stops a recycled PID of another program counting).
+    [string]$GameProcessPattern = '',
     [switch]$ForceNew,
     [switch]$DryRun
 )
@@ -20,6 +22,8 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'cma-runtime-paths.ps1')
 . (Join-Path $PSScriptRoot 'cma-platform.ps1')
+. (Join-Path $PSScriptRoot 'cma-game-process.ps1')
+if ([string]::IsNullOrWhiteSpace($GameProcessPattern)) { $GameProcessPattern = Get-CmaGameImagePattern }
 
 $repositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 if ([string]::IsNullOrWhiteSpace($PrismRoot)) {
@@ -135,15 +139,17 @@ function Get-InstanceVersion {
     }
 }
 
-function Test-InstanceRunning {
-    param([string]$InstancePath, [string]$GameRoot, $JavaProcesses)
-    foreach ($process in $JavaProcesses) {
-        if ((Test-CmaCommandLineUsesPath -CommandLine $process.CommandLine -Path $GameRoot) -or
-            (Test-CmaCommandLineUsesPath -CommandLine $process.CommandLine -Path $InstancePath)) {
-            return [int]$process.ProcessId
-        }
+# The instance's game process (shared resolver, see cma-game-process.ps1): a java/javaw JVM whose --gameDir is
+# the game root, or the runtime registry's PID when its image and recorded start time check out.
+function Resolve-InstanceGameProcess {
+    param([string]$GameRoot, $JavaProcesses, $Registry)
+    $arguments = @{ GameRoot = $GameRoot; JavaProcesses = @($JavaProcesses); ImagePattern = $GameProcessPattern }
+    if ($null -ne $Registry -and $Registry.Contains('processId')) {
+        $arguments.RegistryProcessId = [int]$Registry['processId']
+        if ($Registry.Contains('processStartedAt')) { $arguments.RegistryProcessStartedAt = [string]$Registry['processStartedAt'] }
+        if ($Registry.Contains('updatedAt')) { $arguments.RegistryUpdatedAt = [string]$Registry['updatedAt'] }
     }
-    return 0
+    return Resolve-CmaGameProcess @arguments
 }
 
 function Get-CmaRuntimeRegistry {
@@ -155,11 +161,12 @@ function Get-CmaRuntimeRegistry {
     try {
         $registry = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
         $processId = [int]$registry.processId
-        $processActive = $processId -gt 0 -and $null -ne (Get-Process -Id $processId -ErrorAction SilentlyContinue)
+        $startedProperty = $registry.PSObject.Properties['processStartedAt']
         return [ordered]@{
             path = $path
-            processActive = $processActive
+            processActive = $false
             processId = $processId
+            processStartedAt = if ($null -eq $startedProperty) { '' } else { [string]$startedProperty.Value }
             lifecyclePhase = [string]$registry.lifecyclePhase
             windowFocused = [bool]$registry.windowFocused
             controlling = [bool]$registry.control.controlling
@@ -237,10 +244,14 @@ function Get-PrismInstances {
         }
         $gameRoot = Resolve-InstanceGameRoot $directory.FullName
         $version = Get-InstanceVersion $directory.FullName
-        $processId = Test-InstanceRunning $directory.FullName $gameRoot $javaProcesses
         $cmaRuntime = Get-CmaRuntimeRegistry $gameRoot
-        if ($processId -eq 0 -and $null -ne $cmaRuntime -and $cmaRuntime.processActive) {
-            $processId = [int]$cmaRuntime.processId
+        $game = Resolve-InstanceGameProcess -GameRoot $gameRoot -JavaProcesses $javaProcesses -Registry $cmaRuntime
+        $processId = [int]$game.processId
+        if ($null -ne $cmaRuntime -and $cmaRuntime.Contains('processId')) {
+            # processActive now means "the registry PID is this game", not "some process has that PID".
+            $cmaRuntime['processActive'] = $game.running -and $game.processId -eq [int]$cmaRuntime['processId']
+            $cmaRuntime['staleProcessId'] = [int]$game.staleRegistryPid
+            $cmaRuntime['staleReason'] = [string]$game.staleReason
         }
         $records.Add([ordered]@{
             instanceId = $directory.Name
@@ -254,6 +265,9 @@ function Get-PrismInstances {
             overrideJavaArguments = $instanceConfig.ContainsKey('OverrideJavaArgs') -and $instanceConfig['OverrideJavaArgs'] -eq 'true'
             running = $processId -ne 0
             processId = $processId
+            processMatch = [string]$game.method
+            staleRegistryPid = [int]$game.staleRegistryPid
+            staleRegistryReason = [string]$game.staleReason
             cmaRuntime = $cmaRuntime
         })
     }

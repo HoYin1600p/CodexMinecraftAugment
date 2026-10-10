@@ -15,7 +15,7 @@ $token = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
 $fixture = Join-Path (Get-CmaShadowWorkspace) ('temp\native-plan-commands-test-' + [Guid]::NewGuid().ToString('N'))
 [IO.Directory]::CreateDirectory($fixture) | Out-Null
 $saved = @{}
-foreach ($name in 'CMA_CODEX_WORKSPACES_ROOT', 'CMA_RUNTIME_ROOT', 'CMA_BASE_URL', 'CMA_TOKEN_FILE') {
+foreach ($name in 'CMA_CODEX_WORKSPACES_ROOT', 'CMA_RUNTIME_ROOT', 'CMA_BASE_URL', 'CMA_TOKEN_FILE', 'CMA_GAME_PROCESS_PATTERN') {
     $saved[$name] = [Environment]::GetEnvironmentVariable($name)
 }
 $script:checks = 0
@@ -230,6 +230,8 @@ try {
     # --- -InstanceName resolution (runtime registry fixture, resolve cache seeded like a previous resolve) ---
     $env:CMA_CODEX_WORKSPACES_ROOT = $fixture
     $env:CMA_RUNTIME_ROOT = Join-Path $fixture 'runtime'
+    # The registry fixtures name this test host as the game process.
+    $env:CMA_GAME_PROCESS_PATTERN = '^(pwsh|powershell)$'
     Remove-Item Env:CMA_BASE_URL, Env:CMA_TOKEN_FILE -ErrorAction SilentlyContinue
     . (Join-Path $repository 'scripts/cma-runtime-paths.ps1')
     . (Join-Path $repository 'scripts/cma-shadow-paths.ps1')
