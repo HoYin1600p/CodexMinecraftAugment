@@ -7,12 +7,17 @@ param(
     [Alias('InstanceName')]
     [string]$Instance = '',
     [ValidateRange(30, 7200)]
-    [int]$TimeoutSeconds = 900
+    [int]$TimeoutSeconds = 900,
+    # Skip the owner's standard test-world rules (peaceful, no daylight or weather cycle, noon, clear weather).
+    [switch]$NoWorldDefaults
 )
 
 # Creates and enters a new singleplayer test world: creative, cheats on, superflat. Launches the instance when it is
 # not running (through cma-fast-session.ps1 ready), uses the title screen of a running client, and refuses while a
 # world is already open. Other settings: use cma-fast-session.ps1 ready -CreateWorldName -CreateWorldOptionsJson.
+# Then applies the standard test-world rules (owner decision 2026-10-10): difficulty peaceful, daylight and weather
+# cycles off, time noon, clear weather. Minecraft 1.21.11+ renamed the cycle game rules (advance_time,
+# advance_weather), so each rule tries the new name and falls back to the old one.
 $ErrorActionPreference = 'Stop'
 if ([string]::IsNullOrWhiteSpace($Instance)) {
     $Instance = if (-not [string]::IsNullOrWhiteSpace($env:CMA_DEFAULT_INSTANCE)) { $env:CMA_DEFAULT_INSTANCE } else { 'CMA Remastered' }
@@ -23,4 +28,37 @@ $options = '{"worldType":"flat","gameMode":"creative","cheats":true}'
 & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'cma-fast-session.ps1') ready -InstanceName $Instance `
     -CreateWorldName $WorldName.Trim() -CreateWorldOptionsJson $options `
     -LaunchTimeoutSeconds $TimeoutSeconds -WorldTimeoutSeconds $TimeoutSeconds
-exit $LASTEXITCODE
+if ($LASTEXITCODE -ne 0 -or $NoWorldDefaults) { exit $LASTEXITCODE }
+
+$agent = Join-Path $PSScriptRoot 'cma-agent.ps1'
+function Invoke-WorldCommand([string]$Command) {
+    $json = ConvertTo-Json -Compress -InputObject ([ordered]@{ command = $Command })
+    $output = & pwsh -NoProfile -File $agent do -InstanceName $Instance -Action command -ArgumentsJson $json -WallTimeoutSeconds 60 2>&1 | Out-String
+    return ($LASTEXITCODE -eq 0 -and $output -match '"status"\s*:\s*"SUCCEEDED"')
+}
+# Each entry lists alternatives; the first that succeeds wins. The world may still be loading right after ready.
+$rules = @(
+    @('difficulty peaceful'),
+    @('gamerule advance_time false', 'gamerule doDaylightCycle false'),
+    @('gamerule advance_weather false', 'gamerule doWeatherCycle false'),
+    @('time set noon', 'time set 6000'),
+    @('weather clear')
+)
+# 26.2+ world clocks also need /time pause; older versions have no such command, so it is optional.
+$optional = @('time pause')
+$failed = @()
+foreach ($alternatives in $rules) {
+    $applied = $false
+    for ($attempt = 0; $attempt -lt 10 -and -not $applied; $attempt++) {
+        foreach ($command in $alternatives) {
+            if (Invoke-WorldCommand $command) { $applied = $true; break }
+        }
+        if (-not $applied) { Start-Sleep -Seconds 3 }
+    }
+    if (-not $applied) { $failed += $alternatives[0] }
+}
+# After time set noon, so the clock stops at noon.
+foreach ($command in $optional) { $null = Invoke-WorldCommand $command }
+$result = [ordered]@{ worldDefaults = $(if ($failed.Count) { 'partial' } else { 'applied' }); failed = $failed }
+$result | ConvertTo-Json -Compress
+exit $(if ($failed.Count) { 1 } else { 0 })
