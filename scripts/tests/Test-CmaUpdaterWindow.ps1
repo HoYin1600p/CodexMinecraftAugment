@@ -96,3 +96,4 @@ $timer.Start()
     Assert-That $threw 'the UI Automation reader is skipped off Windows'
 }
 Write-Output 'CMA updater window test passed.'
+exit 0

@@ -123,3 +123,5 @@ if ($failures.Count -gt 0) {
     throw "$($failures.Count) script parameter problem(s) found."
 }
 Write-Output "CMA script parameter test passed ($checked entry scripts checked)."
+# The negative pwsh -File cases leave a non-zero $LASTEXITCODE; a passing run must exit 0 (CI uses it).
+exit 0

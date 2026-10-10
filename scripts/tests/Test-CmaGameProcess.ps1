@@ -118,3 +118,4 @@ if (-not $windows) {
     Assert-That (-not $close.requested -and $close.reason -eq 'unsupported_platform') 'no graceful close on non-Windows platforms is reported, not faked'
 }
 Write-Output 'CMA game process resolver test passed.'
+exit 0
