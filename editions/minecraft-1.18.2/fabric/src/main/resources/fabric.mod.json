@@ -3,7 +3,7 @@
   "id": "cma",
   "version": "${version}",
   "name": "Codex Minecraft Augment (1.18.2 edition)",
-  "description": "Client-side automation and diagnostics bridge scaffold for Minecraft 1.18.2 on Fabric.",
+  "description": "Client-side automation and diagnostics bridge for Minecraft 1.18.2 on Fabric.",
   "authors": ["HoYin1600p"],
   "license": "GPL-3.0-only",
   "environment": "client",

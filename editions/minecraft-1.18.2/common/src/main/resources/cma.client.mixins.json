@@ -1,12 +1,13 @@
 {
-  "required": true,
-  "minVersion": "0.8",
-  "package": "com.hoyin1600p.cma.edition.mixin.client",
-  "compatibilityLevel": "JAVA_17",
-  "refmap": "cma.refmap.json",
-  "mixins": [],
-  "client": [],
-  "injectors": {
-    "defaultRequire": 1
-  }
+    "required":  true,
+    "package":  "com.hoyin1600p.cma.edition.mixin.client",
+    "client":  [
+                   "MinecraftDiagnosticsMixin"
+               ],
+    "injectors":  {
+                      "defaultRequire":  1
+                  },
+    "compatibilityLevel":  "JAVA_17",
+    "refmap":  "cma.refmap.json",
+    "minVersion":  "0.8"
 }

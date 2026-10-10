@@ -1,15 +1,23 @@
 package com.hoyin1600p.cma.edition.fabric;
 
 import net.fabricmc.api.ClientModInitializer;
-import org.apache.logging.log4j.LogManager;
-import org.apache.logging.log4j.Logger;
+import com.hoyin1600p.cma.edition.CmaClientCore;
+import net.fabricmc.fabric.api.client.command.v1.ClientCommandManager;
+import net.fabricmc.fabric.api.client.command.v1.FabricClientCommandSource;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 
-/** Scaffold launcher; the common client core and action code are ported next. */
+/** Fabric 1.18.2 lifecycle and local client commands. Chat is captured through vanilla mixins. */
 public final class CmaFabricClient implements ClientModInitializer {
-    private static final Logger LOGGER = LogManager.getLogger("cma");
 
     @Override
     public void onInitializeClient() {
-        LOGGER.info("CMA 1.18.2 fabric edition loaded");
+        CmaClientCore core = new CmaClientCore(new FabricEditionPlatform());
+        com.hoyin1600p.cma.edition.control.PacketChatCapture.attach(core::onChatMessage, core::onGameMessage);
+        core.registerCommands(ClientCommandManager.DISPATCHER, ClientCommandManager::literal,
+                FabricClientCommandSource::sendFeedback, FabricClientCommandSource::sendError);
+        ClientTickEvents.END_CLIENT_TICK.register(core::onClientTick);
+        ClientLifecycleEvents.CLIENT_STARTED.register(minecraft -> core.onClientStarted());
+        ClientLifecycleEvents.CLIENT_STOPPING.register(core::onClientStopping);
     }
 }

@@ -1,0 +1,383 @@
+package com.hoyin1600p.cma.edition.actions;
+
+import com.hoyin1600p.cma.api.ActionOutcome;
+import com.hoyin1600p.cma.edition.client.ClientCompat;
+import com.hoyin1600p.cma.edition.control.ActionContext;
+import com.hoyin1600p.cma.edition.control.ActionRun;
+import com.hoyin1600p.cma.edition.screens.ExactSelection;
+import com.hoyin1600p.cma.edition.screens.ConfigScreenProvider;
+import com.hoyin1600p.cma.edition.screens.ConfigScreenTransition;
+import com.hoyin1600p.cma.edition.screens.LanServerEntryBridge;
+import com.hoyin1600p.cma.edition.screens.PrivateServerAddress;
+import com.hoyin1600p.cma.edition.screens.WorldCreationBridge;
+import com.hoyin1600p.cma.edition.screens.WorldCreationOptions;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.screens.ConnectScreen;
+import net.minecraft.client.gui.screens.DeathScreen;
+import net.minecraft.client.gui.screens.DisconnectedScreen;
+import net.minecraft.client.gui.screens.PauseScreen;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
+import net.minecraft.client.gui.screens.multiplayer.ServerSelectionList;
+import net.minecraft.client.gui.screens.worldselection.CreateWorldScreen;
+import net.minecraft.client.gui.screens.worldselection.SelectWorldScreen;
+
+import net.minecraft.client.gui.screens.worldselection.WorldSelectionList;
+import net.minecraft.client.multiplayer.ServerData;
+import com.hoyin1600p.cma.edition.input.KeyEvent;
+import net.minecraft.client.multiplayer.resolver.ServerAddress;
+import net.minecraft.core.Registry;
+import net.minecraft.network.chat.Component;
+
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Locale;
+import java.util.Optional;
+import java.util.function.Function;
+
+import static com.hoyin1600p.cma.edition.actions.ArgumentSchema.optional;
+import static com.hoyin1600p.cma.edition.actions.ArgumentSchema.required;
+
+/** Semantic vanilla menu operations. All work runs through the client action queue. */
+public final class WorldScreenActions {
+    private WorldScreenActions() { }
+
+    public static void register(ActionCatalog.Builder builder) {
+        builder.add("screen.worlds", "screen", true, "List visible singleplayer worlds.",
+                args -> onWorldList("screen.worlds", screen -> {
+                    WorldSelectionList list = child(screen, WorldSelectionList.class);
+                    List<Map<String, Object>> worlds = new ArrayList<>();
+                    List<WorldSelectionList.WorldListEntry> entries = worlds(list);
+                    for (int i = 0; i < entries.size(); i++) {
+                        Map<String, Object> entry = describeWorld(entries.get(i), i);
+                        entry.put("selected", list.getSelected() == entries.get(i));
+                        worlds.add(entry);
+                    }
+                    return ActionOutcome.success("Inspected singleplayer worlds", Map.of("count", worlds.size(), "worlds", worlds));
+                }));
+        builder.add("screen.open_world", "screen", false, "Open one exact singleplayer world entry.",
+                args -> openWorld(args, false),
+                optional("folderId", "string", null, "Exact save folder ID; use alone."),
+                optional("name", "string", "", "Exact world display name."),
+                optional("index", "integer", null, "Current list index.").atLeast(0));
+        builder.add("screen.create_world", "screen", false, "Request creation of a singleplayer world; follow with wait.world.",
+                args -> createWorld(WorldCreationOptions.parse(args.string("name"), args.string("gameMode"), args.bool("cheats"),
+                        args.string("worldType"), args.string("seed"), args.has("generateStructures") ? args.bool("generateStructures") : null)),
+                required("name", "string", "World display name; save folder is made unique."),
+                optional("gameMode", "string", "creative", "Game mode.").oneOf("survival", "creative", "adventure", "hardcore"),
+                optional("cheats", "boolean", true, "Allow commands."),
+                optional("worldType", "string", "flat", "World type.").oneOf("default", "flat", "large_biomes", "amplified", "debug"),
+                optional("seed", "string", "", "Numeric or text seed; empty is random."),
+                optional("generateStructures", "boolean", null, "Defaults off for flat/debug, on otherwise."));
+        builder.add("screen.servers", "screen", true, "List visible multiplayer server entries.",
+                args -> SimpleAction.immediate("screen.servers", "Inspect servers", context -> {
+                    ServerSelectionList list = child(require(context.minecraft(), JoinMultiplayerScreen.class), ServerSelectionList.class);
+                    List<Map<String, Object>> servers = new ArrayList<>();
+                    for (int i = 0; i < list.children().size(); i++) {
+                        var entry = list.children().get(i);
+                        Map<String, Object> data = describeServer(entry, i);
+                        data.put("selected", list.getSelected() == entry);
+                        servers.add(data);
+                    }
+                    return ActionOutcome.success("Inspected multiplayer servers", Map.of("count", servers.size(), "servers", servers));
+                }));
+        builder.add("screen.join_server", "screen", false, "Join one exact saved or LAN server.",
+                args -> joinServer(args.string("name"), args.string("address"), args.has("index") ? args.integer("index") : null),
+                optional("name", "string", "", "Exact saved server name."),
+                optional("address", "string", "", "Exact server address."),
+                optional("index", "integer", null, "Current list index.").atLeast(0));
+        builder.add("screen.connect", "screen", false, "Connect to a loopback or private-network literal.",
+                args -> connect(args.string("address")), required("address", "string", "localhost or private IP literal, with optional port."));
+        builder.add("screen.respawn", "screen", false, "Press Respawn or Spectate once active and verify the player is alive.",
+                args -> respawn());
+        builder.add("screen.open_pause_menu", "screen", false, "Open and verify the vanilla pause menu.", args -> pauseMenu());
+        builder.add("screen.open_mod_config", "screen", false, "Open a registered loader configuration screen.",
+                args -> modConfig(args.string("modId")), required("modId", "string", "Exact loaded mod ID."));
+        builder.add("ui.replace_text", "screen", false, "Replace a visible editable EditBox without clipboard access.",
+                args -> ScreenActions.replaceText(args.string("text"), args.integer("screenEpoch"),
+                        args.has("x") ? args.integer("x") : null, args.has("y") ? args.integer("y") : null),
+                required("text", "string", "At most 4096 characters."),
+                required("screenEpoch", "integer", "Current epoch from screen.inspect."),
+                optional("x", "integer", null, "GUI X inside the target EditBox; requires y.").atLeast(0),
+                optional("y", "integer", null, "GUI Y inside the target EditBox; requires x.").atLeast(0));
+    }
+
+    static SimpleAction enterWorld(Arguments arguments) { return openWorld(arguments, true); }
+
+    private static SimpleAction openWorld(Arguments arguments, boolean enter) {
+        String folder = arguments.string("folderId"), name = arguments.string("name");
+        Integer index = arguments.has("index") ? arguments.integer("index") : null;
+        if (folder != null && (folder.isBlank() || !name.isBlank() || index != null)) {
+            throw new IllegalArgumentException("Specify folderId alone, not a display name or index");
+        }
+        String type = enter ? "screen.enter_world" : "screen.open_world";
+        SimpleAction operation = onWorldList(type, screen -> {
+            var entries = worlds(child(screen, WorldSelectionList.class));
+            var selected = ExactSelection.select(entries, index,
+                    entry -> folder != null ? ((com.hoyin1600p.cma.edition.mixin.screens.WorldListEntryAccessor) (Object) entry).cma$summary().getLevelId().equals(folder) : entry.getLevelName().equalsIgnoreCase(name),
+                    enter && folder == null && name.isBlank() && index == null);
+            if (((com.hoyin1600p.cma.edition.mixin.screens.WorldListEntryAccessor) (Object) selected).cma$summary().isLocked()) throw new IllegalStateException("Selected world is not available for entry");
+            Map<String, Object> data = describeWorld(selected, entries.indexOf(selected));
+            selected.joinWorld();
+            return ActionOutcome.success("Requested exact singleplayer world", data);
+        });
+        if (!enter) return operation;
+        return new SimpleAction(type, "Enter one exact or sole world", context -> {
+            if (context.minecraft().level != null && context.minecraft().player != null) {
+                return ActionRun.completed(ActionOutcome.success("A client world is already loaded", Map.of("alreadyLoaded", true, "elapsedTicks", 1)));
+            }
+            boolean opened = !(ClientCompat.screen(context.minecraft()) instanceof SelectWorldScreen);
+            ActionRun run = operation.start(context);
+            return new ActionRun() {
+                private int ticks;
+                @Override public ActionOutcome tick(ActionContext current) throws Exception {
+                    ticks++;
+                    ActionOutcome outcome = run.tick(current);
+                    if (outcome == null || !outcome.success()) return outcome;
+                    Map<String, Object> data = new LinkedHashMap<>(outcome.data());
+                    data.put("openedWorldList", opened);
+                    data.put("elapsedTicks", ticks);
+                    return ActionOutcome.success("Requested singleplayer world entry", data);
+                }
+                @Override public void cancel(ActionContext current) { run.cancel(current); }
+            };
+        });
+    }
+
+    private static SimpleAction onWorldList(String type, Function<SelectWorldScreen, ActionOutcome> operation) {
+        return new SimpleAction(type, "Use the vanilla world list", context -> new ActionRun() {
+            private int ticks;
+            private boolean opened;
+            @Override public ActionOutcome tick(ActionContext current) {
+                Minecraft minecraft = current.minecraft();
+                ticks++;
+                if (minecraft.level != null || minecraft.player != null || minecraft.hasSingleplayerServer()) {
+                    return ActionOutcome.failure("World list actions require an idle menu with no world loaded or covering overlay");
+                }
+                if (ClientCompat.overlay(minecraft) != null) {
+                    // The resource-loading overlay still covers the menu right after launch; wait for it (bounded).
+                    return ticks < IDLE_MENU_WAIT_TICKS ? null
+                            : ActionOutcome.failure("World list actions require an idle menu with no world loaded or covering overlay");
+                }
+                Screen screen = leaveDisconnected(minecraft);
+                if (screen instanceof SelectWorldScreen select) {
+                    WorldSelectionList list = child(select, WorldSelectionList.class);
+                    return operation.apply(select);
+                }
+                if (!opened && canOpenWorldList(minecraft, screen)) {
+                    ClientCompat.setScreen(minecraft, new SelectWorldScreen(screen));
+                    opened = true;
+                    return null;
+                }
+                return ActionOutcome.failure("Expected world list; loading and connecting screens are never replaced: " + screenName(screen));
+            }
+        });
+    }
+
+    private static boolean canOpenWorldList(Minecraft minecraft, Screen screen) {
+        if (minecraft.level != null || minecraft.player != null || minecraft.hasSingleplayerServer() || ClientCompat.overlay(minecraft) != null) return false;
+        if (screen == null) return false;
+        String name = screen.getClass().getSimpleName().toLowerCase(Locale.ROOT);
+        return !(screen instanceof ConnectScreen) && !name.contains("loading") && !name.contains("receiving")
+                && !name.contains("progress") && !name.contains("connecting") && !name.contains("message")
+                && !(screen instanceof CreateWorldScreen);
+    }
+
+    /** How long screen.create_world waits for the title menu to settle (loading overlay gone) before refusing. */
+    private static final int IDLE_MENU_WAIT_TICKS = 200;
+
+    private static SimpleAction createWorld(WorldCreationOptions options) {
+        return new SimpleAction("screen.create_world", "Create world " + options.name(), context -> new ActionRun() {
+            private int ticks;
+            @Override public ActionOutcome tick(ActionContext current) {
+                Minecraft minecraft = current.minecraft();
+                if (minecraft.level != null || minecraft.player != null || minecraft.hasSingleplayerServer())
+                    return ActionOutcome.failure("World creation requires an idle menu with no world loaded");
+                if (ClientCompat.overlay(minecraft) != null) return ++ticks < IDLE_MENU_WAIT_TICKS ? null
+                        : ActionOutcome.failure("Timed out waiting for an idle menu before world creation");
+                Screen screen = leaveDisconnected(minecraft);
+                if (!(screen instanceof TitleScreen || screen instanceof SelectWorldScreen || screen instanceof CreateWorldScreen))
+                    return ActionOutcome.failure("World creation requires title, world list or Create World screen");
+                return ActionOutcome.success("Requested singleplayer world creation",
+                        com.hoyin1600p.cma.edition.screens.WorldCreationFactory.request(minecraft, options));
+            }
+        });
+    }
+    private static SimpleAction connect(String address) {
+        PrivateServerAddress target = PrivateServerAddress.parse(address);
+        return SimpleAction.immediate("screen.connect", "Request private server connection", context -> {
+            Minecraft minecraft = context.minecraft();
+            Screen parent = leaveDisconnected(minecraft);
+            if (minecraft.level != null || minecraft.player != null || minecraft.hasSingleplayerServer()
+                    || ClientCompat.overlay(minecraft) != null || !(parent instanceof TitleScreen || parent instanceof JoinMultiplayerScreen)) {
+                throw new IllegalStateException("Direct connection requires title, server list or disconnected screen");
+            }
+            ConnectScreen.startConnecting(parent, minecraft, new ServerAddress(target.host(), target.port()),
+                    new ServerData("CMA direct connection", address.trim(), false));
+            return ActionOutcome.success("Requested direct connection", Map.of("host", target.host(), "port", target.port()));
+        });
+    }
+
+    private static SimpleAction joinServer(String name, String address, Integer index) {
+        return SimpleAction.immediate("screen.join_server", "Join exact server", context -> {
+            Minecraft minecraft = context.minecraft();
+            Screen screen = leaveDisconnected(minecraft);
+            boolean opened = !(screen instanceof JoinMultiplayerScreen);
+            if (minecraft.level != null || ClientCompat.overlay(minecraft) != null) throw new IllegalStateException("Leave the current world first");
+            if (screen instanceof TitleScreen) {
+                Button multiplayer = button(screen, "menu.multiplayer");
+                if (multiplayer == null) throw new IllegalStateException("Multiplayer is not available on the title screen");
+                multiplayer.onPress();
+            }
+            if (!(ClientCompat.screen(minecraft) instanceof JoinMultiplayerScreen servers)) {
+                throw new IllegalStateException("Expected server list; acknowledge the multiplayer warning before automating joins");
+            }
+            ServerSelectionList list = child(servers, ServerSelectionList.class);
+            var selected = ExactSelection.select(list.children(), index, entry -> {
+                Map<String, Object> data = describeServer(entry, 0);
+                return !(entry instanceof ServerSelectionList.LANHeader) && (!name.isBlank() && name.equalsIgnoreCase((String) data.get("name"))
+                        || !address.isBlank() && address.equalsIgnoreCase((String) data.get("address")));
+            }, false);
+            if (selected instanceof ServerSelectionList.LANHeader) throw new IllegalArgumentException("Selected index is a LAN header");
+            Map<String, Object> data = describeServer(selected, list.children().indexOf(selected));
+            data.put("openedServerList", opened);
+            servers.setSelected(selected);
+            servers.joinSelectedServer();
+            return ActionOutcome.success("Requested exact multiplayer server", data);
+        });
+    }
+
+    private static SimpleAction respawn() {
+        return new SimpleAction("screen.respawn", "Respawn player", context -> new ActionRun() {
+            private int ticks;
+            private boolean pressed;
+            @Override public ActionOutcome tick(ActionContext current) {
+                Minecraft minecraft = current.minecraft();
+                ticks++;
+                if (!pressed) {
+                    DeathScreen death = require(minecraft, DeathScreen.class);
+                    Button button = button(death, "deathScreen.respawn");
+                    if (button == null) button = button(death, "deathScreen.spectate");
+                    if (button == null) return ticks < 60 ? null : ActionOutcome.failure("The death screen respawn button never became active");
+                    button.onPress(); pressed = true; return null;
+                }
+                if (minecraft.player != null && minecraft.player.isAlive() && !(ClientCompat.screen(minecraft) instanceof DeathScreen)) {
+                    return ActionOutcome.success("Respawned the player", Map.of("dimension", minecraft.level.dimension().location().toString(),
+                            "spectator", minecraft.player.isSpectator(), "elapsedTicks", ticks));
+                }
+                return ticks < 200 ? null : ActionOutcome.failure("Timed out waiting for the player to respawn");
+            }
+        });
+    }
+
+    private static SimpleAction pauseMenu() {
+        return new SimpleAction("screen.open_pause_menu", "Open pause menu", context -> {
+            Minecraft minecraft = context.minecraft();
+            Screen before = ClientCompat.screen(minecraft);
+            if (minecraft.level == null || minecraft.player == null) return ActionRun.completed(menuFailure(minecraft, "no_world", "Pause menu requires a loaded client world", ""));
+            if (before instanceof PauseScreen) return ActionRun.completed(menuSuccess(before, before, true, "", 1));
+            if (before != null) return ActionRun.completed(menuFailure(minecraft, "screen_already_open", "Close the current screen before opening pause menu", ""));
+            minecraft.pauseGame(false);
+            Screen expected = ClientCompat.screen(minecraft);
+            if (!(expected instanceof PauseScreen)) return ActionRun.completed(menuFailure(minecraft, "pause_not_opened", "Minecraft did not open a vanilla pause menu", ""));
+            return new ActionRun() {
+                private boolean waited;
+                @Override public ActionOutcome tick(ActionContext current) {
+                    if (ClientCompat.screen(minecraft) != expected) return menuFailure(minecraft, "screen_replaced", "Requested screen was replaced", "");
+                    if (minecraft.level == null || minecraft.player == null) return menuFailure(minecraft, "world_unloaded", "World unloaded while opening pause menu", "");
+                    if (!waited) { waited = true; return null; }
+                    return menuSuccess(expected, before, false, "", 2);
+                }
+                @Override public void cancel(ActionContext current) {
+                    if (ClientCompat.screen(minecraft) == expected) ClientCompat.setScreen(minecraft, before);
+                }
+            };
+        });
+    }
+
+    private static SimpleAction modConfig(String id) {
+        ConfigScreenTransition.requireModId(id);
+        return new SimpleAction("screen.open_mod_config", "Open registered mod configuration", context -> {
+            Minecraft minecraft = context.minecraft();
+            ConfigScreenTransition<Screen> transition = new ConfigScreenTransition<>(new ConfigScreenTransition.Backend<Screen>() {
+                private Optional<ConfigScreenProvider> provider = Optional.empty();
+                @Override public Screen current() { return ClientCompat.screen(minecraft); }
+                @Override public String name(Screen screen) { return screenName(screen); }
+                @Override public boolean modLoaded(String modId) { return context.platform().loadedModVersion(modId).isPresent(); }
+                @Override public Optional<Function<Screen, Screen>> factory(String modId) {
+                    provider = ConfigScreenProvider.find(context.platform().loader());
+                    return provider.flatMap(adapter -> adapter.factory(modId)).map(factory -> factory::create);
+                }
+                @Override public boolean safeParent(Screen screen) {
+                    return ClientCompat.overlay(minecraft) == null && (screen instanceof PauseScreen || screen instanceof TitleScreen
+                            || provider.map(adapter -> adapter.isConfigParent(screen)).orElse(false));
+                }
+                @Override public String unavailableMessage(String modId) {
+                    if (context.platform().loader().equals("fabric")) {
+                        return context.platform().loadedModVersion("modmenu").isEmpty()
+                                ? "Mod Menu is not installed; no registered configuration API is available"
+                                : "This build has no version-matched Mod Menu API adapter; configuration is unavailable";
+                    }
+                    return "Mod has no registered loader configuration screen: " + modId;
+                }
+                @Override public void display(Screen screen) { ClientCompat.setScreen(minecraft, screen); }
+            }, id);
+            return new ActionRun() {
+                @Override public ActionOutcome tick(ActionContext current) { return transition.tick(); }
+                @Override public void cancel(ActionContext current) { transition.cancel(); }
+            };
+        });
+    }
+
+    private static ActionOutcome menuFailure(Minecraft minecraft, String reason, String message, String id) {
+        return new ActionOutcome(false, message, Map.of("verified", false, "reason", reason,
+                "screenClass", screenName(ClientCompat.screen(minecraft)), "modId", id));
+    }
+    private static ActionOutcome menuSuccess(Screen expected, Screen before, boolean already, String id, int ticks) {
+        return ActionOutcome.success("Verified requested screen", Map.of("verified", true, "alreadyOpen", already,
+                "screenClass", screenName(expected), "previousScreen", screenName(before), "modId", id, "elapsedTicks", ticks));
+    }
+    private static List<WorldSelectionList.WorldListEntry> worlds(WorldSelectionList list) {
+        return list.children().stream().filter(WorldSelectionList.WorldListEntry.class::isInstance).map(WorldSelectionList.WorldListEntry.class::cast).toList();
+    }
+    private static Map<String, Object> describeWorld(WorldSelectionList.WorldListEntry entry, int index) {
+        return new LinkedHashMap<>(Map.of("index", index, "name", entry.getLevelName(), "folderId", ((com.hoyin1600p.cma.edition.mixin.screens.WorldListEntryAccessor) (Object) entry).cma$summary().getLevelId()));
+    }
+    private static Map<String, Object> describeServer(ServerSelectionList.Entry entry, int index) {
+        String type = "header", name = entry.getClass().getSimpleName(), address = "";
+        if (entry instanceof ServerSelectionList.OnlineServerEntry online) {
+            type = "saved"; name = online.getServerData().name; address = online.getServerData().ip;
+        } else if (entry instanceof ServerSelectionList.NetworkServerEntry) {
+            type = "lan"; name = ((LanServerEntryBridge) entry).cma$motd(); address = ((LanServerEntryBridge) entry).cma$address();
+        }
+        return new LinkedHashMap<>(Map.of("index", index, "type", type, "name", name, "address", address));
+    }
+    private static Button button(Screen screen, String key) {
+        String text = new net.minecraft.network.chat.TranslatableComponent(key).getString();
+        return screen.children().stream().filter(Button.class::isInstance).map(Button.class::cast)
+                .filter(button -> button.visible && button.active && button.getMessage().getString().equals(text)).findFirst().orElse(null);
+    }
+    private static Screen leaveDisconnected(Minecraft minecraft) {
+        Screen screen = ClientCompat.screen(minecraft);
+        if (minecraft.level == null && ClientCompat.overlay(minecraft) == null && (screen instanceof DisconnectedScreen
+                || screen != null && screen.getClass().getSimpleName().equals("ModMismatchDisconnectedScreen"))) {
+            ClientCompat.setScreen(minecraft, new TitleScreen());
+        }
+        return ClientCompat.screen(minecraft);
+    }
+    private static String screenName(Screen screen) { return screen == null ? "none" : screen.getClass().getName(); }
+    private static <T extends Screen> T require(Minecraft minecraft, Class<T> type) {
+        Screen screen = ClientCompat.screen(minecraft);
+        if (!type.isInstance(screen)) throw new IllegalStateException("Expected " + type.getSimpleName() + ", found " + screenName(screen));
+        return type.cast(screen);
+    }
+    private static <T> T child(Screen screen, Class<T> type) {
+        return screen.children().stream().filter(type::isInstance).map(type::cast).findFirst()
+                .orElseThrow(() -> new IllegalStateException("Unable to find " + type.getSimpleName()));
+    }
+}

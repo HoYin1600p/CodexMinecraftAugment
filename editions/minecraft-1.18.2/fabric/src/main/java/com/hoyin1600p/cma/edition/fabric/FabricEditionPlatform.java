@@ -27,6 +27,10 @@ public final class FabricEditionPlatform implements EditionPlatform {
 
     @Override
     public int selectCreativeTab(CreativeModeInventoryScreen screen, CreativeModeTab tab) {
-        throw new UnsupportedOperationException("Creative tab selection awaits the 1.18.2 action port");
+        ((com.hoyin1600p.cma.edition.mixin.screens.CreativeTabAccessor) screen).cma$selectTab(tab);
+        if (com.hoyin1600p.cma.edition.mixin.screens.CreativeTabAccessor.cma$selectedTab() != tab.getId()) {
+            throw new IllegalStateException("Creative inventory did not select " + tab.getDisplayName().getString());
+        }
+        return 0;
     }
 }
