@@ -3,6 +3,7 @@ package com.hoyin1600p.cma.edition.actions;
 import com.hoyin1600p.cma.api.ActionOutcome;
 import com.hoyin1600p.cma.edition.control.ActionContext;
 import com.hoyin1600p.cma.edition.control.ActionRun;
+import com.hoyin1600p.cma.edition.world.WorldInspection;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
@@ -36,6 +37,12 @@ final class WorldActions {
     }
 
     static void register(ActionCatalog.Builder builder) {
+        builder.add("world.aim.point", "world", false,
+                "Aim at an exact world point, wait two ticks and report the actual crosshair hit.",
+                WorldActions::aimPoint,
+                required("x", "number", "World X."),
+                required("y", "number", "World Y."),
+                required("z", "number", "World Z."));
         builder.add("world.inspect.block", "world", true, "Read the block state at one exact loaded position.",
                 arguments -> {
                     BlockPos pos = new BlockPos(arguments.integer("x"), arguments.integer("y"), arguments.integer("z"));
@@ -92,6 +99,30 @@ final class WorldActions {
                 required("z", "integer", "Block Z."),
                 optional("expectedSelector", "string", "*", "Expected block ID, #tag, namespace:* or *."),
                 optional("maximumTicks", "integer", 300, "Maximum mining ticks.").range(1, 1200));
+    }
+
+    private static SimpleAction aimPoint(Arguments arguments) {
+        Vec3 target = new Vec3(arguments.number("x"), arguments.number("y"), arguments.number("z"));
+        return new SimpleAction("world.aim.point", "Aim at " + target, context -> {
+            LocalPlayer player = Describe.requirePlayer(context.minecraft());
+            ViewActions.lookAt(player, target);
+            return new ActionRun() {
+                private int elapsedTicks;
+
+                @Override
+                public ActionOutcome tick(ActionContext tickContext) {
+                    if (++elapsedTicks < 2) {
+                        return null;
+                    }
+                    Minecraft current = tickContext.minecraft();
+                    LocalPlayer currentPlayer = Describe.requirePlayer(current);
+                    Map<String, Object> hit = WorldInspection.crosshair(current, GameTarget.current(current, currentPlayer));
+                    return ActionOutcome.success("Aimed at point; inspect hitResult before using", Map.of(
+                            "target", WorldInspection.vector(target), "hitResult", hit, "hitType", hit.get("type"),
+                            "elapsedTicks", elapsedTicks, "yaw", currentPlayer.getYRot(), "pitch", currentPlayer.getXRot()));
+                }
+            };
+        });
     }
 
     private static SimpleAction scan(Arguments arguments) {
