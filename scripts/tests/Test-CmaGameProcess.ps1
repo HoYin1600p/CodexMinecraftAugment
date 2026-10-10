@@ -91,6 +91,7 @@ Assert-That (-not $game.running -and $game.staleReason -eq 'started_after_regist
 $game = Resolve-Snapshot @() -RegistryPid 500 -UpdatedAt $now.ToString('o') -Lookup (New-Lookup 'javaw' $now.AddSeconds(-30))
 Assert-That ($game.running -and $game.method -eq 'registry') 'without a recorded start time, a process that started before the registry write is accepted'
 Assert-That (-not (Resolve-Snapshot @()).running) 'no processes and no registry means not running'
+Assert-That (-not (Resolve-CmaGameProcess -GameRoot $root -JavaProcesses @($null)).running) 'a process list of @($null) (no Java process, as on CI) is handled'
 # The registry is read with ConvertFrom-Json, which turns ISO timestamps into DateTime values. They must keep their
 # UTC meaning (a [string] round trip re-read them as local time and rejected a live PID as recycled).
 $startUtc = [DateTime]::SpecifyKind([DateTime]::new(2026, 10, 10, 10, 2, 32, 653), [DateTimeKind]::Utc)

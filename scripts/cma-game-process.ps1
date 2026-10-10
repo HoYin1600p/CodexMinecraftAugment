@@ -181,6 +181,8 @@ function Resolve-CmaGameProcess {
         staleRegistryPid = 0; staleReason = ''
     }
     $processes = if ($null -ne $JavaProcesses) { @($JavaProcesses) } else { @(Get-CmaGameCandidateProcesses -ImagePattern $ImagePattern) }
+    # Callers wrap an empty process list as @($null) (no Java process at all, the normal state on CI).
+    $processes = @($processes | Where-Object { $null -ne $_ })
     $matched = @($processes | Where-Object {
         $nameProperty = $_.PSObject.Properties['Name']
         $nameOk = ($null -eq $nameProperty) -or [string]::IsNullOrWhiteSpace([string]$nameProperty.Value) -or
