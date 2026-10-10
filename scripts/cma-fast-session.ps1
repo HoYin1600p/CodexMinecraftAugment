@@ -20,14 +20,18 @@ param(
     [string]$WorldFolderId = '',
     [ValidateRange(-1, 2147483647)]
     [int]$WorldIndex = -1,
-    [bool]$EnterOnlyWorld = $true,
-    [bool]$KeepForeground = $false,
+    # true/false/1/0 (also $true/$false). [object] so the value binds under pwsh -File, where it arrives as a string.
+    [object]$EnterOnlyWorld = $true,
+    [object]$KeepForeground = $false,
     # Stay at the current menu (for example the title screen) without entering a world.
     [switch]$MenuOnly
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'cma-parameters.ps1')
+$EnterOnlyWorld = ConvertTo-CmaBool -Value $EnterOnlyWorld -Name 'EnterOnlyWorld'
+$KeepForeground = ConvertTo-CmaBool -Value $KeepForeground -Name 'KeepForeground'
 if ($MenuOnly) {
     if (-not [string]::IsNullOrWhiteSpace($WorldName) -or -not [string]::IsNullOrWhiteSpace($WorldFolderId) -or $WorldIndex -ge 0) {
         throw 'MenuOnly cannot be combined with WorldName, WorldFolderId or WorldIndex.'

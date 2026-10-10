@@ -55,6 +55,11 @@ confirmed. Force full-session focus for controlled visual benchmarks with:
 -KeepForeground $true
 ```
 
+`-EnterOnlyWorld` and `-KeepForeground` take `true`, `false`, `1`, `0`, `$true` or `$false`
+(any case). They also bind when the script is started as `pwsh -File`, where every value arrives
+as a string: `pwsh -NoProfile -File .\scripts\cma-fast-session.ps1 ready -InstanceName X -KeepForeground true`.
+Any other value is refused with an explicit message.
+
 ## Sequence Command
 
 ```powershell

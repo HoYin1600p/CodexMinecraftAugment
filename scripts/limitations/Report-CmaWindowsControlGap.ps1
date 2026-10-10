@@ -6,7 +6,10 @@ param(
     [string]$Phase,
     [Parameter(Mandatory = $true)][string]$CmaVersion,
     [Parameter(Mandatory = $true)][string]$SkillVersion,
-    [Parameter(Mandatory = $true)][string[]]$AttemptedRoutes,
+    # One entry per route. Under pwsh -File only one -AttemptedRoutes value binds; pass several as -AttemptedRoutesJson.
+    [string[]]$AttemptedRoutes = @(),
+    # JSON array of strings, for example '["route one","route two"]' (the pwsh -File form).
+    [string]$AttemptedRoutesJson = '',
     [Parameter(Mandatory = $true)][string]$WindowsAction,
     [Parameter(Mandatory = $true)][string]$Outcome,
     [Parameter(Mandatory = $true)][string]$EvidenceSession,
@@ -18,6 +21,11 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '../cma-parameters.ps1')
+if (-not [string]::IsNullOrWhiteSpace($AttemptedRoutesJson)) {
+    $AttemptedRoutes = @($AttemptedRoutes) + @(ConvertFrom-CmaJsonStringArray -Json $AttemptedRoutesJson -Name 'AttemptedRoutesJson')
+}
+$AttemptedRoutes = @(@($AttemptedRoutes) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
 $repositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 if (-not $WindowsControlUsed) { throw 'A gap may be recorded only after Windows control was actually used.' }
 if (-not $LatestStableChecked) { throw 'A gap may be recorded only after checking the latest stable CMA package.' }

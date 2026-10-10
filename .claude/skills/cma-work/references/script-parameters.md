@@ -20,12 +20,31 @@ registry), otherwise resolution fails with "Launch the instance first".
 | `cma-agent.ps1` | `context`, `state`, `chat`, `players`, `do`, `guide` | `-InstanceName` (required), `-Action`, `-ArgumentsJson '{}'`, `-Goal` (guide filter), `-AfterSequence 0`, `-Limit 50` (1-100), `-TimeoutTicks 1200`, `-WallTimeoutSeconds 180`, `-CompactInventory`, `-PrismRoot` |
 | `cma-cli.ps1` | `ready`, `health`, `status`, `actions`, `schema`, `submit`, `invoke`, `result`, `results`, `cancel`, `reset`, `events`, `observation`, `image`, `artifacts`, `artifact` | `-InstanceName`, `-PrismRoot`, `-BaseUrl`, `-TokenFile`, `-Action`, `-ArgumentsJson '{}'`, `-RequestId`, `-AfterSequence`, `-WaitMillis 0`, `-Category`, `-ArtifactId`, `-OutputPath`, `-TimeoutTicks 1200`, `-WallTimeoutSeconds 180`, `-Compact`, `-Limit 64` |
 | `cma-native-plan.ps1` | `submit`, `run`, `status`, `wait`, `events`, `cancel`, `list`, `commands` | `-InstanceName`, `-PrismRoot`, `-BaseUrl`, `-TokenFile`, `-PlanPath`, `-PlanId`, `-WaitMillis 25000` (clamped to the bridge limit), `-AfterSequence`, `-Limit 64`, `-Compact`; `commands` only: `-File`, `-Chunk 150` (1-500), `-FeedbackTicks 3`, `-OnFailure continue\|stop`, `-Json`, `-ChunkTimeoutSeconds 600`, `-RateLimitDelaySeconds 5` |
-| `cma-fast-session.ps1` | `ready`, `run` | `-InstanceName` (required), `-WorldName` / `-WorldFolderId` / `-WorldIndex` (pick a save), `-SequencePath` (run: 1-512 steps), `-MenuOnly`, `-EnterOnlyWorld:$true`, `-KeepForeground:$true` (default `$false`), `-LaunchTimeoutSeconds 900`, `-WorldTimeoutSeconds 900`, `-PrismRoot`, `-PrismLauncher`, `-GameRoot`, `-Port`, `-RuntimeDirectory` |
+| `cma-fast-session.ps1` | `ready`, `run` | `-InstanceName` (required), `-WorldName` / `-WorldFolderId` / `-WorldIndex` (pick a save), `-SequencePath` (run: 1-512 steps), `-MenuOnly`, `-EnterOnlyWorld true|false` (default true), `-KeepForeground true|false` (default false), `-LaunchTimeoutSeconds 900`, `-WorldTimeoutSeconds 900`, `-PrismRoot`, `-PrismLauncher`, `-GameRoot`, `-Port`, `-RuntimeDirectory` |
 | `cma-instance.ps1` | `status`, `build`, `deploy`, `launch`, `ready`, `quit`, `install-mod`, `restart`, `list` | `-InstanceName` (alias `-Instance`; Prism display name or folder id; install-mod takes `A,B`; not needed for list), `-Restore <backup dir>` (install-mod only), `-WorldName` (alias `-World`), `-ModJar` (alias `-Jar`), `-Match` (install-mod glob of jars to replace), `-TimeoutSeconds 900`, `-QuitTimeoutSeconds 60` (alias `-TimeoutSec`), `-DryRun`, `-Json`, `-PrismRoot` |
 | `cma-devrun.ps1` | `status`, `install`, `launch`, `quit`, `create-world`, `screenshot`, `invoke` | Gradle mod dev runs (`<project>/<loader>/run`), not Prism: `-Project` and `-Loader fabric\|neoforge\|forge` (both required), `-Jar` + `-BridgePort` (install), `-Action` + `-ArgumentsJson` (invoke), `-Name` + `-OutputPath` (screenshot), `-GameMode Creative`, `-WorldType Superflat` (create-world), `-TimeoutSeconds 180`, `-DryRun` (install, launch). Linux only |
 | `agent\Invoke-CmaLoggedCommand.ps1` | (wrapper) | exactly one of `-Command <text>` or `-File <script.ps1>`; `-ArgumentList` (File only); `-WorkingDirectory` (default: repo root) |
 
-`[bool]` parameters (`-EnterOnlyWorld`, `-KeepForeground` and similar) only bind under `pwsh -File` when written with a colon, `-Name:$true` or `-Name:$false`. `-Name $false` arrives as a string and the script refuses it.
+## Parameter binding under `pwsh -File`
+
+Under `pwsh -File` every value arrives as a string. The entry scripts are written for that:
+
+- Boolean value parameters (`cma-fast-session.ps1 -EnterOnlyWorld` / `-KeepForeground`, `cma-controller.ps1
+  -DownloadObservations`) are `[object]` and converted by `ConvertTo-CmaBool` (`scripts/cma-parameters.ps1`). Write
+  `-KeepForeground true`, `-KeepForeground 1`, `-KeepForeground:$true` or a real boolean from an in-process caller;
+  `true/false/1/0` and `$true/$false` are accepted in any case, anything else is refused with a clear message.
+  Defaults are unchanged. No entry script may declare a `[bool]` parameter (`Test-CmaScriptParameters.ps1` fails on one).
+- List parameters that name identifiers accept one comma-joined value: `-InstanceKeys a,b`
+  (`Invoke-CmaFourPackCampaign.ps1`), `-InstanceName A,B` (`Set-CmaPackagePreference.ps1`), `-AdditionalProcessNames a,b`
+  (`Set-CmaAutomationConfig.ps1`), `-Client 'x|tok|url,y|tok|url'` (`cma-side-by-side.ps1`); the script splits on commas.
+- Free-text lists cannot be split on commas. `Report-CmaWorkflowGap.ps1` and `Report-CmaWindowsControlGap.ps1` take
+  `-AttemptedRoutesJson '["route one","route two"]'`, and `Report-CmaWorkflowGap.ps1` also
+  `-EvidenceReferencesJson '["path one"]'`, a JSON array of strings, as the `-File` form of `-AttemptedRoutes` /
+  `-EvidenceReferences` (a single `-AttemptedRoutes 'one route'` still works; the JSON values are added to it).
+- `Set-PrismJavaProfile.ps1 -JvmArgument` stays a `[string[]]`: JVM flags start with `-`, so no list syntax is safe under
+  `-File`. Pass one flag per call, or call the script in-process (`& .\script.ps1 -JvmArgument '-Xmx4g','-XX:+UseZGC'`).
+- `Invoke-CmaLoggedCommand.ps1 -File x.ps1 -ArgumentList` and `cma-instance.ps1 install-mod -Instance 'A,B'` follow their
+  own documented forms (script arguments last with no keyword; comma list).
 
 Exit codes: `cma-native-plan.ps1 commands` returns 0 all steps ok, 1 some step or chunk failed, 2 bad input or
 unreachable bridge. `cma-instance.ps1 quit` returns 0 when the client exited or was already closed, 1 when it is
