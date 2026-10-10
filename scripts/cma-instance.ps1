@@ -17,6 +17,8 @@ param(
     [string]$ModJar = '',
     # install-mod: glob for existing jars to replace. Default: derived from the new jar's name (see Get-JarModPrefix).
     [string]$Match = '',
+    # install-mod with -Match: allow replacing a jar whose mod id differs from the new jar's (default: refused).
+    [switch]$AllowDifferentModId,
     # install-mod only: a backup directory printed by an earlier install-mod (mods\.cma-backups\<UTC>). Puts the jars
     # it replaced back and moves the installed test jar aside. Needs one -Instance and no -Jar; refuses while running.
     [string]$Restore = '',
@@ -31,6 +33,8 @@ param(
     [switch]$DisableBridge,
     # install-mod / restart: accepted for symmetry; these operations always print JSON.
     [switch]$Json,
+    # restart / ready: exactly one world selector (-World name, -WorldFolderId, or -WorldIndex).
+    [string]$WorldFolderId = '',
     [ValidateRange(-1, 2147483647)]
     [int]$WorldIndex = -1,
     [ValidateRange(30, 1800)]
@@ -45,8 +49,10 @@ param(
     [string]$ResolveScript = '',
     [string]$AgentScript = '',
     [string]$FastSessionScript = '',
+    # quit only: test seam for the graceful main-window close (script taking -ProcessId, printing JSON {requested, reason}).
+    [string]$WindowCloseScript = '',
     # Process-name pattern a live game process must match (stops a recycled PID of another program counting).
-    [string]$GameProcessPattern = '^javaw?$',
+    [string]$GameProcessPattern = '',
     [switch]$DryRun
 )
 
@@ -54,6 +60,8 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 . (Join-Path $PSScriptRoot 'cma-platform.ps1')
+. (Join-Path $PSScriptRoot 'cma-game-process.ps1')
+if ([string]::IsNullOrWhiteSpace($GameProcessPattern)) { $GameProcessPattern = Get-CmaGameImagePattern }
 . (Join-Path $PSScriptRoot 'cma-shutdown.ps1')
 . (Join-Path $PSScriptRoot 'CmaBridgeConfig.Common.ps1')
 
@@ -115,8 +123,9 @@ function Build-Cma {
 
 function Deploy-Cma {
     param($Instance, $Jar)
-    if (Test-InstanceGameRunning -Instance $Instance) {
-        throw "Refusing to replace CMA while '$($Instance.name)' is running (PID $($Instance.processId))."
+    $game = Get-InstanceGameProcess -Instance $Instance
+    if ($game.running) {
+        throw "Refusing to replace CMA while '$($Instance.name)' is running (PID $($game.processId))."
     }
     $mods = Join-Path ([string]$Instance.gameRoot) 'mods'
     $destination = Join-Path $mods $Jar.Name
@@ -143,11 +152,14 @@ function Deploy-Cma {
 
 function Stop-CmaClient {
     param($Instance)
-    if (-not $Instance.running) {
-        Write-Event 'stop.not-running' 'Client was not running.' @{ instance = $Instance.name }
-        return [ordered]@{ state = 'not-running'; forced = $false }
+    $game = Get-InstanceGameProcess -Instance $Instance
+    if (-not $game.running) {
+        Write-Event 'stop.not-running' 'Client was not running.' @{ instance = $Instance.name; staleRegistryPid = $game.staleRegistryPid; staleReason = $game.staleReason }
+        $notRunning = [ordered]@{ state = 'not-running'; forced = $false }
+        if ($game.staleRegistryPid -gt 0) { $notRunning.staleRegistryPid = $game.staleRegistryPid; $notRunning.staleReason = $game.staleReason }
+        return $notRunning
     }
-    $processId = [int]$Instance.processId
+    $processId = [int]$game.processId
     $logPath = Join-Path ([string]$Instance.gameRoot) 'logs/latest.log'
     $offset = if (Test-Path -LiteralPath $logPath -PathType Leaf) { (Get-Item -LiteralPath $logPath).Length } else { 0 }
     Write-Event 'stop.plan' 'Requesting a normal client shutdown.' @{
@@ -161,8 +173,12 @@ function Stop-CmaClient {
         Write-Event 'stop.already-shut-down' 'The running client already logged a complete shutdown; not sending client.quit.' @{ processId = $processId }
         $offset = 0
     } else {
-        $quit = (& $agentScript do -InstanceName ([string]$Instance.instanceId) `
-            -Action client.quit -ArgumentsJson '{}' -PrismRoot $PrismRoot) | ConvertFrom-Json
+        try {
+            $quit = (& $agentScript do -InstanceName ([string]$Instance.instanceId) `
+                -Action client.quit -ArgumentsJson '{}' -PrismRoot $PrismRoot) | ConvertFrom-Json
+        } catch {
+            throw "client.quit could not reach the bridge of process ${processId}: $($_.Exception.Message) If the client never started its bridge (loading-error or crash screen), use the quit operation, which closes the main window."
+        }
         Write-Event 'stop.quit' 'client.quit acknowledged.' @{ status = $quit.status; message = $quit.message }
         if ($quit.status -ne 'SUCCEEDED') { throw "client.quit was not accepted: $($quit.message)" }
     }
@@ -214,26 +230,17 @@ function Test-GameProcessAlive {
     return ($null -ne $current -and $current -eq $StartTicks)
 }
 
-# Shared "is the game running" check. The resolver's running flag can be stale: its PID may have been recycled by
-# an unrelated program, or (CMA runtime registry) belong to a process that started after the registry was last
-# written. A PID counts only when the process exists, matches the game process name, and did not start after the
-# registry's updatedAt (when present).
+# Shared "is the game running" check: the one resolver in cma-game-process.ps1 (the same one prism-codex.ps1 and
+# Install-CmaJar.ps1 use). A JVM is the game when its --gameDir is the instance's game root, or it is the registry
+# PID with a java/javaw image and a matching start time. A registry PID that fails those checks is stale.
+function Get-InstanceGameProcess {
+    param($Instance)
+    return Get-CmaPrismRecordGameProcess -Instance $Instance -ImagePattern $GameProcessPattern
+}
+
 function Test-InstanceGameRunning {
     param($Instance)
-    if (-not [bool]$Instance.running) { return $false }
-    $processId = [int]$Instance.processId
-    if ($processId -le 0) { return $false }
-    $process = Get-Process -Id $processId -ErrorAction SilentlyContinue
-    if ($null -eq $process) { return $false }
-    if (-not [string]::IsNullOrWhiteSpace($GameProcessPattern) -and $process.ProcessName -notmatch $GameProcessPattern) { return $false }
-    $runtime = $Instance.PSObject.Properties['cmaRuntime']
-    if ($null -ne $runtime -and $null -ne $runtime.Value -and -not [string]::IsNullOrWhiteSpace([string]$runtime.Value.updatedAt)) {
-        $updated = [DateTimeOffset]::MinValue
-        if ([DateTimeOffset]::TryParse([string]$runtime.Value.updatedAt, [ref]$updated)) {
-            try { if ($process.StartTime.ToUniversalTime() -gt $updated.UtcDateTime.AddSeconds(5)) { return $false } } catch { }
-        }
-    }
-    return $true
+    return [bool](Get-InstanceGameProcess -Instance $Instance).running
 }
 
 function Wait-GameProcessExit {
@@ -259,19 +266,57 @@ function Send-ClientQuit {
     }
 }
 
+# Normal main-window close (the same as clicking X); never kills. The seam script stands in for the Win32 call.
+function Request-GameWindowClose {
+    param([int]$ProcessId)
+    if (-not [string]::IsNullOrWhiteSpace($WindowCloseScript)) {
+        return (& $WindowCloseScript -ProcessId $ProcessId) | ConvertFrom-Json
+    }
+    return Invoke-CmaMainWindowClose -ProcessId $ProcessId
+}
+
 function Invoke-QuitOperation {
     param($Instance)
-    $pid_ = if (Test-InstanceGameRunning -Instance $Instance) { [int]$Instance.processId } else { 0 }
+    $game = Get-InstanceGameProcess -Instance $Instance
+    $pid_ = if ($game.running) { [int]$game.processId } else { 0 }
     $startTicks = if ($pid_ -gt 0) { Get-GameProcessStart -ProcessId $pid_ } else { $null }
     $out = [ordered]@{ instance = [string]$Instance.name; pid = $null; exited = $true; retried = $false; reason = 'already_closed' }
+    if ($game.staleRegistryPid -gt 0) { $out.staleRegistryPid = [int]$game.staleRegistryPid; $out.staleRegistryReason = [string]$game.staleReason }
     if ($pid_ -le 0 -or $null -eq $startTicks) {
         $out.clientDisposition = 'closed'
         return $out
     }
     $out.pid = $pid_
+    $out.processMatch = [string]$game.method
     $errors = @()
     $err = Send-ClientQuit -Instance $Instance
-    if ($err) { $errors += $err }
+    if ($err) {
+        # No bridge (client crashed or is stuck on a loading-error screen before the bridge started): close the
+        # confirmed game process's main window, exactly like clicking X. Never terminated.
+        $errors += $err
+        # A client that quit may drop the connection before answering; give it a moment before closing anything.
+        if (Wait-GameProcessExit -ProcessId $pid_ -StartTicks $startTicks -Seconds 3) {
+            $out.reason = 'exited'
+            $out.quitErrors = @($errors | Select-Object -Unique)
+            $out.clientDisposition = 'closed'
+            return $out
+        }
+        $out.bridge = 'unreachable'
+        $close = Request-GameWindowClose -ProcessId $pid_
+        $out.windowClose = [string]$close.reason
+        $out.quitErrors = @($errors | Select-Object -Unique)
+        if (-not [bool]$close.requested) {
+            $out.exited = [bool](Wait-GameProcessExit -ProcessId $pid_ -StartTicks $startTicks -Seconds 1)
+            $out.reason = if ($out.exited) { 'exited' } else { 'no_bridge_window_close_unavailable' }
+            if ($out.exited) { $out.clientDisposition = 'closed' }
+            return $out
+        }
+        $exited = Wait-GameProcessExit -ProcessId $pid_ -StartTicks $startTicks -Seconds $QuitTimeoutSeconds
+        $out.exited = [bool]$exited
+        $out.reason = if ($exited) { 'window_closed_no_bridge' } else { 'still_running_after_window_close' }
+        if ($exited) { $out.clientDisposition = 'closed' }
+        return $out
+    }
     $exited = Wait-GameProcessExit -ProcessId $pid_ -StartTicks $startTicks -Seconds $QuitTimeoutSeconds
     if ($exited) {
         $out.reason = 'exited'
@@ -298,6 +343,70 @@ function Get-JarModPrefix {
     return $base
 }
 
+# Mod id declared inside a jar (read in place with System.IO.Compression, nothing is extracted): Forge
+# META-INF/mods.toml and NeoForge META-INF/neoforge.mods.toml (modId of the first [[mods]] table), Fabric
+# fabric.mod.json ("id") and Quilt quilt.mod.json (quilt_loader.id). Returns '' when the jar declares none or cannot be read.
+function Get-JarModId {
+    param([string]$Path)
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return '' }
+    $stream = $null; $zip = $null
+    try {
+        $stream = [System.IO.File]::Open($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+        $zip = [System.IO.Compression.ZipArchive]::new($stream, [System.IO.Compression.ZipArchiveMode]::Read)
+        function Read-Entry([string]$EntryName) {
+            $entry = $zip.GetEntry($EntryName)
+            if ($null -eq $entry) { return $null }
+            $reader = [System.IO.StreamReader]::new($entry.Open(), [System.Text.UTF8Encoding]::new($false))
+            try { return $reader.ReadToEnd() } finally { $reader.Dispose() }
+        }
+        foreach ($tomlName in @('META-INF/mods.toml', 'META-INF/neoforge.mods.toml')) {
+            $toml = Read-Entry $tomlName
+            if ($null -eq $toml) { continue }
+            $inMods = $false
+            foreach ($line in ($toml -split "`r?`n")) {
+                $trimmed = $line.Trim()
+                if ($trimmed -match '^\[\[\s*mods\s*\]\]') { $inMods = $true; continue }
+                if ($trimmed -match '^\[\[?') { if ($inMods) { break } else { continue } }
+                if ($inMods -and $trimmed -match '^modId\s*=\s*["'']([^"'']+)["'']') { return $Matches[1] }
+            }
+        }
+        $fabric = Read-Entry 'fabric.mod.json'
+        if ($null -ne $fabric) {
+            $id = [string](($fabric | ConvertFrom-Json).id)
+            if ($id) { return $id }
+        }
+        $quilt = Read-Entry 'quilt.mod.json'
+        if ($null -ne $quilt) {
+            $id = [string](($quilt | ConvertFrom-Json).quilt_loader.id)
+            if ($id) { return $id }
+        }
+    } catch {
+        return ''
+    } finally {
+        if ($null -ne $zip) { $zip.Dispose() }
+        if ($null -ne $stream) { $stream.Dispose() }
+    }
+    return ''
+}
+
+# Commit and dirtiness of the git work tree holding the jar (the build it came from), or $null outside one.
+function Get-JarSourceGit {
+    param([string]$Path)
+    $git = Get-Command -Name 'git' -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($null -eq $git) { return $null }
+    $directory = Split-Path -Parent $Path
+    try {
+        $inside = (& $git.Source -C $directory rev-parse --is-inside-work-tree 2>$null)
+        if ($LASTEXITCODE -ne 0 -or [string]$inside -ne 'true') { return $null }
+        $commit = [string](& $git.Source -C $directory rev-parse HEAD 2>$null)
+        if ($LASTEXITCODE -ne 0 -or -not $commit) { return $null }
+        $status = @(& $git.Source -C $directory status --porcelain 2>$null)
+        return [pscustomobject]@{ commit = $commit.Trim(); dirty = ($status.Count -gt 0) }
+    } catch {
+        return $null
+    }
+}
+
 # Installs one jar into one instance. Never deletes: replaced jars are moved to <mods>\.cma-backups\<utc stamp>
 # (the same convention as the deploy operation). Returns an ordered result with ok/error.
 function Install-ModIntoInstance {
@@ -308,8 +417,9 @@ function Install-ModIntoInstance {
     try {
         $resolvedInstance = (Resolve-Instance -Name $Name).instance
         $out.instance = [string]$resolvedInstance.name
-        if (Test-InstanceGameRunning -Instance $resolvedInstance) {
-            $out.error = "refused: '$($resolvedInstance.name)' is running (PID $($resolvedInstance.processId)); quit it first."
+        $game = Get-InstanceGameProcess -Instance $resolvedInstance
+        if ($game.running) {
+            $out.error = "refused: '$($resolvedInstance.name)' is running (PID $($game.processId)); quit it first."
             return $out
         }
         $mods = Join-Path ([string]$resolvedInstance.gameRoot) 'mods'
@@ -317,16 +427,43 @@ function Install-ModIntoInstance {
         $all = @(Get-ChildItem -LiteralPath $mods -File -ErrorAction SilentlyContinue |
             Where-Object { $_.Name -match '\.jar(?:\.disabled)?$' })
         $sourcePrefix = Get-JarModPrefix $SourceJar.Name
+        $sourceModId = Get-JarModId -Path $SourceJar.FullName
+        $out.modId = if ($sourceModId) { $sourceModId } else { $null }
+        $warnings = @()
         if ([string]::IsNullOrWhiteSpace($Match)) {
-            $existing = @($all | Where-Object { (Get-JarModPrefix $_.Name) -ieq $sourcePrefix })
+            if ($sourceModId) {
+                # Same mod id only: an addon whose file name starts like another mod is a different mod.
+                $existing = @($all | Where-Object { (Get-JarModId -Path $_.FullName) -ieq $sourceModId })
+                $unreadablePrefix = @($all | Where-Object {
+                    (Get-JarModPrefix $_.Name) -ieq $sourcePrefix -and -not (Get-JarModId -Path $_.FullName) })
+                if ($unreadablePrefix.Count -gt 0) {
+                    $warnings += "jars with a similar name but no readable mod id were left alone: $((@($unreadablePrefix | ForEach-Object { $_.Name })) -join ', ')"
+                }
+            } else {
+                $warnings += "the new jar has no readable mod id (no mods.toml, neoforge.mods.toml or fabric.mod.json); replacing jars by file-name prefix '$sourcePrefix' instead."
+                $existing = @($all | Where-Object { (Get-JarModPrefix $_.Name) -ieq $sourcePrefix })
+            }
         } else {
             $existing = @($all | Where-Object { $_.Name -like $Match })
-            $prefixes = @($existing | ForEach-Object { (Get-JarModPrefix $_.Name).ToLowerInvariant() } | Select-Object -Unique)
-            if ($prefixes.Count -gt 1) {
-                $out.error = "refused: -Match '$Match' matches more than one mod ($($prefixes -join ', ')); narrow it."
+            $identities = @($existing | ForEach-Object {
+                $id = Get-JarModId -Path $_.FullName
+                if ($id) { $id.ToLowerInvariant() } else { (Get-JarModPrefix $_.Name).ToLowerInvariant() } } | Select-Object -Unique)
+            if ($identities.Count -gt 1) {
+                $out.error = "refused: -Match '$Match' matches more than one mod ($($identities -join ', ')); narrow it."
                 return $out
             }
+            if ($sourceModId -and -not $AllowDifferentModId) {
+                $different = @($existing | Where-Object {
+                    $id = Get-JarModId -Path $_.FullName
+                    $id -and $id -ine $sourceModId })
+                if ($different.Count -gt 0) {
+                    $names = (@($different | ForEach-Object { "$($_.Name) (mod id '$(Get-JarModId -Path $_.FullName)')" })) -join ', '
+                    $out.error = "refused: -Match '$Match' matches $names, but the new jar declares mod id '$sourceModId'. Pass -AllowDifferentModId to replace a different mod."
+                    return $out
+                }
+            }
         }
+        if ($warnings.Count -gt 0) { $out.warnings = $warnings }
         # A same-named file that -Match missed would be overwritten, so it is backed up as well.
         if ((Test-Path -LiteralPath $destination -PathType Leaf) -and @($existing | Where-Object { $_.FullName -eq $destination }).Count -eq 0) {
             $existing += Get-Item -LiteralPath $destination
@@ -394,8 +531,9 @@ function Restore-ModIntoInstance {
     try {
         $resolvedInstance = (Resolve-Instance -Name $Name).instance
         $out.instance = [string]$resolvedInstance.name
-        if (Test-InstanceGameRunning -Instance $resolvedInstance) {
-            $out.error = "refused: '$($resolvedInstance.name)' is running (PID $($resolvedInstance.processId)); quit it first."
+        $game = Get-InstanceGameProcess -Instance $resolvedInstance
+        if ($game.running) {
+            $out.error = "refused: '$($resolvedInstance.name)' is running (PID $($game.processId)); quit it first."
             return $out
         }
         $manifestPath = Join-Path $BackupDirectory 'restore.json'
@@ -470,8 +608,9 @@ function Get-BridgePortConflicts {
 
 function Set-CmaInstanceBridge {
     param($Instance)
-    if (Test-InstanceGameRunning -Instance $Instance) {
-        throw "Refusing to change the bridge config while '$($Instance.name)' is running (PID $($Instance.processId)); quit it first."
+    $game = Get-InstanceGameProcess -Instance $Instance
+    if ($game.running) {
+        throw "Refusing to change the bridge config while '$($Instance.name)' is running (PID $($game.processId)); quit it first."
     }
     $gameRoot = [string]$Instance.gameRoot
     $before = Get-CmaBridgeConfig -GameRoot $gameRoot
@@ -507,8 +646,10 @@ try {
         # Prism folder id, display name and verified running state, so a display name is never guessed.
         $listed = (& $prism list -PrismRoot $PrismRoot) | ConvertFrom-Json
         $rows = @($listed.instances | ForEach-Object {
+            $game = Get-InstanceGameProcess -Instance $_
             [ordered]@{
-                instanceId = [string]$_.instanceId; name = [string]$_.name; running = [bool](Test-InstanceGameRunning -Instance $_); processId = [int]$_.processId
+                instanceId = [string]$_.instanceId; name = [string]$_.name; running = [bool]$game.running; processId = [int]$game.processId
+                processMatch = [string]$game.method; staleRegistryPid = [int]$game.staleRegistryPid; staleRegistryReason = [string]$game.staleReason
                 minecraftVersion = [string]$_.minecraftVersion; loader = [string]$_.loader; loaderVersion = [string]$_.loaderVersion
                 cmaJars = @(Get-CmaInstalledJars -GameRoot ([string]$_.gameRoot)); bridge = Get-CmaBridgeConfig -GameRoot ([string]$_.gameRoot)
             }
@@ -540,23 +681,33 @@ try {
         }
         $items = @($names | ForEach-Object { Install-ModIntoInstance -Name $_ -SourceJar $source })
         $allOk = (@($items | Where-Object { -not $_.ok }).Count -eq 0)
-        [ordered]@{ schemaVersion = 1; operation = 'install-mod'; jar = $source.FullName; ok = $allOk; dryRun = [bool]$DryRun; instances = $items } |
-            ConvertTo-Json -Depth 10
+        $sourceGit = Get-JarSourceGit -Path $source.FullName
+        $installOut = [ordered]@{ schemaVersion = 1; operation = 'install-mod'; jar = $source.FullName; ok = $allOk; dryRun = [bool]$DryRun }
+        if ($null -ne $sourceGit) { $installOut.sourceCommit = $sourceGit.commit; $installOut.sourceDirty = [bool]$sourceGit.dirty }
+        $installOut.instances = $items
+        $installOut | ConvertTo-Json -Depth 10
         if (-not $allOk) { exit 1 }
         exit 0
     }
     if ($Operation -eq 'restart') {
         $source = $null
-        $badInput = ($InstanceName -match ',') -or [string]::IsNullOrWhiteSpace($WorldName)
+        $selectorCount = @(@(-not [string]::IsNullOrWhiteSpace($WorldName), -not [string]::IsNullOrWhiteSpace($WorldFolderId), ($WorldIndex -ge 0)) | Where-Object { $_ }).Count
+        $badInput = ($InstanceName -match ',') -or $selectorCount -ne 1
         if (-not $badInput -and -not [string]::IsNullOrWhiteSpace($ModJar)) {
             $source = Get-SourceJar
             if ($null -eq $source) { $badInput = $true }
         }
         if ($badInput) {
-            [Console]::Error.WriteLine('restart needs exactly one -Instance, a -World, and (if given) an existing -Jar.')
+            [Console]::Error.WriteLine('restart needs exactly one -Instance, exactly one world selector (-World, -WorldFolderId or -WorldIndex), and (if given) an existing -Jar.')
             exit 2
         }
         $report = [ordered]@{ schemaVersion = 1; operation = 'restart'; instance = $InstanceName; world = $WorldName; ok = $false; failedPhase = ''; phases = [ordered]@{} }
+        if ($WorldFolderId) { $report.worldFolderId = $WorldFolderId }
+        if ($WorldIndex -ge 0) { $report.worldIndex = $WorldIndex }
+        $worldSelector = [ordered]@{}
+        if ($WorldFolderId) { $worldSelector.WorldFolderId = $WorldFolderId }
+        elseif ($WorldName) { $worldSelector.WorldName = $WorldName }
+        else { $worldSelector.WorldIndex = $WorldIndex }
         $failedPhase = ''
         $quit = Invoke-QuitOperation -Instance (Resolve-Instance).instance
         $report.phases['quit'] = $quit
@@ -571,13 +722,17 @@ try {
                 $global:LASTEXITCODE = 0
                 $ready = (& $fastSession ready -InstanceName ([string](Resolve-Instance).instance.instanceId) `
                     -PrismRoot $PrismRoot -PrismLauncher $PrismLauncher -LaunchTimeoutSeconds $TimeoutSeconds `
-                    -WorldName $WorldName) | ConvertFrom-Json
+                    @worldSelector) | ConvertFrom-Json
                 if ($LASTEXITCODE -ne 0 -or ($null -ne $ready -and $null -ne $ready.PSObject.Properties['status'] -and $ready.status -ne 'SUCCEEDED')) {
                     throw "fast-session ready did not succeed (exit $LASTEXITCODE)."
                 }
                 $report.phases['ready'] = [ordered]@{ ok = $true; status = if ($null -ne $ready) { [string]$ready.status } else { '' } }
             } catch {
-                $report.phases['ready'] = [ordered]@{ ok = $false; error = $_.Exception.Message }
+                $readyError = $_.Exception.Message
+                if ($readyError -match 'Expected one exact world named' -and -not $WorldFolderId) {
+                    $readyError += ' Hint: restart -World matches the displayed world name; use -WorldFolderId <save folder name> (or -WorldIndex) when the name differs from the folder.'
+                }
+                $report.phases['ready'] = [ordered]@{ ok = $false; error = $readyError }
                 $failedPhase = 'ready'
             }
         }
@@ -628,7 +783,7 @@ try {
     if ($Operation -eq 'ready' -and -not $DryRun) {
         $result['ready'] = (& $fastSession ready -InstanceName ([string]$instance.instanceId) `
             -PrismRoot $PrismRoot -PrismLauncher $PrismLauncher -LaunchTimeoutSeconds $TimeoutSeconds `
-            -WorldName $WorldName -WorldIndex $WorldIndex) | ConvertFrom-Json
+            -WorldName $WorldName -WorldFolderId $WorldFolderId -WorldIndex $WorldIndex) | ConvertFrom-Json
     }
     Write-Event 'result' "$Operation completed." $result
     $result | ConvertTo-Json -Depth 50
