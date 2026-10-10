@@ -158,7 +158,11 @@ function Get-CmaEditionParityReport {
         $editionRoot = "editions/$($directory.Name)"
         $buildScriptPath = Join-Path $directory.FullName 'build.gradle'
         if (-not (Test-Path -LiteralPath $buildScriptPath)) { throw "Edition parity input is missing: $buildScriptPath" }
-        $buildText = Get-Content -LiteralPath $buildScriptPath -Raw
+        # Shared-source lists may live in an applied script (for example shared-sources.gradle), so read every
+        # top-level Gradle script, build.gradle first.
+        $buildText = (@($buildScriptPath) + @(Get-ChildItem -LiteralPath $directory.FullName -Filter '*.gradle' -File |
+                Where-Object { $_.Name -ne 'build.gradle' -and $_.Name -ne 'settings.gradle' } | Sort-Object Name | ForEach-Object FullName) |
+            ForEach-Object { Get-Content -LiteralPath $_ -Raw }) -join "`n"
         $protocolSources = if ($buildText -match 'sharedProtocolSources\s*=') { @(Get-CmaEditionSharedSources -BuildScriptText $buildText) } else { @() }
         $editionShared = @(Get-CmaSharedEditionSources -RepositoryRoot $RepositoryRoot -BuildScriptText $buildText)
         $sharedSources = @(@($protocolSources) + $editionShared | Sort-Object -Unique)
