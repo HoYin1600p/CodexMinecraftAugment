@@ -34,7 +34,7 @@ public final class VaultAdapter {
 
     /** Objective key fields read or written; any other static field stays unreachable. */
     static final List<String> OBJECTIVE_KEYS = List.of("COUNT", "TARGET", "BASE_TARGET", "COMPLETED_PLAYERS",
-            "BOSS_DEAD", "PROGRESS", "GOALS", "CAKE_POS", "PENDING_CAKE_REGION_X", "PENDING_CAKE_REGION_Z");
+            "BOSS_DEAD", "PROGRESS", "GOALS", "CAKE_POS", "PENDING_CAKE_REGION_X", "PENDING_CAKE_REGION_Z", "TILES", "TASK");
     /** Scavenger and elixir goal key fields. */
     static final List<String> GOAL_KEYS = List.of("CURRENT", "TOTAL", "TARGET");
 
@@ -50,6 +50,7 @@ public final class VaultAdapter {
     public static final String CHEST_DETAILS = "chest_details";
     public static final String PYLON_DETAILS = "pylon_details";
     public static final String ISPAWNER_DETAILS = "ispawner_details";
+    public static final String BINGO_BOARD = "bingo_board";
 
     private static final class Production {
         private static final VaultAdapter INSTANCE = new VaultAdapter(VAULT_PACKAGE, ISPAWNER_PACKAGE,
@@ -197,6 +198,7 @@ public final class VaultAdapter {
             missing.put(SERVER_ROOM_ID, "requires server_vaults");
             missing.put(SERVER_TEMPLATE_CACHE, "requires server_vaults");
         }
+        optionals.bingoBoard = optional(missing, capabilities, BINGO_BOARD, () -> new BingoBoard(lookup));
         optionals.chest = optional(missing, capabilities, CHEST_DETAILS, () -> new Chest(lookup));
         optionals.pylon = optional(missing, capabilities, PYLON_DETAILS, () -> {
             Class<?> pylon = lookup.cls("block.entity.PylonTileEntity");
@@ -349,6 +351,7 @@ public final class VaultAdapter {
         Server server;
         ModifierWrite modifierWrite;
         Exit exit;
+        BingoBoard bingoBoard;
         Room room;
         Method templateCache;
         Chest chest;
@@ -580,6 +583,28 @@ public final class VaultAdapter {
         }
     }
 
+    /**
+     * The bingo board's settled squares, settled lines and line rewards. They are private fields of {@code BingoTask}, bound by
+     * exact name because the board has no public way to settle a square.
+     */
+    static final class BingoBoard {
+        final Class<?> bingoTask;
+        final Field settledSquares;
+        final Field settledLines;
+        final Field rewards;
+        final Method child;
+        final Method detach;
+
+        BingoBoard(Lookup lookup) throws Missing {
+            bingoTask = lookup.cls("task.BingoTask");
+            settledSquares = lookup.privateField(bingoTask, "settledTasks", boolean[].class);
+            settledLines = lookup.privateField(bingoTask, "settledBingos", boolean[].class);
+            rewards = lookup.privateField(bingoTask, "rewards", List.class);
+            child = lookup.method(bingoTask, "getChild", int.class);
+            detach = lookup.method(lookup.cls("task.Task"), "onDetach");
+        }
+    }
+
     static final class Room {
         final Method resolveRoomTemplateId;
         final Method regionOf;
@@ -685,6 +710,22 @@ public final class VaultAdapter {
                 return field;
             } catch (NoSuchFieldException exception) {
                 throw new Missing(owner.getSimpleName() + "." + name + " not found");
+            }
+        }
+
+        /** A private instance field declared by {@code owner} with exactly this type, made accessible. */
+        Field privateField(Class<?> owner, String name, Class<?> type) throws Missing {
+            try {
+                Field field = owner.getDeclaredField(name);
+                if (Modifier.isStatic(field.getModifiers()) || field.getType() != type) {
+                    throw new Missing(owner.getSimpleName() + "." + name + " is not an instance " + type.getSimpleName());
+                }
+                field.setAccessible(true);
+                return field;
+            } catch (NoSuchFieldException exception) {
+                throw new Missing(owner.getSimpleName() + "." + name + " not found");
+            } catch (RuntimeException exception) {
+                throw new Missing(owner.getSimpleName() + "." + name + " is not accessible: " + exception.getMessage());
             }
         }
 

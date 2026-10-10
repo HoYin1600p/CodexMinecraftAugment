@@ -372,7 +372,21 @@ final class VaultSnapshots {
         if (keys.containsKey("GOALS") && adapter.value(objective, keys.get("GOALS")) instanceof Map<?, ?> goals) {
             progress.put("goals", goals(adapter, goals));
         }
+        if (keys.containsKey("TILES") && adapter.value(objective, keys.get("TILES")) instanceof List<?> tiles) {
+            progress.put("tiles", tiles.size());
+            progress.put("tilesCompleted", tiles.stream().filter(tile -> tileCompleted(adapter, tile)).count());
+        }
         return progress;
+    }
+
+    private static boolean tileCompleted(VaultAdapter adapter, Object tile) {
+        Map<String, Object> keys = adapter.goalKeys(tile);
+        if (!keys.containsKey("CURRENT") || !keys.containsKey("TOTAL")) {
+            return false;
+        }
+        Integer current = adapter.integer(tile, keys.get("CURRENT"));
+        Integer total = adapter.integer(tile, keys.get("TOTAL"));
+        return current != null && total != null && current >= total;
     }
 
     /** Scavenger ({@code player -> goal list}) and elixir ({@code player -> goal}) goal progress, bounded. */

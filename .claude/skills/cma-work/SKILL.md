@@ -2,7 +2,7 @@
 name: cma-work
 description: Develop or release CMA itself, install or update it, launch or ready a CMA client, or use CMA for in-game control, observation, diagnostics, and benchmarking. Do not invoke merely because a Minecraft or Vault Hunters instance contains CMA; exclude unrelated mod coding, mixin merging, assets, particles, models, and offline JAR or source inspection.
 metadata:
-  skill-version: "1.5.6-claude.3-linux.14"
+  skill-version: "1.5.6-claude.3-linux.15"
   package-sequence: "21"
   agent: "claude-code"
   derived-from: ".agents/skills/cma-work (see UPSTREAM.json)"
@@ -298,7 +298,12 @@ The reference files are verbatim copies of the Codex skill's references. Read
   `the_vault:lodestone` gate, so no crate follows. Read the tree with `vault.state`;
   if a lodestone child still lists no `completedPlayers`, `setblock` a
   `the_vault:lodestone` beside the runner and `world.use.block` it (any unconsumed
-  lodestone in the vault counts) and the crate award follows at once.
+  lodestone in the vault counts) and the crate award follows at once. It also settles a
+  whole bingo board (every square and line) and every scavenger bingo tile; rune boss and
+  obelisk waves stay unsupported (win a rune boss fight through its pillar instead: set the
+  pillar's `runeCount`, sneak-use it with an empty hand via `input.apply` `key.sneak`, and
+  `kill` the boss). Never `vault.teleport` to a `pos` without checking it is open air with a
+  floor (`world.inspect.blocks`): a teleport into a wall suffocates the runner.
 - "Windows control" / desktop input means any desktop-control tool available in
   the Claude session. It remains the last resort with scoped user authority.
 - `gradlew.bat` (Linux: `./gradlew`, which must be executable) runs through the
