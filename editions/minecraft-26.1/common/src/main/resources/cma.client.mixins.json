@@ -1,7 +1,7 @@
 {
   "required": true,
   "package": "com.hoyin1600p.cma.edition.mixin.client",
-  "client": [],
+  "client": ["MinecraftDiagnosticsMixin"],
   "injectors": {
     "defaultRequire": 1
   }
