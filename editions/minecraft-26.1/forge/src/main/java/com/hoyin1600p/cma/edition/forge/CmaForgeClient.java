@@ -8,6 +8,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraftforge.client.event.ClientChatReceivedEvent;
 import net.minecraftforge.client.event.RegisterClientCommandsEvent;
@@ -32,10 +33,12 @@ import java.util.Optional;
  */
 @Mod("cma")
 public final class CmaForgeClient implements EditionPlatform {
+    private static volatile CmaClientCore activeCore;
     private boolean started;
 
     public CmaForgeClient(FMLJavaModLoadingContext context) {
         CmaClientCore core = new CmaClientCore(this);
+        activeCore = core;
         TickEvent.ClientTickEvent.Pre.BUS.addListener(event -> {
             if (!started) {
                 started = true;
@@ -44,8 +47,12 @@ public final class CmaForgeClient implements EditionPlatform {
         });
         TickEvent.ClientTickEvent.Post.BUS.addListener(event -> core.onClientTick(Minecraft.getInstance()));
         // Cancellable events take a predicate; returning false observes the message without cancelling it.
+        // Forge's SystemMessageReceivedEvent.isOverlay() is a misnomer in 26.x: ChatListener.handleSystemMessage's
+        // boolean means "sent by the server" (true for command feedback), while real action-bar text goes through
+        // handleOverlay, which posts no event. Chat-feed messages are therefore never overlays here, and the
+        // overlay itself comes from ChatListenerOverlayMixin.
         SystemMessageReceivedEvent.BUS.addListener(event -> {
-            core.onGameMessage(event.getMessage(), event.isOverlay());
+            core.onGameMessage(event.getMessage(), false);
             return false;
         });
         ClientChatReceivedEvent.BUS.addListener(event -> {
@@ -58,6 +65,14 @@ public final class CmaForgeClient implements EditionPlatform {
                 (source, message) -> source.sendSuccess(() -> message, false),
                 CommandSourceStack::sendFailure));
         GameShuttingDownEvent.BUS.addListener(event -> core.onClientStopping(Minecraft.getInstance()));
+    }
+
+    /** Called by {@code ChatListenerOverlayMixin} for action-bar text, which Forge does not post as an event. */
+    public static void onOverlayMessage(Component message) {
+        CmaClientCore core = activeCore;
+        if (core != null) {
+            core.onGameMessage(message, true);
+        }
     }
 
     @Override
