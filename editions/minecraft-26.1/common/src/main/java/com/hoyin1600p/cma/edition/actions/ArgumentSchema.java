@@ -13,7 +13,8 @@ public record ArgumentSchema(
         List<String> enumValues,
         String description
 ) {
-    private static final Set<String> TYPES = Set.of("string", "integer", "number", "boolean");
+    /** "object" and "array" carry JSON values (bounded in size and depth by {@link Arguments}), as on the Forge line. */
+    private static final Set<String> TYPES = Set.of("string", "integer", "number", "boolean", "object", "array");
 
     public ArgumentSchema {
         if (!TYPES.contains(type)) {
