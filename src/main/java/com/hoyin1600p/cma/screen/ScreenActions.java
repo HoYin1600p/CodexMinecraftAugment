@@ -137,7 +137,7 @@ public final class ScreenActions {
 
                         if (!requestedWorldList) {
                             Button singleplayer = findActiveButton(current, "menu.singleplayer");
-                            if (singleplayer == null && tickContext.minecraft().level == null) {
+                            if (singleplayer == null && canOpenWorldList(tickContext.minecraft(), current)) {
                                 // Modded title screens (for example a pack menu) have no vanilla Singleplayer button.
                                 tickContext.minecraft().setScreen(new SelectWorldScreen(current));
                                 requestedWorldList = true;
@@ -588,6 +588,19 @@ public final class ScreenActions {
                 .orElseThrow(() -> new IllegalStateException("Unable to find " + type.getSimpleName()));
     }
 
+    /**
+     * The world list may replace a menu screen (vanilla or modded title screen), never a loading, connecting or
+     * resource-reload screen that is part of entering or leaving a world.
+     */
+    private static boolean canOpenWorldList(Minecraft minecraft, Screen current) {
+        return minecraft.level == null && minecraft.getOverlay() == null
+                && !(current instanceof ConnectScreen)
+                && !(current instanceof net.minecraft.client.gui.screens.ProgressScreen)
+                && !(current instanceof net.minecraft.client.gui.screens.GenericDirtMessageScreen)
+                && !(current instanceof net.minecraft.client.gui.screens.LevelLoadingScreen)
+                && !(current instanceof net.minecraft.client.gui.screens.ReceivingLevelScreen);
+    }
+
     @FunctionalInterface
     private interface WorldListOperation {
         ActionOutcome run(SelectWorldScreen screen);
@@ -626,7 +639,7 @@ public final class ScreenActions {
                             }
                             return operation.run(screen);
                         }
-                        if (!opened && tickContext.minecraft().level == null) {
+                        if (!opened && canOpenWorldList(tickContext.minecraft(), current)) {
                             tickContext.minecraft().setScreen(new SelectWorldScreen(current));
                             opened = true;
                             return null;

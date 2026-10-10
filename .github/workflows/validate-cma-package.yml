@@ -30,6 +30,12 @@ jobs:
       - name: Verify audit hardening regressions
         shell: pwsh
         run: .\scripts\tests\Test-CmaAuditRemediation.ps1
+      - name: Validate game-process, parameter and updater-window scripts
+        shell: pwsh
+        run: |
+          .\scripts\tests\Test-CmaGameProcess.ps1
+          .\scripts\tests\Test-CmaScriptParameters.ps1
+          .\scripts\tests\Test-CmaUpdaterWindow.ps1
       - name: Build and test
         shell: pwsh
         run: .\gradlew.bat clean build
@@ -58,6 +64,8 @@ jobs:
           ./scripts/tests/Test-CmaInstance.ps1
           ./scripts/tests/Test-CmaFastSession.ps1
           ./scripts/tests/Test-CmaPlan.ps1
+          ./scripts/tests/Test-CmaGameProcess.ps1
+          ./scripts/tests/Test-CmaScriptParameters.ps1
       - name: Validate skill and package workflows
         shell: pwsh
         run: ./scripts/tests/Test-CmaSkillPackage.ps1
