@@ -141,6 +141,7 @@ archive must be removed, add a new row explaining why and identifying its SHA-25
 
 | UTC time | Agent | Purpose/change | Evidence session | Commit |
 | --- | --- | --- | --- | --- |
+| 2026-10-10T22:50:04Z | Claude Code | Claude cma-work skill updated for every supported Minecraft version and loader; package 25 | `2026-10-10T22-48-48.394Z-claude-code-update-the-claude-cma-work-skill-for-the-1.18.2--bc4a32d1` | 4d64ebb |
 | 2026-10-10T21:55:59Z | Claude Code | Port base CMA to Fabric/Forge 1.18.2, 1.21.1, 26.2, 26.3 and NeoForge 1.21.1, 26.2, 26.3: new 1.18.2 and 1.21.1 editions, Forge loader and 26.3 profile in the 26.x edition, multi-edition build and parity tooling, standard test-world rules | `2026-10-10T20-19-34.439Z-claude-code-port-cma-base-edition-to-11-version-loader-targe-c5940f84` | d7ac1f6 |
 | 2026-10-10T12:23:08Z | Claude Code | Package 23: Claude skill rebind after 26.x tier-1 parity, edition build/validate scripts, Prism launch fast-fail | `2026-10-10T09-15-34.539Z-claude-code-review-cma-workflow-gap-reports-and-propose-solu-1c3e81bc` | This commit (branch `claude`) |
 | 2026-10-10T10:33:24Z | Claude Code | Package 22: Masuary fork merge, gap-fix JAR 303584e8 smoke-tested in game, Claude skill rebind, cma-new-world.ps1 | `2026-10-10T09-15-34.539Z-claude-code-review-cma-workflow-gap-reports-and-propose-solu-1c3e81bc` | This commit (branch `claude`) |
