@@ -1,7 +1,7 @@
 {
   "required": true,
   "package": "com.hoyin1600p.cma.edition.mixin.input",
-  "client": ["KeyMappingClicks", "KeyboardInput", "MouseInput", "KeyboardTrace", "VirtualKeys"],
+  "client": ["KeyMappingClicks", "KeyboardInput", "MouseInput", "KeyboardTrace", "VirtualKeys", "AxiomImGuiGlfwPollMixin"],
   "injectors": {
     "defaultRequire": 1
   }

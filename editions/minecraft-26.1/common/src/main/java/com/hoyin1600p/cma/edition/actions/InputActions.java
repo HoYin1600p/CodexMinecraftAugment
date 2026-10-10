@@ -4,16 +4,21 @@ import com.hoyin1600p.cma.api.ActionOutcome;
 import com.hoyin1600p.cma.edition.client.ClientCompat;
 import com.hoyin1600p.cma.edition.control.ActionContext;
 import com.hoyin1600p.cma.edition.control.ActionRun;
+import com.hoyin1600p.cma.edition.control.HeldKeys;
+import com.hoyin1600p.cma.edition.input.InputRequests;
 import com.hoyin1600p.cma.edition.input.InputTrace;
 import com.hoyin1600p.cma.edition.input.OwnedInput;
 import com.hoyin1600p.cma.edition.input.RawKeyNames;
 import com.hoyin1600p.cma.edition.input.WindowInput;
 import com.hoyin1600p.cma.edition.mixin.input.MouseInput;
 import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.input.KeyEvent;
+import net.minecraft.world.phys.Vec3;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 import static com.hoyin1600p.cma.edition.actions.ArgumentSchema.optional;
@@ -25,6 +30,19 @@ public final class InputActions {
     }
 
     public static void register(ActionCatalog.Builder builder) {
+        builder.add("input.apply", "input", false,
+                "Atomically apply multiple key states, optional absolute view, and optional hotbar selection.",
+                InputActions::apply,
+                optional("keys", "object", Map.of(), "Translation-key names mapped to pressed true or released false."),
+                optional("yaw", "number", null, "Optional absolute Minecraft yaw."),
+                optional("pitch", "number", null, "Optional absolute pitch.").range(-90, 90),
+                optional("hotbarSlot", "integer", null, "Optional zero-based hotbar slot.").range(0, 8),
+                optional("releaseUnspecified", "boolean", false, "Release every CMA-owned key before applying listed states."));
+        builder.add("input.pulse", "input", false,
+                "Hold logical bindings for at most 40 ticks or two wall-clock seconds, then release.",
+                args -> pulse(InputRequests.pulseKeys(args.array("keys")), args.integer("ticks")),
+                required("keys", "array", "1..16 logical key mapping names."),
+                optional("ticks", "integer", 1, "Hold ticks.").range(1, 40));
         builder.add("key.raw", "input", false, "Press and release a raw key or mouse button; refuses F11 and F3+C.",
                 args -> raw(args.string("key"), args.string("holdKey"), args.integer("ticks"), args.integer("modifiers")),
                 required("key", "string", "Raw keyboard key or mouse button name."),
@@ -64,10 +82,78 @@ public final class InputActions {
                         "Captured conflicting key bindings", Map.of("conflicts", InputTrace.conflicts()))));
         builder.add("input.catalog", "diagnostics", true, "Read the current key mapping catalog.", args ->
                 SimpleAction.immediate("input.catalog", "Inspect input catalog", context -> {
-                    var bindings = InputTrace.catalog();
+                    var bindings = InputTrace.catalog(context.platform());
                     return ActionOutcome.success("Captured current key mapping catalog", Map.of("count", bindings.size(), "bindings", bindings));
                 }));
         registerWindow(builder);
+    }
+
+    private static SimpleAction apply(Arguments args) {
+        Map<String, Boolean> requested = InputRequests.keyStates(args.object("keys"));
+        Float yaw = args.has("yaw") ? InputRequests.rotation(args.number("yaw")) : null;
+        Float pitch = args.has("pitch") ? InputRequests.rotation(args.number("pitch")) : null;
+        Integer slot = args.has("hotbarSlot") ? args.integer("hotbarSlot") : null;
+        boolean releaseUnspecified = args.bool("releaseUnspecified");
+        return SimpleAction.immediate("input.apply", "Atomically apply input, view, and hotbar state", context -> {
+            // Resolve every binding and require any needed player before changing owned input.
+            var resolved = requested.entrySet().stream()
+                    .map(entry -> Map.entry(HeldKeys.resolve(entry.getKey()), entry.getValue())).toList();
+            var player = yaw == null && pitch == null && slot == null
+                    ? context.minecraft().player : Describe.requirePlayer(context.minecraft());
+            int released = releaseUnspecified ? context.heldKeys().releaseAll() : 0;
+            for (var entry : resolved) {
+                if (entry.getValue()) context.heldKeys().press(entry.getKey());
+                else context.heldKeys().release(entry.getKey());
+            }
+            if (player != null && (yaw != null || pitch != null)) {
+                float finalYaw = yaw == null ? player.getYRot() : yaw;
+                float finalPitch = Math.max(-90.0F, Math.min(90.0F, pitch == null ? player.getXRot() : pitch));
+                player.setDeltaMovement(Vec3.ZERO);
+                player.setPos(player.getX(), player.getY(), player.getZ());
+                ViewActions.setRotation(player, finalYaw, finalPitch);
+            }
+            if (player != null && slot != null) player.getInventory().setSelectedSlot(slot);
+            Map<String, Object> result = new LinkedHashMap<>();
+            result.put("keys", requested);
+            result.put("releasedBeforeApply", released);
+            result.put("controlledKeys", context.heldKeys().heldNames());
+            if (player != null) {
+                result.put("yaw", player.getYRot());
+                result.put("pitch", player.getXRot());
+                result.put("hotbarSlot", player.getInventory().getSelectedSlot());
+            }
+            return ActionOutcome.success("Applied atomic client control state", result);
+        });
+    }
+
+    private static SimpleAction pulse(List<String> keys, int ticks) {
+        return new SimpleAction("input.pulse", "Bounded logical input pulse", context -> {
+            List<KeyMapping> mappings = keys.stream().map(HeldKeys::resolve).toList();
+            return new ActionRun() {
+                private final long startedAt = System.nanoTime();
+                private int elapsed;
+                private boolean pressed;
+                private boolean released;
+
+                @Override public ActionOutcome tick(ActionContext tickContext) {
+                    if (!pressed) {
+                        pressed = true;
+                        mappings.forEach(tickContext.heldKeys()::press);
+                    }
+                    if (!InputRequests.pulseFinished(++elapsed, ticks, System.nanoTime() - startedAt)) return null;
+                    cancel(tickContext);
+                    return ActionOutcome.success("Input released after bounded pulse", Map.of(
+                            "dispatch", "completed", "verification", "inspect state.full for task postcondition", "ticks", elapsed));
+                }
+
+                @Override public void cancel(ActionContext cancelContext) {
+                    if (pressed && !released) {
+                        released = true;
+                        mappings.forEach(cancelContext.heldKeys()::release);
+                    }
+                }
+            };
+        });
     }
 
     private static String screen(ActionContext context) {

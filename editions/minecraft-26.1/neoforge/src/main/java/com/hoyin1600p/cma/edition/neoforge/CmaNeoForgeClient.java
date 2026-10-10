@@ -4,6 +4,7 @@ import com.hoyin1600p.cma.edition.CmaClientCore;
 import com.hoyin1600p.cma.edition.EditionPlatform;
 import com.hoyin1600p.cma.edition.neoforge.mixin.CreativeModeInventoryScreenAccessor;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -18,10 +19,12 @@ import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
 import net.neoforged.neoforge.client.event.lifecycle.ClientStartedEvent;
 import net.neoforged.neoforge.client.event.lifecycle.ClientStoppingEvent;
 import net.neoforged.neoforge.client.gui.CreativeTabsScreenPage;
+import net.neoforged.neoforge.client.extensions.IKeyMappingExtension;
 import net.neoforged.neoforge.common.NeoForge;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 
 @Mod(value = "cma", dist = Dist.CLIENT)
@@ -59,6 +62,16 @@ public final class CmaNeoForgeClient implements EditionPlatform {
     public Optional<String> loadedModVersion(String modId) {
         return ModList.get().getModContainerById(modId)
                 .map(container -> container.getModInfo().getVersion().toString());
+    }
+
+    @Override
+    public String keyModifier(KeyMapping mapping) {
+        return ((IKeyMappingExtension) mapping).getKeyModifier().name().toLowerCase(Locale.ROOT);
+    }
+
+    @Override
+    public String keyConflictContext(KeyMapping mapping) {
+        return ((IKeyMappingExtension) mapping).getKeyConflictContext().getClass().getName();
     }
 
     @Override

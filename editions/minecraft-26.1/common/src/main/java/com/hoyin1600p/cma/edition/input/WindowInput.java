@@ -16,7 +16,7 @@ import org.lwjgl.glfw.GLFWScrollCallback;
 /**
  * Synthetic input delivered through the game window's installed GLFW callbacks, so it reaches everything that listens
  * there (Minecraft and in-game Dear ImGui backends alike). Virtual state is retained for client input polling;
- * overlay backends that poll GLFW directly require their own targeted compatibility hooks.
+ * optional overlay mixins also supply this state to targeted backends that poll GLFW directly.
  * Game thread only.
  */
 public final class WindowInput {

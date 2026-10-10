@@ -1,6 +1,8 @@
 package com.hoyin1600p.cma.edition.input;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import com.hoyin1600p.cma.edition.EditionPlatform;
+import com.hoyin1600p.cma.edition.mixin.input.KeyMappingClicks;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.input.KeyEvent;
@@ -57,15 +59,11 @@ public final class InputTrace {
         return grouped;
     }
 
-    public static List<Map<String, Object>> catalog() {
-        if (InputTrace.class.getClassLoader().getResource("net/neoforged/neoforge/client/settings/KeyModifier.class") != null) {
-            throw new IllegalStateException("input.catalog requires a NeoForge key-modifier and conflict-context adapter; "
-                    + "the loader-neutral KeyMapping API cannot report those fields accurately");
-        }
+    public static List<Map<String, Object>> catalog(EditionPlatform platform) {
         Map<String, List<String>> conflicts = conflicts();
         List<Map<String, Object>> result = new ArrayList<>();
         for (KeyMapping mapping : Minecraft.getInstance().options.keyMappings) {
-            InputConstants.Key key = InputConstants.getKey(mapping.saveString());
+            InputConstants.Key key = ((KeyMappingClicks) mapping).cma$getKey();
             String display = mapping.getTranslatedKeyMessage().getString();
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("translationKey", mapping.getName());
@@ -75,8 +73,8 @@ public final class InputTrace {
             item.put("keyName", key.getName());
             item.put("keyType", key.getType().name().toLowerCase(Locale.ROOT));
             item.put("keyCode", key.getValue());
-            item.put("modifier", "none");
-            item.put("conflictContext", "vanilla");
+            item.put("modifier", platform.keyModifier(mapping));
+            item.put("conflictContext", platform.keyConflictContext(mapping));
             item.put("default", mapping.isDefault());
             item.put("down", mapping.isDown());
             item.put("conflicts", conflicts.getOrDefault(display, List.of()));

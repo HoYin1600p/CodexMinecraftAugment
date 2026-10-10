@@ -1,6 +1,7 @@
 package com.hoyin1600p.cma.edition;
 
 import net.minecraft.SharedConstants;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
 import net.minecraft.world.item.CreativeModeTab;
 
@@ -19,6 +20,16 @@ public interface EditionPlatform {
 
     /** Switches the creative inventory to the tab's page and selects it; returns the zero-based page index. */
     int selectCreativeTab(CreativeModeInventoryScreen screen, CreativeModeTab tab);
+
+    /** Lowercase loader modifier name; vanilla mappings have no separate modifier. */
+    default String keyModifier(KeyMapping mapping) {
+        return "none";
+    }
+
+    /** Loader conflict-context class name, or vanilla when contexts are not supported. */
+    default String keyConflictContext(KeyMapping mapping) {
+        return "vanilla";
+    }
 
     default String edition() {
         return loader() + "-" + SharedConstants.getCurrentVersion().id();
