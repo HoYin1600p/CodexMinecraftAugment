@@ -1,21 +1,13 @@
 # CMA 1.21.1 edition (Fabric, NeoForge and Forge)
 
-A standalone Minecraft 1.21.1 client-only edition scaffold. The root 1.18.2 Forge build
-does not include it. **Action code is ported next:** these launchers log one startup line;
-they do not start a bridge, register commands, create configuration or control the game.
+A standalone Minecraft 1.21.1 client-only edition sharing protocol v1 and the 26.1 action catalog across Fabric, NeoForge and Forge. The root 1.18.2 build does not include it.
 
 ## Layout
 
-- `common/` contains `EditionPlatform` and empty client mixin configurations. The package
-  layout matches the 26.1 edition so its common action code can be ported mechanically.
-- `fabric/` and `neoforge/` contain their client launchers and loader metadata.
-- `forge/` contains a standalone ForgeGradle build and client launcher.
-- `shared-sources.gradle` explicitly selects protocol sources from `../../src/main/java`
-  and Java-only edition sources from `../minecraft-26.1/common/src/main/java`.
-  Sources are compiled in place, never copied. The initial edition list is `BoundedLogTail`,
-  `FrameMetrics` and `MovementMath`; none depends on Minecraft, Mixin or LWJGL.
-  Existing `BoundedLogTailTest` and `MovementMathTest` are compiled directly from the
-  26.1 test tree and run by Fabric's `test` task. FrameMetrics has no dedicated test there.
+- `common/` holds version-dependent actions, input callbacks, recipe lookup and mixins.
+- Each loader provides lifecycle forwarding, client commands, creative-tab selection and config-screen factories.
+- `shared-sources.gradle` compiles unchanged 26.1 classes, adapters and tests in place through guarded include lists. The protocol records, stores and settings also remain shared with the root edition.
+- Fabric runs the shared and version-specific common tests.
 - `versions/1.21.1.properties` records the build profile; defaults in `gradle.properties`
   match it. Every listed shared source and test is guarded by a verification task, so a
   moved or deleted file fails the build instead of silently disappearing from a jar.
@@ -53,15 +45,67 @@ The distributable jars are:
 
 Use Fabric's remapped jar, not its development jar. Loom generates Fabric refmaps;
 Forge and NeoForge use Mojang names and omit the Fabric refmap field. All loaders
-register the six empty common mixin configurations now, ready for the action port.
+register the six common mixin configurations, plus loader creative-tab accessors where needed.
 
 ## Configure an instance
 
-Create a Minecraft 1.21.1 client instance with the matching loader and install only that
-loader's jar. Fabric also requires Fabric API; Mod Menu is optional and compile-only.
-No Vault Hunters or other mod integrations are included. Creative tab selection currently
-throws `UnsupportedOperationException` on every loader.
+Install the jar for the instance's loader. Fabric requires Fabric API; Mod Menu is optional.
+The bridge creates `config/cma/cma-client.toml` with the same 26.1 defaults, disabled initially.
+For an isolated automation instance:
 
-The scaffold has no bridge or configuration yet. After the action port, instance setup
-will document the supported settings, isolated bridge ports and audit-history registration.
-Do not assume the 26.1 edition's commands or actions are available in this scaffold.
+```toml
+[bridge]
+    enabled = true
+    autoArmOnStart = true
+    port = 47661
+    allowMultiplayerControl = false
+```
+
+Give each running client a separate port. Register its game root with the root repository's
+`scripts/history/Register-CmaInstanceHistory.ps1` so audits and screenshots use the external
+runtime directory. The token remains `config/cma/bridge-token.txt`.
+
+Local commands on all loaders: `/cma bridge status|start|stop|arm|disarm|token rotate`.
+The bridge binds IPv4 loopback and retains protocol v1 authentication, arming and multiplayer gates.
+`GET /v1/actions?index=true` provides the authoritative action schemas.
+
+## Action catalog
+
+| Area | Actions |
+| --- | --- |
+| State | `agent.context`, `state.full` (player `x`/`y`/`z` as on Forge, plus `position`/`blockPos`), `state.chat`, `state.players` |
+| Communication | `message`, `command`, `chat` |
+| View and movement | `look`, `teleport`, `move`, `world.look`, `world.turn`, `world.walk.cardinal`, `world.walk.forward` |
+| Waits and asserts | `wait`, `wait.world`, `wait.screen`, `wait.chunks`, `wait.stable_frames`, `assert.mod`, `assert.dimension`, `assert.screen`, `assert.not_frozen` |
+| Observations | `observe.capture` (`source` world or window), `observe.status`, `observe.heartbeat`, `observe.click`, `observe.click_current`, `observe.hover_capture`, `screenshot`; `/v1/observations/latest` and `/latest/image` |
+| Native plans | `/v1/plans` submit, status, events, cancel, list (`cma-native-plan.ps1`, including `commands`) |
+| Client | `client.hud`, `client.resize`, `client.disconnect`, `client.quit`, `client.fullscreen`, `client.render_distance`, `client.video_settings`, `client.reload_resources` |
+| Input | `key.press`, `key.release`, `key.tap`, `key.release_all`, `key.raw`, `mouse.scroll`, `input.apply`, `input.pulse`, `input.catalog`, `input.bindings`, `input.conflicts`, `input.recent`, `input.trace`, `window.pointer`, `window.button`, `window.click`, `window.scroll`, `window.key`, `window.type`, `window.release` |
+| Inventory and recipes | `inventory.inspect`, `inventory.select`, `inventory.click`, `recipe.search`, `recipe.plan`, `recipe.craft` (integrated-server RecipeManager in singleplayer, synchronized RecipeHolder values on servers; the result names the source) |
+| World | `world.inspect.block`, `world.inspect.blocks`, `world.inspect.crosshair`, `world.inspect.entities`, `world.aim.block`, `world.aim.point`, `world.aim.entity`, `world.use.block`, `world.use.entity`, `world.attack.entity`, `world.mine.block`, `world.find.nearest`, `world.find.connected`, `world.checkpoint.save`/`list`/`delete`/`clear` (checkpoints last for the session) |
+| Screens | `screen.enter_world`, `screen.worlds`, `screen.open_world`, `screen.create_world`, `screen.servers`, `screen.join_server`, `screen.connect`, `screen.respawn`, `screen.open_pause_menu`, `screen.open_mod_config` (NeoForge config factories; Fabric through Mod Menu when installed), `screen.close`, `screen.inspect`, `screen.creative_tab`, `ui.click`, `ui.scroll` (with `modifiers`), `ui.key`, `ui.type`, `ui.replace_text`, `ui.gesture` |
+| Tasks and diagnostics | `task.begin`, `task.status`, `task.complete`, `task.abort`, `diagnostics.snapshot`, `diagnostics.threads`, `diagnostics.marker`, `diagnostics.bundle`, `render.status` |
+## 1.21.1 differences and behavior
+
+- `screen.create_world` keeps the 26.1 argument names and accepts survival, creative and hardcore.
+  Hardcore disables cheats as vanilla does. Adventure and spectator require a later `/gamemode`.
+- Recipes use `RecipeHolder<?>` and RecipeManager. Exact recipe IDs, types and serializers are available
+  on servers; there are no numeric display IDs. Multiplayer search still covers unlocked recipes.
+  Special recipes cannot provide an exact static craft plan.
+- GUI actions use raw key, character and mouse callbacks. Modifiers and virtual pointers stay scoped
+  to the request; they do not move the desktop cursor. Supplementary text uses UTF-16 character callbacks.
+- Crosshair actions refresh `GameRenderer.pick`, including entity occlusion and loader/mod retargeting.
+  Aiming retains shape-aware target points and the bounded 100-tick retries after block updates/teleports.
+- Pause on Lost Focus is disabled and saved on every tick if necessary. Held attack mappings bypass only
+  the mouse-grabbed continuation check while CMA owns attack; release actions and shutdown clean up input.
+- Screenshots read back synchronously on the render thread and encode on worker threads. `source=window`
+  captures the composited OpenGL back buffer before swapping; `source=world` captures the main render target.
+- Chat keeps the latest 1024 messages with chat/game/display kinds and action-bar deduplication.
+  Commands retain feedback verification; `allowUnverified` is required when no feedback arrives.
+- Native plans retain submit/status/events/cancel/list routes. Background `/v1/control` returns HTTP 503.
+- Fabric opens mod config screens through optional Mod Menu. NeoForge uses IConfigScreenFactory;
+  Forge uses ConfigScreenHandler. All three loaders select and verify creative tabs and their pages.
+- Vault Hunters, Baritone, JEI, shaders, Distant Horizons and Spark integrations are not included.
+
+Build and in-game validation are performed separately after this port; source review alone does not
+establish successful loader startup or runtime parity.

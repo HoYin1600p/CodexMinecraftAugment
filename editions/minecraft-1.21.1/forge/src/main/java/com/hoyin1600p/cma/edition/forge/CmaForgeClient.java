@@ -1,29 +1,62 @@
 package com.hoyin1600p.cma.edition.forge;
 
+import com.hoyin1600p.cma.edition.CmaClientCore;
 import com.hoyin1600p.cma.edition.EditionPlatform;
+import com.hoyin1600p.cma.edition.forge.mixin.CreativeModeInventoryScreenAccessor;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
 import net.minecraft.world.item.CreativeModeTab;
+import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.fml.ModList;
+import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.loading.FMLPaths;
-import org.slf4j.LoggerFactory;
+import net.minecraftforge.client.event.ClientChatReceivedEvent;
+import net.minecraftforge.client.event.SystemMessageReceivedEvent;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.client.event.RegisterClientCommandsEvent;
+
+
+import net.minecraftforge.client.gui.CreativeTabsScreenPage;
+
+import net.minecraftforge.common.MinecraftForge;
 
 import java.nio.file.Path;
+import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 
 public final class CmaForgeClient implements EditionPlatform {
-    public static void initialize() {
-        new CmaForgeClient();
-    }
-
+    private boolean started;
+    public static void initialize() { new CmaForgeClient(); }
     public CmaForgeClient() {
-        LoggerFactory.getLogger("cma").info("CMA 1.21.1 forge edition loaded");
+        CmaClientCore core = new CmaClientCore(this);
+        com.hoyin1600p.cma.edition.client.ClientLifecycle.attach(core);
+        MinecraftForge.EVENT_BUS.addListener((TickEvent.ClientTickEvent.Post event) -> {
+            if (!started) { started = true; core.onClientStarted(); }
+            core.onClientTick(Minecraft.getInstance());
+        });
+        MinecraftForge.EVENT_BUS.addListener((ClientChatReceivedEvent event) -> core.onChatMessage(event.getMessage()));
+        MinecraftForge.EVENT_BUS.addListener((SystemMessageReceivedEvent event) ->
+                core.onGameMessage(event.getMessage(), event.isOverlay()));
+        MinecraftForge.EVENT_BUS.addListener((RegisterClientCommandsEvent event) -> core.registerCommands(
+                event.getDispatcher(),
+                Commands::literal,
+                (source, message) -> source.sendSuccess(() -> message, false),
+                CommandSourceStack::sendFailure));
     }
 
     @Override
-    public String loader() { return "forge"; }
+    public String loader() {
+        return "forge";
+    }
 
     @Override
-    public Path gameDirectory() { return FMLPaths.GAMEDIR.get(); }
+    public Path gameDirectory() {
+        return FMLPaths.GAMEDIR.get();
+    }
 
     @Override
     public Optional<String> loadedModVersion(String modId) {
@@ -32,7 +65,30 @@ public final class CmaForgeClient implements EditionPlatform {
     }
 
     @Override
+    public String keyModifier(KeyMapping mapping) {
+        return mapping.getKeyModifier().name().toLowerCase(Locale.ROOT);
+    }
+
+    @Override
+    public String keyConflictContext(KeyMapping mapping) {
+        return mapping.getKeyConflictContext().getClass().getName();
+    }
+
+    @Override
     public int selectCreativeTab(CreativeModeInventoryScreen screen, CreativeModeTab tab) {
-        throw new UnsupportedOperationException("Creative tab selection is pending the 1.21.1 action port");
+        CreativeModeInventoryScreenAccessor accessor = (CreativeModeInventoryScreenAccessor) screen;
+        List<CreativeTabsScreenPage> pages = accessor.cma$pages();
+        for (int index = 0; index < pages.size(); index++) {
+            CreativeTabsScreenPage page = pages.get(index);
+            if (page.getVisibleTabs().contains(tab)) {
+                screen.setCurrentPage(page);
+                accessor.cma$selectTab(tab);
+                if (CreativeModeInventoryScreenAccessor.cma$selectedTab() != tab) {
+                    throw new IllegalStateException("The creative inventory did not select " + tab.getDisplayName().getString());
+                }
+                return index;
+            }
+        }
+        throw new IllegalStateException(tab.getDisplayName().getString() + " is not shown on any creative inventory page");
     }
 }

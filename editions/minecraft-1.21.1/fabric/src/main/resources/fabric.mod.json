@@ -3,7 +3,7 @@
   "id": "cma",
   "version": "${version}",
   "name": "Codex Minecraft Augment (1.21.1 edition)",
-  "description": "Client-side CMA edition scaffold. Action code is ported next.",
+  "description": "Client-side automation and diagnostics bridge for controlled Minecraft testing.",
   "authors": ["HoYin1600p"],
   "license": "GPL-3.0-only",
   "environment": "client",

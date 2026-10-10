@@ -20,8 +20,6 @@ def forgeBuild = tasks.register('buildForge', Exec) {
     mustRunAfter(subprojects.collect { "${it.path}:build" })
     workingDir = file('forge')
     doFirst {
-        def wrapper = new File(workingDir, System.getProperty('os.name').toLowerCase(Locale.ROOT).contains('windows')
-                ? 'gradlew.bat' : 'gradlew')
         def args = ['build', '--parallel', '--max-workers=2']
         if (gradle.startParameter.taskNames.any { it.tokenize(':').last() == 'clean' }) args.add(0, 'clean')
         // Forward the resolved profile, including defaults, to the standalone build.
@@ -32,9 +30,11 @@ def forgeBuild = tasks.register('buildForge', Exec) {
         def outerHome = gradle.gradleUserHomeDir
         // The outer build holds locks in its Gradle home (caches/jars-9); the nested runtime needs its own.
         args.addAll(['--gradle-user-home', new File(outerHome.parentFile, outerHome.name + '-forge-nested').absolutePath])
-        commandLine(System.getProperty('os.name').toLowerCase(Locale.ROOT).contains('windows')
-                ? ['cmd', '/c', wrapper.absolutePath] + args
-                : ['sh', wrapper.absolutePath] + args)
+        // Start the wrapper on this build's JVM directly: cmd /c mangles paths with spaces and arguments with
+        // parentheses (the checkout lives under a folder with spaces and an apostrophe).
+        def java = new File(System.getProperty('java.home'), 'bin/java').absolutePath
+        def wrapperJar = new File(workingDir, 'gradle/wrapper/gradle-wrapper.jar').absolutePath
+        commandLine([java, '-cp', wrapperJar, 'org.gradle.wrapper.GradleWrapperMain'] + args)
     }
 }
 

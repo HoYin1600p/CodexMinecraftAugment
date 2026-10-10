@@ -34,5 +34,5 @@ processResources {
     filesMatching('cma*.mixins.json') { filter { it.contains('"refmap"') ? '' : it } }
 }
 tasks.named('jar') {
-    manifest.attributes('MixinConfigs': 'cma.mixins.json,cma.screens.mixins.json,cma.observation.mixins.json,cma.input.mixins.json,cma.world.mixins.json,cma.client.mixins.json')
+    manifest.attributes('MixinConfigs': 'cma.mixins.json,cma.screens.mixins.json,cma.observation.mixins.json,cma.input.mixins.json,cma.world.mixins.json,cma.client.mixins.json,cma.forge.mixins.json')
 }
