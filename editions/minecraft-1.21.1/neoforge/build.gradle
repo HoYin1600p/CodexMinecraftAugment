@@ -1,0 +1,21 @@
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev' version "${moddevgradle_version}"
+}
+base.archivesName = "CodexMinecraftAugment-neoforge-${minecraft_version}"
+neoForge {
+    version = neoforge_version
+    runs { client { client() } }
+    mods { cma { sourceSet(sourceSets.main) } }
+}
+// ModDevGradle uses Mojang's official mappings by default; no Parchment overlay.
+processResources {
+    inputs.properties(version: project.version.toString(), minecraftVersion: minecraft_version,
+            neoforgeVersion: neoforge_version)
+    filesMatching('META-INF/neoforge.mods.toml') {
+        expand(version: project.version.toString(), minecraft_version: minecraft_version,
+                neoforge_version: neoforge_version)
+    }
+    // NeoForge runs on Mojang names and does not use Loom's Fabric refmap.
+    filesMatching('cma*.mixins.json') { filter { it.contains('"refmap"') ? '' : it } }
+}

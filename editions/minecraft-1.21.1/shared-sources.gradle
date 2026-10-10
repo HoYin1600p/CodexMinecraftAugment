@@ -1,0 +1,74 @@
+// Applied to each Java project, including the isolated Forge build.
+def edition = project.ext.editionRoot as File
+def forgeEditionSources = new File(edition, '../../src/main/java')
+def priorEditionSources = new File(edition, '../minecraft-26.1/common/src/main/java')
+def priorEditionTests = new File(edition, '../minecraft-26.1/common/src/test/java')
+
+def sharedProtocolSources = [
+    'com/hoyin1600p/cma/api/ActionOutcome.java',
+    'com/hoyin1600p/cma/api/ActionStatus.java',
+    'com/hoyin1600p/cma/api/ControlResult.java',
+    'com/hoyin1600p/cma/transport/BridgeArtifactStore.java',
+    'com/hoyin1600p/cma/transport/BridgeEventLog.java',
+    'com/hoyin1600p/cma/transport/BridgeSettings.java',
+    'com/hoyin1600p/cma/transport/BridgeTokenStore.java',
+]
+def sharedEditionSources = [
+    'com/hoyin1600p/cma/edition/diagnostic/BoundedLogTail.java',
+    'com/hoyin1600p/cma/edition/diagnostic/FrameMetrics.java',
+    'com/hoyin1600p/cma/edition/world/MovementMath.java',
+]
+def sharedEditionTests = [
+    'com/hoyin1600p/cma/edition/diagnostic/BoundedLogTailTest.java',
+    'com/hoyin1600p/cma/edition/world/MovementMathTest.java',
+]
+
+def verifyFiles = { String name, File directory, List<String> paths ->
+    tasks.register(name) {
+        group = 'verification'
+        def required = paths.collect { new File(directory, it) }
+        inputs.files(required)
+        doLast {
+            def missing = required.findAll { !it.isFile() }
+            if (!missing.isEmpty()) throw new GradleException("Missing ${name} files: ${missing}")
+        }
+    }
+}
+def protocolCheck = verifyFiles('verifySharedProtocolSources', forgeEditionSources, sharedProtocolSources)
+def editionCheck = verifyFiles('verifySharedEditionSources', priorEditionSources, sharedEditionSources)
+
+// Nested source-directory sets retain their own include filters. A global edition/**
+// include would accidentally compile the entire unported 26.1 source tree.
+def selectedSources = { String name, File directory, List<String> paths ->
+    def selected = objects.sourceDirectorySet(name, name)
+    selected.srcDir(directory)
+    paths.each { selected.include(it) }
+    selected
+}
+sourceSets.main.java {
+    srcDir(new File(edition, 'common/src/main/java'))
+    source(selectedSources('sharedProtocol', forgeEditionSources, sharedProtocolSources))
+    source(selectedSources('sharedEdition', priorEditionSources, sharedEditionSources))
+}
+sourceSets.main.resources.srcDir(new File(edition, 'common/src/main/resources'))
+
+if (project.name == 'fabric') {
+    def testCheck = verifyFiles('verifySharedEditionTests', priorEditionTests, sharedEditionTests)
+    sourceSets.test.java.source(selectedSources('sharedEditionTests', priorEditionTests, sharedEditionTests))
+    tasks.named('compileTestJava') { dependsOn(testCheck) }
+    tasks.named('test') { dependsOn(testCheck) }
+}
+
+dependencies {
+    compileOnly 'com.google.errorprone:error_prone_annotations:2.41.0'
+    testCompileOnly 'com.google.errorprone:error_prone_annotations:2.41.0'
+}
+java.toolchain.languageVersion = JavaLanguageVersion.of(project.property('java_version').toString().toInteger())
+tasks.withType(JavaCompile).configureEach {
+    dependsOn(protocolCheck, editionCheck)
+    options.encoding = 'UTF-8'
+    options.release = 21
+    options.compilerArgs.addAll(['-Xlint:all', '-Werror'])
+}
+// JUnit annotations have no processor; -Xlint:all would otherwise fail test compilation.
+tasks.named('compileTestJava') { options.compilerArgs.add('-Xlint:-processing') }

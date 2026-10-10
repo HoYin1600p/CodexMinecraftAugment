@@ -1,0 +1,26 @@
+modLoader="javafml"
+loaderVersion="[52,)"
+license="GPL-3.0-only"
+clientSideOnly=true
+
+[[mods]]
+modId="cma"
+version="${version}"
+displayName="Codex Minecraft Augment (1.21.1 edition)"
+authors="HoYin1600p"
+displayTest="IGNORE_ALL_VERSION"
+description='''Client-side CMA edition scaffold. Action code is ported next.'''
+
+[[dependencies.cma]]
+modId="forge"
+mandatory=true
+versionRange="[52.1.16,)"
+ordering="NONE"
+side="CLIENT"
+
+[[dependencies.cma]]
+modId="minecraft"
+mandatory=true
+versionRange="[${minecraft_version}]"
+ordering="NONE"
+side="CLIENT"
