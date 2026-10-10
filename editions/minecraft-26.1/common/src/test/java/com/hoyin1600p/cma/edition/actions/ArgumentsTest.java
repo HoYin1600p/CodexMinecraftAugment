@@ -58,6 +58,17 @@ class ArgumentsTest {
     }
 
     @Test
+    void readsUuidArgumentsAndRejectsMalformedOnes() {
+        ActionSchema schema = new ActionSchema("test.uuid", "test", true, "Test", List.of(
+                ArgumentSchema.optional("uuid", "uuid", null, "Entity")), false, "none");
+        String id = "123e4567-e89b-12d3-a456-426614174000";
+        assertEquals(id, Arguments.validate(schema, json("{\"uuid\": \"" + id + "\"}")).uuid("uuid").toString());
+        assertNull(Arguments.validate(schema, json("{}")).uuid("uuid"));
+        assertThrows(IllegalArgumentException.class, () -> Arguments.validate(schema, json("{\"uuid\": \"1-2-3-4-5\"}")));
+        assertThrows(IllegalArgumentException.class, () -> Arguments.validate(schema, json("{\"uuid\": 7}")));
+    }
+
+    @Test
     void rejectsUnknownArguments() {
         IllegalArgumentException failure = assertThrows(IllegalArgumentException.class,
                 () -> Arguments.validate(SCHEMA, json("{\"x\": 1, \"path\": \"/etc\"}")));

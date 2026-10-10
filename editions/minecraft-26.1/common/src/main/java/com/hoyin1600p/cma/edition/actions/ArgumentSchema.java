@@ -13,8 +13,11 @@ public record ArgumentSchema(
         List<String> enumValues,
         String description
 ) {
-    /** "object" and "array" carry JSON values (bounded in size and depth by {@link Arguments}), as on the Forge line. */
-    private static final Set<String> TYPES = Set.of("string", "integer", "number", "boolean", "object", "array");
+    /**
+     * "object" and "array" carry JSON values (bounded in size and depth by {@link Arguments}); "uuid" is a string that
+     * must parse as a UUID. Same type names as the Forge line.
+     */
+    private static final Set<String> TYPES = Set.of("string", "integer", "number", "boolean", "object", "array", "uuid");
 
     public ArgumentSchema {
         if (!TYPES.contains(type)) {

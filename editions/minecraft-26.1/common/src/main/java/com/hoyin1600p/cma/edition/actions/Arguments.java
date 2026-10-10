@@ -88,6 +88,16 @@ public final class Arguments {
         return value.getAsBoolean();
     }
 
+    /** A "uuid" argument, or null when it was not given and has no default. */
+    public java.util.UUID uuid(String name) {
+        ArgumentSchema argument = declared(name);
+        if (!argument.type().equals("uuid")) {
+            throw new IllegalStateException(schema.name() + " reads " + name + " as uuid but declares " + argument.type());
+        }
+        JsonPrimitive value = valueOrDefault(name);
+        return value == null ? null : java.util.UUID.fromString(value.getAsString());
+    }
+
     /** A copy of an "object" argument, or null when it was not given. */
     public JsonObject object(String name) {
         JsonElement value = structured(name, "object");
@@ -184,11 +194,23 @@ public final class Arguments {
             case "boolean" -> value.isBoolean();
             case "number" -> value.isNumber() && Double.isFinite(value.getAsDouble());
             case "integer" -> value.isNumber() && isWholeInt(value.getAsDouble());
+            case "uuid" -> value.isString() && isUuid(value.getAsString());
             default -> false;
         };
         if (!valid) {
             throw new IllegalArgumentException(argument.name() + " must be a " + argument.type()
                     + (argument.type().equals("string") ? " of at most " + MAX_STRING_LENGTH + " characters" : ""));
+        }
+    }
+
+    private static boolean isUuid(String text) {
+        if (text.length() != 36) {
+            return false;
+        }
+        try {
+            return java.util.UUID.fromString(text).toString().equalsIgnoreCase(text);
+        } catch (IllegalArgumentException exception) {
+            return false;
         }
     }
 
