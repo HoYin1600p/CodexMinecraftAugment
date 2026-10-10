@@ -14,6 +14,7 @@ import com.hoyin1600p.cma.edition.actions.ActionSchema;
 import com.hoyin1600p.cma.edition.actions.ArgumentSchema;
 import com.hoyin1600p.cma.edition.control.BridgeGateway;
 import com.hoyin1600p.cma.edition.control.EditionAction;
+import com.hoyin1600p.cma.edition.plan.PlanService;
 import com.hoyin1600p.cma.transport.BridgeArtifactStore;
 import com.hoyin1600p.cma.transport.BridgeEventLog;
 import com.hoyin1600p.cma.transport.BridgeSettings;
@@ -59,7 +60,7 @@ import java.util.function.Supplier;
 /**
  * Protocol v1 authenticated HTTP/1.1 bridge on IPv4 loopback, wire-compatible with the Forge edition's
  * LoopbackHttpTransport for health, status, actions, requests, results, reset, events and artifacts.
- * Native plans, background control leases and observation transfer are not part of this edition.
+ * Native plans use the same queue and mutation gates as individual actions.
  */
 public final class LoopbackBridge implements AutoCloseable {
     public static final int PROTOCOL_VERSION = 1;
@@ -98,6 +99,7 @@ public final class LoopbackBridge implements AutoCloseable {
     private volatile ExecutorService workers;
     private volatile Thread acceptThread;
     private volatile BridgeGateway gateway;
+    private volatile PlanService plans;
 
     public LoopbackBridge(
             String edition,
@@ -127,6 +129,7 @@ public final class LoopbackBridge implements AutoCloseable {
             return;
         }
         this.gateway = Objects.requireNonNull(bridgeGateway, "gateway");
+        this.plans = new PlanService(bridgeGateway, catalog, catalog.readOnlyActions(), events);
         // Core size equals maximum because ThreadPoolExecutor only grows once its queue is full.
         ThreadPoolExecutor executor = new ThreadPoolExecutor(
                 WORKER_THREADS, WORKER_THREADS, 30L, TimeUnit.SECONDS, new ArrayBlockingQueue<>(32),
@@ -178,7 +181,7 @@ public final class LoopbackBridge implements AutoCloseable {
         if (current == null) {
             return 0;
         }
-        int cancelled = 0;
+        int cancelled = plans == null ? 0 : plans.cancelActive();
         synchronized (submissions) {
             for (Submission submission : submissions.values()) {
                 Optional<ControlResult> result = current.result(submission.cmaRequestId());
@@ -215,7 +218,8 @@ public final class LoopbackBridge implements AutoCloseable {
         result.put("tokenFingerprint", BridgeTokenStore.fingerprint(token));
         result.put("observationTransferAvailable", false);
         result.put("artifactTransferAvailable", artifacts != null);
-        result.put("nativePlanExecutionAvailable", false);
+        result.put("nativePlanExecutionAvailable", true);
+        if (plans != null) result.put("plans", plans.capabilities());
         result.put("controlSession", Map.of("supported", false));
         if (current != null) {
             current.active().ifPresent(active -> result.put("active", resultMap(active)));
@@ -225,6 +229,7 @@ public final class LoopbackBridge implements AutoCloseable {
 
     @Override
     public synchronized void close() {
+        revokeAuthorization();
         running = false;
         ServerSocket server = serverSocket;
         serverSocket = null;
@@ -406,14 +411,14 @@ public final class LoopbackBridge implements AutoCloseable {
         return json(200, result);
     }
 
-    private boolean mutationAuthorized(long epoch) {
+    boolean mutationAuthorized(long epoch) {
         BridgeGateway current = gateway;
         return authorizationEpoch.get() == epoch && running && armed.getAsBoolean()
                 && current != null && !current.resetPending()
                 && (!multiplayerConnected.getAsBoolean() || settings.allowMultiplayerControl());
     }
 
-    private HttpResponse submit(String body) throws HttpFailure {
+    private synchronized HttpResponse submit(String body) throws HttpFailure {
         long epoch = authorizationEpoch.get();
         BridgeGateway current = requireGateway();
         JsonObject request = parseObject(body);
@@ -460,6 +465,9 @@ public final class LoopbackBridge implements AutoCloseable {
             }
             if (current.queuedCount() >= settings.maxQueueDepth()) {
                 throw new HttpFailure(429, "CMA action queue is at the bridge limit");
+            }
+            if (plans != null && plans.hasActivePlan()) {
+                throw new HttpFailure(409, "A native plan owns the CMA controller lease");
             }
             EditionAction action;
             try {
@@ -615,7 +623,7 @@ public final class LoopbackBridge implements AutoCloseable {
         return result;
     }
 
-    private BridgeGateway requireGateway() throws HttpFailure {
+    BridgeGateway requireGateway() throws HttpFailure {
         BridgeGateway current = gateway;
         if (current == null) {
             throw new HttpFailure(503, "Bridge is stopping");
@@ -720,6 +728,9 @@ public final class LoopbackBridge implements AutoCloseable {
         }
         if (contentLength < 0 || contentLength > settings.maxRequestBytes()) {
             throw new HttpFailure(413, "HTTP request body exceeds the configured limit");
+        }
+        if ((target.equals("/v1/plans") || target.startsWith("/v1/plans?")) && contentLength > 65536) {
+            throw new HttpFailure(413, "Native plan request exceeds the 64 KiB request limit");
         }
         byte[] body = input.readNBytes(contentLength);
         if (body.length != contentLength) {
@@ -834,7 +845,7 @@ public final class LoopbackBridge implements AutoCloseable {
         return json(status, value);
     }
 
-    private static JsonObject parseObject(String body) throws HttpFailure {
+    static JsonObject parseObject(String body) throws HttpFailure {
         try {
             return requireObject(JsonParser.parseString(body), "request body");
         } catch (RuntimeException exception) {
@@ -842,14 +853,14 @@ public final class LoopbackBridge implements AutoCloseable {
         }
     }
 
-    private static JsonObject requireObject(JsonElement value, String name) throws HttpFailure {
+    static JsonObject requireObject(JsonElement value, String name) throws HttpFailure {
         if (value == null || !value.isJsonObject()) {
             throw new HttpFailure(400, name + " must be a JSON object");
         }
         return value.getAsJsonObject();
     }
 
-    private static void rejectUnknownFields(JsonObject object, Set<String> accepted) throws HttpFailure {
+    static void rejectUnknownFields(JsonObject object, Set<String> accepted) throws HttpFailure {
         Set<String> unknown = new LinkedHashSet<>(object.keySet());
         unknown.removeAll(accepted);
         if (!unknown.isEmpty()) {
@@ -857,7 +868,7 @@ public final class LoopbackBridge implements AutoCloseable {
         }
     }
 
-    private static int requiredInt(JsonObject object, String name) throws HttpFailure {
+    static int requiredInt(JsonObject object, String name) throws HttpFailure {
         try {
             if (!object.has(name) || !object.get(name).isJsonPrimitive()) {
                 throw new IllegalArgumentException(name);
@@ -883,7 +894,7 @@ public final class LoopbackBridge implements AutoCloseable {
         }
     }
 
-    private static UUID requiredUuid(JsonObject object, String name) throws HttpFailure {
+    static UUID requiredUuid(JsonObject object, String name) throws HttpFailure {
         try {
             return UUID.fromString(requiredString(object, name));
         } catch (IllegalArgumentException exception) {
@@ -891,7 +902,7 @@ public final class LoopbackBridge implements AutoCloseable {
         }
     }
 
-    private static Map<String, String> queryParameters(String query, Set<String> accepted) throws HttpFailure {
+    static Map<String, String> queryParameters(String query, Set<String> accepted) throws HttpFailure {
         Map<String, String> result = new LinkedHashMap<>();
         if (query == null || query.isBlank()) {
             return result;
@@ -912,7 +923,7 @@ public final class LoopbackBridge implements AutoCloseable {
         return result;
     }
 
-    private static int integerParameter(Map<String, String> parameters, String name, int fallback, int minimum, int maximum)
+    static int integerParameter(Map<String, String> parameters, String name, int fallback, int minimum, int maximum)
             throws HttpFailure {
         String value = parameters.get(name);
         if (value == null) {
@@ -929,7 +940,7 @@ public final class LoopbackBridge implements AutoCloseable {
         }
     }
 
-    private static long longParameter(Map<String, String> parameters, String name, long fallback, long minimum, long maximum)
+    static long longParameter(Map<String, String> parameters, String name, long fallback, long minimum, long maximum)
             throws HttpFailure {
         String value = parameters.get(name);
         if (value == null) {
@@ -972,6 +983,32 @@ public final class LoopbackBridge implements AutoCloseable {
 
     private static String instant(Instant value) {
         return value == null ? "" : value.toString();
+    }
+
+    PlanService requirePlans() throws HttpFailure {
+        requireGateway();
+        if (plans == null) throw new HttpFailure(503, "Native plan execution is unavailable");
+        return plans;
+    }
+
+    BridgeSettings settings() {
+        return settings;
+    }
+
+    long authorizationEpoch() {
+        return authorizationEpoch.get();
+    }
+
+    void checkPlanAdmission() throws HttpFailure {
+        BridgeGateway current = requireGateway();
+        if (current.resetPending()) throw new HttpFailure(409, "Client reset cleanup is pending");
+        if (!armed.getAsBoolean()) throw new HttpFailure(423, "Bridge is disarmed; arm it locally with /cma bridge arm");
+        if (multiplayerConnected.getAsBoolean() && !settings.allowMultiplayerControl()) {
+            throw new HttpFailure(403, "Bridge multiplayer control is disabled by configuration");
+        }
+        if (current.queuedCount() >= settings.maxQueueDepth()) {
+            throw new HttpFailure(429, "CMA action queue is at the bridge limit");
+        }
     }
 
     private static boolean isTerminal(ActionStatus status) {

@@ -44,4 +44,8 @@ processResources {
 
 tasks.named("test") {
     useJUnitPlatform()
+    // Tests that touch Minecraft classes write logs/latest.log into the working directory; keep it under build/.
+    def testRunDirectory = layout.buildDirectory.dir("test-run").get().asFile
+    workingDir = testRunDirectory
+    doFirst { testRunDirectory.mkdirs() }
 }

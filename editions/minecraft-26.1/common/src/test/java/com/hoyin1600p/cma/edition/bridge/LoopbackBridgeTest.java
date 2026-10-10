@@ -102,7 +102,8 @@ class LoopbackBridgeTest {
 
     @Test
     void reportsUnavailableForgeOnlyEndpoints() throws Exception {
-        assertEquals(503, get("/v1/plans", TOKEN).statusCode());
+        assertEquals(200, get("/v1/plans", TOKEN).statusCode());
+        assertTrue(json(get("/v1/status", TOKEN)).get("nativePlanExecutionAvailable").getAsBoolean());
         assertEquals(503, get("/v1/observations/latest", TOKEN).statusCode());
         assertEquals(404, get("/v1/nothing", TOKEN).statusCode());
     }
@@ -115,6 +116,68 @@ class LoopbackBridgeTest {
         JsonObject schema = json(get("/v1/actions/world.use.block", TOKEN)).getAsJsonObject("schema");
         assertEquals("world.use.block", schema.get("name").getAsString());
         assertTrue(schema.has("arguments") && schema.has("readOnly") && schema.has("focusRequirement"));
+    }
+
+    @Test
+    void planSubmissionReplayListingEventsAndCancellationUseForgeShape() throws Exception {
+        armed.set(true);
+        String id = UUID.randomUUID().toString();
+        String body = planSubmission(id, "{\"id\":\"L1\",\"action\":\"command\","
+                + "\"arguments\":{\"command\":\"say hello\",\"feedbackTicks\":3},\"onFailure\":\"continue\"}");
+        HttpResponse<String> accepted = post("/v1/plans", body);
+        assertEquals(202, accepted.statusCode());
+        assertEquals(id, json(accepted).getAsJsonObject("plan").get("planId").getAsString());
+        assertEquals("native_plan", gateway.submitted.getFirst().type());
+        assertTrue(json(post("/v1/plans", body)).get("idempotentReplay").getAsBoolean());
+        assertEquals(1, gateway.submitted.size());
+        assertEquals(409, post("/v1/plans", planSubmission(id, "{\"action\":\"wait\"}")).statusCode());
+        assertEquals(409, post("/v1/plans",
+                planSubmission(UUID.randomUUID().toString(), "{\"action\":\"wait\"}")).statusCode());
+        assertEquals(1, json(get("/v1/plans?limit=1", TOKEN)).getAsJsonArray("plans").size());
+        JsonObject snapshot = json(get("/v1/plans/" + id + "?waitMillis=0", TOKEN)).getAsJsonObject("plan");
+        assertEquals("ACCEPTED", snapshot.get("status").getAsString());
+        assertEquals(0, snapshot.getAsJsonObject("variables").size());
+        JsonObject events = json(get("/v1/plans/" + id + "/events?after=0&limit=512", TOKEN));
+        assertEquals("plan.accepted", events.getAsJsonArray("events").get(0)
+                .getAsJsonObject().get("type").getAsString());
+        assertEquals(events, json(get("/v1/plans/" + id + "/events?afterSequence=0&limit=512", TOKEN)));
+        assertTrue(json(post("/v1/plans/" + id + "/cancel", "{}")).get("cancellationAccepted").getAsBoolean());
+    }
+
+    @Test
+    void planEndpointsRejectUnboundedWaitsInvalidCursorsAndWrongMethods() throws Exception {
+        armed.set(true);
+        String id = UUID.randomUUID().toString();
+        assertEquals(202, post("/v1/plans", planSubmission(id,
+                "{\"action\":\"wait\",\"arguments\":{\"ticks\":1}}")).statusCode());
+        assertEquals(400, get("/v1/plans/" + id + "?waitMillis=1001", TOKEN).statusCode());
+        assertEquals(400, get("/v1/plans/" + id + "/events?waitMillis=1001", TOKEN).statusCode());
+        assertEquals(400, get("/v1/plans/" + id + "/events?afterSequence=-1", TOKEN).statusCode());
+        assertEquals(400, get("/v1/plans/" + id + "/events?after=0&afterSequence=0", TOKEN).statusCode());
+        assertEquals(400, get("/v1/plans/" + id + "/events?limit=513", TOKEN).statusCode());
+        assertEquals(405, get("/v1/plans/" + id + "/cancel", TOKEN).statusCode());
+        assertEquals(405, post("/v1/plans/" + id + "/events", "{}").statusCode());
+        assertEquals(404, get("/v1/plans/" + UUID.randomUUID(), TOKEN).statusCode());
+    }
+
+    @Test
+    void planAdmissionChecksArmingSchemaAndRequestSize() throws Exception {
+        String body = planSubmission(UUID.randomUUID().toString(),
+                "{\"action\":\"wait\",\"arguments\":{\"ticks\":1}}");
+        assertEquals(423, post("/v1/plans", body).statusCode());
+        armed.set(true);
+        assertEquals(400, post("/v1/plans", planSubmission(UUID.randomUUID().toString(),
+                "{\"action\":\"command\",\"arguments\":{\"command\":\"say hello\"},"
+                        + "\"retry\":{\"maxAttempts\":2}}")).statusCode());
+        assertEquals(400, post("/v1/plans", planSubmission(UUID.randomUUID().toString(),
+                "{\"action\":\"wait\",\"arguments\":{\"ticks\":-1}}")).statusCode());
+        assertEquals(413, post("/v1/plans", " ".repeat(65537)).statusCode());
+        assertTrue(gateway.submitted.isEmpty());
+    }
+
+    private String planSubmission(String id, String step) {
+        return "{\"protocolVersion\":1,\"planId\":\"" + id
+                + "\",\"plan\":{\"schemaVersion\":1,\"name\":\"test\",\"steps\":[" + step + "]}}";
     }
 
     private String submission(String requestId, String action, String arguments) {
