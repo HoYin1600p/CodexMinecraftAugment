@@ -5,6 +5,7 @@
     "CreateWorldScreenMixin",
     "LanServerEntryMixin",
     "InputConstantsModifiersMixin",
+    "GesturePointerMixin",
     "EditBoxAccessor"
   ],
   "injectors": {

@@ -5,6 +5,8 @@ import com.hoyin1600p.cma.edition.client.ClientCompat;
 import com.hoyin1600p.cma.edition.control.ActionContext;
 import com.hoyin1600p.cma.edition.control.ActionRun;
 import com.hoyin1600p.cma.edition.screens.ExactSelection;
+import com.hoyin1600p.cma.edition.screens.ConfigScreenProvider;
+import com.hoyin1600p.cma.edition.screens.ConfigScreenTransition;
 import com.hoyin1600p.cma.edition.screens.LanServerEntryBridge;
 import com.hoyin1600p.cma.edition.screens.PrivateServerAddress;
 import com.hoyin1600p.cma.edition.screens.WorldCreationBridge;
@@ -35,6 +37,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.function.Function;
 
 import static com.hoyin1600p.cma.edition.actions.ArgumentSchema.optional;
@@ -332,13 +335,36 @@ public final class WorldScreenActions {
     }
 
     private static SimpleAction modConfig(String id) {
-        if (id == null || !id.matches("[a-z][a-z0-9_]{1,63}")) throw new IllegalArgumentException("modId must be an exact mod ID (2-64 lowercase letters, digits or underscores)");
-        return SimpleAction.immediate("screen.open_mod_config", "Open registered mod configuration", context -> {
-            if (context.platform().loadedModVersion(id).isEmpty()) return menuFailure(context.minecraft(), "mod_not_loaded", "Mod is not loaded: " + id, id);
-            String message = context.platform().loader().equals("fabric") && context.platform().loadedModVersion("modmenu").isEmpty()
-                    ? "Mod Menu is not installed; no registered configuration API is available"
-                    : "Registered configuration factories require a loader platform adapter which this edition does not yet expose";
-            return menuFailure(context.minecraft(), "config_unavailable", message, id);
+        ConfigScreenTransition.requireModId(id);
+        return new SimpleAction("screen.open_mod_config", "Open registered mod configuration", context -> {
+            Minecraft minecraft = context.minecraft();
+            ConfigScreenTransition<Screen> transition = new ConfigScreenTransition<>(new ConfigScreenTransition.Backend<Screen>() {
+                private Optional<ConfigScreenProvider> provider = Optional.empty();
+                @Override public Screen current() { return ClientCompat.screen(minecraft); }
+                @Override public String name(Screen screen) { return screenName(screen); }
+                @Override public boolean modLoaded(String modId) { return context.platform().loadedModVersion(modId).isPresent(); }
+                @Override public Optional<Function<Screen, Screen>> factory(String modId) {
+                    provider = ConfigScreenProvider.find(context.platform().loader());
+                    return provider.flatMap(adapter -> adapter.factory(modId)).map(factory -> factory::create);
+                }
+                @Override public boolean safeParent(Screen screen) {
+                    return ClientCompat.overlay(minecraft) == null && (screen instanceof PauseScreen || screen instanceof TitleScreen
+                            || provider.map(adapter -> adapter.isConfigParent(screen)).orElse(false));
+                }
+                @Override public String unavailableMessage(String modId) {
+                    if (context.platform().loader().equals("fabric")) {
+                        return context.platform().loadedModVersion("modmenu").isEmpty()
+                                ? "Mod Menu is not installed; no registered configuration API is available"
+                                : "This build has no version-matched Mod Menu API adapter; configuration is unavailable";
+                    }
+                    return "Mod has no registered loader configuration screen: " + modId;
+                }
+                @Override public void display(Screen screen) { ClientCompat.setScreen(minecraft, screen); }
+            }, id);
+            return new ActionRun() {
+                @Override public ActionOutcome tick(ActionContext current) { return transition.tick(); }
+                @Override public void cancel(ActionContext current) { transition.cancel(); }
+            };
         });
     }
 

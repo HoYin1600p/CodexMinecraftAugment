@@ -7,6 +7,8 @@ import com.hoyin1600p.cma.edition.control.ActionContext;
 import com.hoyin1600p.cma.edition.control.ActionRun;
 import com.hoyin1600p.cma.edition.mixin.screens.EditBoxAccessor;
 import com.hoyin1600p.cma.edition.screens.ScreenEpochs;
+import com.hoyin1600p.cma.edition.screens.GuiGesture;
+import com.hoyin1600p.cma.edition.screens.GesturePointer;
 import com.hoyin1600p.cma.edition.screens.ScreenEpochTracker;
 import com.hoyin1600p.cma.edition.screens.ScreenModifiers;
 import com.hoyin1600p.cma.edition.screens.TextReplacementOptions;
@@ -65,6 +67,17 @@ final class ScreenActions {
                 required("y", "number", "GUI Y coordinate."),
                 optional("button", "integer", 0, "Mouse button.").range(0, 7),
                 optional("modifiers", "integer", 0, "GLFW modifier mask: Shift=1, Control=2, Alt=4, Super=8.").range(0, 15));
+        builder.add("ui.gesture", "screen", false,
+                "Bounded hover/click/double_click/drag, independent of the host cursor; inspect resulting pixels/state.",
+                arguments -> gesture(GuiGesture.parse(arguments.string("kind"), arguments.array("points"),
+                        arguments.integer("button"), arguments.integer("modifiers"), arguments.integer("ticks"),
+                        arguments.integer("screenEpoch"))),
+                required("kind", "string", "hover, click, double_click or drag."),
+                required("points", "array", "1..40 GUI x/y points."),
+                required("screenEpoch", "integer", "Current control observation screen epoch."),
+                optional("ticks", "integer", 2, "Hold ticks.").range(1, 40),
+                optional("button", "integer", 0, "Mouse button.").range(0, 2),
+                optional("modifiers", "integer", 0, "Shift=1, Control=2, Alt=4.").range(0, 7));
         builder.add("ui.scroll", "ui", false, "Scroll the current screen at GUI-scaled coordinates.",
                 arguments -> {
                     double x = arguments.number("x");
@@ -119,6 +132,82 @@ final class ScreenActions {
             throw new IllegalStateException("No screen is open");
         }
         return screen;
+    }
+
+    private static SimpleAction gesture(GuiGesture spec) {
+        return new SimpleAction("ui.gesture", "Bounded " + spec.kind() + " GUI gesture", context -> {
+            Minecraft minecraft = context.minecraft();
+            ScreenEpochTracker.requireCurrent(spec.screenEpoch(), ScreenEpochs.current(minecraft));
+            Screen screen = requireScreen(minecraft);
+            if (ClientCompat.overlay(minecraft) != null) throw new IllegalStateException("A covering overlay is open");
+            spec.requireInside(screen.width, screen.height);
+            return new ActionRun() {
+                private final long deadline = System.nanoTime() + 2_000_000_000L;
+                private final int width = screen.width, height = screen.height;
+                private int elapsed;
+                private boolean down;
+                private GesturePointer hover;
+                private GuiGesture.Point last = spec.points().getFirst();
+
+                private boolean valid() {
+                    return ClientCompat.overlay(minecraft) == null && ClientCompat.screen(minecraft) == screen
+                            && width == screen.width && height == screen.height
+                            && ScreenEpochs.current(minecraft) == spec.screenEpoch() && System.nanoTime() < deadline;
+                }
+
+                private MouseButtonEvent event(GuiGesture.Point point) {
+                    return new MouseButtonEvent(point.x(), point.y(), new MouseButtonInfo(spec.button(), spec.modifiers()));
+                }
+
+                @Override public ActionOutcome tick(ActionContext current) {
+                    if (!valid()) {
+                        cancel(current);
+                        return ActionOutcome.failure("Gesture target changed or deadline expired");
+                    }
+                    GuiGesture.Point point = spec.points().get(Math.min(spec.points().size() - 1, elapsed));
+                    if (hover != null) hover.close();
+                    hover = GesturePointer.acquire(point, spec.modifiers(), this::valid);
+                    GuiGesture.Point previous = last;
+                    last = point; // Cleanup uses the last dispatched point even when a handler throws.
+                    ScreenModifiers.with(spec.modifiers(), () -> {
+                        screen.mouseMoved(point.x(), point.y());
+                        if (elapsed == 0 && !spec.kind().equals("hover")) {
+                            down = true;
+                            screen.mouseClicked(event(point), false);
+                        } else if (down && spec.kind().equals("drag")) {
+                            screen.mouseDragged(event(point), point.x() - previous.x(), point.y() - previous.y());
+                        }
+                        return true;
+                    });
+                    if (++elapsed < spec.ticks() && ClientCompat.screen(minecraft) == screen) return null;
+                    cancel(current);
+                    if (spec.kind().equals("double_click") && ClientCompat.screen(minecraft) == screen) {
+                        ScreenModifiers.with(spec.modifiers(), () -> {
+                            try { screen.mouseClicked(event(point), true); }
+                            finally {
+                                Screen target = ClientCompat.screen(minecraft);
+                                if (target != null) target.mouseReleased(event(point));
+                            }
+                            return true;
+                        });
+                    }
+                    return ActionOutcome.success("Gesture dispatched and input released", Map.of(
+                            "dispatch", "completed", "verification", "required", "screenChanged", ClientCompat.screen(minecraft) != screen));
+                }
+
+                @Override public void cancel(ActionContext current) {
+                    try {
+                        if (down) {
+                            down = false;
+                            Screen target = ClientCompat.screen(minecraft);
+                            if (target != null) ScreenModifiers.with(spec.modifiers(), () -> target.mouseReleased(event(last)));
+                        }
+                    } finally {
+                        if (hover != null) { hover.close(); hover = null; }
+                    }
+                }
+            };
+        });
     }
 
     static SimpleAction replaceText(String text, long epoch, Integer x, Integer y) {
