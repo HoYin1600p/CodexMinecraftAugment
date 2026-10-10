@@ -4,7 +4,8 @@ param(
     [switch]$DryRun,
     # Extra image names searched in addition to the mandatory java.exe/javaw.exe (tests add a fixture host).
     # Off Windows the .exe suffix is dropped and processes are matched by name (java, javaw).
-    [ValidatePattern('^[A-Za-z0-9_.-]+$')][string[]]$AdditionalProcessNames = @()
+    # Comma-joined names ("a,b", what pwsh -File delivers) are split and each name is validated below.
+    [ValidatePattern('^[A-Za-z0-9_.,-]+$')][string[]]$AdditionalProcessNames = @()
 )
 
 # Explicit opt-in preparation of one stopped, isolated automation instance: enables the loopback bridge,
@@ -15,6 +16,11 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '..\cma-runtime-paths.ps1')
+. (Join-Path $PSScriptRoot '../cma-parameters.ps1')
+$AdditionalProcessNames = @(Split-CmaListParameter $AdditionalProcessNames)
+foreach ($processName in $AdditionalProcessNames) {
+    if ($processName -notmatch '^[A-Za-z0-9_.-]+$') { throw "Invalid process name '$processName'." }
+}
 
 $GameRoot = [System.IO.Path]::GetFullPath($GameRoot)
 if (-not (Test-Path -LiteralPath $GameRoot -PathType Container)) { throw "Game root does not exist: $GameRoot" }

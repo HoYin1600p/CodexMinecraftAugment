@@ -4,6 +4,27 @@ Set-StrictMode -Version Latest
 . (Join-Path $PSScriptRoot 'cma-runtime-paths.ps1')
 . (Join-Path $PSScriptRoot 'cma-shadow-paths.ps1')
 . (Join-Path $PSScriptRoot 'cma-platform.ps1')
+. (Join-Path $PSScriptRoot 'cma-game-process.ps1')
+
+# Runs the read-only startup diagnostics once per process and stops with their reason when the instance is held by a
+# pack pre-launch updater window (prelaunch_updater_active). Called only after the bridge proved unreachable, so
+# agents get that reason instead of a DNS or stale-registry error. Nothing is accepted, dismissed or focused.
+# CMA_STARTUP_DIAGNOSTICS_SCRIPT replaces the diagnostics script (tests only).
+$script:CmaUpdaterProbeDone = $false
+function Assert-CmaNoPrelaunchUpdater {
+    param([string]$GameRoot, [string]$InstancePath = '')
+    if ($script:CmaUpdaterProbeDone -or [string]::IsNullOrWhiteSpace($GameRoot)) { return }
+    $script:CmaUpdaterProbeDone = $true
+    $diagnostics = if ([string]::IsNullOrWhiteSpace($env:CMA_STARTUP_DIAGNOSTICS_SCRIPT)) {
+        Join-Path $PSScriptRoot 'cma-startup-diagnostics.ps1'
+    } else { $env:CMA_STARTUP_DIAGNOSTICS_SCRIPT }
+    $arguments = @{ GameRoot = $GameRoot; Format = 'Object' }
+    if (-not [string]::IsNullOrWhiteSpace($InstancePath)) { $arguments.InstancePath = $InstancePath }
+    try { $probe = & $diagnostics @arguments } catch { return }
+    if ($null -ne $probe -and [string]$probe.state -eq 'prelaunch_updater_active') {
+        throw "The CMA bridge is not reachable: the instance is held by a pre-launch updater window (prelaunch_updater_active). $([string]$probe.reason) Next: $([string]$probe.nextStep)"
+    }
+}
 
 function Resolve-CmaInstanceBridge {
     [CmdletBinding()]
@@ -37,7 +58,13 @@ function Resolve-CmaInstanceBridge {
         $file = Get-CmaRuntimeRegistryPath -GameRoot $root
         if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { return $null }
         $value = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
-        if ($null -eq (Get-Process -Id ([int]$value.processId) -ErrorAction SilentlyContinue)) { return $null }
+        # The registry PID must still be this game (image java/javaw and the recorded start time), not a recycled PID.
+        $startedProperty = $value.PSObject.Properties['processStartedAt']
+        $updatedProperty = $value.PSObject.Properties['updatedAt']
+        $game = Resolve-CmaGameProcess -GameRoot $root -JavaProcesses @() -RegistryProcessId ([int]$value.processId) `
+            -RegistryProcessStartedAt $(if ($null -eq $startedProperty) { '' } else { [string]$startedProperty.Value }) `
+            -RegistryUpdatedAt $(if ($null -eq $updatedProperty) { '' } else { [string]$updatedProperty.Value })
+        if (-not $game.running) { return $null }
         return $value
     }
 
@@ -48,15 +75,18 @@ function Resolve-CmaInstanceBridge {
         $gameRoot = [string]$resolved.instance.gameRoot
         $registryFile = Get-CmaRuntimeRegistryPath -GameRoot $gameRoot
         if (-not (Test-Path -LiteralPath $registryFile -PathType Leaf)) {
+            Assert-CmaNoPrelaunchUpdater -GameRoot $gameRoot -InstancePath ([string]$resolved.instance.instancePath)
             throw "CMA runtime registry is unavailable for '$InstanceName'. Launch the instance first."
         }
         $registry = Get-LiveRegistry $gameRoot
         if ($null -eq $registry) {
+            Assert-CmaNoPrelaunchUpdater -GameRoot $gameRoot -InstancePath ([string]$resolved.instance.instancePath)
             throw "The CMA runtime registry for '$InstanceName' is stale. Launch the instance first."
         }
         $cache[$cacheKey] = $gameRoot
         try { $cache | ConvertTo-Json | Set-Content -LiteralPath $cachePath -Encoding utf8NoBOM } catch { }
     }
+    $script:CmaLastBridgeGameRoot = $gameRoot
     return [pscustomobject]@{
         GameRoot = $gameRoot
         TokenFile = Join-Path $gameRoot 'config/cma/bridge-token.txt'

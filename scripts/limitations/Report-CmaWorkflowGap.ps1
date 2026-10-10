@@ -4,7 +4,10 @@ param(
     [Parameter(Mandatory=$true)][ValidateSet('pre-launch','launcher','client-startup','in-client','shutdown','agent-workflow')][string]$Phase,
     [Parameter(Mandatory=$true)][ValidateNotNullOrEmpty()][string]$Expected,
     [Parameter(Mandatory=$true)][ValidateNotNullOrEmpty()][string]$Actual,
-    [Parameter(Mandatory=$true)][ValidateNotNullOrEmpty()][string[]]$AttemptedRoutes,
+    # One entry per route. Under pwsh -File only one -AttemptedRoutes value binds; pass several as -AttemptedRoutesJson.
+    [string[]]$AttemptedRoutes=@(),
+    # JSON array of strings, for example '["route one","route two"]' (the pwsh -File form).
+    [string]$AttemptedRoutesJson='',
     [Parameter(Mandatory=$true)][ValidateNotNullOrEmpty()][string]$CmaVersion,
     [Parameter(Mandatory=$true)][ValidateNotNullOrEmpty()][string]$UpdateStatus,
     [ValidateSet('capability','failure','verification','fallback','known-exemption','local-setup')][string]$Category='capability',
@@ -12,10 +15,21 @@ param(
     [string]$Workaround='',
     [string]$SuggestedCapability='',
     [string]$RelatedReportId='',
-    [string[]]$EvidenceReferences=@()
+    [string[]]$EvidenceReferences=@(),
+    # JSON array of strings (the pwsh -File form of -EvidenceReferences).
+    [string]$EvidenceReferencesJson=''
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '../cma-parameters.ps1')
+if (-not [string]::IsNullOrWhiteSpace($AttemptedRoutesJson)) {
+    $AttemptedRoutes = @($AttemptedRoutes) + @(ConvertFrom-CmaJsonStringArray -Json $AttemptedRoutesJson -Name 'AttemptedRoutesJson')
+}
+if (-not [string]::IsNullOrWhiteSpace($EvidenceReferencesJson)) {
+    $EvidenceReferences = @($EvidenceReferences) + @(ConvertFrom-CmaJsonStringArray -Json $EvidenceReferencesJson -Name 'EvidenceReferencesJson')
+}
+$AttemptedRoutes = @(@($AttemptedRoutes) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+if ($AttemptedRoutes.Count -eq 0) { throw 'At least one attempted route is required (-AttemptedRoutes or -AttemptedRoutesJson).' }
 . (Join-Path $PSScriptRoot 'CmaWorkflowGap.Common.ps1')
 
 $session = Get-CmaActiveSession

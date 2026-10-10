@@ -44,10 +44,11 @@ function New-Proc {
 
 function Invoke-Diagnostics {
     param($Instance, [object[]]$Processes = @(), [hashtable]$Titles = @{}, [int]$Depth = 4, $Baseline = $null, [switch]$NoAttempt,
-        [int]$ObservedPid = 0)
+        [int]$ObservedPid = 0, [hashtable]$WindowContent = @{})
     $arguments = @{
         GameRoot = $Instance.game; InstancePath = $Instance.path; Format = 'Object'
         ProcessSnapshot = $Processes; WindowTitles = $Titles; ParentChainDepth = $Depth
+        UpdaterWindowContent = $WindowContent
     }
     if (-not $NoAttempt) { $arguments.AttemptStartedUtc = $attempt.ToString('o') }
     if ($ObservedPid -gt 0) { $arguments.ObservedGameProcessId = $ObservedPid }
@@ -118,6 +119,29 @@ try {
     foreach ($leak in @('javaagent', 'com.unascribed', 'EntryPoint', 'library.path', $fixtureId)) {
         Assert-True (-not $json.Contains($leak)) "diagnostics omit command-line content '$leak'"
     }
+    Assert-True ($null -ne $result.prelaunchUpdater -and -not $result.prelaunchUpdater.readable -and $result.prelaunchUpdater.classification -eq 'unknown' -and
+        $result.prelaunchUpdater.processId -eq 30) 'an updater window that cannot be read is reported as unknown for the blocking process'
+
+    # Read-only view of the updater window: classified, truncated, redacted, and returned in the report.
+    $prompt = @{ 30 = @{
+        title = 'unsup v1.2.4'
+        texts = @('A new version of the pack is available.', "Install it to C:\Users\Bob\AppData\Roaming\PrismLauncher? Id abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ")
+        buttons = @(@{ name = 'Update'; enabled = $true }, @{ name = 'Skip'; enabled = $true }, @{ name = 'Close'; enabled = $true })
+        hasProgressBar = $false } }
+    $result = Invoke-Diagnostics $pack (@($game, $puppet) + $siblings) $titles -WindowContent $prompt
+    $view = $result.prelaunchUpdater
+    Assert-True ($view.readable -and $view.classification -eq 'update_prompt' -and $view.readOnly -and $view.processId -eq 30) 'a prompt with Update/Skip buttons is classified update_prompt'
+    Assert-True ($view.text -match 'new version' -and $view.text -match 'Users.<user>' -and $view.text -notmatch 'Bob' -and $view.text -notmatch 'abcdefghijklmnop') 'updater text is returned and redacted'
+    Assert-True (@($view.buttons).Count -eq 3 -and $view.buttons[0].name -eq 'Update' -and $view.buttons[0].enabled -and -not $view.hasProgressBar) 'buttons are listed with their enabled state'
+    Assert-True ($result.reason -match 'update_prompt' -and $result.reason -notmatch 'not confirmed' -and $result.state -eq 'prelaunch_updater_active') 'the reason carries the classification'
+    Assert-True ($result.nextStep -match 'must not accept') 'a readable prompt still leaves the decision to the user'
+    $long = @{ 30 = @{ title = 'unsup'; texts = @(('word ' * 800)); buttons = @(); hasProgressBar = $true } }
+    $result = Invoke-Diagnostics $pack (@($game, $puppet) + $siblings) $titles -WindowContent $long
+    Assert-True ($result.prelaunchUpdater.text.Length -le 1003 -and $result.prelaunchUpdater.classification -eq 'progress' -and $result.prelaunchUpdater.hasProgressBar) 'long updater text is truncated and a progress bar classifies as progress'
+    $result = Invoke-Diagnostics $pack (@($game, $puppet) + $siblings) $titles -WindowContent @{ 30 = @{ title = 'unsup'; texts = @(); buttons = @(); hasProgressBar = $false } }
+    Assert-True ($result.prelaunchUpdater.readable -and $result.prelaunchUpdater.classification -eq 'unknown' -and $result.reason -match 'not confirmed') 'an empty window stays unknown'
+    $result = Invoke-Diagnostics $pack @($prism) $titles
+    Assert-True ($null -eq $result.prelaunchUpdater) 'no updater, no updater window view'
 
     # Only prefix/space siblings present: unknown, never attributed, keep waiting.
     $result = Invoke-Diagnostics $pack $siblings $titles
@@ -306,6 +330,12 @@ try {
     foreach ($forbidden in @('Stop-Process', 'Start-Process', 'SendKeys', 'SetForegroundWindow', 'PostMessage', 'CloseMainWindow',
             '.Kill(', 'taskkill', 'Set-Content', 'Add-Content', 'Out-File', 'Remove-Item', 'Move-Item', 'New-Item', 'WriteAll')) {
         Assert-True (-not $source.Contains($forbidden)) "diagnostics script does not use $forbidden"
+    }
+
+    $windowSource = Get-Content -LiteralPath (Join-Path $repository 'scripts/cma-updater-window.ps1') -Raw
+    foreach ($forbidden in @('InvokePattern', 'TogglePattern', 'SelectionItemPattern', 'ValuePattern', 'ExpandCollapsePattern', 'WindowPattern',
+            'GetCurrentPattern', 'SetFocus', 'SendKeys', 'SetForegroundWindow', 'PostMessage', 'CloseMainWindow', 'Stop-Process', 'Start-Process', '.Kill(')) {
+        Assert-True (-not $windowSource.Contains($forbidden)) "updater window reader does not use $forbidden"
     }
 
     Write-Output "CMA startup diagnostics fixture test passed: $($script:checks) checks"

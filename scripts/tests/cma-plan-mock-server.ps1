@@ -2,7 +2,11 @@
 param(
     [Parameter(Mandatory = $true)][int]$Port,
     [Parameter(Mandatory = $true)][string]$Token,
-    [Parameter(Mandatory = $true)][string]$StopPath
+    [Parameter(Mandatory = $true)][string]$StopPath,
+    # Appends {action, arguments} as JSON lines for every submitted action (tests inspect what the client sent).
+    [string]$ActionLogPath = '',
+    # Start at the title screen: no player until screen.create_world or screen.enter_world succeeds.
+    [switch]$StartAtTitle
 )
 
 Set-StrictMode -Version Latest
@@ -13,6 +17,7 @@ $listener.Prefixes.Add("http://127.0.0.1:$Port/")
 $requests = @{}
 $actionAttempts = @{}
 $frameId = 0L
+$playerPresent = -not $StartAtTitle
 $imageBytes = [System.Text.Encoding]::ASCII.GetBytes('mock-cma-observation-image')
 $imageHash = [Convert]::ToHexString(
     [System.Security.Cryptography.SHA256]::HashData($imageBytes)
@@ -80,6 +85,19 @@ function New-Schema {
 $schemas = @(
     New-Schema 'wait.world' $true @(
         New-Argument 'timeoutTicks' 'integer' $false 1200
+    )
+    New-Schema 'screen.enter_world' $false @(
+        New-Argument 'name' 'string' $false ''
+        New-Argument 'folderId' 'string' $false ''
+        New-Argument 'index' 'integer' $false -1
+    )
+    New-Schema 'screen.create_world' $false @(
+        New-Argument 'name' 'string' $true
+        New-Argument 'gameMode' 'string' $false 'survival'
+        New-Argument 'cheats' 'boolean' $false $false
+        New-Argument 'worldType' 'string' $false 'default'
+        New-Argument 'seed' 'string' $false ''
+        New-Argument 'generateStructures' 'boolean' $false $true
     )
     New-Schema 'inventory.inspect' $true
     New-Schema 'input.catalog' $true
@@ -198,11 +216,32 @@ try {
                 if ($action -eq 'observe.capture') {
                     $frameId++
                 }
+                $resultData = @{}
+                if ($ActionLogPath) {
+                    Add-Content -LiteralPath $ActionLogPath -Encoding utf8NoBOM -Value (
+                        [ordered]@{ action = $action; arguments = $body.arguments } | ConvertTo-Json -Depth 10 -Compress)
+                }
+                if ($action -eq 'screen.create_world') {
+                    $worldArguments = $body.arguments
+                    $property = { param($Name, $Default) if ($null -ne $worldArguments.PSObject.Properties[$Name]) { $worldArguments.$Name } else { $Default } }
+                    $resultData = [ordered]@{
+                        name = [string]$worldArguments.name
+                        folderId = ([string]$worldArguments.name -replace '[^A-Za-z0-9_-]', '_')
+                        worldType = [string](& $property 'worldType' 'default')
+                        gameMode = [string](& $property 'gameMode' 'survival')
+                        cheats = [bool](& $property 'cheats' $false)
+                    }
+                    $playerPresent = $true
+                }
+                if ($action -eq 'screen.enter_world') {
+                    $playerPresent = $true
+                }
                 $requests[$requestId] = [ordered]@{
                     requestId = $requestId
                     action = $action
                     status = $status
                     message = "Mock $action $status"
+                    data = $resultData
                 }
                 Send-Json $context 202 @{
                     protocolVersion = 1
@@ -244,7 +283,7 @@ try {
                         startedAt = [DateTimeOffset]::UtcNow.ToString('o')
                         finishedAt = [DateTimeOffset]::UtcNow.ToString('o')
                         message = $request.message
-                        data = @{}
+                        data = $request.data
                     }
                 }
                 continue
@@ -257,11 +296,11 @@ try {
                         frameId = $frameId
                         capturedAt = [DateTimeOffset]::UtcNow.ToString('o')
                         player = @{
-                            present = $true
+                            present = $playerPresent
                             dimension = 'minecraft:overworld'
                         }
                         screen = @{
-                            className = 'none'
+                            className = if ($playerPresent) { 'none' } else { 'net.minecraft.client.gui.screens.TitleScreen' }
                             title = ''
                         }
                         widgets = @()

@@ -12,6 +12,7 @@ $prismRoot = Join-Path $workspace 'PrismLauncher'
 $instances = Join-Path $prismRoot 'custom-instances'
 $runtime = Join-Path $workspace 'runtime'
 $previousCmaRuntimeRoot = $env:CMA_RUNTIME_ROOT
+$previousPattern = $env:CMA_GAME_PROCESS_PATTERN
 $env:CMA_RUNTIME_ROOT = Join-Path $workspace 'cma-client-runtime'
 
 try {
@@ -55,6 +56,8 @@ try {
         [System.Text.UTF8Encoding]::new($false)
     )
 
+    # The registry names this test host (pwsh) as the game: a stand-in only when the image pattern says so.
+    $env:CMA_GAME_PROCESS_PATTERN = '^pwsh$'
     $list = (& $script list -PrismRoot $prismRoot -RuntimeDirectory $runtime) | ConvertFrom-Json
     if ($list.count -ne 1 -or $list.instances[0].name -ne 'CMA Remastered') {
         throw 'Prism interface did not enumerate the synthetic instance.'
@@ -63,6 +66,22 @@ try {
             $list.instances[0].cmaRuntime.lifecyclePhase -ne 'world_ready') {
         throw 'Prism interface did not expose the live CMA runtime registry.'
     }
+    if (-not $list.instances[0].running -or $list.instances[0].processId -ne $PID -or $list.instances[0].processMatch -ne 'registry') {
+        throw 'A registry PID with the game image was not reported as the running game.'
+    }
+    # Recycled PID: with the real java/javaw image rule the same registry PID belongs to a non-game process, so it is
+    # stale: not running, reported as stale, and a launch is not skipped as already running.
+    $env:CMA_GAME_PROCESS_PATTERN = ''
+    $stale = (& $script list -PrismRoot $prismRoot -RuntimeDirectory $runtime) | ConvertFrom-Json
+    $staleRow = $stale.instances[0]
+    if ($staleRow.running -or $staleRow.processId -ne 0 -or $staleRow.staleRegistryPid -ne $PID -or
+            $staleRow.staleRegistryReason -notmatch '^image_mismatch' -or $staleRow.cmaRuntime.processActive) {
+        throw "A recycled registry PID must be reported stale, not running: $($staleRow | ConvertTo-Json -Depth 4 -Compress)"
+    }
+    $staleLaunch = (& $script launch -Instance 'CMA Remastered' -PrismRoot $prismRoot -PrismLauncher (Get-Process -Id $PID).Path `
+        -RuntimeDirectory $runtime -DryRun) | ConvertFrom-Json
+    if ($staleLaunch.alreadyRunning) { throw 'A stale registry PID made launch report alreadyRunning.' }
+    $env:CMA_GAME_PROCESS_PATTERN = '^pwsh$'
 
     $byName = (& $script resolve -Instance 'CMA Remastered' -PrismRoot $prismRoot -RuntimeDirectory $runtime) | ConvertFrom-Json
     if ($byName.instance.instanceId -ne 'cma-remastered-id') {
@@ -151,6 +170,11 @@ try {
 
     Write-Output 'CMA Prism interface test passed.'
 } finally {
+    if ($null -eq $previousPattern) {
+        Remove-Item Env:CMA_GAME_PROCESS_PATTERN -ErrorAction SilentlyContinue
+    } else {
+        $env:CMA_GAME_PROCESS_PATTERN = $previousPattern
+    }
     if ($null -eq $previousCmaRuntimeRoot) {
         Remove-Item Env:CMA_RUNTIME_ROOT -ErrorAction SilentlyContinue
     } else {

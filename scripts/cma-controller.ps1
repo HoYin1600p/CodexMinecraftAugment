@@ -8,11 +8,14 @@ param(
     [string]$Workspace = '',
     [ValidateRange(100, 25000)][int]$EventWaitMillis = 1000,
     [ValidateRange(1, 60)][int]$ReconnectDelaySeconds = 2,
-    [bool]$DownloadObservations = $true
+    # true/false/1/0 (also $true/$false). [object] so the value binds under pwsh -File, where it arrives as a string.
+    [object]$DownloadObservations = $true
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'cma-parameters.ps1')
+$DownloadObservations = ConvertTo-CmaBool -Value $DownloadObservations -Name 'DownloadObservations'
 . (Join-Path $PSScriptRoot 'cma-runtime-paths.ps1')
 . (Join-Path $PSScriptRoot 'cma-platform.ps1')
 

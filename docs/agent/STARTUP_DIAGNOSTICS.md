@@ -52,6 +52,19 @@ are `game_window_title_uncertain` and never stop the wait. A windowless owned up
 titled `unsup` does not prove an update prompt. Output never includes command lines; window titles are
 redacted and truncated.
 
+When the state is `prelaunch_updater_active` on Windows, the report also carries `prelaunchUpdater`: a strictly
+read-only UI Automation view of the blocking window (`cma-updater-window.ps1`: it enumerates elements and reads
+their name, enabled state and control type; it never invokes a pattern, sets focus, sends input or closes anything).
+Fields: `windowTitle`, `text` (visible text, redacted, at most about 1000 characters), `buttons` (`name`, `enabled`),
+`hasProgressBar`, `classification` (`update_prompt`, `progress` or `unknown`), `readable`, `error`. A Swing or
+AWT window may expose little to UI Automation; the view then says `unknown` and the reason keeps saying the prompt
+is not confirmed. Off Windows, or when UI Automation fails or times out, `readable` is false and nothing else
+changes. The decision to accept or decline the update stays with the user; there is no automatic policy.
+
+`cma-fast-session.ps1`, `cma-native-plan.ps1`, `cma-cli.ps1` and `cma-agent.ps1` run this probe once when the
+bridge is unreachable and, on `prelaunch_updater_active`, fail with that reason instead of a DNS or
+stale-registry error.
+
 ## Crash and log evidence
 
 - `crash-reports/crash-*.txt`: at most 50 entries are listed by timestamp. Only reports written at or after

@@ -12,6 +12,9 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'CmaPackage.Common.ps1')
+. (Join-Path $PSScriptRoot '../cma-parameters.ps1')
+# Under pwsh -File "A,B" arrives as one string.
+$InstanceName = @(Split-CmaListParameter $InstanceName)
 
 $config = Get-CmaPackageConfig
 $config.jarInstallPolicy = $JarInstallPolicy

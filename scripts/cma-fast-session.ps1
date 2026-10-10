@@ -20,14 +20,23 @@ param(
     [string]$WorldFolderId = '',
     [ValidateRange(-1, 2147483647)]
     [int]$WorldIndex = -1,
-    [bool]$EnterOnlyWorld = $true,
-    [bool]$KeepForeground = $false,
+    # ready: create a new world with screen.create_world instead of entering a saved one. Mutually exclusive with
+    # -WorldName / -WorldFolderId / -WorldIndex / -MenuOnly. Options (JSON object): gameMode survival|creative|adventure|spectator,
+    # cheats bool, worldType default|flat|large_biomes|amplified|debug, seed string, generateStructures bool.
+    [string]$CreateWorldName = '',
+    [string]$CreateWorldOptionsJson = '',
+    # true/false/1/0 (also $true/$false). [object] so the value binds under pwsh -File, where it arrives as a string.
+    [object]$EnterOnlyWorld = $true,
+    [object]$KeepForeground = $false,
     # Stay at the current menu (for example the title screen) without entering a world.
     [switch]$MenuOnly
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'cma-parameters.ps1')
+$EnterOnlyWorld = ConvertTo-CmaBool -Value $EnterOnlyWorld -Name 'EnterOnlyWorld'
+$KeepForeground = ConvertTo-CmaBool -Value $KeepForeground -Name 'KeepForeground'
 if ($MenuOnly) {
     if (-not [string]::IsNullOrWhiteSpace($WorldName) -or -not [string]::IsNullOrWhiteSpace($WorldFolderId) -or $WorldIndex -ge 0) {
         throw 'MenuOnly cannot be combined with WorldName, WorldFolderId or WorldIndex.'
@@ -36,13 +45,55 @@ if ($MenuOnly) {
         throw 'MenuOnly cannot be combined with -EnterOnlyWorld $true.'
     }
 }
-$enterWorld = $EnterOnlyWorld -and -not $MenuOnly
+$createWorld = -not [string]::IsNullOrWhiteSpace($CreateWorldName)
+$createWorldArguments = [ordered]@{}
+if ($createWorld) {
+    if ($MenuOnly -or -not [string]::IsNullOrWhiteSpace($WorldName) -or -not [string]::IsNullOrWhiteSpace($WorldFolderId) -or $WorldIndex -ge 0) {
+        throw 'CreateWorldName cannot be combined with WorldName, WorldFolderId, WorldIndex or MenuOnly: choose either an existing world or a new one.'
+    }
+    if ($PSBoundParameters.ContainsKey('EnterOnlyWorld') -and -not $EnterOnlyWorld) {
+        throw 'CreateWorldName enters the new world; it cannot be combined with -EnterOnlyWorld false.'
+    }
+    if ($CreateWorldName -match '[\x00-\x1F]') { throw 'CreateWorldName must not contain control characters.' }
+    $createWorldArguments.name = $CreateWorldName.Trim()
+    if (-not [string]::IsNullOrWhiteSpace($CreateWorldOptionsJson)) {
+        try { $createOptions = ConvertFrom-Json -InputObject $CreateWorldOptionsJson -AsHashtable } catch { throw "CreateWorldOptionsJson is not valid JSON: $($_.Exception.Message)" }
+        if ($createOptions -isnot [System.Collections.IDictionary]) { throw 'CreateWorldOptionsJson must be a JSON object, for example {"gameMode":"creative","cheats":true}.' }
+        $enumOptions = @{
+            gameMode = @('survival', 'creative', 'adventure', 'spectator')
+            worldType = @('default', 'flat', 'large_biomes', 'amplified', 'debug')
+        }
+        foreach ($key in @($createOptions.Keys | Sort-Object)) {
+            $value = $createOptions[$key]
+            switch ($key) {
+                { $_ -in 'gameMode', 'worldType' } {
+                    $text = ([string]$value).Trim().ToLowerInvariant()
+                    if ($text -notin $enumOptions[$key]) { throw "CreateWorldOptionsJson $key must be one of: $($enumOptions[$key] -join ', ')." }
+                    $createWorldArguments[$key] = $text
+                }
+                { $_ -in 'cheats', 'generateStructures' } { $createWorldArguments[$key] = ConvertTo-CmaBool -Value $value -Name "CreateWorldOptionsJson.$key" }
+                'seed' {
+                    if ($value -isnot [string] -and $value -isnot [int] -and $value -isnot [long]) { throw 'CreateWorldOptionsJson seed must be a string or an integer.' }
+                    $createWorldArguments.seed = [string]$value
+                }
+                default { throw "CreateWorldOptionsJson has an unsupported option '$key'; supported: gameMode, cheats, worldType, seed, generateStructures." }
+            }
+        }
+    }
+} elseif (-not [string]::IsNullOrWhiteSpace($CreateWorldOptionsJson)) {
+    throw 'CreateWorldOptionsJson needs -CreateWorldName.'
+}
+$script:createdWorld = $null
+$enterWorld = $EnterOnlyWorld -and -not $MenuOnly -and -not $createWorld
 . (Join-Path $PSScriptRoot 'cma-runtime-paths.ps1')
 . (Join-Path $PSScriptRoot 'cma-platform.ps1')
 
 $repositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $prismControl = Join-Path $PSScriptRoot 'prism-codex.ps1'
-$startupDiagnosticsScript = Join-Path $PSScriptRoot 'cma-startup-diagnostics.ps1'
+# CMA_STARTUP_DIAGNOSTICS_SCRIPT replaces the diagnostics script (tests only).
+$startupDiagnosticsScript = if ([string]::IsNullOrWhiteSpace($env:CMA_STARTUP_DIAGNOSTICS_SCRIPT)) {
+    Join-Path $PSScriptRoot 'cma-startup-diagnostics.ps1'
+} else { $env:CMA_STARTUP_DIAGNOSTICS_SCRIPT }
 $resolvedInstancePath = ''
 if ([string]::IsNullOrWhiteSpace($PrismRoot)) {
     $PrismRoot = Get-CmaDefaultPrismRoot
@@ -467,6 +518,26 @@ function Enter-OnlyWorld {
     return Get-FreshObservation 'fast-session-world-ready'
 }
 
+# Creates a new world from the title screen (screen.create_world). The action returns once the player is in the world.
+function New-CreatedWorld {
+    $observation = Get-FreshObservation 'fast-session-create-world'
+    if ($observation.player.present) {
+        throw "Cannot create the world '$CreateWorldName': a world is already open. Quit to the title screen first."
+    }
+    Assert-ActionFocus 'screen.create_world'
+    $timeoutTicks = [Math]::Min(144000, $WorldTimeoutSeconds * 20)
+    $created = Invoke-CmaAction 'screen.create_world' $createWorldArguments $timeoutTicks $WorldTimeoutSeconds
+    if ($created.status -ne 'SUCCEEDED') {
+        throw "Unable to create the world '$CreateWorldName': $($created.message)"
+    }
+    $script:createdWorld = $created.data
+    $world = Invoke-CmaAction 'wait.world' ([ordered]@{ timeoutTicks = $timeoutTicks }) $timeoutTicks $WorldTimeoutSeconds
+    if ($world.status -ne 'SUCCEEDED') {
+        throw "World load failed after creating '$CreateWorldName': $($world.message)"
+    }
+    return Get-FreshObservation 'fast-session-world-ready'
+}
+
 function Get-PathValue {
     param($Root, [string]$Path)
     $current = $Root
@@ -594,9 +665,21 @@ try {
         menuOnly = [bool]$MenuOnly
         worldName = $WorldName
         worldIndex = $WorldIndex
+        createWorld = $createWorldArguments
         keepForeground = $KeepForeground
     }
     if (-not (Test-BridgeReady)) {
+        # The bridge is unreachable: one read-only diagnostics probe. A pack pre-launch updater (unsup) window holds
+        # startup, so fail now with that reason instead of launching again or waiting for a bridge that cannot start.
+        $preflight = $null
+        try { $preflight = Get-StartupDiagnostics } catch {
+            Write-SessionEvent 'startup.diagnostics.error' "Startup diagnostics failed ($($_.Exception.GetType().Name))" $null
+        }
+        if ($null -ne $preflight -and [string]$preflight.state -eq 'prelaunch_updater_active') {
+            $script:startupDiagnostics = $preflight
+            Write-SessionEvent 'startup.diagnostics' ([string]$preflight.state) $preflight
+            throw "CMA bridge at $baseUrl is not reachable: $($preflight.reason)"
+        }
         Write-SessionEvent 'instance.launch' "Launching $resolvedInstanceId through Prism" $null
         $launchArguments = @{
             Instance = $resolvedInstanceId
@@ -626,7 +709,7 @@ try {
     $script:waitingForBridge = $false
     Initialize-ActionMetadata
     Set-MinecraftForeground
-    $observation = if ($enterWorld) { Enter-OnlyWorld } else { Get-FreshObservation 'fast-session-ready' }
+    $observation = if ($createWorld) { New-CreatedWorld } elseif ($enterWorld) { Enter-OnlyWorld } else { Get-FreshObservation 'fast-session-ready' }
     Set-MinecraftForeground
     $hotkeyResult = Invoke-CmaAction 'input.catalog' ([ordered]@{}) 1200 180
 
@@ -658,6 +741,7 @@ try {
         sequenceResults = $sequenceResults
         logPath = $logPath
     }
+    if ($null -ne $script:createdWorld) { $report.createdWorld = $script:createdWorld }
     Write-AtomicJson $resultPath $report
     Write-SessionEvent 'session.complete' "Fast session completed in $([Math]::Round($overall.Elapsed.TotalSeconds, 3)) seconds" @{
         resultPath = $resultPath

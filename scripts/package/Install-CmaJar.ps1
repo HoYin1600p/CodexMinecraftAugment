@@ -21,11 +21,15 @@ if ($jar.Name -match '-slim\.jar$') { throw 'Refusing to install the slim CMA JA
 $sourceHash = (Get-FileHash -LiteralPath $jar.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
 if ($sourceHash -ne ([string]$manifest.mod.sha256).ToLowerInvariant()) { throw 'CMA JAR hash does not match the package manifest.' }
 . (Join-Path $root 'scripts/cma-platform.ps1')
+. (Join-Path $root 'scripts/cma-game-process.ps1')
 if ([string]::IsNullOrWhiteSpace($PrismRoot)) { $PrismRoot = Get-CmaDefaultPrismRoot }
 
 $resolved = (& (Join-Path $root 'scripts\prism-codex.ps1') resolve -Instance $InstanceName -PrismRoot $PrismRoot) | ConvertFrom-Json
 $instance = $resolved.instance
-if ($instance.running) { throw "Refusing to replace CMA while '$($instance.name)' is running (PID $($instance.processId))." }
+# The shared resolver (cma-game-process.ps1), re-checked here so a stale or recycled registry PID never counts and a
+# client that crashed before its bridge started (old registry, live JVM) is still refused.
+$game = Get-CmaPrismRecordGameProcess -Instance $instance
+if ($game.running) { throw "Refusing to replace CMA while '$($instance.name)' is running (PID $($game.processId))." }
 $historyScript = Join-Path $root 'scripts\history\Register-CmaInstanceHistory.ps1'
 function Invoke-AutomationPreparation {
     param([bool]$Preview)
