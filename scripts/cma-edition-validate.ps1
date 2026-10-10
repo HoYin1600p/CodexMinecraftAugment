@@ -1,21 +1,24 @@
 [CmdletBinding()]
 param(
-    # Minecraft versions to build (profiles in editions/minecraft-26.1/versions).
-    [string[]]$MinecraftVersion = @('26.2', '26.1.2'),
+    # Empty means every discovered edition profile.
+    [string[]]$MinecraftVersion = @(),
     [ValidateRange(1, 64)]
     [int]$MaxWorkers = 4
 )
 
-# Validation for 26.x edition changes: builds Fabric and NeoForge (with the unit tests, which run in the Fabric build)
-# for every listed Minecraft version through cma-edition-build.ps1, and checks the action catalog still loads.
+# Builds every listed Minecraft version and its profile's loader set.
 # Exit 0 only when every build passes.
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'cma-parameters.ps1')
-$versions = @(Split-CmaListParameter $MinecraftVersion)
 $build = Join-Path $PSScriptRoot 'cma-edition-build.ps1'
+$versions = @(if ($MinecraftVersion.Count) { Split-CmaListParameter $MinecraftVersion } else {
+    $matrix = @(& $build -List | ConvertFrom-Json)
+    $matrix | ForEach-Object minecraftVersion | Sort-Object -Unique
+})
+if ($versions.Count -eq 0) { throw 'No edition profiles were found to validate.' }
 foreach ($version in $versions) {
-    Write-Host "== building Minecraft $version (fabric + neoforge)"
+    Write-Host "== building Minecraft $version (all profile loaders)"
     & pwsh -NoProfile -File $build -MinecraftVersion $version -MaxWorkers $MaxWorkers
     if ($LASTEXITCODE -ne 0) { Write-Host "FAILED: edition build for $version"; exit 1 }
 }
