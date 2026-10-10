@@ -7,8 +7,10 @@ import com.hoyin1600p.cma.edition.control.ActionContext;
 import com.hoyin1600p.cma.edition.control.ActionRun;
 import com.mojang.blaze3d.platform.Window;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.GenericMessageScreen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.network.chat.Component;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -79,7 +81,15 @@ final class ClientActions {
         Minecraft minecraft = context.minecraft();
         boolean wasInWorld = minecraft.level != null;
         if (wasInWorld) {
-            minecraft.disconnect();
+            // Mirror PauseScreen: close the connection first so the integrated server halts. Minecraft.disconnect
+            // then waits for that shutdown; without level.disconnect() it waits forever behind a black screen.
+            boolean localServer = minecraft.isLocalServer();
+            minecraft.level.disconnect();
+            if (localServer) {
+                minecraft.disconnect(new GenericMessageScreen(Component.translatable("menu.savingLevel")));
+            } else {
+                minecraft.disconnect();
+            }
             ClientCompat.setScreen(minecraft, new TitleScreen());
         }
         return new ActionRun() {
