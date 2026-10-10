@@ -175,7 +175,8 @@ and PNG readback, then releases them. Optional `settleFrames` is 2..60 and
 `modifiers` is 0..7 (Shift=1, Control=2, Alt=4). Screen/menu/item/size changes,
 overlays, cancellation, reset, logout and a ten-second deadline fail safely.
 No native OS input is changed. Direct GLFW modifier polling is not emulated.
-Inspect the returned private `screenshots` PNG before claiming tooltip contents;
+The result carries `latestImagePath` (absolute path of the PNG, same field name as
+`observe.capture`). Inspect the returned private `screenshots` PNG before claiming tooltip contents;
 `captured=true` is explicitly not visual verification. See `docs/BRIDGE.md` for
 the contract. Require the action in the running schema before use.
 
@@ -1745,7 +1746,7 @@ The following names and argument keys are exact.
 | `input.apply` | optional `keys`, `yaw`, `pitch`, `hotbarSlot`, `releaseUnspecified` | Atomically apply key states, absolute view, and zero-based hotbar selection after validating every key. |
 | `mouse.scroll` | `vertical`, optional `horizontal` | Dispatch normal Minecraft mouse-wheel input using raw offsets; one notch is normally 1 or -1. |
 | `ui.click` | `x`, `y`, optional `button`, `modifiers` | Raw GUI-scaled click; button defaults to 0 and modifiers use Shift=1, Control=2, Alt=4, Super=8. On vanilla 1.18.2 cycle buttons Shift cycles backwards and Alt selects the alternate value list, so Create World's `Debug Mode` world type needs `modifiers=4`, not 1. |
-| `ui.scroll` | `x`, `y`, `amount` | Raw screen scroll. |
+| `ui.scroll` | `x`, `y`, `amount`, optional `modifiers` | Raw screen scroll; `modifiers` uses the same mask as `ui.click` (Shift=1, Control=2, Alt=4, Super=8) and is held for the duration of the dispatch, so Shift/Ctrl-scroll handlers see the key down. The 26.1 edition's `ui.scroll` has no modifiers argument. |
 | `ui.key` | `keyCode`, optional `scanCode`, optional `modifiers` | Raw screen key event; optional values default to 0. |
 | `ui.type` | `text` | Type into focused screen field. |
 | `input.pulse` | `keys`, optional `ticks=1` | Hold 1..16 logical bindings for at most 40 ticks/two seconds; release on completion/cancel. |
@@ -1783,7 +1784,8 @@ The following names and argument keys are exact.
 | `screen.close` | none | Close the current screen and verify world control returns. |
 | `screen.respawn` | none | On the death screen, press Respawn (Spectate in hardcore) once active and verify the player is alive. |
 | `screen.worlds` | none | List semantic singleplayer world entries. |
-| `screen.open_world` | optional exact `name` or `index` | Open one exact world. |
+| `screen.open_world` | optional exact `name` or `index` | Open one exact world. `screen.worlds`, `screen.open_world` and `screen.enter_world` open the vanilla world list themselves when no world is loaded and the screen is not a `SelectWorldScreen` (for example a modded title screen). |
+| `screen.create_world` | `name`; optional `gameMode` (survival/creative/adventure/spectator, default creative), `cheats` (default true), `worldType` (default/flat/large_biomes/amplified/debug, default flat), `seed`, `generateStructures` (default false for flat/debug, else true) | Forge line only (the 26.1 edition lacks it). Singleplayer, only while no world is loaded. Creates the world through the vanilla `Minecraft#createLevel` path with a unique save folder (`FileUtil.findAvailableName`) and completes when the player is in it. Returns `name`, `folderId`, `worldType`, `gameMode`, `cheats`. |
 | `screen.enter_world` | optional exact `name` or `index` | From a title, disconnected or world-list screen, open an exact world; with no selector, require one sole world. |
 | `screen.servers` | none | List semantic saved/LAN server entries. |
 | `screen.join_server` | optional exact `name`, `address`, or `index` | Join one exact server; opens the server list from the title or disconnected screen first. |
@@ -1814,6 +1816,7 @@ The following names and argument keys are exact.
 | `world.checkpoint.return` | `name`, optional `radius` | Navigate to saved pose. |
 | `world.turn` | `yawDelta`, optional `pitchDelta` | Relative camera turn. |
 | `world.look` | `x`, `y`, `z` | Look at world point. |
+| `world.aim.point` | number `x`, `y`, `z` | Aim the camera at the exact point (same aim as `world.look`), wait two ticks and return `hitResult` (crosshair `type` block/entity/miss, block `block`/`face` or `entity`, hit `location`, `distance`). Does not fire a use; check `hitResult` before `key.tap key.use`. |
 | `world.aim.block` | integer `x`, `y`, `z` | Aim at a block and verify the settled crosshair position. |
 | `world.mine.block` | integer `x`, `y`, `z`, optional `expectedSelector`, `maximumTicks` | Mine one exact verified block through normal attack input. |
 | `world.aim.entity` | `uuid` | Aim at loaded entity. |

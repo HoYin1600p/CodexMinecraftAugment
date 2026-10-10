@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased (branch `gapfix/java`) - workflow gap fixes (Forge line)
+
+- `ui.scroll` takes optional `modifiers` (Shift=1, Control=2, Alt=4, Super=8, as `ui.click`) held during the
+  dispatch. The 26.1 edition's `ui.scroll` has no modifiers argument yet.
+- `command`: a successful `/data get entity|block|storage` was reported as rejected because the NBT
+  pretty-printer colours nested parts red. Rejection now looks at the top-level message only: error translation
+  keys (`command.unknown.*`, `command.context.*`, `commands.generic.*` errors, `argument.*`) reject, other
+  `commands.*` feedback is accepted unless its top-level style is red. An unacknowledged or unverified command now
+  returns a `hint` (vanilla sends no feedback for no-op commands such as `/gamemode creative` when already in it;
+  verify with a state read or pass `allowUnverified`).
+- `observe.hover_capture` returns `latestImagePath` (absolute PNG path), as `observe.capture` does.
+- New `screen.create_world` (Forge line only; the 26.1 edition lacks it): `name`, `gameMode`
+  (default creative), `cheats` (true), `worldType` default|flat|large_biomes|amplified|debug (flat), `seed`,
+  `generateStructures` (false for flat/debug, otherwise true). Valid only while no world is loaded; creates the
+  world through `Minecraft#createLevel` with a unique save folder and completes when the player is inside.
+- `screen.worlds`, `screen.open_world` and `screen.enter_world` open the vanilla world list themselves when no
+  world is loaded and the current screen is not `SelectWorldScreen`, so they work from modded title screens.
+- New `world.aim.point` (`x`, `y`, `z`): aims at the exact point, waits two ticks and returns `hitResult` for the
+  crosshair (block position and face, entity, or miss) without using anything.
+- Axiom compat: the optional poll redirect also covers `VersionUtilsClient`, `KeybindsWindow`,
+  `CreativeColourScreen` and Lattice's `KeybindButton`. Polls in the static methods of Axiom's `Tool` and
+  `BuilderTool` interfaces (builder-tool Ctrl+R rotation) are still not covered: Mixin does not support injectors
+  in interface mixins. Not verified in game.
+
 ## Unreleased (branch `linux`) - cma-devrun create-world waits for the title screen
 
 - `cma-devrun.ps1 create-world` waits up to `-TimeoutSeconds` for a screen it can start from (onboarding, title,
