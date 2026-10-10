@@ -54,6 +54,7 @@ public final class ControlService implements ControlGateway {
     private final java.util.concurrent.atomic.AtomicBoolean resetPending = new java.util.concurrent.atomic.AtomicBoolean();
     private final java.util.concurrent.atomic.AtomicBoolean releasePending = new java.util.concurrent.atomic.AtomicBoolean();
     private volatile boolean resetting;
+    private boolean ticking;
     private ControlRequest startingRequest;
     private volatile UUID protectedLogoutRequest;
 
@@ -117,7 +118,18 @@ public final class ControlService implements ControlGateway {
             minecraft.execute(this::clientTick);
             return;
         }
+        if (ticking) {
+            return;
+        }
+        ticking = true;
+        try {
+            tickOnClientThread(minecraft);
+        } finally {
+            ticking = false;
+        }
+    }
 
+    private void tickOnClientThread(Minecraft minecraft) {
         ControlContext context = new ControlContext(minecraft, inputs);
         BackgroundInput.tick(minecraft);
         if (ownership.releasing() && !ownershipCleanupStarted) {

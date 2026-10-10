@@ -16,6 +16,7 @@ import com.hoyin1600p.cma.inventory.InventoryActions;
 import com.hoyin1600p.cma.observation.ObservationActions;
 import com.hoyin1600p.cma.recipe.RecipeActions;
 import com.hoyin1600p.cma.recipe.JeiActions;
+import com.hoyin1600p.cma.replay.ReplayActions;
 import com.hoyin1600p.cma.screen.ScreenActions;
 import com.hoyin1600p.cma.state.ClientStateActions;
 import com.hoyin1600p.cma.task.TaskActions;
@@ -296,6 +297,17 @@ public final class ActionCatalog {
             case "vault.teleport" -> VaultActions.teleport(
                     string(values, "target"), optionalDecimal(values, "x"), optionalDecimal(values, "y"),
                     optionalDecimal(values, "z"), optionalInteger(values, "regionX"), optionalInteger(values, "regionZ"));
+            case "replay.status" -> ReplayActions.status(CodexMinecraftAugment.replayTickPump());
+            case "replay.list" -> ReplayActions.list(
+                    optionalString(values, "filter", ""), integer(values, "offset", 0), integer(values, "limit", 32));
+            case "replay.open" -> ReplayActions.open(
+                    string(values, "name"), bool(values, "ignoreModCompat", false), integer(values, "timeoutSeconds", 300));
+            case "replay.play" -> ReplayActions.play(optionalDecimal(values, "speed"));
+            case "replay.pause" -> ReplayActions.pause();
+            case "replay.speed" -> ReplayActions.speed(decimal(values, "speed"));
+            case "replay.jump" -> ReplayActions.jump(
+                    integer(values, "timeMs"), bool(values, "retainCamera", true), integer(values, "timeoutSeconds", 300));
+            case "replay.exit" -> ReplayActions.exit(integer(values, "timeoutSeconds", 120));
             case "vault.portal.enter" -> VaultPortalEntry.enter(
                     bool(values, "build", true), bool(values, "giveCrystal", true), integer(values, "timeoutTicks", 300));
             case "wait.world" -> ScenarioActions.waitForWorld(integer(values, "timeoutTicks", 1200));

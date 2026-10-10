@@ -152,6 +152,36 @@ reports `available`, a `reason`, `capabilities` and `missingCapabilities`.
 - Forced completion bypasses objective side effects; `vault.exit` skips the reward
   crate; the next cake room cannot be predicted client-side.
 
+## ReplayMod integration
+
+Optional `replay.*` actions for driving ReplayMod (`replaymod`); the contract and the
+phased roadmap toward full feature parity are in [docs/REPLAYMOD.md](docs/REPLAYMOD.md).
+ReplayMod classes are resolved through a fixed allowlist on first use; there is no
+generic reflection and no compile dependency. Replays are addressed by name from
+`replay.list`, never by path.
+
+- Reads: `replay.status` (always succeeds; adapter availability, ReplayMod version,
+  and for an open replay its name, `durationMs`, `timeMs`, `paused`, `speed`,
+  `asyncMode`, `hurrying`, `quickMode`, camera pose and spectated UUID) and
+  `replay.list` (`filter`, `offset`, `limit` 1..256; name, size, duration, server
+  name and recording date from each replay's metadata).
+- Mutations: `replay.open` (`name`, `ignoreModCompat`, `timeoutSeconds`), `replay.play`
+  (optional `speed`), `replay.pause`, `replay.speed` (`speed`: 0.1..0.9, then 1.0
+  upward in 0.25 steps, the overlay slider steps), `replay.jump` (`timeMs`,
+  `retainCamera` true, `timeoutSeconds`; the timeline-click path, including
+  backward jumps that restart the replay) and `replay.exit`. Open, jump and exit run
+  on Minecraft's task queue outside the action tick and the action waits for them.
+- A replay login counts as local for the multiplayer gate: the replay connection
+  drops every outbound packet.
+- A paused replay stops client ticks. While a replay is active and no client tick
+  has run for 250 ms, CMA runs its client-tick work from the render loop at most
+  every 50 ms, so actions, reset and `client.quit` keep working.
+- A logout while a replay is still active (ReplayMod restarting for a backward jump,
+  or closing) does not trigger CMA's logout reset. `ControlService.clientTick` is not
+  re-entrant, so an action whose tick runs nested Minecraft ticks cannot re-enter it.
+- The replay overlay takes mouse input only after the chat key makes the cursor
+  visible: `key.tap key.chat`, then `ui.click`/`ui.gesture` on the overlay screen.
+
 ## Skill 1.4.5 mandatory limitation filing
 
 Encountered CMA workflow failures, missing capabilities, unverifiable required
@@ -2098,6 +2128,7 @@ blast radius of automation. Increase them only for a measured reason.
 | `baritone` | Embedded engine adapter and policy-bound actions. |
 | `diagnostic` | Telemetry, bundles, input tracing, Oculus/DH reflection adapters. |
 | `vault` | Optional Vault Hunters adapter (fixed allowlisted reflection), client-synced vault reads and singleplayer test operations; see `docs/VAULT.md`. |
+| `replay` | Optional ReplayMod adapter (fixed allowlisted reflection), replay listing and playback control, stalled-tick dispatch during paused replays; see `docs/REPLAYMOD.md`. |
 | `scenario` | Strict JSON model, action catalog, validation, execution, restore. |
 | `transport` | Authenticated loopback HTTP, token lifecycle, schemas, events, approved transfers, protocol bounds, and timeout wrapper. |
 
