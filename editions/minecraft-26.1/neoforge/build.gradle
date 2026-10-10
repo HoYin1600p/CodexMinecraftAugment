@@ -24,10 +24,15 @@ neoForge {
 }
 
 def resolvedModVersion = project.version.toString()
+def targetMinecraftVersion = minecraft_version.toString()
+def targetNeoForgeVersion = neoforge_version.toString()
 
 processResources {
     inputs.property("version", resolvedModVersion)
+    inputs.property("minecraftVersion", targetMinecraftVersion)
+    inputs.property("neoforgeVersion", targetNeoForgeVersion)
     filesMatching("META-INF/neoforge.mods.toml") {
-        expand("version": resolvedModVersion)
+        expand("version": resolvedModVersion, "minecraft_version": targetMinecraftVersion,
+                "neoforge_version": targetNeoForgeVersion)
     }
 }

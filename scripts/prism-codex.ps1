@@ -23,6 +23,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'cma-runtime-paths.ps1')
 . (Join-Path $PSScriptRoot 'cma-platform.ps1')
 . (Join-Path $PSScriptRoot 'cma-game-process.ps1')
+. (Join-Path $PSScriptRoot 'cma-prism-log.ps1')
 if ([string]::IsNullOrWhiteSpace($GameProcessPattern)) { $GameProcessPattern = Get-CmaGameImagePattern }
 
 $repositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -366,6 +367,9 @@ try {
             $alreadyRunning = [bool]$record.running
             $requestProcessId = 0
             $submitted = $false
+            $prismLog = Get-CmaPrismLogPath -PrismRoot $PrismRoot
+            $prismLogOffset = Get-CmaPrismLogOffset -Path $prismLog
+            $launchFailure = $null
             if (-not $alreadyRunning -or $ForceNew) {
                 if (-not $DryRun) {
                     $requestProcess = Start-CmaDetachedProcess -FilePath $launcher -Arguments @($arguments) `
@@ -385,6 +389,12 @@ try {
                         $gameProcessId = [int]$refreshed.processId
                         break
                     }
+                    # Prism reports component and launch errors only in its own log (and a window); stop waiting then.
+                    if ($submitted) {
+                        $launchFailure = Find-CmaPrismLaunchFailure -Text (Read-CmaPrismLogSince -Path $prismLog -Offset $prismLogOffset) `
+                            -InstanceNames @([string]$record.name, [string]$record.instanceId)
+                        if ($null -ne $launchFailure) { break }
+                    }
                     Start-Sleep -Milliseconds $delay
                     $delay = [Math]::Min(1000, [Math]::Max(100, $delay * 2))
                 } while ([DateTimeOffset]::UtcNow -lt $deadline)
@@ -403,7 +413,12 @@ try {
                 requestSubmitted = $submitted
                 requestProcessId = $requestProcessId
                 gameProcessId = $gameProcessId
+                launchFailure = $launchFailure
                 eventPath = $eventPath
+            }
+            if ($null -ne $launchFailure) {
+                $result | ConvertTo-Json -Depth 8 | Write-Output
+                throw "Prism could not launch '$($record.name)': $($launchFailure.reason) (from $prismLog). Fix the Prism-side problem; CMA did not change the instance."
             }
         }
     }

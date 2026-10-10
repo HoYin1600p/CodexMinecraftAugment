@@ -48,18 +48,25 @@ The jars are `fabric/build/libs/CodexMinecraftAugment-fabric-26.1.2-<version>.ja
 unobfuscated, so each jar runs both in its loader's dev run (`<project>/<loader>/run/mods/`) and in a
 normal instance. The unit tests run with the Fabric build.
 
-### Minecraft 26.2 (Fabric)
+### Minecraft 26.2 and other versions
 
-The same sources build for 26.2. Quote the properties in PowerShell, which otherwise splits `26.2` at the dot:
+Build any supported version for both loaders with the repository script:
 
-```bash
-./gradlew :fabric:clean :fabric:build -Pminecraft_version=26.2 -Pfabric_api_version=0.161.0+26.2 \
-    -Pfabric_loader_version=0.19.5 -Pmod_version=0.2.2+26.2
+```powershell
+pwsh -NoProfile -File scripts/cma-edition-build.ps1 -MinecraftVersion 26.2 [-Loader all|fabric|neoforge] [-OutputDirectory <dir>]
 ```
+
+Each version's Minecraft, Fabric loader, Fabric API, NeoForge, ModDevGradle and mod versions live in
+`versions/<minecraft version>.properties` (`26.1.2`, `26.2`); add a file there for a new version. The script
+passes every value of the profile (Gradle configures both loader subprojects even for a one-loader build), runs
+on a Java 25 JDK (`JAVA_HOME_25`, or one found under the usual install folders; the machine default may be
+Java 17), uses a CMA-only Gradle user home in the shadow workspace (another project's idle Gradle daemon can
+hold the shared `~/.gradle` journal lock; `-SharedGradleHome` opts out) and prints the jar paths and SHA-256.
+NeoForge 26.2 needs ModDevGradle 2.0.148 or newer; 2.0.143 fails recompiling Minecraft 26.2.
 
 Client APIs that moved between versions (screen, overlay, HUD, chat, main render target, rendered
 section count) are reached through `ClientCompat`; the build compiles `common/src/mc26.1` or
-`common/src/mc26.2` according to `minecraft_version`. NeoForge is built for 26.1.2 only.
+`common/src/mc26.2` according to `minecraft_version`, for Fabric and NeoForge alike.
 
 ## Configure an instance
 

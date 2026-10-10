@@ -48,6 +48,12 @@ registry), otherwise resolution fails with "Launch the instance first".
 - **`cma-new-world.ps1 '<world name>' [-Instance '<name>'] [-TimeoutSeconds 900]`** is the standard way to get a new
   test world when an existing save will not do (reusing a save is preferred): creative, cheats on, superflat, launching the instance if it is closed (instance default:
   `$env:CMA_DEFAULT_INSTANCE`, then `CMA Remastered`). Exit code and output are those of `cma-fast-session.ps1 ready`.
+- **`cma-edition-build.ps1 [-MinecraftVersion 26.2] [-Loader all|fabric|neoforge] [-OutputDirectory <dir>] [-DryRun]`**
+  builds the 26.x edition (Fabric/NeoForge) from `editions/minecraft-26.1/versions/<version>.properties` with a
+  Java 25 JDK and a CMA-only Gradle home; prints jar paths and SHA-256. Do not hand-type the `-P` overrides.
+- **`prism-codex.ps1 launch -WaitForGameSeconds <n>`** stops early with Prism's own reason (from
+  `logs/PrismLauncher-0.log`) when Prism cannot resolve or launch the instance, for example a metadata checksum
+  mismatch from a stale Prism meta cache (fixed by restarting Prism after its index refreshes).
 - **`cma-fast-session.ps1 ready -CreateWorldName`** creates a world through `screen.create_world` with any settings;
   see `docs/FAST_SESSION.md`.
 - **Pre-launch updater.** When the bridge is unreachable, `cma-fast-session.ps1`, `cma-native-plan.ps1`, `cma-cli.ps1` and
