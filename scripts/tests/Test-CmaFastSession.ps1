@@ -25,6 +25,10 @@ $sequencePath = Join-Path $workspace 'sequence.json'
 $runtimePath = Join-Path $workspace 'runtime'
 $port = Get-Random -Minimum 49152 -Maximum 60000
 $server = $null
+$titleServer = $null
+$titleStopPath = Join-Path $workspace 'stop-title-server'
+$titlePort = $port + 2
+$actionLog = Join-Path $workspace 'title-actions.jsonl'
 
 try {
     New-Item -ItemType Directory -Path (Split-Path -Parent $tokenPath) -Force | Out-Null
@@ -122,6 +126,65 @@ try {
         }
         if (-not $rejected) { throw "MenuOnly accepted a conflicting world selector: $($conflict.Keys -join ',')" }
     }
+    # ready -CreateWorldName: from the title screen the bridge action screen.create_world replaces entering a save.
+    $titleArguments = @(
+        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$serverScript`"",
+        '-Port', $titlePort, '-Token', $token, '-StopPath', "`"$titleStopPath`"", '-ActionLogPath', "`"$actionLog`"", '-StartAtTitle'
+    ) -join ' '
+    $titleServer = Start-Process -FilePath $hostExecutable -ArgumentList $titleArguments -PassThru @hidden
+    $titleReady = $false
+    for ($attempt = 1; $attempt -le 50 -and -not $titleReady; $attempt++) {
+        try { $titleReady = (Invoke-RestMethod -Uri "http://127.0.0.1:$titlePort/v1/health" -Headers $headers).status -eq 'ok' } catch { Start-Sleep -Milliseconds 100 }
+    }
+    if (-not $titleReady) { throw 'Mock CMA bridge (title screen) did not become ready.' }
+    $created = (& $fastScript ready -InstanceName 'Mock CMA' -GameRoot $gameRoot -Port $titlePort -RuntimeDirectory $runtimePath `
+        -CreateWorldName 'Test World 1' `
+        -CreateWorldOptionsJson '{"gameMode":"Creative","cheats":true,"worldType":"flat","seed":123,"generateStructures":false}') | ConvertFrom-Json
+    if ($created.status -ne 'SUCCEEDED' -or -not $created.ready.playerPresent -or $created.createdWorld.name -ne 'Test World 1' -or
+            $created.createdWorld.folderId -ne 'Test_World_1' -or $created.createdWorld.gameMode -ne 'creative' -or
+            $created.createdWorld.worldType -ne 'flat' -or $created.createdWorld.cheats -ne $true) {
+        throw "ready -CreateWorldName did not report the created world: $($created | ConvertTo-Json -Depth 6 -Compress)"
+    }
+    $sent = @(Get-Content -LiteralPath $actionLog | ForEach-Object { $_ | ConvertFrom-Json })
+    $createCalls = @($sent | Where-Object { $_.action -eq 'screen.create_world' })
+    if ($createCalls.Count -ne 1 -or @($sent | Where-Object { $_.action -eq 'screen.enter_world' }).Count -ne 0) {
+        throw 'ready -CreateWorldName must call screen.create_world once and never screen.enter_world.'
+    }
+    $createArguments = $createCalls[0].arguments
+    if ($createArguments.name -ne 'Test World 1' -or $createArguments.gameMode -ne 'creative' -or $createArguments.cheats -ne $true -or
+            $createArguments.worldType -ne 'flat' -or $createArguments.seed -ne '123' -or $createArguments.generateStructures -ne $false) {
+        throw "screen.create_world received unexpected arguments: $($createCalls[0] | ConvertTo-Json -Depth 5 -Compress)"
+    }
+    # A world that is already open cannot get a new one.
+    $simple = ''
+    try { & $fastScript ready -InstanceName 'Mock CMA' -GameRoot $gameRoot -Port $port -RuntimeDirectory $runtimePath -CreateWorldName 'x' | Out-Null } catch { $simple = $_.Exception.Message }
+    if ($simple -notmatch 'already open') { throw "ready -CreateWorldName with a world already open must be refused: $simple" }
+    # Validation happens before any bridge call.
+    foreach ($bad in @(
+            @{ args = @{ CreateWorldName = 'W'; WorldName = 'Other' }; match = 'cannot be combined' },
+            @{ args = @{ CreateWorldName = 'W'; WorldFolderId = 'f' }; match = 'cannot be combined' },
+            @{ args = @{ CreateWorldName = 'W'; WorldIndex = 0 }; match = 'cannot be combined' },
+            @{ args = @{ CreateWorldName = 'W'; MenuOnly = $true }; match = 'cannot be combined' },
+            @{ args = @{ CreateWorldName = 'W'; EnterOnlyWorld = $false }; match = 'EnterOnlyWorld' },
+            @{ args = @{ CreateWorldName = 'W'; CreateWorldOptionsJson = '{"gameMode":"hardcore"}' }; match = 'gameMode must be one of' },
+            @{ args = @{ CreateWorldName = 'W'; CreateWorldOptionsJson = '{"worldType":"void"}' }; match = 'worldType must be one of' },
+            @{ args = @{ CreateWorldName = 'W'; CreateWorldOptionsJson = '{"cheats":"maybe"}' }; match = 'cheats' },
+            @{ args = @{ CreateWorldName = 'W'; CreateWorldOptionsJson = '{"difficulty":"hard"}' }; match = "unsupported option 'difficulty'" },
+            @{ args = @{ CreateWorldName = 'W'; CreateWorldOptionsJson = '[1]' }; match = 'JSON object' },
+            @{ args = @{ CreateWorldName = 'W'; CreateWorldOptionsJson = 'not json' }; match = 'not valid JSON' },
+            @{ args = @{ CreateWorldOptionsJson = '{}' }; match = 'needs -CreateWorldName' })) {
+        $before = if (Test-Path -LiteralPath $actionLog) { @(Get-Content -LiteralPath $actionLog).Count } else { 0 }
+        $message = ''
+        try {
+            $badArguments = $bad.args
+            & $fastScript ready -InstanceName 'Mock CMA' -GameRoot $gameRoot -Port $titlePort -RuntimeDirectory $runtimePath @badArguments | Out-Null
+        } catch { $message = $_.Exception.Message }
+        $after = if (Test-Path -LiteralPath $actionLog) { @(Get-Content -LiteralPath $actionLog).Count } else { 0 }
+        if ($message -notmatch $bad.match -or $before -ne $after) {
+            throw "ready with $($bad.args.Keys -join ',') must be refused ('$($bad.match)') before any bridge call: $message"
+        }
+    }
+
     # Unreachable bridge held by a pack pre-launch updater: one diagnostics probe, then fail fast with its reason. The
     # Prism root does not exist, so a launch attempt would fail differently (and never reach a real launcher).
     $stubDiagnostics = Join-Path $workspace 'stub-diagnostics.ps1'
@@ -166,6 +229,13 @@ Add-Content -LiteralPath $env:CMA_TEST_PROBELOG -Value 'probe'
     Write-Output "CMA fast-session mock test passed: $($report.sessionId)"
 } finally {
     New-Item -ItemType File -Path $stopPath -Force -ErrorAction SilentlyContinue | Out-Null
+    New-Item -ItemType File -Path $titleStopPath -Force -ErrorAction SilentlyContinue | Out-Null
+    if ($null -ne $titleServer) {
+        if (-not $titleServer.WaitForExit(5000)) {
+            Stop-Process -Id $titleServer.Id -Force -ErrorAction SilentlyContinue
+        }
+        $titleServer.Dispose()
+    }
     if ($null -ne $server) {
         if (-not $server.WaitForExit(5000)) {
             Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
