@@ -369,14 +369,13 @@ public final class LoopbackBridge implements AutoCloseable {
             return requestRoute(request);
         }
         if (path.equals("/v1/plans") || path.startsWith("/v1/plans/")) {
-            throw new HttpFailure(503, "Native plan execution is not available in the " + edition + " edition");
+            return PlanRoutes.handle(this, request, edition);
         }
         if (path.equals("/v1/control") || path.startsWith("/v1/control/")) {
             throw new HttpFailure(503, "Background control sessions are not available in the " + edition + " edition");
         }
         if (path.startsWith("/v1/observations/")) {
-            throw new HttpFailure(503, "Observation transfer is not available in the " + edition
-                    + " edition; use the screenshot action and artifacts endpoint");
+            return ObservationRoutes.handle(this, request, edition);
         }
         throw new HttpFailure(404, "Unknown bridge endpoint");
     }
@@ -818,7 +817,7 @@ public final class LoopbackBridge implements AutoCloseable {
         };
     }
 
-    private static HttpResponse json(int status, Object value) {
+    static HttpResponse json(int status, Object value) {
         return binary(status, "application/json; charset=utf-8", GSON.toJson(value).getBytes(StandardCharsets.UTF_8), Map.of());
     }
 

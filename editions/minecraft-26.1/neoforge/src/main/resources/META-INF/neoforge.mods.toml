@@ -15,6 +15,21 @@ config="cma.mixins.json"
 [[mixins]]
 config="cma.neoforge.mixins.json"
 
+[[mixins]]
+config="cma.screens.mixins.json"
+
+[[mixins]]
+config="cma.observation.mixins.json"
+
+[[mixins]]
+config="cma.input.mixins.json"
+
+[[mixins]]
+config="cma.world.mixins.json"
+
+[[mixins]]
+config="cma.client.mixins.json"
+
 [[dependencies.cma]]
 modId="neoforge"
 type="required"

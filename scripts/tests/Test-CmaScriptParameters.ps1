@@ -19,6 +19,7 @@ $allowedStringArrays = @{
     'limitations/Report-CmaWorkflowGap.ps1:AttemptedRoutes' = 'use -AttemptedRoutesJson (JSON array string) under -File'
     'limitations/Report-CmaWorkflowGap.ps1:EvidenceReferences' = 'use -EvidenceReferencesJson (JSON array string) under -File'
     'limitations/Report-CmaWindowsControlGap.ps1:AttemptedRoutes' = 'use -AttemptedRoutesJson (JSON array string) under -File'
+    'cma-edition-validate.ps1:MinecraftVersion' = 'comma-joined single value is split (Split-CmaListParameter)'
     'cma-side-by-side.ps1:Client' = 'comma-joined single value is split (Split-CmaListParameter); specs are label|tokenFile|baseUrl'
     'agent/Invoke-CmaLoggedCommand.ps1:ArgumentList' = 'pass the script''s own arguments last with no keyword; they are collected in -ScriptArguments'
     'agent/Invoke-CmaLoggedCommand.ps1:ScriptArguments' = 'ValueFromRemainingArguments: every unmatched token is collected in order'

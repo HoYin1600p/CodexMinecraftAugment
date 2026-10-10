@@ -33,6 +33,17 @@ public final class ActionCatalog {
         WorldActions.register(builder);
         ScreenActions.register(builder);
         AssertActions.register(builder);
+        // Tier-1 parity with the Forge line; each area owns its own class.
+        WorldScreenActions.register(builder);
+        ObservationActions.register(builder);
+        InputActions.register(builder);
+        EntityActions.register(builder);
+        NavigationActions.register(builder);
+        CheckpointActions.register(builder);
+        TaskActions.register(builder);
+        RecipeActions.register(builder);
+        DiagnosticActions.register(builder);
+        ClientSettingsActions.register(builder);
         return builder.build();
     }
 
