@@ -5,6 +5,7 @@ Set-StrictMode -Version Latest
 #
 # A JVM is an instance's game only when
 #   * it is java/javaw AND its command line's --gameDir argument resolves to exactly that game root; or
+#   * it is java/javaw launched by Prism/MultiMC (NewLaunch) with java.library.path exactly <instance root>/natives; or
 #   * it is the CMA runtime registry's PID AND its image is java/javaw AND, when the registry recorded a process
 #     start time, the process start time matches it.
 # Anything else that the registry points at is a STALE registry PID (recycled PID, wrong image, another
@@ -75,6 +76,23 @@ function Test-CmaCommandLineGameDir {
     return $false
 }
 
+# Prism (and MultiMC) do not put --gameDir on the command line: NewLaunch reads the launch script, including the
+# game directory, from stdin. Their JVM is identified by the launcher entry point plus a java.library.path that is
+# exactly that instance's natives folder (<instance root>/natives, the parent of the game root).
+function Test-CmaCommandLinePrismNatives {
+    param([string]$CommandLine, [string]$GameRoot)
+    if ([string]::IsNullOrWhiteSpace($CommandLine) -or [string]::IsNullOrWhiteSpace($GameRoot)) { return $false }
+    if ($CommandLine -notmatch '(?i)NewLaunch\.jar|org\.prismlauncher\.EntryPoint|org\.multimc\.EntryPoint') { return $false }
+    $instanceRoot = Split-Path -Parent ($GameRoot.Trim().Trim('"').TrimEnd('\', '/'))
+    if ([string]::IsNullOrWhiteSpace($instanceRoot)) { return $false }
+    $target = ConvertTo-CmaComparableDirectory (Join-Path $instanceRoot 'natives')
+    foreach ($m in [regex]::Matches($CommandLine, '"-Djava\.library\.path=([^"]+)"|(?:^|\s)-Djava\.library\.path=(\S+)')) {
+        $value = if ($m.Groups[1].Success) { $m.Groups[1].Value } else { $m.Groups[2].Value }
+        if ((ConvertTo-CmaComparableDirectory $value) -eq $target) { return $true }
+    }
+    return $false
+}
+
 function Get-CmaImageBaseName {
     param([string]$Name)
     if ([string]::IsNullOrWhiteSpace($Name)) { return '' }
@@ -101,6 +119,39 @@ function Get-CmaGameCandidateProcesses {
     return @($found | Where-Object { $_.Name -match $ImagePattern -and -not [string]::IsNullOrWhiteSpace($_.CommandLine) })
 }
 
+# UTC DateTimeOffset of a registry or process timestamp, or $null. Accepts DateTime/DateTimeOffset (ConvertFrom-Json
+# output, Process.StartTime) and strings. CMA writes UTC, so a value without a zone (a DateTime of unspecified kind or
+# a zone-less string) is taken as UTC; a DateTime of local kind is converted.
+function ConvertTo-CmaUtcTimestamp {
+    param([object]$Value)
+    if ($null -eq $Value) { return $null }
+    if ($Value -is [DateTimeOffset]) { return $Value.ToUniversalTime() }
+    if ($Value -is [DateTime]) {
+        $utc = switch ($Value.Kind) {
+            ([DateTimeKind]::Local) { $Value.ToUniversalTime() }
+            default { [DateTime]::SpecifyKind($Value, [DateTimeKind]::Utc) }
+        }
+        return [DateTimeOffset]$utc
+    }
+    $text = [string]$Value
+    if ([string]::IsNullOrWhiteSpace($text)) { return $null }
+    $parsed = [DateTimeOffset]::MinValue
+    $styles = [Globalization.DateTimeStyles]::AssumeUniversal -bor [Globalization.DateTimeStyles]::AdjustToUniversal
+    if ([DateTimeOffset]::TryParse($text, [Globalization.CultureInfo]::InvariantCulture, $styles, [ref]$parsed)) {
+        return $parsed.ToUniversalTime()
+    }
+    return $null
+}
+
+# Round-trip ISO 8601 UTC text of a timestamp ('' when absent or unparseable), for registry fields that are
+# re-emitted as JSON.
+function ConvertTo-CmaIsoTimestamp {
+    param([object]$Value)
+    $utc = ConvertTo-CmaUtcTimestamp $Value
+    if ($null -eq $utc) { return '' }
+    return $utc.UtcDateTime.ToString('o')
+}
+
 function Get-CmaLivePidInfo {
     param([int]$ProcessId)
     $process = Get-Process -Id $ProcessId -ErrorAction SilentlyContinue
@@ -118,8 +169,10 @@ function Resolve-CmaGameProcess {
         [Parameter(Mandatory = $true)][string]$GameRoot,
         $JavaProcesses = $null,
         [int]$RegistryProcessId = 0,
-        [string]$RegistryProcessStartedAt = '',
-        [string]$RegistryUpdatedAt = '',
+        # [object]: ConvertFrom-Json turns ISO timestamps into DateTime values; a [string] parameter would format
+        # them without a zone and they would be re-read as local time.
+        [object]$RegistryProcessStartedAt = '',
+        [object]$RegistryUpdatedAt = '',
         [string]$ImagePattern = (Get-CmaGameImagePattern),
         [scriptblock]$ProcessLookup = $null
     )
@@ -132,12 +185,14 @@ function Resolve-CmaGameProcess {
         $nameProperty = $_.PSObject.Properties['Name']
         $nameOk = ($null -eq $nameProperty) -or [string]::IsNullOrWhiteSpace([string]$nameProperty.Value) -or
             ((Get-CmaImageBaseName ([string]$nameProperty.Value)) -match $ImagePattern)
-        $nameOk -and (Test-CmaCommandLineGameDir -CommandLine ([string]$_.CommandLine) -GameRoot $GameRoot)
+        $nameOk -and ((Test-CmaCommandLineGameDir -CommandLine ([string]$_.CommandLine) -GameRoot $GameRoot) -or
+            (Test-CmaCommandLinePrismNatives -CommandLine ([string]$_.CommandLine) -GameRoot $GameRoot))
     })
     if ($matched.Count -gt 0) {
         $chosen = @($matched | Where-Object { [int]$_.ProcessId -eq $RegistryProcessId }) | Select-Object -First 1
         if ($null -eq $chosen) { $chosen = $matched[0] }
-        $result.running = $true; $result.processId = [int]$chosen.ProcessId; $result.method = 'gameDir'
+        $result.running = $true; $result.processId = [int]$chosen.ProcessId
+        $result.method = if (Test-CmaCommandLineGameDir -CommandLine ([string]$chosen.CommandLine) -GameRoot $GameRoot) { 'gameDir' } else { 'prismNatives' }
         $nameProperty = $chosen.PSObject.Properties['Name']
         if ($null -ne $nameProperty) { $result.imageName = Get-CmaImageBaseName ([string]$nameProperty.Value) }
         if ($RegistryProcessId -gt 0 -and $RegistryProcessId -ne $result.processId) {
@@ -162,18 +217,17 @@ function Resolve-CmaGameProcess {
     }
     $actualStart = if ($null -ne $lookup -and $null -ne $lookup.PSObject.Properties['StartTimeUtc']) { $lookup.StartTimeUtc } else { $null }
     if (-not $stale -and $null -ne $actualStart) {
-        $recorded = [DateTimeOffset]::MinValue
-        if (-not [string]::IsNullOrWhiteSpace($RegistryProcessStartedAt) -and
-            [DateTimeOffset]::TryParse($RegistryProcessStartedAt, [ref]$recorded)) {
-            if ([Math]::Abs(([DateTimeOffset]$actualStart).ToUniversalTime().Subtract($recorded.ToUniversalTime()).TotalSeconds) -gt 3) {
+        $actualUtc = ConvertTo-CmaUtcTimestamp $actualStart
+        $recorded = ConvertTo-CmaUtcTimestamp $RegistryProcessStartedAt
+        if ($null -ne $recorded) {
+            if ([Math]::Abs($actualUtc.Subtract($recorded).TotalSeconds) -gt 3) {
                 $stale = 'start_time_mismatch'
             }
-        } elseif (-not [string]::IsNullOrWhiteSpace($RegistryUpdatedAt)) {
+        } else {
             # Registry written by a CMA that did not record the start time: a process that started well after the
             # last registry write cannot be the one that wrote it.
-            $updated = [DateTimeOffset]::MinValue
-            if ([DateTimeOffset]::TryParse($RegistryUpdatedAt, [ref]$updated) -and
-                ([DateTimeOffset]$actualStart).ToUniversalTime() -gt $updated.ToUniversalTime().AddSeconds(5)) {
+            $updated = ConvertTo-CmaUtcTimestamp $RegistryUpdatedAt
+            if ($null -ne $updated -and $actualUtc -gt $updated.AddSeconds(5)) {
                 $stale = 'started_after_registry_update'
             }
         }
@@ -196,8 +250,8 @@ function Get-CmaPrismRecordGameProcess {
     if ($null -ne $runtime -and $null -ne $runtime.Value) {
         $r = $runtime.Value
         if ($null -ne $r.PSObject.Properties['processId']) { $registryPid = [int]$r.processId }
-        if ($null -ne $r.PSObject.Properties['processStartedAt']) { $startedAt = [string]$r.processStartedAt }
-        if ($null -ne $r.PSObject.Properties['updatedAt']) { $updatedAt = [string]$r.updatedAt }
+        if ($null -ne $r.PSObject.Properties['processStartedAt']) { $startedAt = $r.processStartedAt }
+        if ($null -ne $r.PSObject.Properties['updatedAt']) { $updatedAt = $r.updatedAt }
     }
     # A record without registry data (older resolver, test stub) is identified by the PID it reports as running.
     if ($registryPid -le 0 -and [bool]$Instance.running -and [int]$Instance.processId -gt 0) { $registryPid = [int]$Instance.processId }

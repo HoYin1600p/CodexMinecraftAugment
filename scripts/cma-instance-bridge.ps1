@@ -62,8 +62,8 @@ function Resolve-CmaInstanceBridge {
         $startedProperty = $value.PSObject.Properties['processStartedAt']
         $updatedProperty = $value.PSObject.Properties['updatedAt']
         $game = Resolve-CmaGameProcess -GameRoot $root -JavaProcesses @() -RegistryProcessId ([int]$value.processId) `
-            -RegistryProcessStartedAt $(if ($null -eq $startedProperty) { '' } else { [string]$startedProperty.Value }) `
-            -RegistryUpdatedAt $(if ($null -eq $updatedProperty) { '' } else { [string]$updatedProperty.Value })
+            -RegistryProcessStartedAt $(if ($null -eq $startedProperty) { '' } else { $startedProperty.Value }) `
+            -RegistryUpdatedAt $(if ($null -eq $updatedProperty) { '' } else { $updatedProperty.Value })
         if (-not $game.running) { return $null }
         return $value
     }

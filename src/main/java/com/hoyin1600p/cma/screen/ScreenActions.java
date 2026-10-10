@@ -46,7 +46,6 @@ public final class ScreenActions {
     private static final int MAX_PARENT_SCREENS_CLOSED = 4;
     private static final int RESPAWN_BUTTON_TIMEOUT_TICKS = 60;
     private static final int RESPAWN_TIMEOUT_TICKS = 200;
-    private static final int CREATE_WORLD_TIMEOUT_TICKS = 3600;
 
     private ScreenActions() {
     }
@@ -163,68 +162,42 @@ public final class ScreenActions {
     }
 
     /**
-     * Creates a new singleplayer world through the vanilla {@code Minecraft#createLevel} path (the one the Create World
-     * screen uses) and completes once the player is in it. Only valid while no level is loaded.
+     * Requests a new singleplayer world through the vanilla {@code Minecraft#createLevel} path (the one the Create World
+     * screen uses). Only valid while no level is loaded. Like {@code screen.enter_world}, the action completes once the
+     * creation is requested: loading a level resets CMA's controller (client logout), which would cancel an action
+     * that waited across it. Wait for the world afterwards with {@code wait.world}.
      */
     public static ControlAction createWorld(WorldCreationOptions options) {
-        return new ControlAction() {
-            @Override
-            public String type() {
-                return "screen_create_world";
+        return immediate("screen_create_world", "Create and enter singleplayer world '" + options.name() + "'", context -> {
+            Minecraft minecraft = context.minecraft();
+            if (minecraft.level != null || minecraft.player != null || minecraft.hasSingleplayerServer()) {
+                throw new IllegalStateException("screen.create_world is only available while no world is loaded");
             }
-
-            @Override
-            public String describe() {
-                return "Create and enter singleplayer world '" + options.name() + "'";
+            String folderId;
+            try {
+                folderId = FileUtil.findAvailableName(minecraft.getLevelSource().getBaseDir(), options.name(), "");
+            } catch (java.io.IOException exception) {
+                throw new IllegalStateException("Could not pick a save folder: " + exception.getMessage(), exception);
             }
-
-            @Override
-            public ActionExecution start(ControlContext context) {
-                Minecraft minecraft = context.minecraft();
-                if (minecraft.level != null || minecraft.player != null || minecraft.hasSingleplayerServer()) {
-                    throw new IllegalStateException("screen.create_world is only available while no world is loaded");
-                }
-                String folderId;
-                try {
-                    folderId = FileUtil.findAvailableName(minecraft.getLevelSource().getBaseDir(), options.name(), "");
-                } catch (java.io.IOException exception) {
-                    throw new IllegalStateException("Could not pick a save folder: " + exception.getMessage(), exception);
-                }
-                RegistryAccess.Frozen registries = RegistryAccess.BUILTIN.get();
-                long seed = WorldGenSettings.parseSeed(options.seed()).orElseGet(() -> new java.util.Random().nextLong());
-                WorldGenSettings generation = worldGenSettings(registries, options, seed);
-                GameType gameType = GameType.byName(options.gameMode());
-                LevelSettings settings = new LevelSettings(options.name(), gameType, false, Difficulty.NORMAL,
-                        options.cheats(), new GameRules(), DataPackConfig.DEFAULT);
-                minecraft.createLevel(folderId, settings, registries, generation);
-                Map<String, Object> data = new LinkedHashMap<>();
-                data.put("name", options.name());
-                data.put("folderId", folderId);
-                data.put("worldType", options.worldType());
-                data.put("gameMode", options.gameMode());
-                data.put("cheats", options.cheats());
-                data.put("generateStructures", options.generateStructures());
-                return new ActionExecution() {
-                    private int elapsedTicks;
-
-                    @Override
-                    public ActionOutcome tick(ControlContext tickContext) {
-                        elapsedTicks++;
-                        Minecraft client = tickContext.minecraft();
-                        if (client.player != null && client.level != null) {
-                            data.put("elapsedTicks", elapsedTicks);
-                            return ActionOutcome.success("Created and entered singleplayer world", data);
-                        }
-                        if (elapsedTicks >= CREATE_WORLD_TIMEOUT_TICKS) {
-                            data.put("screen", screenName(client.screen));
-                            return new ActionOutcome(false, "Timed out waiting to enter the new world; screen is "
-                                    + screenName(client.screen), data);
-                        }
-                        return null;
-                    }
-                };
-            }
-        };
+            RegistryAccess.Frozen registries = RegistryAccess.BUILTIN.get();
+            long seed = WorldGenSettings.parseSeed(options.seed()).orElseGet(() -> new java.util.Random().nextLong());
+            WorldGenSettings generation = worldGenSettings(registries, options, seed);
+            GameType gameType = GameType.byName(options.gameMode());
+            LevelSettings settings = new LevelSettings(options.name(), gameType, false, Difficulty.NORMAL,
+                    options.cheats(), new GameRules(), DataPackConfig.DEFAULT);
+            // Runs on the client thread after this action has completed, outside the controller tick.
+            minecraft.tell(() -> minecraft.createLevel(folderId, settings, registries, generation));
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("name", options.name());
+            data.put("folderId", folderId);
+            data.put("worldType", options.worldType());
+            data.put("gameMode", options.gameMode());
+            data.put("cheats", options.cheats());
+            data.put("generateStructures", options.generateStructures());
+            data.put("seed", seed);
+            data.put("nextStep", "wait.world");
+            return ActionOutcome.success("Requested singleplayer world creation", data);
+        });
     }
 
     private static WorldGenSettings worldGenSettings(RegistryAccess registries, WorldCreationOptions options, long seed) {

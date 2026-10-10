@@ -14,7 +14,9 @@
 - New `screen.create_world` (Forge line only; the 26.1 edition lacks it): `name`, `gameMode`
   (default creative), `cheats` (true), `worldType` default|flat|large_biomes|amplified|debug (flat), `seed`,
   `generateStructures` (false for flat/debug, otherwise true). Valid only while no world is loaded; creates the
-  world through `Minecraft#createLevel` with a unique save folder and completes when the player is inside.
+  world through `Minecraft#createLevel` with a unique save folder. Like `screen.enter_world` it completes once the
+  creation is requested (loading a level resets the controller); follow it with `wait.world`, as
+  `cma-fast-session.ps1 ready -CreateWorldName` does.
 - `screen.worlds`, `screen.open_world` and `screen.enter_world` open the vanilla world list themselves when no
   world is loaded and the current screen is not `SelectWorldScreen`, so they work from modded title screens.
 - New `world.aim.point` (`x`, `y`, `z`): aims at the exact point, waits two ticks and returns `hitResult` for the

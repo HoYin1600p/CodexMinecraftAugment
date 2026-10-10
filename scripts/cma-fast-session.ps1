@@ -518,7 +518,8 @@ function Enter-OnlyWorld {
     return Get-FreshObservation 'fast-session-world-ready'
 }
 
-# Creates a new world from the title screen (screen.create_world). The action returns once the player is in the world.
+# Creates a new world from the title screen (screen.create_world). The action returns once the creation is requested;
+# wait.world then waits for the player to be in it.
 function New-CreatedWorld {
     $observation = Get-FreshObservation 'fast-session-create-world'
     if ($observation.player.present) {

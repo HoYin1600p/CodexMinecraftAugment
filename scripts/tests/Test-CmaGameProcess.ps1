@@ -58,6 +58,19 @@ $game = Resolve-Snapshot @((New-Proc 400 $quoted 'javaw' ([DateTime]::UtcNow))) 
 Assert-That ($game.running -and $game.processId -eq 400 -and $game.method -eq 'gameDir' -and $game.staleRegistryPid -eq 999) `
     'a game that started long after the registry was written is identified by --gameDir; the registry PID is reported stale'
 
+# --- identity of a Prism launch (NewLaunch reads --gameDir from stdin, so only the natives path names the instance) ---
+$natives = (Join-Path $base 'natives').Replace('\', '/')
+$prismLine = "`"C:/Java/bin/javaw.exe`" -Xmx8G `"-Djava.library.path=$natives`" -cp C:/Prism/jars/NewLaunch.jar;C:/Prism/libraries/lwjgl.jar org.prismlauncher.EntryPoint"
+$game = Resolve-Snapshot @((New-Proc 800 $prismLine))
+Assert-That ($game.running -and $game.processId -eq 800 -and $game.method -eq 'prismNatives') 'a Prism NewLaunch JVM with this instance''s natives path is the game'
+$otherNatives = (Join-Path (Join-Path (Split-Path -Parent $base) 'Pack Two') 'natives').Replace('\', '/')
+Assert-That (-not (Resolve-Snapshot @((New-Proc 801 $prismLine.Replace($natives, $otherNatives)))).running) 'a Prism JVM of another instance is not the game'
+Assert-That (-not (Resolve-Snapshot @((New-Proc 802 "java `"-Djava.library.path=$natives`" -cp gradle-wrapper.jar org.gradle.wrapper.GradleWrapperMain" 'java'))).running) `
+    'a non-Prism JVM that happens to use the natives folder is not the game'
+$game = Resolve-Snapshot @((New-Proc 803 $prismLine 'javaw' ([DateTime]::UtcNow))) -RegistryPid 999 -UpdatedAt '2020-01-01T00:00:00Z'
+Assert-That ($game.running -and $game.processId -eq 803 -and $game.staleRegistryPid -eq 999) `
+    'a Prism client that crashed before the bridge started is found by its natives path; the old registry PID is stale'
+
 # --- registry PID route ---
 $now = [DateTime]::UtcNow
 function New-Lookup($Name, $Start) { return { param($ProcessId) [pscustomobject]@{ Name = $Name; StartTimeUtc = $Start } }.GetNewClosure() }
@@ -78,6 +91,15 @@ Assert-That (-not $game.running -and $game.staleReason -eq 'started_after_regist
 $game = Resolve-Snapshot @() -RegistryPid 500 -UpdatedAt $now.ToString('o') -Lookup (New-Lookup 'javaw' $now.AddSeconds(-30))
 Assert-That ($game.running -and $game.method -eq 'registry') 'without a recorded start time, a process that started before the registry write is accepted'
 Assert-That (-not (Resolve-Snapshot @()).running) 'no processes and no registry means not running'
+# The registry is read with ConvertFrom-Json, which turns ISO timestamps into DateTime values. They must keep their
+# UTC meaning (a [string] round trip re-read them as local time and rejected a live PID as recycled).
+$startUtc = [DateTime]::SpecifyKind([DateTime]::new(2026, 10, 10, 10, 2, 32, 653), [DateTimeKind]::Utc)
+$fromJson = ('{"processId":500,"processStartedAt":"2026-10-10T10:02:32.653Z","updatedAt":"2026-10-10T10:04:47.05Z"}' | ConvertFrom-Json)
+$game = Resolve-CmaGameProcess -GameRoot $root -JavaProcesses @() -RegistryProcessId 500 `
+    -RegistryProcessStartedAt $fromJson.processStartedAt -RegistryUpdatedAt $fromJson.updatedAt -ProcessLookup (New-Lookup 'javaw' $startUtc.ToLocalTime())
+Assert-That ($game.running -and $game.method -eq 'registry') 'a registry start time read through ConvertFrom-Json matches the live process start time'
+Assert-That ((ConvertTo-CmaIsoTimestamp $fromJson.processStartedAt) -like '2026-10-10T10:02:32.653*Z') 'registry timestamps are re-emitted as ISO UTC'
+Assert-That ((ConvertTo-CmaUtcTimestamp '2026-10-10 10:02:32').Hour -eq 10) 'a zone-less timestamp is taken as UTC'
 
 # --- Prism record helper (used by cma-instance and Install-CmaJar) ---
 $record = [pscustomobject]@{ running = $false; processId = 0; gameRoot = $root

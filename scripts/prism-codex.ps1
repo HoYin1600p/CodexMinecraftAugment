@@ -166,13 +166,13 @@ function Get-CmaRuntimeRegistry {
             path = $path
             processActive = $false
             processId = $processId
-            processStartedAt = if ($null -eq $startedProperty) { '' } else { [string]$startedProperty.Value }
+            processStartedAt = ConvertTo-CmaIsoTimestamp $(if ($null -eq $startedProperty) { $null } else { $startedProperty.Value })
             lifecyclePhase = [string]$registry.lifecyclePhase
             windowFocused = [bool]$registry.windowFocused
             controlling = [bool]$registry.control.controlling
             activeAction = [string]$registry.control.activeAction
             bridge = $registry.bridge
-            updatedAt = [string]$registry.updatedAt
+            updatedAt = ConvertTo-CmaIsoTimestamp $registry.updatedAt
         }
     } catch {
         return [ordered]@{ path = $path; processActive = $false; error = $_.Exception.Message }
