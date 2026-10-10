@@ -1,6 +1,8 @@
 package com.hoyin1600p.cma.edition.control;
 
 import net.minecraft.client.KeyMapping;
+import com.hoyin1600p.cma.edition.input.OwnedInput;
+import com.hoyin1600p.cma.edition.mixin.input.KeyMappingClicks;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -38,16 +40,24 @@ public final class HeldKeys {
         refreshAttackHeld();
     }
 
+    /** A physical press queues one click on the exact mapping, even when its binding is shared. */
+    public static void click(KeyMapping mapping) {
+        KeyMappingClicks clicks = (KeyMappingClicks) mapping;
+        clicks.cma$setClickCount(clicks.cma$getClickCount() + 1);
+    }
+
     public List<String> heldNames() {
         return List.copyOf(held.keySet());
     }
 
-    public void releaseAll() {
+    public int releaseAll() {
+        int released = held.size();
         for (KeyMapping mapping : held.values()) {
             mapping.setDown(false);
         }
         held.clear();
         refreshAttackHeld();
+        return released + OwnedInput.releaseAll();
     }
 
     private void refreshAttackHeld() {

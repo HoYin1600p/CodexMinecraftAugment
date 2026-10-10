@@ -4,7 +4,6 @@ import com.hoyin1600p.cma.api.ActionOutcome;
 import com.hoyin1600p.cma.edition.control.ActionContext;
 import com.hoyin1600p.cma.edition.control.ActionRun;
 import com.hoyin1600p.cma.edition.control.HeldKeys;
-import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.KeyMapping;
 
 import java.util.Map;
@@ -21,8 +20,10 @@ final class KeyActions {
                 arguments -> {
                     String name = arguments.string("key");
                     return SimpleAction.immediate("key.press", "Press " + name, context -> {
-                        context.heldKeys().press(HeldKeys.resolve(name));
-                        return ActionOutcome.success("Key held", Map.of("key", name));
+                        KeyMapping mapping = HeldKeys.resolve(name);
+                        context.heldKeys().press(mapping);
+                        HeldKeys.click(mapping);
+                        return ActionOutcome.success("Pressed key binding", Map.of("key", mapping.getName(), "down", true));
                     });
                 },
                 required("key", "string", "Key mapping translation key, for example key.inventory."));
@@ -31,7 +32,7 @@ final class KeyActions {
                     String name = arguments.string("key");
                     return SimpleAction.immediate("key.release", "Release " + name, context -> {
                         context.heldKeys().release(HeldKeys.resolve(name));
-                        return ActionOutcome.success("Key released", Map.of("key", name));
+                        return ActionOutcome.success("Released key binding", Map.of("key", name, "down", false));
                     });
                 },
                 required("key", "string", "Key mapping translation key."));
@@ -42,19 +43,16 @@ final class KeyActions {
                 optional("ticks", "integer", 1, "Ticks to hold.").range(1, 1200));
         builder.add("key.release_all", "input", false, "Release all CMA-owned input.",
                 arguments -> SimpleAction.immediate("key.release_all", "Release all keys", context -> {
-                    context.heldKeys().releaseAll();
-                    return ActionOutcome.success("All CMA-held keys released");
+                    int released = context.heldKeys().releaseAll();
+                    return ActionOutcome.success("Released CMA-controlled inputs", Map.of("released", released));
                 }));
     }
 
     private static SimpleAction tap(String name, int ticks) {
         return new SimpleAction("key.tap", "Tap " + name + " for " + ticks + " ticks", context -> {
             KeyMapping mapping = HeldKeys.resolve(name);
-            if (mapping.isUnbound()) {
-                throw new IllegalStateException("Key mapping " + name + " is unbound");
-            }
             context.heldKeys().press(mapping);
-            KeyMapping.click(InputConstants.getKey(mapping.saveString()));
+            HeldKeys.click(mapping);
             return new ActionRun() {
                 private int elapsed;
 
@@ -64,7 +62,7 @@ final class KeyActions {
                         return null;
                     }
                     tickContext.heldKeys().release(mapping);
-                    return ActionOutcome.success("Key tapped", Map.of("key", name, "ticks", ticks));
+                    return ActionOutcome.success("Tapped key binding", Map.of("key", mapping.getName(), "holdTicks", ticks));
                 }
 
                 @Override

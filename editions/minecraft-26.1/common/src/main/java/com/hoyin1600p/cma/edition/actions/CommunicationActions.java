@@ -23,6 +23,18 @@ final class CommunicationActions {
     }
 
     static void register(ActionCatalog.Builder builder) {
+        builder.add("chat", "communication", false, "Send ordinary server-visible chat.",
+                arguments -> {
+                    String text = arguments.string("text");
+                    return SimpleAction.immediate("chat", "Send chat", context -> {
+                        Describe.requirePlayer(context.minecraft());
+                        if (text.isBlank()) {
+                            return ActionOutcome.failure("Chat message cannot be blank");
+                        }
+                        context.minecraft().player.connection.sendChat(text);
+                        return ActionOutcome.success("Sent chat message");
+                    });
+                }, required("text", "string", "Chat text."));
         builder.add("message", "communication", false, "Display a client-only message.",
                 arguments -> {
                     String text = arguments.string("text");

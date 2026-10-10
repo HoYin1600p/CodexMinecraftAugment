@@ -3,6 +3,7 @@ package com.hoyin1600p.cma.edition.actions;
 import com.hoyin1600p.cma.api.ActionOutcome;
 import com.hoyin1600p.cma.edition.control.ActionContext;
 import com.hoyin1600p.cma.edition.control.ActionRun;
+import com.hoyin1600p.cma.edition.input.MenuSnapshot;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
@@ -15,6 +16,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Locale;
 
 import static com.hoyin1600p.cma.edition.actions.ArgumentSchema.optional;
 import static com.hoyin1600p.cma.edition.actions.ArgumentSchema.required;
@@ -48,6 +50,10 @@ final class InventoryActions {
                     Map<String, Object> data = new LinkedHashMap<>();
                     data.put("selectedSlot", inventory.getSelectedSlot());
                     data.put("slots", slots);
+                    data.put("menuId", player.containerMenu.containerId);
+                    data.put("stateId", player.containerMenu.getStateId());
+                    data.put("fingerprint", MenuSnapshot.fingerprint(context.minecraft()));
+                    data.put("carried", MenuSnapshot.stack(context.minecraft(), player.containerMenu.getCarried()));
                     return ActionOutcome.success("Inventory read", data);
                 }));
         builder.add("inventory.select", "inventory", false,
@@ -57,6 +63,59 @@ final class InventoryActions {
                 required("item", "string", "Item registry ID."),
                 optional("preferredHotbarSlot", "integer", 0, "Hotbar destination when the item is not in the hotbar.")
                         .range(0, 8));
+        builder.add("inventory.click", "inventory", false,
+                "Dispatch a guarded vanilla menu packet; verify synchronized inventory afterward.",
+                arguments -> click(arguments),
+                required("menuId", "integer", "Expected synchronized menu ID.").atLeast(0),
+                required("slotIndex", "integer", "Current menu slot index.").atLeast(0),
+                optional("button", "integer", 0, "Menu click button.").range(0, 8),
+                required("clickType", "string", "Minecraft menu click type.")
+                        .oneOf("pickup", "quick_move", "swap", "clone", "throw", "quick_craft", "pickup_all"),
+                optional("expectedFingerprint", "string", null, "Optional full inventory fingerprint guard."),
+                optional("expectedItem", "string", null, "Optional expected slot item registry ID."),
+                optional("expectedCount", "integer", null, "Optional expected slot stack count.").atLeast(0),
+                optional("expectedCarriedItem", "string", null, "Optional expected carried item registry ID."));
+    }
+
+    private static SimpleAction click(Arguments arguments) {
+        int menuId = arguments.integer("menuId"), slotIndex = arguments.integer("slotIndex");
+        int button = arguments.integer("button");
+        ContainerInput clickType = ContainerInput.valueOf(arguments.string("clickType").toUpperCase(Locale.ROOT));
+        return SimpleAction.immediate("inventory.click", "Click synchronized menu slot " + slotIndex, context -> {
+            var minecraft = context.minecraft();
+            LocalPlayer player = Describe.requirePlayer(minecraft);
+            if (minecraft.gameMode == null || minecraft.level == null) return ActionOutcome.failure("No playable client world is loaded");
+            var menu = player.containerMenu;
+            if (menu.containerId != menuId) return ActionOutcome.failure("Menu changed; expected ID " + menuId + " but found " + menu.containerId);
+            if (slotIndex >= menu.slots.size() || menu.slots.get(slotIndex).index != slotIndex
+                    || !menu.slots.get(slotIndex).isActive()) {
+                return ActionOutcome.failure("Menu slot is outside the current menu or not exposed: " + slotIndex);
+            }
+            String expectedFingerprint = arguments.string("expectedFingerprint");
+            if (expectedFingerprint != null && !expectedFingerprint.isBlank()
+                    && !expectedFingerprint.equalsIgnoreCase(MenuSnapshot.fingerprint(minecraft))) {
+                return ActionOutcome.failure("Inventory changed after inspection; request a fresh inventory snapshot");
+            }
+            ItemStack stack = menu.slots.get(slotIndex).getItem(), carried = menu.getCarried();
+            String expectedItem = arguments.string("expectedItem"), expectedCarried = arguments.string("expectedCarriedItem");
+            if (expectedItem != null && !expectedItem.isBlank() && !expectedItem.equals(MenuSnapshot.itemId(stack))) {
+                return ActionOutcome.failure("Slot item changed; expected " + expectedItem + " but found " + MenuSnapshot.itemId(stack));
+            }
+            if (arguments.has("expectedCount") && arguments.integer("expectedCount") != stack.getCount()) {
+                return ActionOutcome.failure("Slot count changed; expected " + arguments.integer("expectedCount") + " but found " + stack.getCount());
+            }
+            if (expectedCarried != null && !expectedCarried.isBlank() && !expectedCarried.equals(MenuSnapshot.itemId(carried))) {
+                return ActionOutcome.failure("Carried item changed; expected " + expectedCarried + " but found " + MenuSnapshot.itemId(carried));
+            }
+            Map<String, Object> slotBefore = MenuSnapshot.stack(minecraft, stack), carriedBefore = MenuSnapshot.stack(minecraft, carried);
+            minecraft.gameMode.handleContainerInput(menu.containerId, slotIndex, button, clickType, player);
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("menuId", menuId); data.put("menuClass", menu.getClass().getName());
+            data.put("slotIndex", slotIndex); data.put("button", button); data.put("clickType", clickType.name());
+            data.put("dispatchRoute", "vanilla_menu_packet"); data.put("verificationRequired", true);
+            data.put("customScreenHandlerInvoked", false); data.put("slotBefore", slotBefore); data.put("carriedBefore", carriedBefore);
+            return ActionOutcome.success("Sent guarded inventory click", data);
+        });
     }
 
     private static SimpleAction select(String itemId, int preferredHotbarSlot) {

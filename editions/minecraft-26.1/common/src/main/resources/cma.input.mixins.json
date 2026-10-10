@@ -1,7 +1,7 @@
 {
   "required": true,
   "package": "com.hoyin1600p.cma.edition.mixin.input",
-  "client": [],
+  "client": ["KeyMappingClicks", "KeyboardInput", "MouseInput", "KeyboardTrace", "VirtualKeys"],
   "injectors": {
     "defaultRequire": 1
   }
