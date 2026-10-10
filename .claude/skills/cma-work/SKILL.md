@@ -2,7 +2,7 @@
 name: cma-work
 description: Develop or release CMA itself, install or update it, launch or ready a CMA client, or use CMA for in-game control, observation, diagnostics, and benchmarking. Do not invoke merely because a Minecraft or Vault Hunters instance contains CMA; exclude unrelated mod coding, mixin merging, assets, particles, models, and offline JAR or source inspection.
 metadata:
-  skill-version: "1.5.6-claude.6"
+  skill-version: "1.5.6-claude.7"
   package-sequence: "23"
   agent: "claude-code"
   derived-from: ".agents/skills/cma-work (see UPSTREAM.json)"
@@ -238,15 +238,28 @@ The reference files are verbatim copies of the Codex skill's references. Read
   cannot pick another build, waits for the bridge), `create-world` (creative superflat through the real Create World
   screen), `invoke -Action <name> -ArgumentsJson '<json>'`, `screenshot -Name <n> -OutputPath <png>` (downloads and
   hash-checks) and `quit` (waits for the exact game process). Give side-by-side dev runs different ports.
-- The 26.x edition (`editions/minecraft-26.1`, Fabric/NeoForge 26.1.2 and 26.2; test instances `CMA 26 Fabric`
-  and `CMA 26 Neo`) has the Forge line's core harness with the same contracts: observations, native plans
-  (`cma-native-plan.ps1 commands` works), world/screen actions including `screen.create_world`
-  (`cma-new-world.ps1` and `cma-fast-session.ps1` work), input and window input, entities, checkpoints, tasks,
-  recipes and diagnostics. Missing until the mod integrations land: Baritone, JEI, shaders, Distant Horizons, Spark
-  benchmarks/profiling, `defense.*`, `vault.*`. Build it with `scripts/cma-edition-build.ps1 -MinecraftVersion 26.2`.
-  The Forge-line `compact` / `includeText` arguments are rejected with HTTP 400 (`inventory.inspect` and
-  `screen.inspect` take no arguments); `screen.create_world` takes gameMode survival or creative only. Read
-  `GET /v1/actions?index=true` on the running client before planning.
+- Supported targets (docs/agent/EDITIONS.md): Forge 1.18.2 is the repository root (full 152-action catalog incl.
+  Baritone, JEI, shaders, DH, Spark, vault). Three editions carry the same 109-action base harness:
+  `editions/minecraft-1.18.2` (Fabric, Java 17), `editions/minecraft-1.21.1` (Fabric, NeoForge, Forge; Java 21;
+  Forge is a nested Gradle 8.8 build started by `buildAll`) and `editions/minecraft-26.1` (Fabric, NeoForge, Forge
+  for 26.1.2, 26.2 and 26.3; Java 25). Test instances are `CMA <mc> - <Loader>` (for example `CMA 26.3 - Forge`;
+  bridge ports 47680-47690); `CMA 26 Fabric` / `CMA 26 Neo` are older 26.2 instances. Editions have observations,
+  native plans (`cma-native-plan.ps1 commands`), world/screen actions incl. `screen.create_world`
+  (`cma-new-world.ps1`, `cma-fast-session.ps1`), input and window input, entities, checkpoints, tasks, recipes and
+  diagnostics; no Baritone, JEI, shaders, Distant Horizons, Spark, `defense.*` or `vault.*`. Build one target with
+  `scripts/cma-edition-build.ps1 -MinecraftVersion <mc> [-Loader fabric|forge|neoforge]`; `-List` prints the
+  version/loader/Java matrix. Minecraft-independent 26.1 common classes are compiled in place by the 1.18.2 and
+  1.21.1 editions (`sharedEditionSources`), so a fix there reaches every edition; their input, screen and world
+  classes are edition copies (port input fixes by hand). 26.3 replaced GLFW with SDL3: window/key/mouse access goes
+  through `WindowCompat`/`WindowEvents` adapters (`common/src/mc26.x`), and the GLFW key codes in action arguments
+  are translated. Edition differences: the Forge-line `compact` / `includeText` arguments are rejected with HTTP 400
+  (`inventory.inspect` and `screen.inspect` take no arguments); `screen.create_world` gameMode is survival or
+  creative on 26.x (1.18.2 also adventure/hardcore, 1.21.1 also hardcore). Read `GET /v1/actions?index=true` on the
+  running client before planning.
+- Owner's test-instance standard (decision 2026-10-10): the `CMA <mc> - <Loader>` instances open maximized with music
+  off and GUI scale 3 (re-apply after a client closes, since the game rewrites options.txt), and every world
+  `cma-new-world.ps1` creates starts peaceful with daylight and weather cycles off, noon, clear weather and, on
+  26.2+, `/time pause` (`-NoWorldDefaults` skips it). Fabric instances also need Fabric API in `mods`.
 - In-game Dear ImGui UIs (Axiom editor) draw outside the main render target: capture them with
   `observe.capture source=window` (the whole game window, nothing else of the desktop) and drive them with the
   `window.*` actions (`window.pointer`, `window.button`, `window.click`, `window.scroll`, `window.key`,
@@ -422,10 +435,12 @@ waiting for input. On Linux skip `Test-MinecraftControlLive.ps1` and
 `Test-MinecraftControlMcp.ps1` (Windows-only companion tests; the live one also needs an
 instance). `Test-CmaPackage.ps1` and `Test-CmaSkillPackage.ps1` fail until `claudeSkill` in
 `updates/manifest.json` is rebound to the edited `.claude/skills/cma-work`. A change that
-touches `src/main/java` also needs `gradlew clean buildAll` in `editions/minecraft-26.1`,
-which compiles shared protocol sources from the Forge tree; after merging upstream changes run
-`scripts/cma-edition-parity.ps1 -CommitRange '<base>..<head>'` and port its `port-candidate`
-commits to the 26.1 edition.
+touches `src/main/java` or `editions/` also needs `scripts/cma-edition-validate.ps1` (builds every
+edition profile; editions compile shared protocol sources from the Forge tree and 26.1 common sources);
+`scripts/cma-edition-parity.ps1 [-CommitRange '<base>..<head>']` reports per-edition action
+differences and which commits need a hand port. After rebuilding jars for a release, run
+`scripts/package/Publish-CmaEditionJars.ps1` (binds `mod.editions` in `updates/manifest.json`) and install
+with `cma-instance.ps1 install-mod -Instance '<A,B>' -Auto`, which picks each instance's version/loader build.
 
 Before finishing, review encountered gaps. `-GapReview no_gaps` explicitly attests
 that none occurred; use `-GapReview reported` when they did. The finish script

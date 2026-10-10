@@ -56,10 +56,13 @@ registry), otherwise resolution fails with "Launch the instance first".
   one exact world named" errors hint at `-WorldFolderId`.
 - **`cma-new-world.ps1 '<world name>' [-Instance '<name>'] [-TimeoutSeconds 900]`** is the standard way to get a new
   test world when an existing save will not do (reusing a save is preferred): creative, cheats on, superflat, launching the instance if it is closed (instance default:
-  `$env:CMA_DEFAULT_INSTANCE`, then `CMA Remastered`). Exit code and output are those of `cma-fast-session.ps1 ready`.
-- **`cma-edition-build.ps1 [-MinecraftVersion 26.2] [-Loader all|fabric|neoforge] [-OutputDirectory <dir>] [-DryRun]`**
-  builds the 26.x edition (Fabric/NeoForge) from `editions/minecraft-26.1/versions/<version>.properties` with a
-  Java 25 JDK and a CMA-only Gradle home; prints jar paths and SHA-256. Do not hand-type the `-P` overrides.
+  `$env:CMA_DEFAULT_INSTANCE`, then `CMA Remastered`). It then applies the standard world rules (peaceful, daylight
+  and weather cycles off, noon, clear, `/time pause` on 26.2+) and prints `{"worldDefaults":"applied"|"partial"}`;
+  `-NoWorldDefaults` skips them. Exit 0 when the world opened and every rule applied.
+- **`cma-edition-build.ps1 [-MinecraftVersion <mc>] [-Loader all|fabric|forge|neoforge] [-OutputDirectory <dir>] [-DryRun] [-List]`**
+  finds the edition whose `editions/*/versions/<mc>.properties` profile matches (1.18.2, 1.21.1, 26.1.2, 26.2, 26.3),
+  builds the requested loaders with the profile's Java version and a CMA-only Gradle home, and prints jar paths and
+  SHA-256. `-List` prints the edition/version/loader/Java matrix without building. Do not hand-type `-P` overrides.
 - **`prism-codex.ps1 launch -WaitForGameSeconds <n>`** stops early with Prism's own reason (from
   `logs/PrismLauncher-0.log`) when Prism cannot resolve or launch the instance, for example a metadata checksum
   mismatch from a stale Prism meta cache (fixed by restarting Prism after its index refreshes).
