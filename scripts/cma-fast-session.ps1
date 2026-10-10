@@ -46,7 +46,10 @@ $enterWorld = $EnterOnlyWorld -and -not $MenuOnly
 
 $repositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $prismControl = Join-Path $PSScriptRoot 'prism-codex.ps1'
-$startupDiagnosticsScript = Join-Path $PSScriptRoot 'cma-startup-diagnostics.ps1'
+# CMA_STARTUP_DIAGNOSTICS_SCRIPT replaces the diagnostics script (tests only).
+$startupDiagnosticsScript = if ([string]::IsNullOrWhiteSpace($env:CMA_STARTUP_DIAGNOSTICS_SCRIPT)) {
+    Join-Path $PSScriptRoot 'cma-startup-diagnostics.ps1'
+} else { $env:CMA_STARTUP_DIAGNOSTICS_SCRIPT }
 $resolvedInstancePath = ''
 if ([string]::IsNullOrWhiteSpace($PrismRoot)) {
     $PrismRoot = Get-CmaDefaultPrismRoot
@@ -601,6 +604,17 @@ try {
         keepForeground = $KeepForeground
     }
     if (-not (Test-BridgeReady)) {
+        # The bridge is unreachable: one read-only diagnostics probe. A pack pre-launch updater (unsup) window holds
+        # startup, so fail now with that reason instead of launching again or waiting for a bridge that cannot start.
+        $preflight = $null
+        try { $preflight = Get-StartupDiagnostics } catch {
+            Write-SessionEvent 'startup.diagnostics.error' "Startup diagnostics failed ($($_.Exception.GetType().Name))" $null
+        }
+        if ($null -ne $preflight -and [string]$preflight.state -eq 'prelaunch_updater_active') {
+            $script:startupDiagnostics = $preflight
+            Write-SessionEvent 'startup.diagnostics' ([string]$preflight.state) $preflight
+            throw "CMA bridge at $baseUrl is not reachable: $($preflight.reason)"
+        }
         Write-SessionEvent 'instance.launch' "Launching $resolvedInstanceId through Prism" $null
         $launchArguments = @{
             Instance = $resolvedInstanceId

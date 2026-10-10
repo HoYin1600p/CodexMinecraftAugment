@@ -110,6 +110,10 @@ function Invoke-PlanRequest {
             } else {
                 $_.Exception.Message
             }
+            if ($status -eq 0 -and $null -ne (Get-Variable -Name CmaLastBridgeGameRoot -Scope Script -ErrorAction SilentlyContinue)) {
+                # Connection-level failure for an instance resolved by name: a pre-launch updater window may be holding startup.
+                Assert-CmaNoPrelaunchUpdater -GameRoot $script:CmaLastBridgeGameRoot
+            }
             $failure = [System.Exception]::new("CMA native plan request failed: $detail")
             $failure.Data['status'] = $status
             throw $failure

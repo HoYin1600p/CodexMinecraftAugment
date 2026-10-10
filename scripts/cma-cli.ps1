@@ -81,6 +81,11 @@ function Invoke-CmaBridgeRequest {
         } else {
             $_.Exception.Message
         }
+        if (-not ($_.Exception.PSObject.Properties['Response'] -and $null -ne $_.Exception.Response) -and
+                $null -ne (Get-Variable -Name CmaLastBridgeGameRoot -Scope Script -ErrorAction SilentlyContinue)) {
+            # Connection-level failure for an instance resolved by name: a pre-launch updater window may be holding startup.
+            Assert-CmaNoPrelaunchUpdater -GameRoot $script:CmaLastBridgeGameRoot
+        }
         throw "CMA bridge request failed: $details"
     }
 }

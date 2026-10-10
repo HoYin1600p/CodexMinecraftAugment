@@ -122,6 +122,47 @@ try {
         }
         if (-not $rejected) { throw "MenuOnly accepted a conflicting world selector: $($conflict.Keys -join ',')" }
     }
+    # Unreachable bridge held by a pack pre-launch updater: one diagnostics probe, then fail fast with its reason. The
+    # Prism root does not exist, so a launch attempt would fail differently (and never reach a real launcher).
+    $stubDiagnostics = Join-Path $workspace 'stub-diagnostics.ps1'
+    Set-Content -LiteralPath $stubDiagnostics -Encoding utf8NoBOM -Value @'
+param([string]$GameRoot, [string]$InstancePath, [string]$Format, [string]$AttemptStartedUtc, [object]$LogBaseline, [int]$ObservedGameProcessId, [switch]$CaptureLogBaseline)
+if ($CaptureLogBaseline) { return [pscustomobject]@{} }
+Add-Content -LiteralPath $env:CMA_TEST_PROBELOG -Value 'probe'
+[ordered]@{
+    state = $env:CMA_TEST_PROBE_STATE; reason = 'A prelaunch updater (unsup) window owned by this instance is holding startup.'
+    nextStep = 'Ask the user to review the unsup window.'; stopWaiting = $true; needsUserAttention = $true
+    updater = [ordered]@{ gameProcess = [ordered]@{ state = 'not_identified'; processId = 0 } }
+}
+'@
+    $deadPort = $port + 1
+    $env:CMA_STARTUP_DIAGNOSTICS_SCRIPT = $stubDiagnostics
+    $env:CMA_TEST_PROBELOG = Join-Path $workspace 'probe.txt'
+    $env:CMA_TEST_PROBE_STATE = 'prelaunch_updater_active'
+    try {
+        foreach ($operation in @('run', 'ready')) {
+            Remove-Item -LiteralPath $env:CMA_TEST_PROBELOG -ErrorAction SilentlyContinue
+            $failure = $null
+            try {
+                & $fastScript $operation -InstanceName 'Mock CMA' -GameRoot $gameRoot -Port $deadPort -RuntimeDirectory $runtimePath `
+                    -PrismRoot (Join-Path $workspace 'no-prism') -SequencePath $sequencePath -EnterOnlyWorld $false | Out-Null
+            } catch { $failure = $_.Exception.Message }
+            if ($null -eq $failure -or $failure -notmatch 'not reachable' -or $failure -notmatch 'prelaunch updater' -or $failure -match 'prismlauncher\.cfg') {
+                throw "fast-session $operation must fail fast with the updater reason when the bridge is unreachable: $failure"
+            }
+            if (@(Get-Content -LiteralPath $env:CMA_TEST_PROBELOG).Count -ne 1) { throw "fast-session $operation must probe the diagnostics exactly once before failing." }
+        }
+        # Any other state does not change the old path (the launch is attempted: here it fails on the missing Prism root).
+        $env:CMA_TEST_PROBE_STATE = 'unknown'
+        $failure = $null
+        try {
+            & $fastScript ready -InstanceName 'Mock CMA' -GameRoot $gameRoot -Port $deadPort -RuntimeDirectory $runtimePath `
+                -PrismRoot (Join-Path $workspace 'no-prism') -EnterOnlyWorld $false | Out-Null
+        } catch { $failure = $_.Exception.Message }
+        if ($null -eq $failure -or $failure -notmatch 'prismlauncher\.cfg') { throw "Without an updater the launch path must be unchanged: $failure" }
+    } finally {
+        Remove-Item Env:CMA_STARTUP_DIAGNOSTICS_SCRIPT, Env:CMA_TEST_PROBELOG, Env:CMA_TEST_PROBE_STATE -ErrorAction SilentlyContinue
+    }
     Write-Output "CMA fast-session mock test passed: $($report.sessionId)"
 } finally {
     New-Item -ItemType File -Path $stopPath -Force -ErrorAction SilentlyContinue | Out-Null
