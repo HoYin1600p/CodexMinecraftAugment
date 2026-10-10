@@ -297,6 +297,7 @@ public final class LoopbackBridge implements AutoCloseable {
              BufferedInputStream input = new BufferedInputStream(socket.getInputStream());
              BufferedOutputStream output = new BufferedOutputStream(socket.getOutputStream())) {
             HttpResponse response;
+            long unreadBodyBytes = 0L;
             try {
                 HttpRequest request = readRequest(input);
                 if (request.method().equals("POST") && !rateLimiter.tryAcquire()) {
@@ -306,13 +307,45 @@ public final class LoopbackBridge implements AutoCloseable {
                 response = route(request);
             } catch (HttpFailure failure) {
                 response = error(failure.status(), failure.getMessage());
+                unreadBodyBytes = failure.unreadBodyBytes();
             } catch (RuntimeException exception) {
                 LOGGER.warn("CMA bridge request failed", exception);
                 response = error(500, "Internal bridge error");
             }
             writeResponse(output, response);
+            if (unreadBodyBytes > 0L) {
+                drainRejectedBody(socket, input, output, unreadBodyBytes);
+            }
         } catch (IOException exception) {
             LOGGER.debug("CMA bridge connection closed with an I/O error", exception);
+        }
+    }
+
+    /** At most this much of a rejected request body is read and discarded. */
+    private static final long MAX_REJECTED_BODY_DRAIN_BYTES = 8L * 1024L * 1024L;
+
+    /**
+     * After an early rejection (413), the client may still be sending the declared body. Closing with unread bytes
+     * makes the OS reset the connection, and the client can lose the response it was sent. Half-close our side,
+     * then read and discard what the client still sends (bounded in bytes and time) before the socket closes.
+     */
+    private static void drainRejectedBody(Socket socket, BufferedInputStream input, BufferedOutputStream output, long declared)
+            throws IOException {
+        output.flush();
+        socket.shutdownOutput();
+        socket.setSoTimeout(2000);
+        long remaining = Math.min(declared, MAX_REJECTED_BODY_DRAIN_BYTES);
+        byte[] buffer = new byte[8192];
+        try {
+            while (remaining > 0L) {
+                int read = input.read(buffer, 0, (int) Math.min(buffer.length, remaining));
+                if (read < 0) {
+                    break;
+                }
+                remaining -= read;
+            }
+        } catch (java.net.SocketTimeoutException timeout) {
+            // The client stopped sending; close now.
         }
     }
 
@@ -727,10 +760,10 @@ public final class LoopbackBridge implements AutoCloseable {
             }
         }
         if (contentLength < 0 || contentLength > settings.maxRequestBytes()) {
-            throw new HttpFailure(413, "HTTP request body exceeds the configured limit");
+            throw new HttpFailure(413, "HTTP request body exceeds the configured limit", contentLength);
         }
         if ((target.equals("/v1/plans") || target.startsWith("/v1/plans?")) && contentLength > 65536) {
-            throw new HttpFailure(413, "Native plan request exceeds the 64 KiB request limit");
+            throw new HttpFailure(413, "Native plan request exceeds the 64 KiB request limit", contentLength);
         }
         byte[] body = input.readNBytes(contentLength);
         if (body.length != contentLength) {
@@ -1036,14 +1069,25 @@ public final class LoopbackBridge implements AutoCloseable {
     static final class HttpFailure extends Exception {
         private static final long serialVersionUID = 1L;
         private final int status;
+        /** Declared request-body bytes left unread when the request was rejected; drained after the response. */
+        private final long unreadBodyBytes;
 
         HttpFailure(int status, String message) {
+            this(status, message, 0L);
+        }
+
+        HttpFailure(int status, String message, long unreadBodyBytes) {
             super(message);
             this.status = status;
+            this.unreadBodyBytes = Math.max(0L, unreadBodyBytes);
         }
 
         int status() {
             return status;
+        }
+
+        long unreadBodyBytes() {
+            return unreadBodyBytes;
         }
     }
 
