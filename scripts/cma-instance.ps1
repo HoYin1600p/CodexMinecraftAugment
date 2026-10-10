@@ -19,6 +19,11 @@ param(
     [string]$Match = '',
     # install-mod with -Match: allow replacing a jar whose mod id differs from the new jar's (default: refused).
     [switch]$AllowDifferentModId,
+    # install-mod only: install the CMA jar that matches each named instance's Minecraft version and loader, taken from the
+    # package manifest (updates/manifest.json mod.editions, hash-verified). Replaces -Jar.
+    [switch]$Auto,
+    # install-mod / restart: install even when the jar's loader or Minecraft range does not match the instance.
+    [switch]$Force,
     # install-mod only: a backup directory printed by an earlier install-mod (mods\.cma-backups\<UTC>). Puts the jars
     # it replaced back and moves the installed test jar aside. Needs one -Instance and no -Jar; refuses while running.
     [string]$Restore = '',
@@ -64,6 +69,7 @@ $ErrorActionPreference = 'Stop'
 if ([string]::IsNullOrWhiteSpace($GameProcessPattern)) { $GameProcessPattern = Get-CmaGameImagePattern }
 . (Join-Path $PSScriptRoot 'cma-shutdown.ps1')
 . (Join-Path $PSScriptRoot 'CmaBridgeConfig.Common.ps1')
+. (Join-Path $PSScriptRoot 'package/CmaEditionJars.Common.ps1')
 
 $repositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $prism = Join-Path $PSScriptRoot 'prism-codex.ps1'
@@ -121,6 +127,41 @@ function Build-Cma {
     return $jar
 }
 
+# Rows of cma-edition-build.ps1 -List (edition, minecraftVersion, loader, modVersion, jarName, jarPath, jarExists).
+function Get-EditionBuildRows {
+    return @((& (Join-Path $PSScriptRoot 'cma-edition-build.ps1') -RepositoryRoot $repositoryRoot -List) | ConvertFrom-Json)
+}
+
+# The jar to deploy into one instance. The repository root builds Forge 1.18.2 (also used when the instance's version or
+# loader cannot be read, as before); any other Minecraft version and loader needs the matching edition build, which is
+# built with cma-edition-build.ps1 (its own Java toolchain) and taken from <edition>/<loader>/build/libs.
+function Build-DeployJar {
+    param($Instance)
+    $target = Get-CmaInstanceTarget -Instance $Instance
+    $unknown = [string]::IsNullOrWhiteSpace($target.minecraftVersion) -or [string]::IsNullOrWhiteSpace($target.loader)
+    if ($unknown -or ($target.minecraftVersion -ceq '1.18.2' -and $target.loader -eq 'forge')) { return Build-Cma }
+    $rows = Get-EditionBuildRows
+    $pick = { param($all) @($all | Where-Object { $_.minecraftVersion -ceq $target.minecraftVersion -and $_.loader -eq $target.loader }) | Select-Object -First 1 }
+    $row = & $pick $rows
+    if ($null -eq $row) {
+        $buildable = @('forge 1.18.2 (repository root)') + @($rows | ForEach-Object { "$($_.loader) $($_.minecraftVersion)" })
+        throw "No CMA build exists for Minecraft $($target.minecraftVersion) with $($target.loader). Buildable: $($buildable -join '; ')."
+    }
+    Write-Event 'build.start' 'Starting CMA edition build.' @{ edition = $row.edition; minecraftVersion = $row.minecraftVersion; loader = $row.loader }
+    if ($DryRun) {
+        Write-Event 'build.complete' 'CMA edition build planned (dry run).' @{ jar = $row.jarPath }
+        return [pscustomobject]@{ Name = [string]$row.jarName; FullName = [string]$row.jarPath }
+    }
+    $host_ = (Get-Process -Id $PID).Path
+    & $host_ -NoProfile -NonInteractive -File (Join-Path $PSScriptRoot 'cma-edition-build.ps1') -RepositoryRoot $repositoryRoot `
+        -MinecraftVersion $row.minecraftVersion -Loader $row.loader 2>&1 | ForEach-Object { Write-Host $_ }
+    if ($LASTEXITCODE -ne 0) { throw "CMA edition build failed with exit code $LASTEXITCODE." }
+    $built = & $pick (Get-EditionBuildRows)
+    if ($null -eq $built -or -not $built.jarExists) { throw "The $($row.loader) $($row.minecraftVersion) edition jar was not produced: $($row.jarPath)" }
+    Write-Event 'build.complete' 'CMA edition build completed.' @{ jar = $built.jarPath }
+    return Get-Item -LiteralPath $built.jarPath
+}
+
 function Deploy-Cma {
     param($Instance, $Jar)
     $game = Get-InstanceGameProcess -Instance $Instance
@@ -132,6 +173,11 @@ function Deploy-Cma {
     $existing = @(Get-ChildItem -LiteralPath $mods -File -ErrorAction SilentlyContinue |
         Where-Object { $_.Name -match '^CodexMinecraftAugment-.*\.jar(?:\.disabled)?$' })
     $backup = Join-Path $mods ('.cma-backups\' + [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ'))
+    $warnings = @()
+    if ((Get-CmaInstanceTarget -Instance $Instance).loader -eq 'fabric') {
+        $warnings = @(Get-CmaMissingRequirements -ModsDirectory $mods -Edition ([pscustomobject]@{ loader = 'fabric'; requires = @([pscustomobject]@{ modId = 'fabric-api' }) }))
+        foreach ($warning in $warnings) { Write-Warning $warning }
+    }
     Write-Event 'deploy.plan' 'Prepared CMA deployment.' @{
         instance = $Instance.name; source = $Jar.FullName; destination = $destination
         existing = @($existing | ForEach-Object { $_.FullName }); backup = $backup; dryRun = [bool]$DryRun
@@ -147,7 +193,7 @@ function Deploy-Cma {
         if ($enabled.Count -ne 1) { throw "Expected one enabled CMA jar after deployment, found $($enabled.Count)." }
     }
     Write-Event 'deploy.complete' 'CMA deployment completed.' @{ destination = $destination; backup = $backup }
-    return [ordered]@{ destination = $destination; backup = $backup; dryRun = [bool]$DryRun }
+    return [ordered]@{ destination = $destination; backup = $backup; dryRun = [bool]$DryRun; warnings = $warnings }
 }
 
 function Stop-CmaClient {
@@ -410,7 +456,8 @@ function Get-JarSourceGit {
 # Installs one jar into one instance. Never deletes: replaced jars are moved to <mods>\.cma-backups\<utc stamp>
 # (the same convention as the deploy operation). Returns an ordered result with ok/error.
 function Install-ModIntoInstance {
-    param([string]$Name, [System.IO.FileInfo]$SourceJar)
+    # -FromManifest (install-mod -Auto): SourceJar is chosen per instance from the package manifest's editions.
+    param([string]$Name, [System.IO.FileInfo]$SourceJar = $null, [switch]$FromManifest)
     $out = [ordered]@{ instance = $Name; ok = $false; replaced = @(); installed = ''; sha256 = ''; backup = '' }
     $moved = @()
     $destination = ''
@@ -421,6 +468,34 @@ function Install-ModIntoInstance {
         if ($game.running) {
             $out.error = "refused: '$($resolvedInstance.name)' is running (PID $($game.processId)); quit it first."
             return $out
+        }
+        $target = Get-CmaInstanceTarget -Instance $resolvedInstance
+        $out.minecraftVersion = [string]$target.minecraftVersion
+        $out.loader = [string]$target.loader
+        if ($FromManifest) {
+            $packageManifest = Get-CmaPackageManifest -RepositoryRoot $repositoryRoot
+            $edition = Find-CmaEdition -Manifest $packageManifest -MinecraftVersion $target.minecraftVersion -Loader $target.loader
+            if ($null -eq $edition) {
+                $out.skipped = $true
+                $out.error = 'refused: ' + (Get-CmaNoEditionReason -Manifest $packageManifest -Target $target)
+                return $out
+            }
+            $SourceJar = Get-CmaEditionJar -RepositoryRoot $repositoryRoot -Edition $edition
+            $out.edition = Get-CmaEditionLabel $edition
+        }
+        # The jar's own metadata (loader file and minecraft dependency) must fit the instance: a Fabric jar in a Forge
+        # instance or a 1.21.1 jar in a 26.2 instance only fails at launch.
+        $jarMetadata = Get-CmaJarMetadata -Path $SourceJar.FullName
+        if ($jarMetadata.readable) {
+            $out.jarLoader = @($jarMetadata.loaders) -join ','
+            if ($jarMetadata.minecraftRange) { $out.jarMinecraft = [string]$jarMetadata.minecraftRange }
+        }
+        if (-not $Force) {
+            $fit = Test-CmaJarFitsInstance -Metadata $jarMetadata -Target $target
+            if (-not $fit.ok) {
+                $out.error = "refused: $($SourceJar.Name) does not fit '$($resolvedInstance.name)' (Minecraft $($target.minecraftVersion), $($target.loader)): $($fit.reason). Pass -Force to install it anyway."
+                return $out
+            }
         }
         $mods = Join-Path ([string]$resolvedInstance.gameRoot) 'mods'
         $destination = Join-Path $mods $SourceJar.Name
@@ -645,12 +720,16 @@ try {
     if ($Operation -eq 'list') {
         # Prism folder id, display name and verified running state, so a display name is never guessed.
         $listed = (& $prism list -PrismRoot $PrismRoot) | ConvertFrom-Json
+        $listManifest = Read-CmaJson -Path (Join-Path $repositoryRoot 'updates/manifest.json')
         $rows = @($listed.instances | ForEach-Object {
             $game = Get-InstanceGameProcess -Instance $_
+            $listTarget = Get-CmaInstanceTarget -Instance $_
+            $packageBuild = if ($null -eq $listManifest) { $null } else { Find-CmaEdition -Manifest $listManifest -MinecraftVersion $listTarget.minecraftVersion -Loader $listTarget.loader }
             [ordered]@{
                 instanceId = [string]$_.instanceId; name = [string]$_.name; running = [bool]$game.running; processId = [int]$game.processId
                 processMatch = [string]$game.method; staleRegistryPid = [int]$game.staleRegistryPid; staleRegistryReason = [string]$game.staleReason
                 minecraftVersion = [string]$_.minecraftVersion; loader = [string]$_.loader; loaderVersion = [string]$_.loaderVersion
+                packageBuild = if ($null -eq $packageBuild) { '' } else { Get-CmaEditionLabel $packageBuild }
                 cmaJars = @(Get-CmaInstalledJars -GameRoot ([string]$_.gameRoot)); bridge = Get-CmaBridgeConfig -GameRoot ([string]$_.gameRoot)
             }
         })
@@ -674,9 +753,24 @@ try {
     }
     if ($Operation -eq 'install-mod') {
         $names = @($InstanceName -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+        if ($Auto) {
+            if ($names.Count -eq 0 -or -not [string]::IsNullOrWhiteSpace($ModJar)) {
+                [Console]::Error.WriteLine('install-mod -Auto needs -Instance <A,B,...> and no -Jar (the jar comes from the package manifest).')
+                exit 2
+            }
+            $items = @($names | ForEach-Object { Install-ModIntoInstance -Name $_ -FromManifest })
+            $allOk = (@($items | Where-Object { -not $_.ok }).Count -eq 0)
+            $packageManifest = Get-CmaPackageManifest -RepositoryRoot $repositoryRoot
+            [ordered]@{
+                schemaVersion = 1; operation = 'install-mod'; auto = $true; ok = $allOk; dryRun = [bool]$DryRun
+                packageSequence = [int]$packageManifest.sequence; instances = $items
+            } | ConvertTo-Json -Depth 10
+            if (-not $allOk) { exit 1 }
+            exit 0
+        }
         $source = Get-SourceJar
         if ($names.Count -eq 0 -or $null -eq $source) {
-            [Console]::Error.WriteLine('install-mod needs -Instance <A,B,...> and -Jar <existing file>.')
+            [Console]::Error.WriteLine('install-mod needs -Instance <A,B,...> and -Jar <existing file> (or -Auto to use the package manifest build).')
             exit 2
         }
         $items = @($names | ForEach-Object { Install-ModIntoInstance -Name $_ -SourceJar $source })
@@ -759,9 +853,16 @@ try {
         exit 0
     }
     $result = [ordered]@{ schemaVersion = 1; operation = $Operation; instance = $instance; eventPath = $eventPath }
-    if ($Operation -eq 'build' -or $Operation -eq 'deploy' -or $Operation -eq 'ready') {
+    if ($Operation -eq 'build') {
         $jar = Build-Cma
         $result['jar'] = if ($null -eq $jar) { '' } else { $jar.FullName }
+    }
+    if ($Operation -eq 'deploy' -or $Operation -eq 'ready') {
+        # The build that matches this instance's Minecraft version and loader: the root Forge 1.18.2 build, or the edition build.
+        $jar = Build-DeployJar -Instance $instance
+        $result['jar'] = if ($null -eq $jar) { '' } else { $jar.FullName }
+        $deployTarget = Get-CmaInstanceTarget -Instance $instance
+        $result['deployTarget'] = [ordered]@{ minecraftVersion = [string]$deployTarget.minecraftVersion; loader = [string]$deployTarget.loader }
     }
     if ($Operation -eq 'deploy' -or $Operation -eq 'ready') {
         if ($DryRun -and $null -eq $jar) {

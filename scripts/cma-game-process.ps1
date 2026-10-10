@@ -6,6 +6,8 @@ Set-StrictMode -Version Latest
 # A JVM is an instance's game only when
 #   * it is java/javaw AND its command line's --gameDir argument resolves to exactly that game root; or
 #   * it is java/javaw launched by Prism/MultiMC (NewLaunch) with java.library.path exactly <instance root>/natives; or
+#   * it is java/javaw launched by Prism/MultiMC whose command line otherwise names the instance folder (a path
+#     below <instance root> as a standalone path component); or
 #   * it is the CMA runtime registry's PID AND its image is java/javaw AND, when the registry recorded a process
 #     start time, the process start time matches it.
 # Anything else that the registry points at is a STALE registry PID (recycled PID, wrong image, another
@@ -89,6 +91,33 @@ function Test-CmaCommandLinePrismNatives {
     foreach ($m in [regex]::Matches($CommandLine, '"-Djava\.library\.path=([^"]+)"|(?:^|\s)-Djava\.library\.path=(\S+)')) {
         $value = if ($m.Groups[1].Success) { $m.Groups[1].Value } else { $m.Groups[2].Value }
         if ((ConvertTo-CmaComparableDirectory $value) -eq $target) { return $true }
+    }
+    return $false
+}
+
+# Fallback for a Prism/MultiMC launch whose natives folder is not under the instance root (or is not on the command
+# line): the JVM is still the instance's game when its command line names the instance folder anywhere (a library,
+# log4j configuration, -D property or classpath entry below <instance root>). The instance root must stand alone as a
+# path: preceded by a separator, quote, "=" or ";" and followed by a path separator or a closing quote or the end,
+# so "...\Pack One 2\natives" never counts for "...\Pack One".
+function Test-CmaCommandLinePrismInstanceDir {
+    param([string]$CommandLine, [string]$GameRoot)
+    if ([string]::IsNullOrWhiteSpace($CommandLine) -or [string]::IsNullOrWhiteSpace($GameRoot)) { return $false }
+    if ($CommandLine -notmatch '(?i)NewLaunch\.jar|org\.prismlauncher\.EntryPoint|org\.multimc\.EntryPoint') { return $false }
+    $instanceRoot = Split-Path -Parent ($GameRoot.Trim().Trim('"').TrimEnd('\', '/'))
+    if ([string]::IsNullOrWhiteSpace($instanceRoot)) { return $false }
+    $needle = ConvertTo-CmaComparableDirectory $instanceRoot
+    if ([string]::IsNullOrWhiteSpace($needle)) { return $false }
+    $haystack = if (Test-CmaWindowsPlatform) { $CommandLine.Replace('/', '\').ToLowerInvariant() } else { $CommandLine }
+    $start = 0
+    while ($start -le $haystack.Length - $needle.Length) {
+        $index = $haystack.IndexOf($needle, $start, [StringComparison]::Ordinal)
+        if ($index -lt 0) { break }
+        $beforeOk = ($index -eq 0) -or ([string]$haystack[$index - 1] -match '[\s"''=;:]')
+        $end = $index + $needle.Length
+        $afterOk = ($end -ge $haystack.Length) -or ([string]$haystack[$end] -match '["''\\/]')
+        if ($beforeOk -and $afterOk) { return $true }
+        $start = $index + 1
     }
     return $false
 }
@@ -188,13 +217,16 @@ function Resolve-CmaGameProcess {
         $nameOk = ($null -eq $nameProperty) -or [string]::IsNullOrWhiteSpace([string]$nameProperty.Value) -or
             ((Get-CmaImageBaseName ([string]$nameProperty.Value)) -match $ImagePattern)
         $nameOk -and ((Test-CmaCommandLineGameDir -CommandLine ([string]$_.CommandLine) -GameRoot $GameRoot) -or
-            (Test-CmaCommandLinePrismNatives -CommandLine ([string]$_.CommandLine) -GameRoot $GameRoot))
+            (Test-CmaCommandLinePrismNatives -CommandLine ([string]$_.CommandLine) -GameRoot $GameRoot) -or
+            (Test-CmaCommandLinePrismInstanceDir -CommandLine ([string]$_.CommandLine) -GameRoot $GameRoot))
     })
     if ($matched.Count -gt 0) {
         $chosen = @($matched | Where-Object { [int]$_.ProcessId -eq $RegistryProcessId }) | Select-Object -First 1
         if ($null -eq $chosen) { $chosen = $matched[0] }
         $result.running = $true; $result.processId = [int]$chosen.ProcessId
-        $result.method = if (Test-CmaCommandLineGameDir -CommandLine ([string]$chosen.CommandLine) -GameRoot $GameRoot) { 'gameDir' } else { 'prismNatives' }
+        $result.method = if (Test-CmaCommandLineGameDir -CommandLine ([string]$chosen.CommandLine) -GameRoot $GameRoot) { 'gameDir' }
+            elseif (Test-CmaCommandLinePrismNatives -CommandLine ([string]$chosen.CommandLine) -GameRoot $GameRoot) { 'prismNatives' }
+            else { 'prismInstanceDir' }
         $nameProperty = $chosen.PSObject.Properties['Name']
         if ($null -ne $nameProperty) { $result.imageName = Get-CmaImageBaseName ([string]$nameProperty.Value) }
         if ($RegistryProcessId -gt 0 -and $RegistryProcessId -ne $result.processId) {

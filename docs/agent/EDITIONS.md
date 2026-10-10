@@ -41,3 +41,44 @@ Fixes to root files listed in `sharedProtocolSources` reach their consumers
 automatically. A fix to 26.1 common Java sources also reaches every edition that
 includes those files through `sharedEditionSources`; those commits are classified
 as `automatic` when all changed source files are already consumed by that edition.
+
+## Deployment
+
+`updates/manifest.json` keeps `mod` (the Forge 1.18.2 jar, unchanged for older readers) and adds `mod.editions`, one
+entry per Minecraft version and loader:
+
+```json
+"mod": {
+  "version": "0.18.2-dev",
+  "jarPath": "libs/CodexMinecraftAugment-0.18.2-dev.jar",
+  "sha256": "...",
+  "editions": [
+    { "minecraftVersion": "1.18.2", "loader": "forge", "modVersion": "0.18.2-dev",
+      "jarPath": "libs/CodexMinecraftAugment-0.18.2-dev.jar", "sha256": "...", "requires": [] },
+    { "minecraftVersion": "1.21.1", "loader": "fabric", "modVersion": "0.2.4+1.21.1",
+      "jarPath": "libs/editions/1.21.1/fabric/CodexMinecraftAugment-fabric-1.21.1-0.2.4+1.21.1.jar",
+      "sha256": "...", "requires": [ { "modId": "fabric-api" } ] }
+  ]
+}
+```
+
+A manifest without `editions` is read as the single Forge 1.18.2 entry. `schemaVersion` stays 1.
+
+- Selection (`scripts/package/CmaEditionJars.Common.ps1`): the instance's Minecraft version and loader come from its
+  `mmc-pack.json` (`net.minecraftforge` is forge, `net.neoforged` neoforge, `net.fabricmc.fabric-loader` fabric). The
+  version must match exactly; there is no nearest-version fallback. No match is an error that lists the available
+  builds (`Select-CmaEdition`) or, for the updater, a skipped instance with that reason.
+- `Install-CmaJar.ps1 -InstanceName <name>` installs the matching jar, hash-verified, replacing every CMA jar of any
+  edition (file name `CodexMinecraftAugment-*` or mod id `cma`) with the usual `mods/.cma-backups/<UTC>` backup. It
+  reports `{instance, minecraftVersion, loader, jar, result}` where `result` is `installed`, `current`, `dry-run` or
+  `skipped`. A Fabric instance without a fabric-api jar gets a warning; nothing is downloaded. `-JarPath` still works
+  for a jar the manifest lists; the jar must fit the instance unless `-Force`.
+- `Update-CmaPackage.ps1` runs this for every configured instance; instances without a matching build are skipped
+  without failing the update.
+- `cma-instance.ps1 install-mod` reads the jar's own metadata (Fabric `fabric.mod.json`, Forge `mods.toml`, NeoForge
+  `neoforge.mods.toml`) and refuses a different loader or a Minecraft version outside its declared range unless
+  `-Force`. `install-mod -Instance A,B -Auto` installs the manifest build for each instance. `deploy` and `ready`
+  build and deploy the edition that matches the instance (root build for Forge 1.18.2).
+- Release: `scripts/package/Publish-CmaEditionJars.ps1 [-Build] [-DryRun] [-SkipMissing]` copies each built edition
+  jar to `libs/editions/<minecraft version>/<loader>/`, hashes it, checks its metadata and rewrites only the `mod` block
+  of the manifest. It does not touch `sequence` or the feed.

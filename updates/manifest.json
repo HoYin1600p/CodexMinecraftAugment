@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "sequence": 23,
-  "packageVersion": "0.18.2-dev+skill.23",
-  "publishedAt": "2026-10-10T12:23:08Z",
+  "sequence": 24,
+  "packageVersion": "0.18.2-dev+skill.24",
+  "publishedAt": "2026-10-10T22:31:57Z",
   "officialRemotes": [
     "https://github.com/HoYin1600p/CodexMinecraftAugment.git",
     "git@github.com:HoYin1600p/CodexMinecraftAugment.git"
@@ -13,7 +13,141 @@
   "mod": {
     "version": "0.18.2-dev",
     "jarPath": "libs/CodexMinecraftAugment-0.18.2-dev.jar",
-    "sha256": "303584e85b0c8da9f27a87672ade0c866d97c296f36375d38896c713c13c2418"
+    "sha256": "71895e56063891d911bdf325c0f9e64af5e954be8fcdde6dd43cabb1107d8d1e",
+    "editions": [
+      {
+        "minecraftVersion": "1.18.2",
+        "loader": "forge",
+        "modVersion": "0.18.2-dev",
+        "jarPath": "libs/CodexMinecraftAugment-0.18.2-dev.jar",
+        "sha256": "71895e56063891d911bdf325c0f9e64af5e954be8fcdde6dd43cabb1107d8d1e",
+        "requires": []
+      },
+      {
+        "minecraftVersion": "1.18.2",
+        "loader": "fabric",
+        "modVersion": "0.2.4+1.18.2",
+        "jarPath": "libs/editions/1.18.2/fabric/CodexMinecraftAugment-fabric-1.18.2-0.2.4+1.18.2.jar",
+        "sha256": "9ddd2df29efac208333df8db288e4ef9c333dd630544dd468d5bd458fbd8bf09",
+        "requires": [
+          {
+            "modId": "fabric-api"
+          }
+        ]
+      },
+      {
+        "minecraftVersion": "1.21.1",
+        "loader": "fabric",
+        "modVersion": "0.2.4+1.21.1",
+        "jarPath": "libs/editions/1.21.1/fabric/CodexMinecraftAugment-fabric-1.21.1-0.2.4+1.21.1.jar",
+        "sha256": "7212e790f38e9818fa765a81ac193b1769c2409c970888fec35cbe358881ee8f",
+        "requires": [
+          {
+            "modId": "fabric-api"
+          }
+        ]
+      },
+      {
+        "minecraftVersion": "1.21.1",
+        "loader": "forge",
+        "modVersion": "0.2.4+1.21.1",
+        "jarPath": "libs/editions/1.21.1/forge/CodexMinecraftAugment-forge-1.21.1-0.2.4+1.21.1.jar",
+        "sha256": "efa3865bd892ad850b84b21f94a9f06515b7ea5acc83e77d65361242b31a9614",
+        "requires": []
+      },
+      {
+        "minecraftVersion": "1.21.1",
+        "loader": "neoforge",
+        "modVersion": "0.2.4+1.21.1",
+        "jarPath": "libs/editions/1.21.1/neoforge/CodexMinecraftAugment-neoforge-1.21.1-0.2.4+1.21.1.jar",
+        "sha256": "3538814055a577f135a6585ba07a78ace2df4a66fc029cad6bb49e07d77dc08d",
+        "requires": []
+      },
+      {
+        "minecraftVersion": "26.1.2",
+        "loader": "fabric",
+        "modVersion": "0.2.4+26.1.2",
+        "jarPath": "libs/editions/26.1.2/fabric/CodexMinecraftAugment-fabric-26.1.2-0.2.4+26.1.2.jar",
+        "sha256": "2eff81cb2923748a9f768e5f3446b61cab648b82d98132fa85a4c478dfd9ee34",
+        "requires": [
+          {
+            "modId": "fabric-api"
+          }
+        ]
+      },
+      {
+        "minecraftVersion": "26.1.2",
+        "loader": "forge",
+        "modVersion": "0.2.4+26.1.2",
+        "jarPath": "libs/editions/26.1.2/forge/CodexMinecraftAugment-forge-26.1.2-0.2.4+26.1.2.jar",
+        "sha256": "2e2de58199b2cde9f5bac06872815e5524c60839a618fbc38b3c58a751fe1e5a",
+        "requires": []
+      },
+      {
+        "minecraftVersion": "26.1.2",
+        "loader": "neoforge",
+        "modVersion": "0.2.4+26.1.2",
+        "jarPath": "libs/editions/26.1.2/neoforge/CodexMinecraftAugment-neoforge-26.1.2-0.2.4+26.1.2.jar",
+        "sha256": "1ee12bcb119e6007bff7d3ab4f2a65273672bb787289d25b33c38007f45cffc5",
+        "requires": []
+      },
+      {
+        "minecraftVersion": "26.2",
+        "loader": "fabric",
+        "modVersion": "0.2.4+26.2",
+        "jarPath": "libs/editions/26.2/fabric/CodexMinecraftAugment-fabric-26.2-0.2.4+26.2.jar",
+        "sha256": "10215728a05ee52bec17acb9a7071018f2fbd8d3ff96791e5ac48c13db39ce85",
+        "requires": [
+          {
+            "modId": "fabric-api"
+          }
+        ]
+      },
+      {
+        "minecraftVersion": "26.2",
+        "loader": "forge",
+        "modVersion": "0.2.4+26.2",
+        "jarPath": "libs/editions/26.2/forge/CodexMinecraftAugment-forge-26.2-0.2.4+26.2.jar",
+        "sha256": "f702b356814b9c3ff2c92073cd9d4c57fa005944b78df8637f7188f6740f4ef2",
+        "requires": []
+      },
+      {
+        "minecraftVersion": "26.2",
+        "loader": "neoforge",
+        "modVersion": "0.2.4+26.2",
+        "jarPath": "libs/editions/26.2/neoforge/CodexMinecraftAugment-neoforge-26.2-0.2.4+26.2.jar",
+        "sha256": "e2659a7b4de9de761bea93245ad5f23a9135c9c6d5d1712fca1cf15061a44978",
+        "requires": []
+      },
+      {
+        "minecraftVersion": "26.3",
+        "loader": "fabric",
+        "modVersion": "0.2.4+26.3",
+        "jarPath": "libs/editions/26.3/fabric/CodexMinecraftAugment-fabric-26.3-0.2.4+26.3.jar",
+        "sha256": "2fb8593da20a405cc4fecf209a4acfd5582f5bb77c1258ea5b0528d515b1a392",
+        "requires": [
+          {
+            "modId": "fabric-api"
+          }
+        ]
+      },
+      {
+        "minecraftVersion": "26.3",
+        "loader": "forge",
+        "modVersion": "0.2.4+26.3",
+        "jarPath": "libs/editions/26.3/forge/CodexMinecraftAugment-forge-26.3-0.2.4+26.3.jar",
+        "sha256": "9cbc96b28572b5b36627615cfaffda9e06f0a08fed6e82184b8233f3e741a8cc",
+        "requires": []
+      },
+      {
+        "minecraftVersion": "26.3",
+        "loader": "neoforge",
+        "modVersion": "0.2.4+26.3",
+        "jarPath": "libs/editions/26.3/neoforge/CodexMinecraftAugment-neoforge-26.3-0.2.4+26.3.jar",
+        "sha256": "58adae157c61cf4f6cba2fee6a206abd56c141e7dff87a8dc3b2386feb532851",
+        "requires": []
+      }
+    ]
   },
   "skill": {
     "name": "cma-work",
@@ -23,9 +157,9 @@
   },
   "claudeSkill": {
     "name": "cma-work",
-    "version": "1.5.6-claude.5",
+    "version": "1.5.6-claude.6",
     "path": ".claude/skills/cma-work",
-    "sha256": "5994285085369b652c1ded9753283d6ad01230efbfcd4250deb02ffd69a74f5c"
+    "sha256": "16a98a80e3bbbde03087d5cbe28435e519fe4c1f1301587ec0b1bcab6c5dd534"
   },
   "companion": {
     "version": "0.1.2",

@@ -4,6 +4,7 @@ param([string]$RepositoryRoot = '')
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'CmaPackage.Common.ps1')
+. (Join-Path $PSScriptRoot 'CmaEditionJars.Common.ps1')
 
 $root = Get-CmaRepositoryRoot -RepositoryRoot $RepositoryRoot
 $manifest = Get-CmaPackageManifest -RepositoryRoot $root
@@ -20,6 +21,39 @@ if ([System.IO.Path]::GetFileName($jarPath) -match '-slim\.jar$') { throw 'Packa
 if (-not (Test-Path -LiteralPath $jarPath -PathType Leaf)) { throw "Package JAR is missing: $jarPath" }
 $jarHash = (Get-FileHash -LiteralPath $jarPath -Algorithm SHA256).Hash.ToLowerInvariant()
 if ($jarHash -ne ([string]$manifest.mod.sha256).ToLowerInvariant()) { throw 'Package JAR hash does not match manifest.' }
+
+# mod.editions (optional; older manifests describe only the Forge 1.18.2 jar above): one jar per Minecraft
+# version and loader, each present on disk with the recorded SHA-256.
+$editionSummaries = @()
+$editionsProperty = $manifest.mod.PSObject.Properties['editions']
+if ($null -ne $editionsProperty -and $null -ne $editionsProperty.Value) {
+    $seen = @{}
+    foreach ($edition in @(Get-CmaManifestEditions -Manifest $manifest)) {
+        $label = "mod.editions entry '$($edition.loader) $($edition.minecraftVersion)'"
+        if ([string]::IsNullOrWhiteSpace($edition.minecraftVersion)) { throw "$label has no minecraftVersion." }
+        if ($edition.loader -notin @('forge', 'neoforge', 'fabric')) { throw "$label has an unsupported loader." }
+        if ([string]::IsNullOrWhiteSpace($edition.modVersion)) { throw "$label has no modVersion." }
+        if ($edition.sha256 -notmatch '^[0-9a-f]{64}$') { throw "$label has no valid sha256." }
+        $key = "$($edition.loader)|$($edition.minecraftVersion)"
+        if ($seen.ContainsKey($key)) { throw "mod.editions lists $($edition.loader) $($edition.minecraftVersion) twice." }
+        $seen[$key] = $true
+        if ([System.IO.Path]::GetFileName($edition.jarPath) -match '-slim\.jar$') { throw "$label points to a slim JAR." }
+        $editionJar = Join-Path $root $edition.jarPath
+        if (-not (Test-Path -LiteralPath $editionJar -PathType Leaf)) { throw "$label JAR is missing: $editionJar" }
+        if ((Get-FileHash -LiteralPath $editionJar -Algorithm SHA256).Hash.ToLowerInvariant() -ne $edition.sha256) {
+            throw "$label JAR hash does not match manifest."
+        }
+        foreach ($requirement in @($edition.requires)) {
+            if ($null -eq $requirement -or [string]::IsNullOrWhiteSpace([string]$requirement.modId)) { throw "$label has a requires entry without modId." }
+        }
+        $editionSummaries += [ordered]@{ minecraftVersion = $edition.minecraftVersion; loader = $edition.loader; modVersion = $edition.modVersion; jarPath = $edition.jarPath }
+    }
+    $legacy = Find-CmaEdition -Manifest $manifest -MinecraftVersion '1.18.2' -Loader 'forge'
+    if ($null -eq $legacy) { throw 'mod.editions must include the Forge 1.18.2 build that mod.jarPath describes.' }
+    if ($legacy.jarPath -ne [string]$manifest.mod.jarPath -or $legacy.sha256 -ne ([string]$manifest.mod.sha256).ToLowerInvariant()) {
+        throw 'The Forge 1.18.2 mod.editions entry does not match mod.jarPath / mod.sha256.'
+    }
+}
 
 $skillPath = Join-Path $root ([string]$manifest.skill.path)
 if (-not (Test-Path -LiteralPath (Join-Path $skillPath 'SKILL.md') -PathType Leaf)) { throw 'Package skill is missing SKILL.md.' }
@@ -71,6 +105,7 @@ if (Test-Path -LiteralPath $gapPath -PathType Leaf) {
     modVersion = [string]$manifest.mod.version
     skillVersion = [string]$manifest.skill.version
     jarSha256 = $jarHash
+    editions = @($editionSummaries)
     skillSha256 = $skillHash
     claudeSkillSha256 = $claudeSkillHash
 } | ConvertTo-Json -Depth 10

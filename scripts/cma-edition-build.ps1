@@ -90,8 +90,14 @@ $profiles = @(Get-CmaEditionProfiles -Root $repository)
 if ($List) {
     $matrix = @(foreach ($item in $profiles) {
         foreach ($name in $item.loaders) {
-            $jarName = "CodexMinecraftAugment-$name-$($item.minecraftVersion)-$($item.properties['mod_version']).jar"
-            [ordered]@{ edition = $item.edition; minecraftVersion = $item.minecraftVersion; javaVersion = $item.javaVersion; loader = $name; jarExists = (Test-Path -LiteralPath (Join-Path $item.directory "$name/build/libs/$jarName") -PathType Leaf) }
+            $modVersion = if ($item.properties.Contains('mod_version')) { [string]$item.properties['mod_version'] } else { '' }
+            $jarName = "CodexMinecraftAugment-$name-$($item.minecraftVersion)-$modVersion.jar"
+            $jarPath = Join-Path $item.directory "$name/build/libs/$jarName"
+            [ordered]@{
+                edition = $item.edition; minecraftVersion = $item.minecraftVersion; javaVersion = $item.javaVersion; loader = $name
+                modVersion = $modVersion; jarName = $jarName; jarPath = $jarPath
+                jarExists = (Test-Path -LiteralPath $jarPath -PathType Leaf)
+            }
         }
     })
     ConvertTo-Json -InputObject $matrix -Depth 5

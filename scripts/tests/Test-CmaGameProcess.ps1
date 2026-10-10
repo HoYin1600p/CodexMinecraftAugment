@@ -71,6 +71,25 @@ $game = Resolve-Snapshot @((New-Proc 803 $prismLine 'javaw' ([DateTime]::UtcNow)
 Assert-That ($game.running -and $game.processId -eq 803 -and $game.staleRegistryPid -eq 999) `
     'a Prism client that crashed before the bridge started is found by its natives path; the old registry PID is stale'
 
+# --- Prism launch with neither --gameDir nor the instance natives path (gap 6ef9ef65): the instance folder anywhere ---
+$prismMarker = 'C:/Prism/jars/NewLaunch.jar;C:/Prism/libraries/lwjgl.jar org.prismlauncher.EntryPoint'
+$logConfig = (Join-Path $base 'log4j2.xml').Replace('\', '/')
+$dirLine = "`"C:/Java/bin/javaw.exe`" -Xmx8G `"-Djava.library.path=C:/Prism/natives-shared`" `"-Dlog4j.configurationFile=$logConfig`" -cp $prismMarker"
+$game = Resolve-Snapshot @((New-Proc 810 $dirLine))
+Assert-That ($game.running -and $game.processId -eq 810 -and $game.method -eq 'prismInstanceDir') 'a Prism JVM that names the instance folder (log config) is the game'
+$siblingLine = $dirLine.Replace($logConfig, ((Join-Path (Join-Path (Split-Path -Parent $base) 'Pack One 2') 'log4j2.xml').Replace('\', '/')))
+Assert-That (-not (Resolve-Snapshot @((New-Proc 811 $siblingLine))).running) 'a sibling instance whose folder starts with the same name is not the game'
+Assert-That (-not (Resolve-Snapshot @((New-Proc 812 "java `"-Dlog4j.configurationFile=$logConfig`" -cp gradle-wrapper.jar org.gradle.wrapper.GradleWrapperMain" 'java'))).running) `
+    'a non-Prism JVM that names the instance folder is not the game'
+Assert-That (-not (Resolve-Snapshot @((New-Proc 813 "`"C:/Java/bin/javaw.exe`" -Xmx8G -cp $prismMarker"))).running) `
+    'a Prism JVM that names no folder of this instance is not the game'
+$quotedDir = "`"C:/Java/bin/javaw.exe`" `"-Dminecraft.instance=$($base.Replace('\', '/'))`" -cp $prismMarker"
+Assert-That ((Resolve-Snapshot @((New-Proc 814 $quotedDir))).running) 'the instance folder as the whole quoted value of a property is the game'
+$unquotedPrefix = "javaw -Dminecraft.instance=$($base.Replace('\', '/')) 2 -cp $prismMarker"
+Assert-That (-not (Resolve-Snapshot @((New-Proc 815 $unquotedPrefix))).running) 'an instance folder followed by more name characters is another folder'
+$game = Resolve-Snapshot @((New-Proc 816 $dirLine 'javaw' ([DateTime]::UtcNow))) -RegistryPid 999 -UpdatedAt '2020-01-01T00:00:00Z'
+Assert-That ($game.running -and $game.processId -eq 816 -and $game.staleRegistryPid -eq 999) 'a Prism client found by its instance folder keeps the PID and reports the stale registry PID'
+
 # --- registry PID route ---
 $now = [DateTime]::UtcNow
 function New-Lookup($Name, $Start) { return { param($ProcessId) [pscustomobject]@{ Name = $Name; StartTimeUtc = $Start } }.GetNewClosure() }

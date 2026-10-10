@@ -2,7 +2,7 @@
 name: cma-work
 description: Develop or release CMA itself, install or update it, launch or ready a CMA client, or use CMA for in-game control, observation, diagnostics, and benchmarking. Do not invoke merely because a Minecraft or Vault Hunters instance contains CMA; exclude unrelated mod coding, mixin merging, assets, particles, models, and offline JAR or source inspection.
 metadata:
-  skill-version: "1.5.6-claude.5"
+  skill-version: "1.5.6-claude.6"
   package-sequence: "23"
   agent: "claude-code"
   derived-from: ".agents/skills/cma-work (see UPSTREAM.json)"
@@ -255,6 +255,8 @@ The reference files are verbatim copies of the Codex skill's references. Read
 - Install a mod build with `cma-instance.ps1 install-mod -Instance '<A,B>' -Jar <jar> [-Match <glob>]`:
   it refuses running instances, backs the old jars up to `mods\.cma-backups\<UTC>`, verifies SHA-256,
   restores the backups on failure, and accepts dev builds. Do not hand-copy jars into `mods`.
+  It refuses a jar whose loader or Minecraft range does not fit the instance (`-Force` overrides);
+  `install-mod -Instance '<A,B>' -Auto` installs the package-manifest build that matches each instance.
   `-Instance` takes a Prism display name or a folder id (ambiguous or unknown names are refused with the
   candidates; `cma-instance.ps1 list` shows folder, display name and running state). Revert a test jar with
   `install-mod -Instance '<X>' -Restore <backup dir printed by install-mod>` (hash-verified, refuses while running).

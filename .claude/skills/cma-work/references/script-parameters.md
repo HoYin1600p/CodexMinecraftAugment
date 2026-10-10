@@ -21,7 +21,7 @@ registry), otherwise resolution fails with "Launch the instance first".
 | `cma-cli.ps1` | `ready`, `health`, `status`, `actions`, `schema`, `submit`, `invoke`, `result`, `results`, `cancel`, `reset`, `events`, `observation`, `image`, `artifacts`, `artifact` | `-InstanceName`, `-PrismRoot`, `-BaseUrl`, `-TokenFile`, `-Action`, `-ArgumentsJson '{}'`, `-RequestId`, `-AfterSequence`, `-WaitMillis 0`, `-Category`, `-ArtifactId`, `-OutputPath`, `-TimeoutTicks 1200`, `-WallTimeoutSeconds 180`, `-Compact`, `-Limit 64` |
 | `cma-native-plan.ps1` | `submit`, `run`, `status`, `wait`, `events`, `cancel`, `list`, `commands` | `-InstanceName`, `-PrismRoot`, `-BaseUrl`, `-TokenFile`, `-PlanPath`, `-PlanId`, `-WaitMillis 25000` (clamped to the bridge limit), `-AfterSequence`, `-Limit 64`, `-Compact`; `commands` only: `-File`, `-Chunk 150` (1-500), `-FeedbackTicks 3`, `-OnFailure continue\|stop`, `-Json`, `-ChunkTimeoutSeconds 600`, `-RateLimitDelaySeconds 5` |
 | `cma-fast-session.ps1` | `ready`, `run` | `-InstanceName` (required), `-WorldName` / `-WorldFolderId` / `-WorldIndex` (pick a save) or `-CreateWorldName` + `-CreateWorldOptionsJson '{"gameMode":"creative","cheats":true,"worldType":"flat","seed":"1","generateStructures":false}'` (create one; exclusive with the selectors), `-SequencePath` (run: 1-512 steps), `-MenuOnly`, `-EnterOnlyWorld true|false` (default true), `-KeepForeground true|false` (default false), `-LaunchTimeoutSeconds 900`, `-WorldTimeoutSeconds 900`, `-PrismRoot`, `-PrismLauncher`, `-GameRoot`, `-Port`, `-RuntimeDirectory` |
-| `cma-instance.ps1` | `status`, `build`, `deploy`, `launch`, `ready`, `quit`, `install-mod`, `restart`, `list` | `-InstanceName` (alias `-Instance`; Prism display name or folder id; install-mod takes `A,B`; not needed for list), `-Restore <backup dir>` (install-mod only), `-WorldName` (alias `-World`), `-WorldFolderId`, `-WorldIndex` (restart/ready: exactly one world selector), `-ModJar` (alias `-Jar`), `-Match` (install-mod glob of jars to replace), `-AllowDifferentModId` (install-mod -Match onto another mod id), `-TimeoutSeconds 900`, `-QuitTimeoutSeconds 60` (alias `-TimeoutSec`), `-DryRun`, `-Json`, `-PrismRoot` |
+| `cma-instance.ps1` | `status`, `build`, `deploy`, `launch`, `ready`, `quit`, `install-mod`, `restart`, `list` | `-InstanceName` (alias `-Instance`; Prism display name or folder id; install-mod takes `A,B`; not needed for list), `-Restore <backup dir>` (install-mod only), `-WorldName` (alias `-World`), `-WorldFolderId`, `-WorldIndex` (restart/ready: exactly one world selector), `-ModJar` (alias `-Jar`), `-Match` (install-mod glob of jars to replace), `-AllowDifferentModId` (install-mod -Match onto another mod id), `-Auto` (install-mod: the manifest build matching each instance), `-Force` (install-mod / restart: skip the loader and Minecraft-version fit check), `-TimeoutSeconds 900`, `-QuitTimeoutSeconds 60` (alias `-TimeoutSec`), `-DryRun`, `-Json`, `-PrismRoot` |
 | `cma-devrun.ps1` | `status`, `install`, `launch`, `quit`, `create-world`, `screenshot`, `invoke` | Gradle mod dev runs (`<project>/<loader>/run`), not Prism: `-Project` and `-Loader fabric\|neoforge\|forge` (both required), `-Jar` + `-BridgePort` (install), `-Action` + `-ArgumentsJson` (invoke), `-Name` + `-OutputPath` (screenshot), `-GameMode Creative`, `-WorldType Superflat` (create-world), `-TimeoutSeconds 180`, `-DryRun` (install, launch). Linux only |
 | `agent\Invoke-CmaLoggedCommand.ps1` | (wrapper) | exactly one of `-Command <text>` or `-File <script.ps1>`; `-ArgumentList` (File only); `-WorkingDirectory` (default: repo root) |
 
@@ -30,7 +30,10 @@ registry), otherwise resolution fails with "Launch the instance first".
 - **Running state.** `list`, `quit`, `install-mod`, `deploy`, `restart`, `stop` and `Install-CmaJar.ps1` share one resolver
   (`scripts/cma-game-process.ps1`). A JVM is the instance's game when it is java/javaw and its `--gameDir` is that
   instance's game root (`processMatch: gameDir`), or when it is the CMA runtime registry's PID with a java/javaw
-  image and the start time the registry recorded (`registry`). A registry PID failing those checks is reported as
+  image and the start time the registry recorded (`registry`). A Prism/MultiMC launch passes `--gameDir` on stdin, so
+  its JVM is also matched by `NewLaunch.jar`/`org.prismlauncher.EntryPoint` plus a `java.library.path` equal to the
+  instance's `natives` folder (`prismNatives`) or any path below the instance folder on its command line
+  (`prismInstanceDir`). A registry PID failing those checks is reported as
   `staleRegistryPid` / `staleRegistryReason` and never counts as running; another project's JVM that only mentions the
   folder (a Gradle test run) does not count either. A client that crashed before its bridge started (old registry)
   therefore still counts as running, and `install-mod`, `deploy`, `-Restore` and `Install-CmaJar.ps1` refuse it.
@@ -38,6 +41,12 @@ registry), otherwise resolution fails with "Launch the instance first".
   resolver confirmed the game process, `quit` closes its main window like clicking X: `reason: window_closed_no_bridge`,
   exit 0 once it exited; `still_running_after_window_close` or `no_bridge_window_close_unavailable` exit 1 with the PID.
   It never terminates the process. Linux has no graceful close in the platform layer: it reports the PID and exits 1.
+- **`install-mod` fit and `-Auto`.** The new jar's metadata is checked against the instance read from `mmc-pack.json`
+  (`minecraftVersion`, `loader` forge/neoforge/fabric): a different loader, or a Minecraft version outside the jar's
+  declared range, is refused with the reason unless `-Force`. `-Auto` (no `-Jar`) picks the build from
+  `updates/manifest.json` `mod.editions` for each instance and exits 1 for an instance with no matching build.
+  `deploy` and `ready` build the matching edition (`cma-edition-build.ps1`) for non-Forge-1.18.2 instances. `list`
+  shows `packageBuild`, the manifest build that fits each instance.
 - **`install-mod` by mod id.** The id is read from the jars without extracting (`META-INF/mods.toml` or
   `META-INF/neoforge.mods.toml` first `[[mods]]` `modId`; `fabric.mod.json` `id`). Default: only jars with the same mod id
   are replaced (an addon named like `Create-1.18.2-u6.jar` is not Create). A new jar without a readable id falls back to
