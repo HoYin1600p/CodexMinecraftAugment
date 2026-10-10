@@ -1,6 +1,7 @@
 package com.hoyin1600p.cma.edition.actions;
 
 import com.hoyin1600p.cma.edition.client.ClientCompat;
+import com.hoyin1600p.cma.edition.client.WindowCompat;
 
 import com.hoyin1600p.cma.api.ActionOutcome;
 import com.hoyin1600p.cma.edition.control.ActionContext;
@@ -24,7 +25,7 @@ import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
-import net.minecraft.client.input.MouseButtonInfo;
+
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.CreativeModeTab;
@@ -97,7 +98,7 @@ final class ScreenActions {
                 optional("modifiers", "integer", 0, "Shift=1, Control=2, Alt=4, Super=8.").range(0, 15));
         builder.add("ui.key", "ui", false, "Dispatch a GLFW key press and release to the current screen.",
                 arguments -> {
-                    KeyEvent event = new KeyEvent(arguments.integer("keyCode"), arguments.integer("scanCode"),
+                    KeyEvent event = WindowCompat.keyEvent(arguments.integer("keyCode"), arguments.integer("scanCode"),
                             arguments.integer("modifiers"));
                     return SimpleAction.immediate("ui.key", "Key " + event.key(), context -> {
                         Screen screen = requireScreen(context.minecraft());
@@ -156,7 +157,7 @@ final class ScreenActions {
                 }
 
                 private MouseButtonEvent event(GuiGesture.Point point) {
-                    return new MouseButtonEvent(point.x(), point.y(), new MouseButtonInfo(spec.button(), spec.modifiers()));
+                    return new MouseButtonEvent(point.x(), point.y(), WindowCompat.mouseButton(spec.button(), spec.modifiers()));
                 }
 
                 @Override public ActionOutcome tick(ActionContext current) {
@@ -277,7 +278,7 @@ final class ScreenActions {
     }
 
     private static SimpleAction click(double x, double y, int button, int modifiers) {
-        MouseButtonEvent event = new MouseButtonEvent(x, y, new MouseButtonInfo(button, modifiers));
+        MouseButtonEvent event = new MouseButtonEvent(x, y, WindowCompat.mouseButton(button, modifiers));
         return SimpleAction.immediate("ui.click", "Click " + x + "," + y, context -> {
             Screen screen = requireScreen(context.minecraft());
             return ScreenModifiers.with(modifiers, () -> {

@@ -1,10 +1,10 @@
-# CMA 26.1 edition (Fabric and NeoForge)
+# CMA 26.x edition (Fabric, Forge and NeoForge)
 
-Minecraft 26.1.2 and 26.2 client mods for Fabric and NeoForge that speak the same protocol v1
+Minecraft 26.1.2, 26.2 and 26.3 client mods for Fabric, Forge and NeoForge that speak the same protocol v1
 loopback bridge as the 1.18.2 Forge edition. The goal is full parity with the Forge edition: the core
 test harness (tier 1) is ported with the Forge action contracts, so repository scripts such as
 `scripts/cma-cli.ps1`, `cma-native-plan.ps1`, `cma-fast-session.ps1` and `cma-new-world.ps1` work
-unchanged against both loaders. Mod integrations (tier 2) follow.
+unchanged against every loader. Mod integrations (tier 2) follow.
 
 It is a separate, standalone Gradle build; the root Forge build does not include it.
 
@@ -14,6 +14,13 @@ It is a separate, standalone Gradle build; the root Forge build does not include
   `CmaClientCore` wires them together; `EditionPlatform` is the small loader-specific surface
   (game directory, mod lookup, creative tab selection).
 - `fabric/` is the Fabric launcher (`CmaFabricClient`) and `fabric.mod.json`.
+- `forge/` is the Forge launcher (`CmaForgeClient`, built with ForgeGradle 7), `mods.toml` (client-only) and
+  one accessor mixin, because Forge keeps creative tab pages and tab selection private. Forge 26 runs on
+  Mojang names, so the mixins need no refmap; the Mixin configs are listed in the jar manifest
+  (`MixinConfigs`), which is how Forge discovers them. The launcher hooks Forge's EventBus 7 buses:
+  `TickEvent.ClientTickEvent` (the first tick starts the bridge, standing in for "client started"),
+  `SystemMessageReceivedEvent` and `ClientChatReceivedEvent` for the chat feed, `RegisterClientCommandsEvent`
+  for the `/cma` commands and `GameShuttingDownEvent` (posted by `Minecraft.stop()`) for shutdown.
 - `neoforge/` is the NeoForge launcher (`CmaNeoForgeClient`), `neoforge.mods.toml`, and one accessor
   mixin, because NeoForge keeps creative tab pages and tab selection private.
 - The token store, event log, artifact store, bridge settings and result records are compiled from
@@ -45,30 +52,55 @@ cd editions/minecraft-26.1
 ./gradlew clean buildAll
 ```
 
-The jars are `fabric/build/libs/CodexMinecraftAugment-fabric-26.1.2-<version>.jar` and
+The jars are `fabric/build/libs/CodexMinecraftAugment-fabric-26.1.2-<version>.jar`,
+`forge/build/libs/CodexMinecraftAugment-forge-26.1.2-<version>.jar` and
 `neoforge/build/libs/CodexMinecraftAugment-neoforge-26.1.2-<version>.jar`. Minecraft 26.1 is
 unobfuscated, so each jar runs both in its loader's dev run (`<project>/<loader>/run/mods/`) and in a
 normal instance. The unit tests run with the Fabric build.
 
-### Minecraft 26.2 and other versions
+### Minecraft 26.2, 26.3 and other versions
 
-Build any supported version for both loaders with the repository script:
+Build any supported version with the repository script (it builds the Fabric and NeoForge jars; build the Forge jar
+with Gradle directly, below):
 
 ```powershell
 pwsh -NoProfile -File scripts/cma-edition-build.ps1 -MinecraftVersion 26.2 [-Loader all|fabric|neoforge] [-OutputDirectory <dir>]
 ```
 
-Each version's Minecraft, Fabric loader, Fabric API, NeoForge, ModDevGradle and mod versions live in
-`versions/<minecraft version>.properties` (`26.1.2`, `26.2`); add a file there for a new version. The script
-passes every value of the profile (Gradle configures both loader subprojects even for a one-loader build), runs
+or pass the profile's values to Gradle yourself (each `versions/<version>.properties` line becomes a `-P` property):
+
+```bash
+./gradlew clean buildAll -Pminecraft_version=26.3 -Pjava_version=25 -Ploaders=fabric,forge,neoforge \
+  -Pfabric_loader_version=0.19.5 -Pfabric_api_version=0.162.0+26.3 -Pforge_version=26.3-66.0.10 \
+  -Pneoforge_version=26.3.0.67-beta -Pforgegradle_version=7.0.40 -Pmoddevgradle_version=2.0.148 \
+  -Pmodmenu_version=22.0.0-alpha.1 -Pmod_version=0.2.4+26.3
+```
+
+Every profile declares `java_version` (25) and `loaders` (a comma-separated list of `fabric`, `forge`, `neoforge`).
+`settings.gradle` includes only those loader projects, and `buildAll` builds exactly that set. When no `loaders`
+property is supplied the settings include all three. `gradle.properties` is the Minecraft 26.1.2 profile; Forge
+builds for 26.1.2 (64.1.3), 26.2 (65.1.3) and 26.3 (66.0.10) from the same sources.
+
+Each version's Minecraft, Fabric loader, Fabric API, Forge, ForgeGradle, NeoForge, ModDevGradle and mod versions live in
+`versions/<minecraft version>.properties` (`26.1.2`, `26.2`, `26.3`); add a file there for a new version. The script
+passes every value of the profile (Gradle configures the selected loader subprojects even for a one-loader build), runs
 on a Java 25 JDK (`JAVA_HOME_25`, or one found under the usual install folders; the machine default may be
 Java 17), uses a CMA-only Gradle user home in the shadow workspace (another project's idle Gradle daemon can
 hold the shared `~/.gradle` journal lock; `-SharedGradleHome` opts out) and prints the jar paths and SHA-256.
 NeoForge 26.2 needs ModDevGradle 2.0.148 or newer; 2.0.143 fails recompiling Minecraft 26.2.
 
 Client APIs that moved between versions (screen, overlay, HUD, chat, main render target, rendered
-section count) are reached through `ClientCompat`; the build compiles `common/src/mc26.1` or
-`common/src/mc26.2` according to `minecraft_version`, for Fabric and NeoForge alike.
+section count, swinging, windowing and raw input) are reached through the adapter classes `ClientCompat`,
+`ClientSettingsCompat`, `ObservationCompat`, `WindowCompat` and `WindowEvents`, plus the adapter-owned mixins
+that hook `InputConstants`. The build selects `common/src/mc<major.minor>` when it exists, otherwise the newest
+adapter directory no newer than the target version. Minecraft 26.1.x uses `mc26.1`, 26.2 uses `mc26.2` and 26.3
+uses `mc26.3`, for every selected loader.
+
+Minecraft 26.3 replaced GLFW with SDL3 and moved the OpenGL backend into `renderpearl`. The action contract does
+not change: `mc26.3` keeps GLFW key codes, GLFW modifier bits and zero-based mouse buttons as arguments and converts
+them to SDL scancodes, SDL key modifiers and one-based SDL buttons (`WindowCompat`). The `window.*` actions deliver
+through the client's input handlers, because SDL has no per-window callbacks to wrap. A GLFW key with no SDL
+scancode is refused. The optional Axiom ImGui GLFW polling hooks do not exist on 26.3.
 
 ## Configure an instance
 
@@ -114,7 +146,7 @@ Local commands on both loaders: `/cma bridge status|start|stop|arm|disarm|token 
 | Input | `key.press`, `key.release`, `key.tap`, `key.release_all`, `key.raw`, `mouse.scroll`, `input.apply`, `input.pulse`, `input.catalog`, `input.bindings`, `input.conflicts`, `input.recent`, `input.trace`, `window.pointer`, `window.button`, `window.click`, `window.scroll`, `window.key`, `window.type`, `window.release` |
 | Inventory and recipes | `inventory.inspect`, `inventory.select`, `inventory.click`, `recipe.search`, `recipe.plan`, `recipe.craft` (integrated-server RecipeManager in singleplayer, client recipe displays on servers; the result names the source) |
 | World | `world.inspect.block`, `world.inspect.blocks`, `world.inspect.crosshair`, `world.inspect.entities`, `world.aim.block`, `world.aim.point`, `world.aim.entity`, `world.use.block`, `world.use.entity`, `world.attack.entity`, `world.mine.block`, `world.find.nearest`, `world.find.connected`, `world.checkpoint.save`/`list`/`delete`/`clear` (checkpoints last for the session) |
-| Screens | `screen.enter_world`, `screen.worlds`, `screen.open_world`, `screen.create_world`, `screen.servers`, `screen.join_server`, `screen.connect`, `screen.respawn`, `screen.open_pause_menu`, `screen.open_mod_config` (NeoForge config factories; Fabric through Mod Menu when installed), `screen.close`, `screen.inspect`, `screen.creative_tab`, `ui.click`, `ui.scroll` (with `modifiers`), `ui.key`, `ui.type`, `ui.replace_text`, `ui.gesture` |
+| Screens | `screen.enter_world`, `screen.worlds`, `screen.open_world`, `screen.create_world`, `screen.servers`, `screen.join_server`, `screen.connect`, `screen.respawn`, `screen.open_pause_menu`, `screen.open_mod_config` (NeoForge and Forge config factories; Fabric through Mod Menu when installed), `screen.close`, `screen.inspect`, `screen.creative_tab`, `ui.click`, `ui.scroll` (with `modifiers`), `ui.key`, `ui.type`, `ui.replace_text`, `ui.gesture` |
 | Tasks and diagnostics | `task.begin`, `task.status`, `task.complete`, `task.abort`, `diagnostics.snapshot`, `diagnostics.threads`, `diagnostics.marker`, `diagnostics.bundle`, `render.status` |
 
 Not yet in this edition (tier 2, mod integrations): Baritone (`baritone.*`, `world.checkpoint.return`,

@@ -1,12 +1,10 @@
 package com.hoyin1600p.cma.edition.input;
 
+import com.hoyin1600p.cma.edition.client.WindowCompat;
 import com.hoyin1600p.cma.edition.mixin.input.KeyboardInput;
 import com.hoyin1600p.cma.edition.mixin.input.MouseInput;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.input.KeyEvent;
-import net.minecraft.client.input.MouseButtonInfo;
-import org.lwjgl.glfw.GLFW;
 
 import java.util.LinkedHashSet;
 import java.util.Set;
@@ -22,28 +20,29 @@ public final class OwnedInput {
         try { key = InputConstants.getKey(name); }
         catch (IllegalArgumentException exception) { key = InputConstants.UNKNOWN; }
         if (key.getValue() == InputConstants.UNKNOWN.getValue()
-                || (key.getType() != InputConstants.Type.KEYSYM && key.getType() != InputConstants.Type.MOUSE)) {
+                || (!WindowCompat.isKeyboardKey(key) && !WindowCompat.isMouseKey(key))) {
             throw new IllegalArgumentException("Unknown raw keyboard key or mouse button: " + name);
         }
         return key;
     }
 
+    /** Modifier bits use the contract (GLFW) numbering. */
     public static void send(Minecraft minecraft, InputConstants.Key key, boolean down, int modifiers) {
         if (down) HELD.add(key); else HELD.remove(key);
-        int action = down ? GLFW.GLFW_PRESS : GLFW.GLFW_RELEASE;
+        int action = down ? InputConstants.PRESS : InputConstants.RELEASE;
         long window = minecraft.getWindow().handle();
-        if (key.getType() == InputConstants.Type.KEYSYM) {
-            ((KeyboardInput) minecraft.keyboardHandler).cma$keyPress(window, action,
-                    new KeyEvent(key.getValue(), GLFW.glfwGetKeyScancode(key.getValue()), modifiers));
+        if (WindowCompat.isKeyboardKey(key)) {
+            ((KeyboardInput) minecraft.keyboardHandler).cma$keyPress(window, action, WindowCompat.keyEvent(key, modifiers));
         } else {
-            ((MouseInput) minecraft.mouseHandler).cma$button(window, new MouseButtonInfo(key.getValue(), modifiers), action);
+            ((MouseInput) minecraft.mouseHandler).cma$button(window, WindowCompat.mouseButton(key, modifiers), action);
         }
     }
 
-    public static boolean keyDown(long window, int key) {
+    /** Whether the client's own key query (native key code) should report a key held by CMA. */
+    public static boolean keyDown(long window, int nativeKey) {
         Minecraft minecraft = Minecraft.getInstance();
         return minecraft != null && window == minecraft.getWindow().handle()
-                && (HELD.contains(InputConstants.Type.KEYSYM.getOrCreate(key)) || WindowInput.keyState(key) == GLFW.GLFW_PRESS);
+                && (HELD.contains(WindowCompat.keyboardKey(nativeKey)) || WindowInput.keyHeld(WindowCompat.toContractKey(nativeKey)));
     }
 
     public static int releaseAll() {

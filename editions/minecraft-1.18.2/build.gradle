@@ -43,7 +43,6 @@ def sharedEditionSources = [
         "com/hoyin1600p/cma/edition/mixin/MinecraftHeldAttackMixin.java",
         "com/hoyin1600p/cma/edition/mixin/client/MinecraftDiagnosticsMixin.java",
         "com/hoyin1600p/cma/edition/mixin/client/package-info.java",
-        "com/hoyin1600p/cma/edition/mixin/input/AxiomImGuiGlfwPollMixin.java",
         "com/hoyin1600p/cma/edition/mixin/input/KeyMappingClicks.java",
         "com/hoyin1600p/cma/edition/mixin/input/package-info.java",
         "com/hoyin1600p/cma/edition/mixin/observation/ActionQueueObservationMixin.java",

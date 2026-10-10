@@ -8,9 +8,9 @@ import net.minecraft.world.item.CreativeModeTab;
 import java.nio.file.Path;
 import java.util.Optional;
 
-/** The few loader-specific services the shared 26.1 edition needs from Fabric or NeoForge. */
+/** The few loader-specific services the shared 26.x edition needs from Fabric, Forge or NeoForge. */
 public interface EditionPlatform {
-    /** {@code fabric} or {@code neoforge}. */
+    /** {@code fabric}, {@code forge} or {@code neoforge}. */
     String loader();
 
     Path gameDirectory();

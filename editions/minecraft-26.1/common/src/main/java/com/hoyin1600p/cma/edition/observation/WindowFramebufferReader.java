@@ -1,8 +1,8 @@
 package com.hoyin1600p.cma.edition.observation;
 
+import com.hoyin1600p.cma.edition.client.WindowCompat;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.platform.Window;
-import org.lwjgl.glfw.GLFW;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL21;
@@ -18,12 +18,11 @@ public final class WindowFramebufferReader {
     }
 
     public static NativeImage readBackBuffer(Window window) {
-        if (GLFW.glfwGetCurrentContext() == 0) {
+        if (!WindowCompat.hasOpenGlContext()) {
             throw new IllegalStateException("source=window requires an OpenGL default framebuffer; Vulkan is unsupported");
         }
-        int[] widths = new int[1], heights = new int[1];
-        GLFW.glfwGetFramebufferSize(window.handle(), widths, heights);
-        int width = widths[0], height = heights[0];
+        int[] size = WindowCompat.framebufferSize(window);
+        int width = size[0], height = size[1];
         long length = (long) width * height * 4;
         if (width <= 0 || height <= 0 || length > 128L * 1024 * 1024) {
             throw new IllegalStateException("Window framebuffer has invalid or excessive dimensions: " + width + 'x' + height);

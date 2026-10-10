@@ -5,10 +5,17 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.ChatComponent;
 import net.minecraft.client.gui.screens.Overlay;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.LivingEntity;
 
 /** Minecraft 26.1 client accessors whose location changed in 26.2. Selected by the build from minecraft_version. */
 public final class ClientCompat {
     private ClientCompat() {
+    }
+
+    /** Swings the main hand; the animation argument added to swing in 26.3 does not exist here. */
+    public static void swingMainHand(LivingEntity entity) {
+        entity.swing(InteractionHand.MAIN_HAND);
     }
 
     public static Screen screen(Minecraft minecraft) {

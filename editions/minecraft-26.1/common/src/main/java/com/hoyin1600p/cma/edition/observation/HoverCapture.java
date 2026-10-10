@@ -2,6 +2,7 @@ package com.hoyin1600p.cma.edition.observation;
 
 import com.hoyin1600p.cma.api.ActionOutcome;
 import com.hoyin1600p.cma.edition.client.ClientCompat;
+import com.hoyin1600p.cma.edition.client.WindowCompat;
 import com.hoyin1600p.cma.edition.control.ActionContext;
 import com.hoyin1600p.cma.edition.control.ActionRun;
 import com.hoyin1600p.cma.edition.mixin.observation.ContainerObservationAccessor;
@@ -12,7 +13,7 @@ import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
-import org.lwjgl.glfw.GLFW;
+
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -85,7 +86,7 @@ public final class HoverCapture implements ActionRun {
 
     private boolean valid() {
         try {
-            return !closed && screen != null && GLFW.glfwGetWindowAttrib(minecraft.getWindow().handle(), GLFW.GLFW_ICONIFIED) == 0
+            return !closed && screen != null && !WindowCompat.isIconified(minecraft)
                 && ClientCompat.overlay(minecraft) == null
                 && ClientCompat.screen(minecraft) == screen && screen.width == width && screen.height == height
                 && minecraft.getWindow().getScreenWidth() == windowWidth && minecraft.getWindow().getScreenHeight() == windowHeight

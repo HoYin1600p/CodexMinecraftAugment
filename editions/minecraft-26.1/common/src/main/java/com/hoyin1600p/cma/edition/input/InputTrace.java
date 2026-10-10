@@ -1,5 +1,6 @@
 package com.hoyin1600p.cma.edition.input;
 
+import com.hoyin1600p.cma.edition.client.WindowCompat;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.hoyin1600p.cma.edition.EditionPlatform;
 import com.hoyin1600p.cma.edition.mixin.input.KeyMappingClicks;
@@ -30,7 +31,7 @@ public final class InputTrace {
 
     public static void record(KeyEvent event, int action, String phase) {
         if (!enabled) return;
-        EVENTS.addLast(new KeyRecord(Instant.now().toString(), event.key(), event.scancode(), action,
+        EVENTS.addLast(new KeyRecord(Instant.now().toString(), WindowCompat.keyCode(event), WindowCompat.scanCode(event), action,
                 event.modifiers(), phase, false, bindings(event)));
         while (EVENTS.size() > 512) EVENTS.removeFirst();
     }

@@ -11,7 +11,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(targets = ObservationCompat.WINDOW_PRESENTATION_CLASS)
 public abstract class WindowFramebufferCaptureMixin {
     @Inject(method = ObservationCompat.WINDOW_PRESENTATION_METHOD,
-            at = @At(value = "INVOKE", target = "Lorg/lwjgl/glfw/GLFW;glfwSwapBuffers(J)V", remap = false))
+            at = @At(value = "INVOKE", target = ObservationCompat.WINDOW_PRESENTATION_TARGET, remap = false))
     private void cma$captureCompositedFrame(CallbackInfo callback) {
         ObservationService.beforeBufferSwap();
     }

@@ -1,25 +1,24 @@
 package com.hoyin1600p.cma.edition.input;
 
+import com.hoyin1600p.cma.edition.client.WindowCompat;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 import net.minecraft.client.Minecraft;
-import org.lwjgl.glfw.GLFW;
-import org.lwjgl.glfw.GLFWCharCallback;
-import org.lwjgl.glfw.GLFWCharModsCallback;
-import org.lwjgl.glfw.GLFWCursorPosCallback;
-import org.lwjgl.glfw.GLFWKeyCallback;
-import org.lwjgl.glfw.GLFWMouseButtonCallback;
-import org.lwjgl.glfw.GLFWScrollCallback;
 
 /**
- * Synthetic input delivered through the game window's installed GLFW callbacks, so it reaches everything that listens
- * there (Minecraft and in-game Dear ImGui backends alike). Virtual state is retained for client input polling;
- * optional overlay mixins also supply this state to targeted backends that poll GLFW directly.
+ * Synthetic input delivered through the game window's own event path (the installed GLFW callbacks, or the client's
+ * input handlers where the window system has no callbacks), so it reaches everything that listens there.
+ * Virtual state is retained for client input polling; optional overlay mixins also supply this state to targeted
+ * backends that poll the window system directly. Key codes, modifier bits and mouse buttons use the GLFW numbering in
+ * every version; {@link WindowEvents} converts them to the client's native values.
  * Game thread only.
  */
 public final class WindowInput {
+    /** Contract modifier bits are GLFW's: Shift=1, Control=2, Alt=4, Super=8. */
+    private static final int MOD_CONTROL = 2;
+    private static final int MOD_ALT = 4;
     private static final Set<Integer> HELD_BUTTONS = new LinkedHashSet<>();
     private static final Set<Integer> HELD_KEYS = new LinkedHashSet<>();
     private static boolean active;
@@ -45,88 +44,65 @@ public final class WindowInput {
         return cursorY;
     }
 
-    public static int mouseButtonState(int button) {
-        return HELD_BUTTONS.contains(button) ? GLFW.GLFW_PRESS : GLFW.GLFW_RELEASE;
+    /** Whether a contract mouse button (zero-based) is virtually held. */
+    public static boolean buttonHeld(int button) {
+        return HELD_BUTTONS.contains(button);
     }
 
-    public static int keyState(int key) {
-        return HELD_KEYS.contains(key) ? GLFW.GLFW_PRESS : GLFW.GLFW_RELEASE;
+    /** Whether a contract key (GLFW numbering) is virtually held. */
+    public static boolean keyHeld(int key) {
+        return HELD_KEYS.contains(key);
     }
 
     public static void moveTo(Minecraft minecraft, double x, double y) {
-        long window = requireWindowCoordinates(minecraft, x, y);
+        requireWindowCoordinates(minecraft, x, y);
+        double previousX = active ? cursorX : x;
+        double previousY = active ? cursorY : y;
         active = true;
         cursorX = x;
         cursorY = y;
-        GLFWCursorPosCallback callback = GLFW.glfwSetCursorPosCallback(window, null);
-        GLFW.glfwSetCursorPosCallback(window, callback);
-        if (callback != null) {
-            deliverSynthetic(() -> callback.invoke(window, x, y));
-        }
+        WindowEvents.cursor(minecraft, x, y, previousX, previousY);
     }
 
     public static void button(Minecraft minecraft, int button, boolean press, int modifiers) {
-        if (button < GLFW.GLFW_MOUSE_BUTTON_1 || button > GLFW.GLFW_MOUSE_BUTTON_LAST) {
-            throw new IllegalArgumentException("Mouse button must be 0.." + GLFW.GLFW_MOUSE_BUTTON_LAST);
+        if (button < 0 || button > WindowEvents.MOUSE_BUTTON_LAST) {
+            throw new IllegalArgumentException("Mouse button must be 0.." + WindowEvents.MOUSE_BUTTON_LAST);
         }
-        long window = requireActiveWindow(minecraft);
+        requireActiveWindow();
         if (press) {
             HELD_BUTTONS.add(button);
         } else {
             HELD_BUTTONS.remove(button);
         }
-        GLFWMouseButtonCallback callback = GLFW.glfwSetMouseButtonCallback(window, null);
-        GLFW.glfwSetMouseButtonCallback(window, callback);
-        if (callback != null) {
-            deliverSynthetic(() -> callback.invoke(window, button, press ? GLFW.GLFW_PRESS : GLFW.GLFW_RELEASE, modifiers));
-        }
+        WindowEvents.button(minecraft, button, press, modifiers);
     }
 
     public static void scroll(Minecraft minecraft, double horizontal, double vertical) {
-        long window = requireActiveWindow(minecraft);
-        GLFWScrollCallback callback = GLFW.glfwSetScrollCallback(window, null);
-        GLFW.glfwSetScrollCallback(window, callback);
-        if (callback != null) {
-            deliverSynthetic(() -> callback.invoke(window, horizontal, vertical));
-        }
+        requireActiveWindow();
+        WindowEvents.scroll(minecraft, horizontal, vertical);
     }
 
     public static void key(Minecraft minecraft, int key, int scanCode, boolean press, int modifiers) {
-        if (key < GLFW.GLFW_KEY_SPACE || key > GLFW.GLFW_KEY_LAST) {
-            throw new IllegalArgumentException("Key code must be a GLFW key between 32 and " + GLFW.GLFW_KEY_LAST);
+        if (key < WindowCompat.KEY_MIN || key > WindowCompat.KEY_MAX) {
+            throw new IllegalArgumentException(
+                    "Key code must be a GLFW key between " + WindowCompat.KEY_MIN + " and " + WindowCompat.KEY_MAX);
         }
-        long window = minecraft.getWindow().handle();
         active = true;
         if (press) {
             HELD_KEYS.add(key);
         } else {
             HELD_KEYS.remove(key);
         }
-        GLFWKeyCallback callback = GLFW.glfwSetKeyCallback(window, null);
-        GLFW.glfwSetKeyCallback(window, callback);
-        if (callback != null) {
-            deliverSynthetic(() -> callback.invoke(window, key, scanCode, press ? GLFW.GLFW_PRESS : GLFW.GLFW_RELEASE, modifiers));
-        }
+        WindowEvents.key(minecraft, key, scanCode, press, modifiers);
     }
 
-    /** Like GLFW's own character input: the char-mods callback always, then the plain char callback when unmodified. */
     public static void typeCodePoint(Minecraft minecraft, int codePoint, int modifiers) {
-        long window = minecraft.getWindow().handle();
         active = true;
-        GLFWCharModsCallback charModsCallback = GLFW.glfwSetCharModsCallback(window, null);
-        GLFW.glfwSetCharModsCallback(window, charModsCallback);
-        GLFWCharCallback charCallback = GLFW.glfwSetCharCallback(window, null);
-        GLFW.glfwSetCharCallback(window, charCallback);
-        if (charModsCallback != null) {
-            deliverSynthetic(() -> charModsCallback.invoke(window, codePoint, modifiers));
-        }
-        if (charCallback != null && deliversPlainCharacter(modifiers)) {
-            deliverSynthetic(() -> charCallback.invoke(window, codePoint));
-        }
+        WindowEvents.character(minecraft, codePoint, modifiers);
     }
 
     static boolean deliversPlainCharacter(int modifiers) {
-        return (modifiers & (GLFW.GLFW_MOD_CONTROL | GLFW.GLFW_MOD_ALT)) == 0;
+        return (modifiers & (MOD_CONTROL | MOD_ALT)) == 0;
     }
 
     /** Releases every held virtual button and key through the callbacks, then hands polling back to the OS. */
@@ -139,7 +115,7 @@ public final class WindowInput {
                 button(minecraft, button, false, 0);
             }
             for (Integer key : Set.copyOf(HELD_KEYS)) {
-                key(minecraft, key, GLFW.glfwGetKeyScancode(key), false, 0);
+                key(minecraft, key, WindowCompat.scanCodeOf(key), false, 0);
             }
         }
         HELD_BUTTONS.clear();
@@ -179,22 +155,17 @@ public final class WindowInput {
         delivery.run();
     }
 
-    private static long requireActiveWindow(Minecraft minecraft) {
+    private static void requireActiveWindow() {
         if (!active) {
             throw new IllegalStateException("Move the window pointer with window.pointer before pressing buttons or scrolling");
         }
-        return minecraft.getWindow().handle();
     }
 
-    private static long requireWindowCoordinates(Minecraft minecraft, double x, double y) {
-        long window = minecraft.getWindow().handle();
-        int[] width = new int[1];
-        int[] height = new int[1];
-        GLFW.glfwGetWindowSize(window, width, height);
-        if (!Double.isFinite(x) || !Double.isFinite(y) || x < 0 || y < 0 || x >= width[0] || y >= height[0]) {
+    private static void requireWindowCoordinates(Minecraft minecraft, double x, double y) {
+        int[] size = WindowCompat.windowSize(minecraft.getWindow());
+        if (!Double.isFinite(x) || !Double.isFinite(y) || x < 0 || y < 0 || x >= size[0] || y >= size[1]) {
             throw new IllegalArgumentException(
-                    "Window coordinates " + x + "," + y + " are outside the " + width[0] + "x" + height[0] + " game window");
+                    "Window coordinates " + x + "," + y + " are outside the " + size[0] + "x" + size[1] + " game window");
         }
-        return window;
     }
 }

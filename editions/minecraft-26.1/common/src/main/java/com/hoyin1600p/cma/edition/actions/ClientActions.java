@@ -1,6 +1,7 @@
 package com.hoyin1600p.cma.edition.actions;
 
 import com.hoyin1600p.cma.edition.client.ClientCompat;
+import com.hoyin1600p.cma.edition.client.WindowCompat;
 
 import com.hoyin1600p.cma.api.ActionOutcome;
 import com.hoyin1600p.cma.edition.control.ActionContext;
@@ -50,7 +51,7 @@ final class ClientActions {
     private static SimpleAction resize(int width, int height) {
         return new SimpleAction("client.resize", "Resize window to " + width + "x" + height, context -> {
             Window window = context.minecraft().getWindow();
-            if (window.isFullscreen()) {
+            if (WindowCompat.isFullscreen(context.minecraft())) {
                 throw new IllegalStateException("The window is fullscreen; leave fullscreen before resizing");
             }
             window.setWindowed(width, height);

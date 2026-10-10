@@ -5,14 +5,14 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.JsonObject;
 import com.hoyin1600p.cma.api.ControlResult;
 import com.hoyin1600p.cma.edition.client.ClientCompat;
+import com.hoyin1600p.cma.edition.client.WindowCompat;
 import com.hoyin1600p.cma.edition.runtime.EditionRuntimePaths;
 import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
-import net.minecraft.client.input.MouseButtonInfo;
-import org.lwjgl.glfw.GLFW;
+
 
 import java.nio.file.Path;
 import java.time.Instant;
@@ -123,7 +123,7 @@ public final class ObservationService {
 
     public static void renderEnd(Minecraft minecraft) {
         ObservationService service = get(minecraft);
-        if (GLFW.glfwGetWindowAttrib(minecraft.getWindow().handle(), GLFW.GLFW_ICONIFIED) == 0) {
+        if (!WindowCompat.isIconified(minecraft)) {
             service.health.frameCompleted(System.nanoTime());
             HoverCapture.renderEnd();
             service.capturePending(minecraft, CaptureSource.WORLD);
@@ -169,7 +169,7 @@ public final class ObservationService {
 
     public CaptureRequest request(Minecraft minecraft, String reason, CaptureSource source) {
         requireClientThread(minecraft);
-        if (source == CaptureSource.WINDOW && GLFW.glfwGetCurrentContext() == 0) {
+        if (source == CaptureSource.WINDOW && !WindowCompat.hasOpenGlContext()) {
             throw new IllegalStateException("source=window requires an OpenGL default framebuffer; Vulkan is unsupported");
         }
         if (pending.size() >= 64) throw new IllegalStateException("Too many pending observation requests");
@@ -363,7 +363,7 @@ public final class ObservationService {
         if (!info.visible() || !info.active()) throw new IllegalStateException("Element is not currently visible and active");
         double x = info.x() + info.width() / 2.0, y = info.y() + info.height() / 2.0;
         Screen screen = current.screenIdentity();
-        MouseButtonEvent event = new MouseButtonEvent(x, y, new MouseButtonInfo(button, modifiers));
+        MouseButtonEvent event = new MouseButtonEvent(x, y, WindowCompat.mouseButton(button, modifiers));
         boolean[] handled = SyntheticModifiers.withModifiers(modifiers, () -> {
             boolean pressed = screen.mouseClicked(event, false);
             Screen after = ClientCompat.screen(minecraft);

@@ -9,6 +9,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import com.hoyin1600p.cma.edition.client.ClientCompat;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.level.block.state.BlockState;
@@ -282,7 +283,7 @@ final class WorldActions {
             String heldItem = Describe.item(player.getMainHandItem()).get("item").toString();
             InteractionResult result = minecraft.gameMode.useItemOn(player, InteractionHand.MAIN_HAND, hit);
             if (result.consumesAction()) {
-                player.swing(InteractionHand.MAIN_HAND);
+                ClientCompat.swingMainHand(player);
             }
             BlockPos adjacent = pos.relative(hit.getDirection());
             return new ActionRun() {
@@ -340,7 +341,7 @@ final class WorldActions {
                                 "Block at %s did not change within %d ticks", pos.toShortString(), maximumTicks));
                     }
                     current.gameMode.continueDestroyBlock(pos, face);
-                    current.player.swing(InteractionHand.MAIN_HAND);
+                    ClientCompat.swingMainHand(current.player);
                     return null;
                 }
 
@@ -360,7 +361,7 @@ final class WorldActions {
                     original = candidate;
                     face = hit.getDirection();
                     current.gameMode.startDestroyBlock(pos, face);
-                    current.player.swing(InteractionHand.MAIN_HAND);
+                    ClientCompat.swingMainHand(current.player);
                     return null;
                 }
 

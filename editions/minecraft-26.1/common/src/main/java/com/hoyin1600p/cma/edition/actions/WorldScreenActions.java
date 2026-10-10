@@ -2,6 +2,7 @@ package com.hoyin1600p.cma.edition.actions;
 
 import com.hoyin1600p.cma.api.ActionOutcome;
 import com.hoyin1600p.cma.edition.client.ClientCompat;
+import com.hoyin1600p.cma.edition.client.WindowCompat;
 import com.hoyin1600p.cma.edition.control.ActionContext;
 import com.hoyin1600p.cma.edition.control.ActionRun;
 import com.hoyin1600p.cma.edition.screens.ExactSelection;
@@ -26,7 +27,7 @@ import net.minecraft.client.gui.screens.worldselection.SelectWorldScreen;
 import net.minecraft.client.gui.screens.worldselection.WorldCreationUiState;
 import net.minecraft.client.gui.screens.worldselection.WorldSelectionList;
 import net.minecraft.client.multiplayer.ServerData;
-import net.minecraft.client.input.KeyEvent;
+
 import net.minecraft.client.multiplayer.resolver.ServerAddress;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
@@ -45,6 +46,9 @@ import static com.hoyin1600p.cma.edition.actions.ArgumentSchema.required;
 
 /** Semantic vanilla menu operations. All work runs through the client action queue. */
 public final class WorldScreenActions {
+    /** Contract key code (GLFW numbering) of the Enter key. */
+    private static final int KEY_ENTER = 257;
+
     private WorldScreenActions() { }
 
     public static void register(ActionCatalog.Builder builder) {
@@ -295,7 +299,7 @@ public final class WorldScreenActions {
             if (screen instanceof TitleScreen) {
                 Button multiplayer = button(screen, "menu.multiplayer");
                 if (multiplayer == null) throw new IllegalStateException("Multiplayer is not available on the title screen");
-                multiplayer.onPress(new KeyEvent(257, 0, 0));
+                multiplayer.onPress(WindowCompat.keyEvent(KEY_ENTER, 0, 0));
             }
             if (!(ClientCompat.screen(minecraft) instanceof JoinMultiplayerScreen servers)) {
                 throw new IllegalStateException("Expected server list; acknowledge the multiplayer warning before automating joins");
@@ -327,7 +331,7 @@ public final class WorldScreenActions {
                     Button button = button(death, "deathScreen.respawn");
                     if (button == null) button = button(death, "deathScreen.spectate");
                     if (button == null) return ticks < 60 ? null : ActionOutcome.failure("The death screen respawn button never became active");
-                    button.onPress(new KeyEvent(257, 0, 0)); pressed = true; return null;
+                    button.onPress(WindowCompat.keyEvent(KEY_ENTER, 0, 0)); pressed = true; return null;
                 }
                 if (minecraft.player != null && minecraft.player.isAlive() && !(ClientCompat.screen(minecraft) instanceof DeathScreen)) {
                     return ActionOutcome.success("Respawned the player", Map.of("dimension", minecraft.player.level().dimension().identifier().toString(),

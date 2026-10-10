@@ -2,9 +2,10 @@ package com.hoyin1600p.cma.edition.diagnostic;
 
 import com.hoyin1600p.cma.edition.EditionPlatform;
 import com.hoyin1600p.cma.edition.client.ClientCompat;
+import com.hoyin1600p.cma.edition.client.WindowCompat;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.Minecraft;
-import org.lwjgl.glfw.GLFW;
+
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL20;
@@ -41,7 +42,7 @@ public final class DiagnosticsService {
         if (!captureRequested) return;
         captureRequested = false;
         try {
-            if (!RenderSystem.isOnRenderThread() || GLFW.glfwGetCurrentContext() == 0) {
+            if (!RenderSystem.isOnRenderThread() || !WindowCompat.hasOpenGlContext()) {
                 openGl = Map.of("available", false, "error", "No OpenGL context on the render thread");
                 return;
             }
@@ -115,7 +116,7 @@ public final class DiagnosticsService {
         result.put("windowHeight", window.getHeight());
         result.put("framebufferWidth", window.getScreenWidth());
         result.put("framebufferHeight", window.getScreenHeight());
-        result.put("fullscreen", window.isFullscreen());
+        result.put("fullscreen", WindowCompat.isFullscreen(minecraft));
         var screen = ClientCompat.screen(minecraft);
         result.put("screen", screen == null ? "none" : screen.getClass().getName());
         result.put("renderDistance", minecraft.options.renderDistance().get());

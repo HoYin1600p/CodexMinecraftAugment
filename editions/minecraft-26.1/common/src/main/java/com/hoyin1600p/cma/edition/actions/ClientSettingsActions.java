@@ -1,6 +1,7 @@
 package com.hoyin1600p.cma.edition.actions;
 
 import com.hoyin1600p.cma.api.ActionOutcome;
+import com.hoyin1600p.cma.edition.client.WindowCompat;
 import com.hoyin1600p.cma.edition.clientsettings.ClientSettingsCompat;
 import com.hoyin1600p.cma.edition.control.ActionContext;
 import com.hoyin1600p.cma.edition.control.ActionRun;
@@ -19,18 +20,15 @@ public final class ClientSettingsActions {
             boolean enabled = arguments.bool("enabled");
             return new SimpleAction("client.fullscreen", "Set fullscreen=" + enabled, context -> {
                 var minecraft = context.minecraft();
-                boolean before = minecraft.getWindow().isFullscreen();
-                minecraft.options.fullscreen().set(enabled);
-                if (minecraft.getWindow().isFullscreen() != enabled) {
-                    minecraft.getWindow().toggleFullScreen();
-                }
+                boolean before = WindowCompat.isFullscreen(minecraft);
+                WindowCompat.setFullscreen(minecraft, enabled);
                 minecraft.options.save();
                 return new ActionRun() {
                     private int ticks;
 
                     @Override
                     public ActionOutcome tick(ActionContext current) {
-                        boolean actual = current.minecraft().getWindow().isFullscreen();
+                        boolean actual = WindowCompat.isFullscreen(current.minecraft());
                         Map<String, Object> data = Map.of("before", before, "fullscreen", actual);
                         if (++ticks >= 2 && actual == enabled) {
                             return ActionOutcome.success("Updated fullscreen state", data);

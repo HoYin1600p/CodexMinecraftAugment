@@ -2,6 +2,7 @@ package com.hoyin1600p.cma.edition.actions;
 
 import com.hoyin1600p.cma.api.ActionOutcome;
 import com.hoyin1600p.cma.edition.client.ClientCompat;
+import com.hoyin1600p.cma.edition.client.WindowCompat;
 import com.hoyin1600p.cma.edition.control.ActionContext;
 import com.hoyin1600p.cma.edition.control.ActionRun;
 import com.hoyin1600p.cma.edition.control.HeldKeys;
@@ -13,9 +14,9 @@ import com.hoyin1600p.cma.edition.input.WindowInput;
 import com.hoyin1600p.cma.edition.mixin.input.MouseInput;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.KeyMapping;
-import net.minecraft.client.input.KeyEvent;
+
 import net.minecraft.world.phys.Vec3;
-import org.lwjgl.glfw.GLFW;
+
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -26,6 +27,10 @@ import static com.hoyin1600p.cma.edition.actions.ArgumentSchema.required;
 
 /** Raw handler input, input diagnostics and GLFW callback-level window input. */
 public final class InputActions {
+    /** Contract key codes (GLFW numbering) of the keys that form the F3+C debug chord. */
+    private static final int KEY_F3 = 292;
+    private static final int KEY_C = 67;
+
     private InputActions() {
     }
 
@@ -71,7 +76,7 @@ public final class InputActions {
         builder.add("input.bindings", "diagnostics", true, "Find bindings for a GLFW key and scan code.", args ->
                 SimpleAction.immediate("input.bindings", "Inspect key bindings", context -> ActionOutcome.success(
                         "Captured matching key bindings", Map.of("key", args.integer("key"), "scanCode", args.integer("scanCode"),
-                                "bindings", InputTrace.bindings(new KeyEvent(args.integer("key"), args.integer("scanCode"), 0))))),
+                                "bindings", InputTrace.bindings(WindowCompat.keyEvent(args.integer("key"), args.integer("scanCode"), 0))))),
                 required("key", "integer", "GLFW key code."), optional("scanCode", "integer", 0, "Platform scan code."));
         builder.add("input.recent", "diagnostics", true, "Read recent traced keyboard events.", args ->
                 SimpleAction.immediate("input.recent", "Read input trace", context -> ActionOutcome.success(
@@ -169,8 +174,8 @@ public final class InputActions {
         return new SimpleAction("key.raw", "Raw press " + name, context -> {
             InputConstants.Key key = OwnedInput.resolve(name);
             InputConstants.Key hold = holdName.isEmpty() ? null : OwnedInput.resolve(holdName);
-            if ((name.equals("key.keyboard.c") && InputConstants.isKeyDown(context.minecraft().getWindow(), GLFW.GLFW_KEY_F3))
-                    || (name.equals("key.keyboard.f3") && InputConstants.isKeyDown(context.minecraft().getWindow(), GLFW.GLFW_KEY_C))) {
+            if ((name.equals("key.keyboard.c") && WindowCompat.isKeyDown(context.minecraft(), KEY_F3))
+                    || (name.equals("key.keyboard.f3") && WindowCompat.isKeyDown(context.minecraft(), KEY_C))) {
                 throw new IllegalArgumentException("F3+C is not available through key.raw, including an already held key");
             }
             return bounded(ticks, () -> {
@@ -218,7 +223,7 @@ public final class InputActions {
         builder.add("window.key", "window_input", false, "Tap, press or release a key through the GLFW callback.", args ->
                 new SimpleAction("window.key", "Dispatch window key", context -> {
                     int key = args.integer("keyCode");
-                    int scan = args.integer("scanCode") == 0 ? GLFW.glfwGetKeyScancode(key) : args.integer("scanCode");
+                    int scan = args.integer("scanCode") == 0 ? WindowCompat.scanCodeOf(key) : args.integer("scanCode");
                     int modifiers = args.integer("modifiers");
                     String action = args.string("action");
                     if (action.equals("tap")) return bounded(args.integer("ticks"),

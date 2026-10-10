@@ -30,7 +30,7 @@ import java.util.Map;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
 
-/** Loader-independent client wiring; Fabric and NeoForge launchers forward their events here. */
+/** Loader-independent client wiring; Fabric, Forge and NeoForge launchers forward their events here. */
 public final class CmaClientCore {
     private static final Logger LOGGER = LogUtils.getLogger();
 

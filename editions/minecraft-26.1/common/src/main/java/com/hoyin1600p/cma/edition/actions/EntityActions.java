@@ -126,11 +126,11 @@ public final class EntityActions {
             // Dispatch against the exact freshly verified hit, without a later key click retargeting it.
             if (attack) {
                 minecraft.gameMode.attack(player, entity);
-                player.swing(InteractionHand.MAIN_HAND);
+                ClientCompat.swingMainHand(player);
             } else {
                 var result = minecraft.gameMode.interact(player, entity, entityHit, InteractionHand.MAIN_HAND);
                 if (result.consumesAction()) {
-                    player.swing(InteractionHand.MAIN_HAND);
+                    ClientCompat.swingMainHand(player);
                 }
             }
             return new ActionRun() {
