@@ -1,7 +1,16 @@
 {
   "required": true,
   "package": "com.hoyin1600p.cma.edition.mixin.observation",
-  "client": [],
+  "client": [
+    "EditBoxObservationAccessor",
+    "ScreenObservationAccessor",
+    "ContainerObservationAccessor",
+    "MinecraftObservationMixin",
+    "WindowFramebufferCaptureMixin",
+    "MinecraftObservationInputMixin",
+    "MouseObservationInputMixin",
+    "ActionQueueObservationMixin"
+  ],
   "injectors": {
     "defaultRequire": 1
   }
