@@ -1,7 +1,12 @@
 {
   "required": true,
   "package": "com.hoyin1600p.cma.edition.mixin.screens",
-  "client": [],
+  "client": [
+    "CreateWorldScreenMixin",
+    "LanServerEntryMixin",
+    "InputConstantsModifiersMixin",
+    "EditBoxAccessor"
+  ],
   "injectors": {
     "defaultRequire": 1
   }

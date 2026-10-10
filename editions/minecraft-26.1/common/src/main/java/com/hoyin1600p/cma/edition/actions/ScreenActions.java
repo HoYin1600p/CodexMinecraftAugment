@@ -5,12 +5,18 @@ import com.hoyin1600p.cma.edition.client.ClientCompat;
 import com.hoyin1600p.cma.api.ActionOutcome;
 import com.hoyin1600p.cma.edition.control.ActionContext;
 import com.hoyin1600p.cma.edition.control.ActionRun;
+import com.hoyin1600p.cma.edition.mixin.screens.EditBoxAccessor;
+import com.hoyin1600p.cma.edition.screens.ScreenEpochs;
+import com.hoyin1600p.cma.edition.screens.ScreenEpochTracker;
+import com.hoyin1600p.cma.edition.screens.ScreenModifiers;
+import com.hoyin1600p.cma.edition.screens.TextReplacementOptions;
+import com.hoyin1600p.cma.edition.screens.TextFieldPrivacy;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.events.ContainerEventHandler;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
 import net.minecraft.client.input.CharacterEvent;
@@ -25,13 +31,11 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.regex.Pattern;
 
 import static com.hoyin1600p.cma.edition.actions.ArgumentSchema.optional;
 import static com.hoyin1600p.cma.edition.actions.ArgumentSchema.required;
 
 final class ScreenActions {
-    private static final Pattern SAVE_FOLDER = Pattern.compile("[^/\\\\:*?\"<>|]{1,128}");
     private static final int MAX_LISTED_WIDGETS = 512;
 
     private ScreenActions() {
@@ -39,10 +43,11 @@ final class ScreenActions {
 
     static void register(ActionCatalog.Builder builder) {
         builder.add("screen.enter_world", "screen", false,
-                "From the title or world-selection screen, open one singleplayer save by exact folder ID and wait until it is playable.",
-                arguments -> enterWorld(arguments.string("folderId"), arguments.integer("timeoutTicks")),
-                required("folderId", "string", "Exact save folder name under saves/."),
-                optional("timeoutTicks", "integer", 2400, "Maximum ticks to wait for a playable world.").range(20, 144000));
+                "From a menu or disconnected screen, request one exact or sole singleplayer world; follow with wait.world.",
+                WorldScreenActions::enterWorld,
+                optional("folderId", "string", null, "Exact save folder ID; use alone."),
+                optional("name", "string", "", "Exact world display name."),
+                optional("index", "integer", null, "Current list index.").atLeast(0));
         builder.add("screen.close", "screen", false, "Close the current screen and verify world control returns.",
                 arguments -> new SimpleAction("screen.close", "Close screen", ScreenActions::close));
         builder.add("screen.inspect", "observation", true,
@@ -65,14 +70,18 @@ final class ScreenActions {
                     double x = arguments.number("x");
                     double y = arguments.number("y");
                     double amount = arguments.number("amount");
+                    int modifiers = arguments.integer("modifiers");
                     return SimpleAction.immediate("ui.scroll", "Scroll " + amount, context -> {
-                        boolean handled = requireScreen(context.minecraft()).mouseScrolled(x, y, 0.0, amount);
-                        return ActionOutcome.success("Scrolled", Map.of("handled", handled));
+                        Screen screen = requireScreen(context.minecraft());
+                        boolean handled = ScreenModifiers.with(modifiers, () -> screen.mouseScrolled(x, y, 0.0, amount));
+                        return ActionOutcome.success("Dispatched screen scroll", Map.of("x", x, "y", y, "amount", amount,
+                                "modifiers", modifiers, "handled", handled, "screen", screen.getClass().getName()));
                     });
                 },
                 required("x", "number", "GUI X coordinate."),
                 required("y", "number", "GUI Y coordinate."),
-                required("amount", "number", "Scroll amount; positive scrolls up.").range(-100, 100));
+                required("amount", "number", "Scroll amount; positive scrolls up."),
+                optional("modifiers", "integer", 0, "Shift=1, Control=2, Alt=4, Super=8.").range(0, 15));
         builder.add("ui.key", "ui", false, "Dispatch a GLFW key press and release to the current screen.",
                 arguments -> {
                     KeyEvent event = new KeyEvent(arguments.integer("keyCode"), arguments.integer("scanCode"),
@@ -112,36 +121,38 @@ final class ScreenActions {
         return screen;
     }
 
-    private static SimpleAction enterWorld(String folderId, int timeoutTicks) {
-        if (!SAVE_FOLDER.matcher(folderId).matches() || folderId.equals(".") || folderId.equals("..")) {
-            throw new IllegalArgumentException("folderId must be a plain save folder name");
-        }
-        return new SimpleAction("screen.enter_world", "Enter world " + folderId, context -> {
+    static SimpleAction replaceText(String text, long epoch, Integer x, Integer y) {
+        TextReplacementOptions options = new TextReplacementOptions(text, epoch, x, y);
+        return new SimpleAction("ui.replace_text", "Replace focused text", context -> {
             Minecraft minecraft = context.minecraft();
-            if (minecraft.level != null) {
-                throw new IllegalStateException("A world is already loaded; use client.disconnect first");
-            }
-            if (!minecraft.getLevelSource().levelExists(folderId)) {
-                throw new IllegalArgumentException("No save folder named " + folderId + " in "
-                        + minecraft.getLevelSource().getBaseDir().getFileName());
-            }
-            minecraft.createWorldOpenFlows().openWorld(folderId, () -> ClientCompat.setScreen(minecraft, new TitleScreen()));
-            return new ActionRun() {
-                private int elapsed;
-
-                @Override
-                public ActionOutcome tick(ActionContext tickContext) {
-                    Minecraft current = tickContext.minecraft();
-                    if (current.player != null && current.level != null && ClientCompat.screen(current) == null) {
-                        return ActionOutcome.success("World is playable",
-                                Map.of("folderId", folderId, "elapsedTicks", elapsed));
-                    }
-                    if (++elapsed >= timeoutTicks) {
-                        return new ActionOutcome(false, "World did not become playable within " + timeoutTicks + " ticks",
-                                Map.of("screen", Describe.screen(current)));
-                    }
-                    return null;
+            ScreenEpochTracker.requireCurrent(options.screenEpoch(), ScreenEpochs.current(minecraft));
+            if (ClientCompat.overlay(minecraft) != null) throw new IllegalStateException("A covering overlay is open");
+            Screen screen = requireScreen(minecraft);
+            if (options.x() != null) {
+                EditBox target = screen.children().stream().filter(EditBox.class::isInstance).map(EditBox.class::cast)
+                        .filter(box -> box.isVisible() && box.isMouseOver(options.x(), options.y())).findFirst()
+                        .orElseThrow(() -> new IllegalStateException("No visible EditBox at the GUI point"));
+                for (GuiEventListener child : screen.children()) {
+                    if (child instanceof EditBox other && other != target) other.setFocused(false);
                 }
+                screen.setFocused(target);
+                target.setFocused(true);
+            }
+            if (!(screen.getFocused() instanceof EditBox box) || !box.isVisible()
+                    || !((EditBoxAccessor) box).cma$isEditable()) {
+                throw new IllegalStateException("Focused widget is not an editable visible EditBox; use a typed adapter");
+            }
+            box.setValue(options.text());
+            return current -> {
+                if (ClientCompat.screen(minecraft) != screen || ClientCompat.overlay(minecraft) != null
+                        || ScreenEpochs.current(minecraft) != options.screenEpoch()) {
+                    return ActionOutcome.failure("Text replacement target changed; observe the screen again");
+                }
+                boolean redacted = TextFieldPrivacy.redact(box.getClass() != EditBox.class,
+                        !((EditBoxAccessor) box).cma$formatters().isEmpty(), box.getMessage().getString());
+                return ActionOutcome.success("Focused text replaced", Map.of("dispatch", "completed",
+                        "verified", box.getValue().equals(options.text()), "actualText", redacted ? TextFieldPrivacy.REDACTED : box.getValue(),
+                        "redacted", redacted));
             };
         });
     }
@@ -180,14 +191,22 @@ final class ScreenActions {
         MouseButtonEvent event = new MouseButtonEvent(x, y, new MouseButtonInfo(button, modifiers));
         return SimpleAction.immediate("ui.click", "Click " + x + "," + y, context -> {
             Screen screen = requireScreen(context.minecraft());
-            boolean clicked = screen.mouseClicked(event, false);
-            boolean released = screen.mouseReleased(event);
-            return ActionOutcome.success("Click dispatched", Map.of("clickHandled", clicked, "releaseHandled", released));
+            return ScreenModifiers.with(modifiers, () -> {
+                boolean clicked = false;
+                boolean released;
+                try { clicked = screen.mouseClicked(event, false); }
+                finally {
+                    Screen target = ClientCompat.screen(context.minecraft());
+                    released = target != null && target.mouseReleased(event);
+                }
+                return ActionOutcome.success("Click dispatched", Map.of("clickHandled", clicked, "releaseHandled", released));
+            });
         });
     }
 
     private static Map<String, Object> inspect(Minecraft minecraft) {
         Map<String, Object> data = new LinkedHashMap<>(Describe.screen(minecraft));
+        data.put("screenEpoch", ScreenEpochs.current(minecraft));
         Screen screen = ClientCompat.screen(minecraft);
         if (screen == null) {
             return data;
