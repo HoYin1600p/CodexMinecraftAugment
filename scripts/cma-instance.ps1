@@ -189,13 +189,13 @@ function Stop-CmaClient {
         }
         if ($decision -eq 'stalled' -and $seconds -ge 20) {
             Write-Event 'stop.stalled' 'Client stalled after a completed shutdown; not forcing.' @{ processId = $processId; evidence = $evidence }
-            throw "Client process $processId stalled after a completed shutdown. Rerun stop with -ForceAfterShutdownSeconds to end it."
+            throw "Client process $processId stalled after a completed shutdown. Report the PID to the owner; only on the owner's explicit instruction rerun stop with -ForceAfterShutdownSeconds."
         }
         Start-Sleep -Milliseconds 1000
     }
     $evidence = Get-CmaShutdownEvidence -LogLines (Read-CmaLogLinesFrom -Path $logPath -Offset $offset)
     if ($evidence.complete) {
-        throw "Client process $processId stalled after a completed shutdown. Rerun stop with -ForceAfterShutdownSeconds to end it."
+        throw "Client process $processId stalled after a completed shutdown. Report the PID to the owner; only on the owner's explicit instruction rerun stop with -ForceAfterShutdownSeconds."
     }
     throw "Client process $processId did not complete shutdown within $TimeoutSeconds seconds; not forcing."
 }

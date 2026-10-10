@@ -30,12 +30,14 @@ CMA being installed in an instance is incidental, not a trigger. Vault Hunters w
 
 ## Claude Code: environment and branch preflight
 
-Claude Code must run natively on Windows with the CMA **Claude worktree** as the
-project directory (normally `E:\Git Repo's\CodexMinecraftAugment-claude`,
-branch `claude`). A Linux VM, WSL or cloud sandbox cannot run the PowerShell
-scripts, reach the loopback bridge, or launch Prism; do not attempt CMA work there.
+Claude Code must run natively on the host that runs Minecraft (Windows or Linux)
+with the CMA **Claude worktree** as the project directory (on Windows normally
+`E:\Git Repo's\CodexMinecraftAugment-claude`; on Linux a `CodexMinecraftAugment-claude`
+worktree beside the main clone), branch `claude`. WSL, a VM or a cloud sandbox
+cannot reach the host's loopback bridge or launch its Prism; do not attempt CMA
+work there. Linux needs PowerShell 7 (`pwsh`) and util-linux `setsid`.
 
-Claude Code's Bash tool is Git Bash. Run every CMA PowerShell script as
+Claude Code's Bash tool is Git Bash on Windows and the login shell on Linux. Run every CMA PowerShell script as
 `pwsh -NoProfile -File <script> ...` (fall back to `powershell` only if `pwsh`
 is missing), from the worktree root. When the session also offers a native
 PowerShell tool, prefer it: CMA commands are PowerShell and the repository path
@@ -145,6 +147,21 @@ After startup, run every terminal command through `scripts/agent/Invoke-CmaLogge
   `-Command "$CMD"`. With the native PowerShell tool, put the text in a
   single-quoted here-string (`$cmd = @'` … `'@`) and pass `-Command $cmd`.
   The wrapper propagates non-zero exits (native exit codes and `throw`).
+- From Bash, prefer the `scripts/agent/cma` entry point over hand-built wrapper
+  calls: `scripts/agent/cma run <<'EOF'` / *PowerShell text* / `EOF` logs the
+  command (no quoting boilerplate), and `cma event <type> <message> [ref]`,
+  `cma artifact <path> <description>`, `cma session-id`,
+  `cma fingerprint <purpose> [commit]` (adds the CHANGE_FINGERPRINTS.md row for
+  the active session), `cma rebind-skill [version]` (after editing
+  `.claude/skills/cma-work`; increments the last version number by default) and
+  `cma gap-repeat <report-id> <note>` replace the matching hand-written steps.
+- Instance setup: `scripts/cma-instance.ps1 list` shows each instance's Minecraft
+  version, loader, installed CMA jars and bridge config; `configure-bridge
+  -Instance <id> -BridgePort <port> [-AutoArmOnStart true|false]
+  [-AllowMultiplayerControl true|false] [-DisableBridge] [-DryRun]` edits
+  `config/cma/cma-client.toml` and refuses a running client or a port another
+  instance already has enabled. Changing auto-arm or multiplayer control needs the
+  owner's authorization for that instance.
 - The same logging rule applies to the native PowerShell tool: after startup,
   every PowerShell tool call that runs a command also goes through the wrapper.
 - Claude Code's command guard may refuse any PowerShell command whose text contains
@@ -166,8 +183,10 @@ archives. Nothing private is retained inside the source repository.
 
 **Claude Code:** the shadow workspace is shared with Codex and resolved by the
 repository scripts from the `origin` remote name, so both worktrees use
-`E:\Git Repo's\Codex Workspaces\CodexMinecraftAugment` (or
-`$env:CMA_CODEX_WORKSPACES_ROOT`). Write any Claude-created notes, transcripts,
+`E:\Git Repo's\Codex Workspaces\CodexMinecraftAugment` on Windows,
+`$XDG_DATA_HOME/codex-workspaces/CodexMinecraftAugment` (or
+`~/.local/share/codex-workspaces/...`) on Linux, or
+`$env:CMA_CODEX_WORKSPACES_ROOT`. Write any Claude-created notes, transcripts,
 scratch files, reports and captures there too, never in the repository, and do
 not add a `.claude/` settings file, local memory or transcript to Git
 (`.claude/skills/cma-work` is the only tracked Claude material).
@@ -212,6 +231,25 @@ The reference files are verbatim copies of the Codex skill's references. Read
   1 some failed, 2 bad input or no bridge). Do not hand-build chunked plan scripts and do not send hundreds
   of single `do` or fast-session steps. The file is commands only: `shader.set` and other non-command actions
   are rejected inside native plans, so run those with `cma-agent.ps1 do` between command files.
+- Gradle dev runs of a mod project (`./gradlew :<loader>:runClient`, game directory `<project>/<loader>/run`)
+  are not Prism instances. Drive them with `scripts/cma-devrun.ps1 <operation> -Project <dir> -Loader <loader>`:
+  `install -Jar <complete CMA jar> -BridgePort <unique port>` (previous CMA jar moves to `run/mods-previous-cma`,
+  bridge auto-armed, multiplayer control off), `launch` (detached, passes `-p <project>` so the caller's directory
+  cannot pick another build, waits for the bridge), `create-world` (creative superflat through the real Create World
+  screen), `invoke -Action <name> -ArgumentsJson '<json>'`, `screenshot -Name <n> -OutputPath <png>` (downloads and
+  hash-checks) and `quit` (waits for the exact game process). Give side-by-side dev runs different ports.
+- The 26.1 edition (`editions/minecraft-26.1`, Fabric/NeoForge 26.1.x and 26.2) has a smaller action set than
+  the Forge line: no native plans (so no `cma-native-plan.ps1 commands`; send scene setup as a datapack function
+  plus one `command`), no observations, and the Forge-line `compact` / `includeText` arguments are rejected with
+  HTTP 400: `inventory.inspect` and `screen.inspect` take no arguments, `state.full` only `afterSequence` and
+  `chatLimit`. Screenshot artifact IDs are not the image SHA-256; look the capture up by `relativePath` in the
+  `screenshots` artifact listing (`cma-devrun.ps1 screenshot` does this). Read `GET /v1/actions?index=true` on the
+  running client before planning.
+- In-game Dear ImGui UIs (Axiom editor) draw outside the main render target: capture them with
+  `observe.capture source=window` (the whole game window, nothing else of the desktop) and drive them with the
+  `window.*` actions (`window.pointer`, `window.button`, `window.click`, `window.scroll`, `window.key`,
+  `window.type`, `window.release`), which reach GLFW callbacks and, for Axiom, its GLFW polls. Never fall back to
+  a Windows screen capture for these.
 - Install a mod build with `cma-instance.ps1 install-mod -Instance '<A,B>' -Jar <jar> [-Match <glob>]`:
   it refuses running instances, backs the old jars up to `mods\.cma-backups\<UTC>`, verifies SHA-256,
   restores the backups on failure, and accepts dev builds. Do not hand-copy jars into `mods`.
@@ -240,9 +278,65 @@ The reference files are verbatim copies of the Codex skill's references. Read
   `vault.exit`, `vault.teleport` and `vault.template_cache` work only in a
   singleplayer world; never try them on a server. Prefer them over `/the_vault`
   commands (the modifier command applies modifiers twice).
+  Enter a vault with one `vault.portal.enter` call (singleplayer, or a server where
+  the player is an operator) instead of hand-built frames, aiming and teleports: it
+  builds a frame around the player standing on the ground, gives a crystal, uses it
+  on the block under the feet and returns once the player is in the vault. Pass
+  `build=false` inside an existing frame's opening when not an operator.
+  `vault.objective.complete` satisfies only the top-level gate (gap 5a621ce2): in
+  VH3 Remastered 20.0.3 elixir vaults the crate and victory sit behind a nested
+  `the_vault:lodestone` gate, so no crate follows. Read the tree with `vault.state`;
+  if a lodestone child still lists no `completedPlayers`, `setblock` a
+  `the_vault:lodestone` beside the runner and `world.use.block` it (any unconsumed
+  lodestone in the vault counts) and the crate award follows at once.
 - "Windows control" / desktop input means any desktop-control tool available in
   the Claude session. It remains the last resort with scoped user authority.
-- `gradlew.bat` runs through the logged-command wrapper like any other command.
+- `gradlew.bat` (Linux: `./gradlew`, which must be executable) runs through the
+  logged-command wrapper like any other command.
+
+## Claude Code: test scripting pitfalls
+
+Lessons from long runtime sweeps; check these before scripting a test loop:
+
+- `pwsh -Command "... ~ ..."` expands a bare `~` to the home directory and drops a
+  bare `@s`. Keep Minecraft selectors and relative coordinates inside the quoted
+  `-ArgumentsJson` string, or send them from a plan/function file.
+- A server-console `/tp` targets the console's dimension (the overworld), which
+  pulls a vault player out and lets Vault Hunters snap them back. Use
+  `execute at <player> run tp ...` or `execute in <dimension> ...`.
+- `ui.replace_text` needs a current `screenEpoch` (from `status`, `state.full` or
+  `screen.inspect`) and either a focused EditBox or `x`/`y` inside the target field.
+- Chat-based probes (for example a KubeJS `player.chat` handler) must cancel the
+  message and must be updated when the classes they reference move; otherwise
+  every probe shows in the player's chat and returns nothing.
+- Give test players resistance and slow falling, check for `DeathScreen` before and
+  after each case, and mark a case invalid instead of continuing after a death,
+  kick or disconnect. Recover with `screen.respawn`; from a `DisconnectedScreen` or
+  `ModMismatchDisconnectedScreen`, `screen.enter_world`, `screen.join_server` or
+  (for a local test server without a saved entry) `screen.connect` rejoin directly.
+- If `client.quit` logs a full shutdown but the process lingers (native exit
+  handlers such as WaterMedia/libvlc), report the PID to the owner.
+  `cma-instance.ps1 stop -ForceAfterShutdownSeconds 20` (kills only after the save
+  and `Stopping!` markers appear) is owner-only: use it only when the owner has
+  explicitly told you to force-end that client.
+- Chat commands are limited to 256 characters: put long `give` NBT in a datapack
+  function, and wait for an asynchronous `/reload` to finish before calling it.
+- After a client or server-side disconnect CMA disarms unless both
+  `autoArmOnStart` and `allowMultiplayerControl` are enabled; relaunch with
+  `prism-codex.ps1 launch -Server` rather than waiting on a disarmed bridge.
+- Screenshots of GUI work: use `PngShot 'name' [-Crop w,h]` from `CmaGuiHelpers.ps1`. It parks the
+  pointer in a corner (skip with `-KeepPointer` when hover state is under test), sends F2 and keeps the new
+  full-framebuffer PNG, cropped to a centered `w,h` or an exact `x,y,w,h`. For a recapture, crop at the
+  same framebuffer size and offset as the image it replaces.
+- A `DisconnectedScreen` right after login is not always the client's fault: check
+  the server log for a flood of `ArgumentTypes ... Could not serialize` (a corrupt
+  commands packet from a bad server start) before relaunching the client; a clean
+  server restart fixes it.
+- Vault Hunters queues one summary screen per finished run when a server ends it while the
+  player is away from the screen (for example `/the_vault vault kick`). They stay open over the
+  next scene, and `vault.portal.enter` then silently enters nothing. Before each new vault, check
+  `status` for a screen and click its Claim button (GUI 362,219 in VH3 Remastered; the screen
+  ignores Escape) until none is left.
 
 ## Non-negotiable boundaries
 
@@ -310,7 +404,18 @@ python $bs drift --repo . --mine claude --theirs main
 
 ## Finish
 
-Use proportionate verification. Runtime, Java, Gradle, resource, mixin, or packaging changes require `gradlew.bat clean build`; skill/docs/log-only changes require the skill/package validators and focused script tests. Update the handbook only where behavior or operating contracts changed, append the change fingerprint, and state what was not tested in-game.
+Use proportionate verification. Runtime, Java, Gradle, resource, mixin, or packaging changes require `gradlew.bat clean build` (Linux: `./gradlew clean build`); skill/docs/log-only changes require the skill/package validators and focused script tests. Update the handbook only where behavior or operating contracts changed, append the change fingerprint, and state what was not tested in-game.
+
+**Claude Code:** there is no aggregate test runner. Run each `scripts/tests/Test-*.ps1` with
+`pwsh -NoProfile -NonInteractive -File`, so a test with mandatory parameters fails instead of
+waiting for input. On Linux skip `Test-MinecraftControlLive.ps1` and
+`Test-MinecraftControlMcp.ps1` (Windows-only companion tests; the live one also needs an
+instance). `Test-CmaPackage.ps1` and `Test-CmaSkillPackage.ps1` fail until `claudeSkill` in
+`updates/manifest.json` is rebound to the edited `.claude/skills/cma-work`. A change that
+touches `src/main/java` also needs `gradlew clean buildAll` in `editions/minecraft-26.1`,
+which compiles shared protocol sources from the Forge tree; after merging upstream changes run
+`scripts/cma-edition-parity.ps1 -CommitRange '<base>..<head>'` and port its `port-candidate`
+commits to the 26.1 edition.
 
 Before finishing, review encountered gaps. `-GapReview no_gaps` explicitly attests
 that none occurred; use `-GapReview reported` when they did. The finish script
