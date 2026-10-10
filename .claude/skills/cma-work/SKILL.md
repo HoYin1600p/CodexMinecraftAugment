@@ -256,6 +256,12 @@ The reference files are verbatim copies of the Codex skill's references. Read
   `-Instance` takes a Prism display name or a folder id (ambiguous or unknown names are refused with the
   candidates; `cma-instance.ps1 list` shows folder, display name and running state). Revert a test jar with
   `install-mod -Instance '<X>' -Restore <backup dir printed by install-mod>` (hash-verified, refuses while running).
+- **Worlds:** reusing an existing save is preferred (select it with `-WorldFolderId`). When a test needs a new
+  world, run `pwsh -NoProfile -File scripts/cma-new-world.ps1 '<world name>' [-Instance '<X>']` (creative, cheats
+  on, superflat; launches the instance if it is closed, refuses while a world is open) instead of copying a save
+  or clicking through the Create World screen. The instance defaults to
+  `$env:CMA_DEFAULT_INSTANCE`, then `CMA Remastered`. For other settings use `cma-fast-session.ps1 ready
+  -CreateWorldName <name> -CreateWorldOptionsJson '<json>'`.
 - Restart into a world with `cma-instance.ps1 restart -Instance '<X>' -World '<W>' [-Jar <jar>]`:
   quit, optional install, then fast-session ready; it stops at the first failed phase and names it.
 - For a long script, write it to a file and run

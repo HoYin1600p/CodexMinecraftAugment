@@ -45,7 +45,11 @@ registry), otherwise resolution fails with "Launch the instance first".
   `-AllowDifferentModId`. A jar inside a git work tree adds `sourceCommit` and `sourceDirty` to the output.
 - **`restart` world.** Exactly one of `-World <displayed name>`, `-WorldFolderId <save folder>`, `-WorldIndex <n>`. "Expected
   one exact world named" errors hint at `-WorldFolderId`.
-- **`cma-fast-session.ps1 ready -CreateWorldName`** creates a world through `screen.create_world`; see `docs/FAST_SESSION.md`.
+- **`cma-new-world.ps1 '<world name>' [-Instance '<name>'] [-TimeoutSeconds 900]`** is the standard way to get a new
+  test world when an existing save will not do (reusing a save is preferred): creative, cheats on, superflat, launching the instance if it is closed (instance default:
+  `$env:CMA_DEFAULT_INSTANCE`, then `CMA Remastered`). Exit code and output are those of `cma-fast-session.ps1 ready`.
+- **`cma-fast-session.ps1 ready -CreateWorldName`** creates a world through `screen.create_world` with any settings;
+  see `docs/FAST_SESSION.md`.
 - **Pre-launch updater.** When the bridge is unreachable, `cma-fast-session.ps1`, `cma-native-plan.ps1`, `cma-cli.ps1` and
   `cma-agent.ps1` run the startup diagnostics once and fail with `prelaunch_updater_active` plus the updater window
   summary (`prelaunchUpdater`: read-only UI Automation view, `update_prompt` / `progress` / `unknown`). Agents never

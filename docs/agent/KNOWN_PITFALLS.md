@@ -59,6 +59,12 @@ for action contracts.
 
 ## Worlds and saves
 
+- Reusing an existing save is preferred. When a test needs a new world, run
+  `scripts/cma-new-world.ps1 '<world name>' [-Instance '<name>']`. It creates and enters a creative, cheats-on,
+  superflat world (launching the instance if needed) through `screen.create_world`; do not copy a save or click
+  through the Create World screen for that. Other settings: `cma-fast-session.ps1 ready -CreateWorldName
+  -CreateWorldOptionsJson`.
+
 - Several saves can share one display name (cloned worlds). Select by id, never by name or index:
   `cma-fast-session.ps1 ready -WorldFolderId <id>` (ids come from `screen.worlds`);
   `screen.open_world` and `screen.enter_world` accept `folderId` alone

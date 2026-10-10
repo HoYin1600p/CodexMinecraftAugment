@@ -57,6 +57,10 @@ confirmed. Force full-session focus for controlled visual benchmarks with:
 
 ### Creating a new world
 
+Reusing an existing save is preferred. Agents that need a new test world run `scripts/cma-new-world.ps1 '<world name>' [-Instance '<name>']`: it calls
+`ready -CreateWorldName` with creative, cheats on and superflat (the instance defaults to `$env:CMA_DEFAULT_INSTANCE`,
+then `CMA Remastered`). Use `ready` directly only for other settings.
+
 `ready -CreateWorldName '<name>'` creates a world from the title screen with the bridge action
 `screen.create_world` instead of entering a saved one, and reports `createdWorld`
 (`name`, `folderId`, `worldType`, `gameMode`, `cheats`). `-CreateWorldOptionsJson` takes a JSON object with

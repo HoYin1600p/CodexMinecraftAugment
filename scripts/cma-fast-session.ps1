@@ -509,13 +509,25 @@ function Enter-OnlyWorld {
         throw "Unable to open the ${selection}: $($open.message)"
     }
 
-    $world = Invoke-CmaAction 'wait.world' ([ordered]@{
-        timeoutTicks = [Math]::Min(144000, $WorldTimeoutSeconds * 20)
-    }) ([Math]::Min(144000, $WorldTimeoutSeconds * 20)) $WorldTimeoutSeconds
+    $world = Wait-WorldAfterEntry
     if ($world.status -ne 'SUCCEEDED') {
         throw "World load failed: $($world.message)"
     }
     return Get-FreshObservation 'fast-session-world-ready'
+}
+
+# Waits for the player to be in a world after screen.enter_world / screen.create_world. Loading a level resets the
+# controller (client logout), which cancels a wait.world that was still queued or running at that moment; such a
+# cancellation is not a load failure, so the wait is submitted again (bounded).
+function Wait-WorldAfterEntry {
+    $timeoutTicks = [Math]::Min(144000, $WorldTimeoutSeconds * 20)
+    for ($attempt = 1; $attempt -le 4; $attempt++) {
+        $world = Invoke-CmaAction 'wait.world' ([ordered]@{ timeoutTicks = $timeoutTicks }) $timeoutTicks $WorldTimeoutSeconds
+        if ($world.status -ne 'CANCELLED') { return $world }
+        Write-SessionEvent 'world.wait_cancelled' "wait.world was cancelled by the level-load reset (attempt $attempt); waiting again" @{ message = [string]$world.message }
+        Start-Sleep -Milliseconds 500
+    }
+    return $world
 }
 
 # Creates a new world from the title screen (screen.create_world). The action returns once the creation is requested;
@@ -532,7 +544,7 @@ function New-CreatedWorld {
         throw "Unable to create the world '$CreateWorldName': $($created.message)"
     }
     $script:createdWorld = $created.data
-    $world = Invoke-CmaAction 'wait.world' ([ordered]@{ timeoutTicks = $timeoutTicks }) $timeoutTicks $WorldTimeoutSeconds
+    $world = Wait-WorldAfterEntry
     if ($world.status -ne 'SUCCEEDED') {
         throw "World load failed after creating '$CreateWorldName': $($world.message)"
     }
