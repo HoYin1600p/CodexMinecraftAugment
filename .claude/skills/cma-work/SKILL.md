@@ -2,7 +2,7 @@
 name: cma-work
 description: Develop or release CMA itself, install or update it, launch or ready a CMA client, or use CMA for in-game control, observation, diagnostics, and benchmarking. Do not invoke merely because a Minecraft or Vault Hunters instance contains CMA; exclude unrelated mod coding, mixin merging, assets, particles, models, and offline JAR or source inspection.
 metadata:
-  skill-version: "1.5.6-claude.3-linux.15"
+  skill-version: "1.5.6-claude.3-linux.16"
   package-sequence: "21"
   agent: "claude-code"
   derived-from: ".agents/skills/cma-work (see UPSTREAM.json)"
@@ -341,8 +341,10 @@ Lessons from long runtime sweeps; check these before scripting a test loop:
   function, and wait for an asynchronous `/reload` to finish before calling it.
 - `cma-instance.ps1 launch` returns once Prism accepted the launch, before the client's bridge listens; a bridge
   call made right after it fails with "The CMA runtime registry for '<instance>' is stale. Launch the instance
-  first." even though the client is starting. Before the first bridge call (for example `screen.connect` to a
-  server), block on `~/.claude/tools/wait-until --log '<instance>/minecraft/logs/latest.log' --pattern 'CMA bridge listening'`.
+  first." even though the client is starting. "CMA bridge listening" in latest.log is not enough either: the runtime
+  registry the scripts read can appear about a minute later, after the main menu loads (gap 1fceabca). Before the first
+  bridge call (for example `screen.connect` to a server), block until a status call succeeds:
+  `~/.claude/tools/wait-until --command "pwsh -NoProfile -File scripts/cma-cli.ps1 -InstanceName '<instance>' status > /dev/null 2>&1" --interval 5 --timeout 240`.
   `cma-instance.ps1 ready` waits too, but it also enters a singleplayer world; `cma-cli.ps1 ready` only checks once.
 - After a client or server-side disconnect CMA disarms unless both
   `autoArmOnStart` and `allowMultiplayerControl` are enabled; relaunch with
