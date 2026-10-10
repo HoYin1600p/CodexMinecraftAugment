@@ -19,8 +19,8 @@ import com.hoyin1600p.cma.transport.BridgeArtifactStore;
 import com.hoyin1600p.cma.transport.BridgeEventLog;
 import com.hoyin1600p.cma.transport.BridgeSettings;
 import com.hoyin1600p.cma.transport.BridgeTokenStore;
-import com.mojang.logging.LogUtils;
 import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
@@ -65,7 +65,7 @@ import java.util.function.Supplier;
 public final class LoopbackBridge implements AutoCloseable {
     public static final int PROTOCOL_VERSION = 1;
 
-    private static final Logger LOGGER = LogUtils.getLogger();
+    private static final Logger LOGGER = LoggerFactory.getLogger("cma/bridge-http");
     private static final Gson GSON = new GsonBuilder()
             .disableHtmlEscaping()
             .serializeNulls()

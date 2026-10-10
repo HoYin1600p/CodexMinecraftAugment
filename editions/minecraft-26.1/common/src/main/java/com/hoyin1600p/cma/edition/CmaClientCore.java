@@ -18,11 +18,11 @@ import com.hoyin1600p.cma.edition.runtime.EditionRuntimePaths;
 import com.hoyin1600p.cma.transport.BridgeEventLog;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
-import com.mojang.logging.LogUtils;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
 import net.minecraft.network.chat.Component;
 import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -32,7 +32,7 @@ import java.util.function.Function;
 
 /** Loader-independent client wiring; Fabric, Forge and NeoForge launchers forward their events here. */
 public final class CmaClientCore {
-    private static final Logger LOGGER = LogUtils.getLogger();
+    private static final Logger LOGGER = LoggerFactory.getLogger("cma/core");
 
     private final EditionPlatform platform;
     private final EditionRuntimePaths paths;

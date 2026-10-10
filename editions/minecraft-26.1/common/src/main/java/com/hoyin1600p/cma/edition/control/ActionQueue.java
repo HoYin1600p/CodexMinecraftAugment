@@ -3,8 +3,8 @@ package com.hoyin1600p.cma.edition.control;
 import com.hoyin1600p.cma.api.ActionOutcome;
 import com.hoyin1600p.cma.api.ActionStatus;
 import com.hoyin1600p.cma.api.ControlResult;
-import com.mojang.logging.LogUtils;
 import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.PrintWriter;
 import java.io.StringWriter;
@@ -24,7 +24,7 @@ import java.util.function.Consumer;
 
 /** Runs one action at a time on the client thread, retaining bounded result history for bridge polling. */
 public final class ActionQueue implements BridgeGateway {
-    private static final Logger LOGGER = LogUtils.getLogger();
+    private static final Logger LOGGER = LoggerFactory.getLogger("cma/control");
     private static final int STACK_TRACE_LIMIT = 16_384;
 
     private final Deque<UUID> queued = new ArrayDeque<>();
@@ -90,7 +90,7 @@ public final class ActionQueue implements BridgeGateway {
                 stop(current, context, ActionStatus.FAILED, outcome.message(), outcome.data());
             }
         } catch (Exception exception) {
-            LOGGER.warn("CMA action {} failed", current.action.type(), exception);
+            logActionFailure("CMA action {} failed", current.action.type(), exception);
             stop(current, context, ActionStatus.FAILED, exception.toString(), exceptionData(exception));
         }
     }
@@ -118,7 +118,7 @@ public final class ActionQueue implements BridgeGateway {
                 next.run = Objects.requireNonNull(next.action.start(context), "Action returned no run");
                 return next;
             } catch (Exception exception) {
-                LOGGER.warn("Unable to start CMA action {}", next.action.type(), exception);
+                logActionFailure("Unable to start CMA action {}", next.action.type(), exception);
                 context.heldKeys().releaseAll();
                 finish(next, ActionStatus.FAILED, exception.toString(), exceptionData(exception));
             }
@@ -289,6 +289,19 @@ public final class ActionQueue implements BridgeGateway {
                 return;
             }
             entries.remove(removable);
+        }
+    }
+
+    /**
+     * Argument or state validation failures are expected rejections: the caller already receives the same
+     * message in the action result, so they log one INFO line without a stack trace. Anything else keeps WARN
+     * with the trace.
+     */
+    private static void logActionFailure(String format, String actionType, Exception exception) {
+        if (exception instanceof IllegalStateException || exception instanceof IllegalArgumentException) {
+            LOGGER.info(format + ": {}", actionType, exception.getMessage());
+        } else {
+            LOGGER.warn(format, actionType, exception);
         }
     }
 

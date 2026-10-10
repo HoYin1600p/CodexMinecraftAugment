@@ -5,10 +5,10 @@ import com.hoyin1600p.cma.edition.client.ClientCompat;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.hoyin1600p.cma.edition.control.ActionQueue;
-import com.mojang.logging.LogUtils;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -29,7 +29,7 @@ import java.util.function.Supplier;
 
 /** Writes runtime/bridge-instance.json in the Forge edition's discovery format for repository scripts. */
 public final class RuntimeRegistry {
-    private static final Logger LOGGER = LogUtils.getLogger();
+    private static final Logger LOGGER = LoggerFactory.getLogger("cma/runtime");
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
     private static final String PROCESS_STARTED_AT =
             ProcessHandle.current().info().startInstant().map(Instant::toString).orElse("");

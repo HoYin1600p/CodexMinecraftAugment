@@ -184,7 +184,7 @@ public final class ControlService implements ControlGateway {
                 active = null;
             }
         } catch (Exception exception) {
-            LOGGER.warn("CMA action {} failed", active.request.action().type(), exception);
+            logActionFailure("CMA action {} failed", active.request.action().type(), exception);
             active.failure = exception;
             tickCleanup(context);
         }
@@ -273,7 +273,7 @@ public final class ControlService implements ControlGateway {
                 active.execution = java.util.Objects.requireNonNull(execution, "Action returned no execution");
                 return;
             } catch (Exception exception) {
-                LOGGER.warn("Unable to start CMA action {}", request.action().type(), exception);
+                logActionFailure("Unable to start CMA action {}", request.action().type(), exception);
                 Map<String, Object> data = new LinkedHashMap<>(exceptionData(exception));
                 inputs.releaseAll();
                 try { emergencyHook.getAsInt(); }
@@ -283,6 +283,19 @@ public final class ControlService implements ControlGateway {
             } finally {
                 startingRequest = null;
             }
+        }
+    }
+
+    /**
+     * Argument or state validation failures are expected rejections: the caller already receives the same
+     * message in the action result, so they log one INFO line without a stack trace. Anything else keeps WARN
+     * with the trace.
+     */
+    private static void logActionFailure(String format, String actionType, Exception exception) {
+        if (exception instanceof IllegalStateException || exception instanceof IllegalArgumentException) {
+            LOGGER.info(format + ": {}", actionType, exception.getMessage());
+        } else {
+            LOGGER.warn(format, actionType, exception);
         }
     }
 

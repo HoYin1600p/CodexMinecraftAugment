@@ -8,8 +8,8 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import com.google.gson.JsonSerializer;
 import com.hoyin1600p.cma.edition.client.ClientCompat;
-import com.mojang.logging.LogUtils;
 import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import com.hoyin1600p.cma.edition.control.ActionRun;
 import com.hoyin1600p.cma.api.ActionOutcome;
 import com.hoyin1600p.cma.edition.control.EditionAction;
@@ -40,7 +40,7 @@ import java.util.UUID;
 
 /** Executes bounded multi-action plans entirely on the Minecraft client tick loop. */
 public final class PlanService {
-    private static final Logger LOGGER = LogUtils.getLogger();
+    private static final Logger LOGGER = LoggerFactory.getLogger("cma/plan");
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping()
             .registerTypeAdapter(Instant.class,
                     (JsonSerializer<Instant>) (value, type, context) -> new JsonPrimitive(value.toString()))
