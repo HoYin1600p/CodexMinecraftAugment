@@ -185,7 +185,8 @@ public final class BridgeActionSchemas {
                 range(opt("modifiers", "integer", 0, "GLFW modifier mask: Shift=1, Control=2, Alt=4, Super=8."), 0, 15));
         add(values, "ui.scroll", "ui", false, "Scroll the current screen at GUI coordinates.",
                 req("x", "number", "GUI X coordinate."), req("y", "number", "GUI Y coordinate."),
-                req("amount", "number", "Scroll amount."));
+                req("amount", "number", "Scroll amount."),
+                range(opt("modifiers", "integer", 0, "GLFW modifier mask held during the scroll: Shift=1, Control=2, Alt=4, Super=8."), 0, 15));
         add(values, "ui.key", "ui", false, "Dispatch a GLFW key event to the current screen.",
                 req("keyCode", "integer", "GLFW key code."), opt("scanCode", "integer", 0, "Platform scan code."),
                 opt("modifiers", "integer", 0, "GLFW modifier mask."));
@@ -299,6 +300,18 @@ public final class BridgeActionSchemas {
                 opt("folderId", "string", null, "Exact unique save folder ID; use alone, not name or index."),
                 opt("name", "string", "", "Exact world display name."),
                 min(opt("index", "integer", null, "Optional current list index."), 0));
+        add(values, "screen.create_world", "screen", false,
+                "Singleplayer only, and only while no world is loaded (title or world-list screens, including modded title screens): "
+                        + "create a new world through the vanilla creation path and complete once the player is inside.",
+                req("name", "string", "World display name; the save folder is made unique automatically."),
+                enumeration(opt("gameMode", "string", "creative", "survival, creative, adventure or spectator."),
+                        "survival", "creative", "adventure", "spectator"),
+                opt("cheats", "boolean", true, "Allow cheats (commands)."),
+                enumeration(opt("worldType", "string", "flat", "World type."),
+                        "default", "flat", "large_biomes", "amplified", "debug"),
+                opt("seed", "string", "", "Optional seed text (numbers are used as-is, other text is hashed, empty is random)."),
+                opt("generateStructures", "boolean", null,
+                        "Generate structures; default false for flat and debug worlds, true otherwise."));
         add(values, "screen.servers", "screen", true, "List visible multiplayer server entries semantically.");
         add(values, "screen.close", "screen", false, "Close the current screen and verify world control returns.");
         add(values, "screen.respawn", "screen", false,
@@ -469,6 +482,11 @@ public final class BridgeActionSchemas {
                 req("yawDelta", "number", "Relative yaw."),
                 opt("pitchDelta", "number", 0.0, "Relative pitch."));
         add(values, "world.look", "world", false, "Look at a world-space point.",
+                req("x", "number", "World X."), req("y", "number", "World Y."),
+                req("z", "number", "World Z."));
+        add(values, "world.aim.point", "world", false,
+                "Aim the camera at an exact world point, wait two ticks and report what the crosshair actually hits "
+                        + "(hitResult type block/entity/miss, block position and face or entity, hit location). Never uses anything.",
                 req("x", "number", "World X."), req("y", "number", "World Y."),
                 req("z", "number", "World Z."));
         add(values, "world.aim.block", "world", false, "Aim at a loaded block and verify the settled crosshair target.",
@@ -649,6 +667,7 @@ public final class BridgeActionSchemas {
                 || name.equals("screen.respawn")
                 || name.equals("screen.open_world")
                 || name.equals("screen.enter_world")
+                || name.equals("screen.create_world")
                 || name.equals("screen.join_server")
                 || name.equals("screen.connect")) {
             return "focused";

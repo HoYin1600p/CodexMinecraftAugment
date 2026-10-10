@@ -101,8 +101,18 @@ public final class ClientStateService {
         if (record == null || !record.systemMessage()) {
             return false;
         }
-        String text = record.text().toLowerCase(java.util.Locale.ROOT);
         String key = record.translationKey().toLowerCase(java.util.Locale.ROOT);
+        // Only the top-level style counts: the /data get NBT pretty-printer colours nested parts red.
+        boolean red = "red".equalsIgnoreCase(record.color());
+        if (isErrorTranslationKey(key)) {
+            return true;
+        }
+        if (key.startsWith("commands.") || key.startsWith("command.")) {
+            // Vanilla success feedback (commands.data.entity.query, commands.time.set, ...). Its arguments can hold
+            // arbitrary text, so the text heuristics below must not run on it.
+            return red;
+        }
+        String text = record.text().toLowerCase(java.util.Locale.ROOT);
         boolean knownText = text.contains("unknown or incomplete command")
                 || text.contains("unknown command")
                 || text.contains("incorrect argument")
@@ -112,13 +122,19 @@ public final class ClientStateService {
                 || text.contains("expected whitespace")
                 || text.contains("expected argument")
                 || text.contains("at position");
-        boolean knownKey = key.startsWith("command.unknown")
-                || key.startsWith("commands.generic.permission")
-                || key.startsWith("argument.entity.notfound")
-                || key.startsWith("argument.player.unknown");
-        boolean red = "red".equalsIgnoreCase(record.color())
-                || record.json().toLowerCase(java.util.Locale.ROOT).contains("\"color\":\"red\"");
-        return knownText || knownKey || red;
+        return knownText || red;
+    }
+
+    /** Translation keys vanilla uses for command errors (parse, context, permission, argument and generic failures). */
+    static boolean isErrorTranslationKey(String lowerCaseKey) {
+        return lowerCaseKey.startsWith("command.unknown")
+                || lowerCaseKey.startsWith("command.context")
+                || lowerCaseKey.startsWith("command.exception")
+                || lowerCaseKey.startsWith("commands.generic.exception")
+                || lowerCaseKey.startsWith("commands.generic.permission")
+                || lowerCaseKey.startsWith("commands.generic.unsupported")
+                || lowerCaseKey.startsWith("commands.generic.notfound")
+                || lowerCaseKey.startsWith("argument.");
     }
 
     public List<Map<String, Object>> onlinePlayers(Minecraft minecraft) {

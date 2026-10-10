@@ -32,6 +32,12 @@ public final class CommandDispatch {
         OUTGOING_CHAT.incrementAndGet();
     }
 
+    /** Explains an acknowledgement-less command; vanilla sends no feedback for no-op commands. */
+    public static final String UNACKNOWLEDGED_HINT = "Minecraft sent no feedback. Vanilla stays silent for commands "
+            + "that change nothing (for example /gamemode creative when already in creative, or /effect clear with "
+            + "no effects), so this does not necessarily mean failure. Verify through a state read "
+            + "(state.player, state.full) or pass allowUnverified=true when the command may legitimately be a no-op.";
+
     public static String normalize(String command) {
         if (command == null || command.isBlank()) {
             throw new IllegalArgumentException("Command cannot be blank");

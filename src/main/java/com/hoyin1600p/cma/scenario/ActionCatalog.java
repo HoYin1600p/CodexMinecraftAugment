@@ -138,7 +138,7 @@ public final class ActionCatalog {
                     decimal(values, "x"), decimal(values, "y"), integer(values, "button", 0),
                     integer(values, "modifiers", 0));
             case "ui.scroll" -> MinecraftActions.scrollScreen(
-                    decimal(values, "x"), decimal(values, "y"), decimal(values, "amount"));
+                    decimal(values, "x"), decimal(values, "y"), decimal(values, "amount"), integer(values, "modifiers", 0));
             case "ui.key" -> MinecraftActions.pressScreenKey(
                     integer(values, "keyCode"), integer(values, "scanCode", 0), integer(values, "modifiers", 0));
             case "ui.type" -> MinecraftActions.typeScreenText(string(values, "text"));
@@ -202,6 +202,10 @@ public final class ActionCatalog {
                     optionalString(values, "name", ""), optionalInteger(values, "index"),optionalString(values,"folderId",null));
             case "screen.enter_world" -> ScreenActions.enterWorld(
                     optionalString(values, "name", ""), optionalInteger(values, "index"),optionalString(values,"folderId",null));
+            case "screen.create_world" -> ScreenActions.createWorld(com.hoyin1600p.cma.screen.WorldCreationOptions.parse(
+                    string(values, "name"), optionalString(values, "gameMode", null),
+                    optionalBoolean(values, "cheats"), optionalString(values, "worldType", null),
+                    optionalString(values, "seed", null), optionalBoolean(values, "generateStructures")));
             case "screen.servers" -> ScreenActions.servers();
             case "screen.join_server" -> ScreenActions.joinServer(
                     optionalString(values, "name", ""), optionalString(values, "address", ""),
@@ -245,6 +249,8 @@ public final class ActionCatalog {
             case "world.turn" -> WorldActions.turnRelative(
                     floating(values, "yawDelta"), floating(values, "pitchDelta", 0.0F));
             case "world.look" -> WorldActions.lookAt(
+                    decimal(values, "x"), decimal(values, "y"), decimal(values, "z"));
+            case "world.aim.point" -> WorldActions.aimAtPoint(
                     decimal(values, "x"), decimal(values, "y"), decimal(values, "z"));
             case "world.aim.block" -> WorldActions.aimAtBlock(blockPos(values));
             case "world.aim.entity" -> WorldActions.aimAtEntity(uuid(values, "uuid"));
@@ -518,6 +524,10 @@ public final class ActionCatalog {
 
     private static double decimal(JsonObject args, String key, double fallback) {
         return args.has(key) ? args.get(key).getAsDouble() : fallback;
+    }
+
+    private static Boolean optionalBoolean(JsonObject args, String key) {
+        return args.has(key) && !args.get(key).isJsonNull() ? args.get(key).getAsBoolean() : null;
     }
 
     private static boolean bool(JsonObject args, String key) {

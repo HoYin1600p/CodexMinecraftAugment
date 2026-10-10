@@ -4,7 +4,23 @@ import com.hoyin1600p.cma.api.ActionExecution;
 import com.hoyin1600p.cma.api.ActionOutcome;
 import com.hoyin1600p.cma.api.ControlAction;
 import com.hoyin1600p.cma.control.ControlContext;
+import net.minecraft.FileUtil;
 import net.minecraft.client.Minecraft;
+import net.minecraft.core.Registry;
+import net.minecraft.core.RegistryAccess;
+import net.minecraft.world.Difficulty;
+import net.minecraft.world.level.DataPackConfig;
+import net.minecraft.world.level.GameRules;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.LevelSettings;
+import net.minecraft.world.level.chunk.ChunkGenerator;
+import net.minecraft.world.level.dimension.DimensionType;
+import net.minecraft.world.level.levelgen.DebugLevelSource;
+import net.minecraft.world.level.levelgen.FlatLevelSource;
+import net.minecraft.world.level.levelgen.NoiseGeneratorSettings;
+import net.minecraft.world.level.levelgen.WorldGenSettings;
+import net.minecraft.world.level.levelgen.flat.FlatLevelGeneratorSettings;
+import net.minecraft.world.level.levelgen.structure.StructureSet;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.ConnectScreen;
@@ -30,13 +46,13 @@ public final class ScreenActions {
     private static final int MAX_PARENT_SCREENS_CLOSED = 4;
     private static final int RESPAWN_BUTTON_TIMEOUT_TICKS = 60;
     private static final int RESPAWN_TIMEOUT_TICKS = 200;
+    private static final int CREATE_WORLD_TIMEOUT_TICKS = 3600;
 
     private ScreenActions() {
     }
 
     public static ControlAction worlds() {
-        return immediate("screen_worlds", "Inspect singleplayer world entries", context -> {
-            SelectWorldScreen screen = requireScreen(context, SelectWorldScreen.class);
+        return onWorldList("screen_worlds", "Inspect singleplayer world entries", screen -> {
             WorldSelectionList list = findChild(screen, WorldSelectionList.class);
             List<Map<String, Object>> entries = new ArrayList<>();
             for (int index = 0; index < list.children().size(); index++) {
@@ -59,8 +75,7 @@ public final class ScreenActions {
         return openWorld(name,requestedIndex,null);
     }
     public static ControlAction openWorld(String name, Integer requestedIndex, String folderId) {
-        return immediate("screen_open_world", "Open an exact singleplayer world", context -> {
-            SelectWorldScreen screen = requireScreen(context, SelectWorldScreen.class);
+        return onWorldList("screen_open_world", "Open an exact singleplayer world", screen -> {
             WorldSelectionList list = findChild(screen, WorldSelectionList.class);
             WorldSelectionList.WorldListEntry selected = folderId==null ? selectWorld(list,name,requestedIndex) : selectFolder(list,name,requestedIndex,folderId);
             Map<String, Object> data = new LinkedHashMap<>();
@@ -122,6 +137,12 @@ public final class ScreenActions {
 
                         if (!requestedWorldList) {
                             Button singleplayer = findActiveButton(current, "menu.singleplayer");
+                            if (singleplayer == null && tickContext.minecraft().level == null) {
+                                // Modded title screens (for example a pack menu) have no vanilla Singleplayer button.
+                                tickContext.minecraft().setScreen(new SelectWorldScreen(current));
+                                requestedWorldList = true;
+                                return null;
+                            }
                             if (singleplayer == null) {
                                 return ActionOutcome.failure("Singleplayer is not available on the current screen: "
                                         + (current == null ? "none" : current.getClass().getName()));
@@ -139,6 +160,86 @@ public final class ScreenActions {
                 };
             }
         };
+    }
+
+    /**
+     * Creates a new singleplayer world through the vanilla {@code Minecraft#createLevel} path (the one the Create World
+     * screen uses) and completes once the player is in it. Only valid while no level is loaded.
+     */
+    public static ControlAction createWorld(WorldCreationOptions options) {
+        return new ControlAction() {
+            @Override
+            public String type() {
+                return "screen_create_world";
+            }
+
+            @Override
+            public String describe() {
+                return "Create and enter singleplayer world '" + options.name() + "'";
+            }
+
+            @Override
+            public ActionExecution start(ControlContext context) {
+                Minecraft minecraft = context.minecraft();
+                if (minecraft.level != null || minecraft.player != null || minecraft.hasSingleplayerServer()) {
+                    throw new IllegalStateException("screen.create_world is only available while no world is loaded");
+                }
+                String folderId;
+                try {
+                    folderId = FileUtil.findAvailableName(minecraft.getLevelSource().getBaseDir(), options.name(), "");
+                } catch (java.io.IOException exception) {
+                    throw new IllegalStateException("Could not pick a save folder: " + exception.getMessage(), exception);
+                }
+                RegistryAccess.Frozen registries = RegistryAccess.BUILTIN.get();
+                long seed = WorldGenSettings.parseSeed(options.seed()).orElseGet(() -> new java.util.Random().nextLong());
+                WorldGenSettings generation = worldGenSettings(registries, options, seed);
+                GameType gameType = GameType.byName(options.gameMode());
+                LevelSettings settings = new LevelSettings(options.name(), gameType, false, Difficulty.NORMAL,
+                        options.cheats(), new GameRules(), DataPackConfig.DEFAULT);
+                minecraft.createLevel(folderId, settings, registries, generation);
+                Map<String, Object> data = new LinkedHashMap<>();
+                data.put("name", options.name());
+                data.put("folderId", folderId);
+                data.put("worldType", options.worldType());
+                data.put("gameMode", options.gameMode());
+                data.put("cheats", options.cheats());
+                data.put("generateStructures", options.generateStructures());
+                return new ActionExecution() {
+                    private int elapsedTicks;
+
+                    @Override
+                    public ActionOutcome tick(ControlContext tickContext) {
+                        elapsedTicks++;
+                        Minecraft client = tickContext.minecraft();
+                        if (client.player != null && client.level != null) {
+                            data.put("elapsedTicks", elapsedTicks);
+                            return ActionOutcome.success("Created and entered singleplayer world", data);
+                        }
+                        if (elapsedTicks >= CREATE_WORLD_TIMEOUT_TICKS) {
+                            data.put("screen", screenName(client.screen));
+                            return new ActionOutcome(false, "Timed out waiting to enter the new world; screen is "
+                                    + screenName(client.screen), data);
+                        }
+                        return null;
+                    }
+                };
+            }
+        };
+    }
+
+    private static WorldGenSettings worldGenSettings(RegistryAccess registries, WorldCreationOptions options, long seed) {
+        Registry<net.minecraft.world.level.biome.Biome> biomes = registries.registryOrThrow(Registry.BIOME_REGISTRY);
+        Registry<StructureSet> structureSets = registries.registryOrThrow(Registry.STRUCTURE_SET_REGISTRY);
+        ChunkGenerator generator = switch (options.worldType()) {
+            case "flat" -> new FlatLevelSource(structureSets, FlatLevelGeneratorSettings.getDefault(biomes, structureSets));
+            case "debug" -> new DebugLevelSource(structureSets, biomes);
+            case "large_biomes" -> WorldGenSettings.makeOverworld(registries, seed, NoiseGeneratorSettings.LARGE_BIOMES);
+            case "amplified" -> WorldGenSettings.makeOverworld(registries, seed, NoiseGeneratorSettings.AMPLIFIED);
+            default -> WorldGenSettings.makeDefaultOverworld(registries, seed);
+        };
+        return new WorldGenSettings(seed, options.generateStructures(), false, WorldGenSettings.withOverworld(
+                registries.registryOrThrow(Registry.DIMENSION_TYPE_REGISTRY),
+                DimensionType.defaultDimensions(registries, seed), generator));
     }
 
     public static ControlAction servers() {
@@ -485,6 +586,59 @@ public final class ScreenActions {
                 .map(type::cast)
                 .findFirst()
                 .orElseThrow(() -> new IllegalStateException("Unable to find " + type.getSimpleName()));
+    }
+
+    @FunctionalInterface
+    private interface WorldListOperation {
+        ActionOutcome run(SelectWorldScreen screen);
+    }
+
+    /**
+     * Runs an operation on the singleplayer world list. With no level loaded and another screen open (for example a
+     * modded title screen), the vanilla list is opened first and the operation runs once it has been created.
+     */
+    private static ControlAction onWorldList(String type, String description, WorldListOperation operation) {
+        return new ControlAction() {
+            @Override
+            public String type() {
+                return type;
+            }
+
+            @Override
+            public String describe() {
+                return description;
+            }
+
+            @Override
+            public ActionExecution start(ControlContext context) {
+                return new ActionExecution() {
+                    private int elapsedTicks;
+                    private boolean opened;
+
+                    @Override
+                    public ActionOutcome tick(ControlContext tickContext) {
+                        elapsedTicks++;
+                        Screen current = leaveDisconnectedScreen(tickContext);
+                        if (current instanceof SelectWorldScreen screen) {
+                            WorldSelectionList list = findChild(screen, WorldSelectionList.class);
+                            if (opened && list.children().isEmpty() && elapsedTicks < 100) {
+                                return null;
+                            }
+                            return operation.run(screen);
+                        }
+                        if (!opened && tickContext.minecraft().level == null) {
+                            tickContext.minecraft().setScreen(new SelectWorldScreen(current));
+                            opened = true;
+                            return null;
+                        }
+                        if (opened && elapsedTicks < 100) {
+                            return null;
+                        }
+                        return operation.run(requireScreen(tickContext, SelectWorldScreen.class));
+                    }
+                };
+            }
+        };
     }
 
     private static ControlAction immediate(String type, String description, Operation operation) {

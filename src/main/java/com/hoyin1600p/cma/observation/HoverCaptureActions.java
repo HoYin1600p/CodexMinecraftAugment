@@ -172,8 +172,10 @@ public final class HoverCaptureActions {
                     try (pixels) {
                     Path directory = root.resolve("screenshots");
                     Files.createDirectories(directory);
-                    pixels.writeToFile(directory.resolve(filename));
+                    Path imagePath = directory.resolve(filename);
+                    pixels.writeToFile(imagePath);
                     Map<String, Object> data = new LinkedHashMap<>();
+                    data.put("latestImagePath", imagePath.toAbsolutePath().toString());
                     data.put("filename", filename); data.put("artifactCategory", "screenshots");
                     data.put("screenClass", screen.getClass().getName()); data.put("menuId", menu == null ? -1 : menu.containerId);
                     data.put("slotIndex", slot == null ? -1 : slot.index); data.put("x", x); data.put("y", y);

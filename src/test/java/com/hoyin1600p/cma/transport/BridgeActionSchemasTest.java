@@ -47,6 +47,17 @@ class BridgeActionSchemasTest {
                 .filter(argument -> argument.name().equals("x") || argument.name().equals("y")).count());
         assertTrue(schemas.get("ui.click").arguments().stream()
                 .anyMatch(argument -> argument.name().equals("modifiers") && !argument.required()));
+        assertTrue(schemas.get("ui.scroll").arguments().stream()
+                .anyMatch(argument -> argument.name().equals("modifiers") && !argument.required()));
+        assertTrue(schemas.get("screen.create_world").arguments().stream()
+                .anyMatch(argument -> argument.name().equals("name") && argument.required()));
+        assertEquals(java.util.List.of("default", "flat", "large_biomes", "amplified", "debug"),
+                schemas.get("screen.create_world").arguments().stream()
+                        .filter(argument -> argument.name().equals("worldType")).findFirst().orElseThrow().enumValues());
+        assertFalse(schemas.readOnlyActions().contains("screen.create_world"));
+        assertEquals("focused", schemas.get("screen.create_world").focusRequirement());
+        assertNotNull(schemas.get("world.aim.point"));
+        assertFalse(schemas.readOnlyActions().contains("world.aim.point"));
         assertTrue(schemas.get("baritone.goto").arguments().stream()
                 .anyMatch(argument -> argument.name().equals("radius") && !argument.required()));
         assertTrue(schemas.get("command").arguments().stream()

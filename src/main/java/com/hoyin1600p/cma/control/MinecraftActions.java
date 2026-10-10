@@ -280,13 +280,19 @@ public final class MinecraftActions {
     }
 
     public static ControlAction scrollScreen(double guiX, double guiY, double amount) {
+        return scrollScreen(guiX, guiY, amount, 0);
+    }
+
+    public static ControlAction scrollScreen(double guiX, double guiY, double amount, int modifiers) {
         return immediate("screen_scroll", String.format(Locale.ROOT, "Scroll screen at %.2f %.2f by %.2f", guiX, guiY, amount), context -> {
             Screen screen = requireScreen(context.minecraft());
-            boolean handled = ScreenInputDispatcher.scroll(screen, guiX, guiY, amount);
+            boolean handled = SyntheticScreenModifiers.withModifiers(modifiers,
+                    () -> ScreenInputDispatcher.scroll(screen, guiX, guiY, amount));
             return ActionOutcome.success("Dispatched screen scroll", Map.of(
                     "x", guiX,
                     "y", guiY,
                     "amount", amount,
+                    "modifiers", modifiers,
                     "handled", handled,
                     "screen", screen.getClass().getName()
             ));
@@ -800,6 +806,9 @@ public final class MinecraftActions {
         data.put("acknowledgement", acknowledgement);
         data.put("elapsedTicks", elapsedTicks);
         data.put("feedback", List.copyOf(feedback));
+        if ("unacknowledged".equals(acknowledgement) || "unverified_dispatch".equals(acknowledgement)) {
+            data.put("hint", CommandDispatch.UNACKNOWLEDGED_HINT);
+        }
         return data;
     }
 

@@ -149,6 +149,41 @@ public final class WorldActions {
         );
     }
 
+    /**
+     * Aims at an exact point, lets the view settle for two ticks and reports what the crosshair really hits.
+     * It never fails on a different hit; callers compare {@code hitResult} with their intent before using anything.
+     */
+    public static ControlAction aimAtPoint(double x, double y, double z) {
+        Vec3 target = new Vec3(x, y, z);
+        return new DescribedAction("world.aim_point",
+                String.format(Locale.ROOT, "Aim at %.3f %.3f %.3f and report the crosshair hit", x, y, z), context -> {
+            requireLevel(context.minecraft());
+            aimAt(context.minecraft(), target, "Aimed at world position");
+            return new ActionExecution() {
+                private int elapsedTicks;
+
+                @Override
+                public ActionOutcome tick(ControlContext tickContext) {
+                    elapsedTicks++;
+                    if (elapsedTicks < 2) {
+                        return null;
+                    }
+                    Minecraft current = tickContext.minecraft();
+                    Map<String, Object> hit = WorldInspector.crosshair(current, true);
+                    Map<String, Object> data = new LinkedHashMap<>();
+                    data.put("target", Map.of("x", x, "y", y, "z", z));
+                    data.put("hitResult", hit);
+                    data.put("hitType", hit.get("type"));
+                    data.put("elapsedTicks", elapsedTicks);
+                    LocalPlayer player = requirePlayer(current);
+                    data.put("yaw", player.getYRot());
+                    data.put("pitch", player.getXRot());
+                    return ActionOutcome.success("Aimed at point; inspect hitResult before using", data);
+                }
+            };
+        });
+    }
+
     public static ControlAction aimAtBlock(BlockPos pos) {
         return new DescribedAction("world.aim_block", "Aim and verify block " + pos.toShortString(), context -> {
             Minecraft minecraft = context.minecraft();
