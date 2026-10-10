@@ -2,7 +2,7 @@
 name: cma-work
 description: Develop or release CMA itself, install or update it, launch or ready a CMA client, or use CMA for in-game control, observation, diagnostics, and benchmarking. Do not invoke merely because a Minecraft or Vault Hunters instance contains CMA; exclude unrelated mod coding, mixin merging, assets, particles, models, and offline JAR or source inspection.
 metadata:
-  skill-version: "1.5.6-claude.3-linux.13"
+  skill-version: "1.5.6-claude.3-linux.14"
   package-sequence: "21"
   agent: "claude-code"
   derived-from: ".agents/skills/cma-work (see UPSTREAM.json)"
@@ -334,6 +334,11 @@ Lessons from long runtime sweeps; check these before scripting a test loop:
   skips `client.quit`.
 - Chat commands are limited to 256 characters: put long `give` NBT in a datapack
   function, and wait for an asynchronous `/reload` to finish before calling it.
+- `cma-instance.ps1 launch` returns once Prism accepted the launch, before the client's bridge listens; a bridge
+  call made right after it fails with "The CMA runtime registry for '<instance>' is stale. Launch the instance
+  first." even though the client is starting. Before the first bridge call (for example `screen.connect` to a
+  server), block on `~/.claude/tools/wait-until --log '<instance>/minecraft/logs/latest.log' --pattern 'CMA bridge listening'`.
+  `cma-instance.ps1 ready` waits too, but it also enters a singleplayer world; `cma-cli.ps1 ready` only checks once.
 - After a client or server-side disconnect CMA disarms unless both
   `autoArmOnStart` and `allowMultiplayerControl` are enabled; relaunch with
   `prism-codex.ps1 launch -Server` rather than waiting on a disarmed bridge.
