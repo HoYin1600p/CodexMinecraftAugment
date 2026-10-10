@@ -156,9 +156,13 @@ public final class WorldScreenActions {
             @Override public ActionOutcome tick(ActionContext current) {
                 Minecraft minecraft = current.minecraft();
                 ticks++;
-                if (minecraft.level != null || minecraft.player != null || minecraft.hasSingleplayerServer()
-                        || ClientCompat.overlay(minecraft) != null) {
+                if (minecraft.level != null || minecraft.player != null || minecraft.hasSingleplayerServer()) {
                     return ActionOutcome.failure("World list actions require an idle menu with no world loaded or covering overlay");
+                }
+                if (ClientCompat.overlay(minecraft) != null) {
+                    // The resource-loading overlay still covers the menu right after launch; wait for it (bounded).
+                    return ticks < IDLE_MENU_WAIT_TICKS ? null
+                            : ActionOutcome.failure("World list actions require an idle menu with no world loaded or covering overlay");
                 }
                 Screen screen = leaveDisconnected(minecraft);
                 if (screen instanceof SelectWorldScreen select) {
@@ -187,17 +191,41 @@ public final class WorldScreenActions {
                 && !(screen instanceof CreateWorldScreen);
     }
 
+    /** How long screen.create_world waits for the title menu to settle (loading overlay gone) before refusing. */
+    private static final int IDLE_MENU_WAIT_TICKS = 200;
+
     private static SimpleAction createWorld(WorldCreationOptions options) {
+        if (!options.gameMode().equals("creative") && !options.gameMode().equals("survival")) {
+            // The 26.x Create World screen offers survival, hardcore and creative only; never substitute silently.
+            throw new IllegalArgumentException("screen.create_world on 26.x supports gameMode survival or creative; create the world, "
+                    + "then change the mode with /gamemode " + options.gameMode());
+        }
         return new SimpleAction("screen.create_world", "Create world " + options.name(), context -> {
             Minecraft minecraft = context.minecraft();
-            Screen parent = leaveDisconnected(minecraft);
-            if (!canOpenWorldList(minecraft, parent)) throw new IllegalStateException("World creation requires an idle menu with no world loaded");
-            CreateWorldScreen.openFresh(minecraft, () -> ClientCompat.setScreen(minecraft, parent));
-            Screen preparing = ClientCompat.screen(minecraft);
+            if (minecraft.level != null || minecraft.player != null || minecraft.hasSingleplayerServer()) {
+                throw new IllegalStateException("World creation requires an idle menu with no world loaded");
+            }
             return new ActionRun() {
                 private int ticks;
+                private int idleWaitTicks;
                 private boolean dispatched;
+                private Screen preparing;
                 @Override public ActionOutcome tick(ActionContext current) {
+                    if (preparing == null) {
+                        // Right after launch the title screen can still be covered by the resource-loading overlay.
+                        Screen parent = leaveDisconnected(minecraft);
+                        if (minecraft.level != null || minecraft.player != null) {
+                            return ActionOutcome.failure("World creation requires an idle menu with no world loaded");
+                        }
+                        if (!canOpenWorldList(minecraft, parent)) {
+                            return ++idleWaitTicks < IDLE_MENU_WAIT_TICKS ? null
+                                    : ActionOutcome.failure("World creation requires an idle menu; the menu did not settle within "
+                                    + IDLE_MENU_WAIT_TICKS / 20 + " seconds");
+                        }
+                        CreateWorldScreen.openFresh(minecraft, () -> ClientCompat.setScreen(minecraft, parent));
+                        preparing = ClientCompat.screen(minecraft);
+                        return null;
+                    }
                     Screen screen = ClientCompat.screen(minecraft);
                     if (minecraft.level != null || minecraft.player != null || ClientCompat.overlay(minecraft) != null) {
                         return ActionOutcome.failure("World creation target is no longer an idle menu");
@@ -234,7 +262,8 @@ public final class WorldScreenActions {
                     return ActionOutcome.success("Requested singleplayer world creation", data);
                 }
                 @Override public void cancel(ActionContext current) {
-                    if (!dispatched && ClientCompat.screen(minecraft) == preparing && preparing instanceof CreateWorldScreen create) {
+                    if (!dispatched && preparing != null && ClientCompat.screen(minecraft) == preparing
+                            && preparing instanceof CreateWorldScreen create) {
                         create.onClose();
                     }
                 }
