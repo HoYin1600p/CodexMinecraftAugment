@@ -1,8 +1,10 @@
 # CMA 26.1 edition (Fabric and NeoForge)
 
-Minecraft 26.1.2 client mods for Fabric and NeoForge that speak the same protocol v1 loopback
-bridge as the 1.18.2 Forge edition, with an action subset aimed at block and content mod QA.
-Repository scripts such as `scripts/cma-cli.ps1` work unchanged against both.
+Minecraft 26.1.2 and 26.2 client mods for Fabric and NeoForge that speak the same protocol v1
+loopback bridge as the 1.18.2 Forge edition. The goal is full parity with the Forge edition: the core
+test harness (tier 1) is ported with the Forge action contracts, so repository scripts such as
+`scripts/cma-cli.ps1`, `cma-native-plan.ps1`, `cma-fast-session.ps1` and `cma-new-world.ps1` work
+unchanged against both loaders. Mod integrations (tier 2) follow.
 
 It is a separate, standalone Gradle build; the root Forge build does not include it.
 
@@ -97,24 +99,32 @@ Local commands on both loaders: `/cma bridge status|start|stop|arm|disarm|token 
 ./scripts/cma-cli.ps1 invoke -Action screen.enter_world -ArgumentsJson '{"folderId":"Testing"}' -Compact -BaseUrl ... -TokenFile ...
 ```
 
-`GET /v1/actions?index=true` is the authoritative action list. The current set:
+`GET /v1/actions?index=true` is the authoritative action list (109 actions; the Forge edition has 152).
+`scripts/cma-edition-parity.ps1` lists the difference. Ported with the Forge contracts (tier 1):
 
 | Area | Actions |
 | --- | --- |
-| State | `agent.context`, `state.full`, `state.chat` |
-| Communication | `message`, `command` |
-| View and movement | `look`, `teleport`, `world.look`, `world.turn` |
-| Waits | `wait`, `wait.world`, `wait.screen`, `wait.chunks` |
-| Capture | `screenshot` (PNG in the `screenshots` artifact category) |
-| Client | `client.hud`, `client.resize`, `client.disconnect`, `client.quit` |
-| Keys | `key.press`, `key.release`, `key.tap`, `key.release_all` |
-| Inventory | `inventory.inspect`, `inventory.select` (creative mode can create the stack) |
-| World | `world.inspect.block`, `world.inspect.blocks`, `world.inspect.crosshair`, `world.aim.block`, `world.use.block`, `world.mine.block` |
-| Screens | `screen.enter_world`, `screen.close`, `screen.inspect`, `screen.creative_tab`, `ui.click`, `ui.scroll`, `ui.key`, `ui.type` |
-| Assertions | `assert.mod`, `assert.dimension`, `assert.screen` |
+| State | `agent.context`, `state.full` (player `x`/`y`/`z` as on Forge, plus `position`/`blockPos`), `state.chat`, `state.players` |
+| Communication | `message`, `command`, `chat` |
+| View and movement | `look`, `teleport`, `move`, `world.look`, `world.turn`, `world.walk.cardinal`, `world.walk.forward` |
+| Waits and asserts | `wait`, `wait.world`, `wait.screen`, `wait.chunks`, `wait.stable_frames`, `assert.mod`, `assert.dimension`, `assert.screen`, `assert.not_frozen` |
+| Observations | `observe.capture` (`source` world or window), `observe.status`, `observe.heartbeat`, `observe.click`, `observe.click_current`, `observe.hover_capture`, `screenshot`; `/v1/observations/latest` and `/latest/image` |
+| Native plans | `/v1/plans` submit, status, events, cancel, list (`cma-native-plan.ps1`, including `commands`) |
+| Client | `client.hud`, `client.resize`, `client.disconnect`, `client.quit`, `client.fullscreen`, `client.render_distance`, `client.video_settings`, `client.reload_resources` |
+| Input | `key.press`, `key.release`, `key.tap`, `key.release_all`, `key.raw`, `mouse.scroll`, `input.apply`, `input.pulse`, `input.catalog`, `input.bindings`, `input.conflicts`, `input.recent`, `input.trace`, `window.pointer`, `window.button`, `window.click`, `window.scroll`, `window.key`, `window.type`, `window.release` |
+| Inventory and recipes | `inventory.inspect`, `inventory.select`, `inventory.click`, `recipe.search`, `recipe.plan`, `recipe.craft` (integrated-server RecipeManager in singleplayer, client recipe displays on servers; the result names the source) |
+| World | `world.inspect.block`, `world.inspect.blocks`, `world.inspect.crosshair`, `world.inspect.entities`, `world.aim.block`, `world.aim.point`, `world.aim.entity`, `world.use.block`, `world.use.entity`, `world.attack.entity`, `world.mine.block`, `world.find.nearest`, `world.find.connected`, `world.checkpoint.save`/`list`/`delete`/`clear` (checkpoints last for the session) |
+| Screens | `screen.enter_world`, `screen.worlds`, `screen.open_world`, `screen.create_world`, `screen.servers`, `screen.join_server`, `screen.connect`, `screen.respawn`, `screen.open_pause_menu`, `screen.open_mod_config` (NeoForge config factories; Fabric through Mod Menu when installed), `screen.close`, `screen.inspect`, `screen.creative_tab`, `ui.click`, `ui.scroll` (with `modifiers`), `ui.key`, `ui.type`, `ui.replace_text`, `ui.gesture` |
+| Tasks and diagnostics | `task.begin`, `task.status`, `task.complete`, `task.abort`, `diagnostics.snapshot`, `diagnostics.threads`, `diagnostics.marker`, `diagnostics.bundle`, `render.status` |
 
-Not part of this edition: native plans, background control leases, observations, Baritone,
-benchmarks, Spark, JEI and recipe automation. Those endpoints return HTTP 503.
+Not yet in this edition (tier 2, mod integrations): Baritone (`baritone.*`, `world.checkpoint.return`,
+`world.harvest.tree`), JEI (`jei.*`), shaders (`shader.*`, `assert.shader`), Distant Horizons (`dh.*`,
+`assert.dh`), Spark benchmarks and profiling (`benchmark.*`, `profile.*`), `defense.*` and the Vault Hunters
+actions (`vault.*`). Background control leases (`/v1/control`) return HTTP 503.
+
+Edition differences: `screen.create_world` accepts `gameMode` survival or creative only (the 26.x Create World
+screen has no adventure or spectator; create the world, then use `/gamemode`). On servers, `recipe.*` sees only
+the recipe displays the server sent, so exact recipe ids are unavailable there.
 
 Behaviour notes:
 

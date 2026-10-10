@@ -238,13 +238,15 @@ The reference files are verbatim copies of the Codex skill's references. Read
   cannot pick another build, waits for the bridge), `create-world` (creative superflat through the real Create World
   screen), `invoke -Action <name> -ArgumentsJson '<json>'`, `screenshot -Name <n> -OutputPath <png>` (downloads and
   hash-checks) and `quit` (waits for the exact game process). Give side-by-side dev runs different ports.
-- The 26.1 edition (`editions/minecraft-26.1`, Fabric/NeoForge 26.1.x and 26.2) has a smaller action set than
-  the Forge line: no native plans (so no `cma-native-plan.ps1 commands`; send scene setup as a datapack function
-  plus one `command`), no observations, and the Forge-line `compact` / `includeText` arguments are rejected with
-  HTTP 400: `inventory.inspect` and `screen.inspect` take no arguments, `state.full` only `afterSequence` and
-  `chatLimit`. Screenshot artifact IDs are not the image SHA-256; look the capture up by `relativePath` in the
-  `screenshots` artifact listing (`cma-devrun.ps1 screenshot` does this). Read `GET /v1/actions?index=true` on the
-  running client before planning.
+- The 26.x edition (`editions/minecraft-26.1`, Fabric/NeoForge 26.1.2 and 26.2; test instances `CMA 26 Fabric`
+  and `CMA 26 Neo`) has the Forge line's core harness with the same contracts: observations, native plans
+  (`cma-native-plan.ps1 commands` works), world/screen actions including `screen.create_world`
+  (`cma-new-world.ps1` and `cma-fast-session.ps1` work), input and window input, entities, checkpoints, tasks,
+  recipes and diagnostics. Missing until the mod integrations land: Baritone, JEI, shaders, Distant Horizons, Spark
+  benchmarks/profiling, `defense.*`, `vault.*`. Build it with `scripts/cma-edition-build.ps1 -MinecraftVersion 26.2`.
+  The Forge-line `compact` / `includeText` arguments are rejected with HTTP 400 (`inventory.inspect` and
+  `screen.inspect` take no arguments); `screen.create_world` takes gameMode survival or creative only. Read
+  `GET /v1/actions?index=true` on the running client before planning.
 - In-game Dear ImGui UIs (Axiom editor) draw outside the main render target: capture them with
   `observe.capture source=window` (the whole game window, nothing else of the desktop) and drive them with the
   `window.*` actions (`window.pointer`, `window.button`, `window.click`, `window.scroll`, `window.key`,
