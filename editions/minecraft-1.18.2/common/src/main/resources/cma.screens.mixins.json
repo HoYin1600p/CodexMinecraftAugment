@@ -1,0 +1,12 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.hoyin1600p.cma.edition.mixin.screens",
+  "compatibilityLevel": "JAVA_17",
+  "refmap": "cma.refmap.json",
+  "mixins": [],
+  "client": [],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

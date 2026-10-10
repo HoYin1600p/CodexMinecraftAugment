@@ -1,0 +1,113 @@
+plugins {
+    id "base"
+}
+
+def forgeEditionSources = file("../../src/main/java")
+def modernEditionSources = file("../minecraft-26.1/common/src/main/java")
+def modernEditionTests = file("../minecraft-26.1/common/src/test/java")
+
+// Protocol v1 formats stay authoritative in the root Forge edition.
+def sharedProtocolSources = [
+        "com/hoyin1600p/cma/api/ActionOutcome.java",
+        "com/hoyin1600p/cma/api/ActionStatus.java",
+        "com/hoyin1600p/cma/api/ControlResult.java",
+        "com/hoyin1600p/cma/transport/BridgeArtifactStore.java",
+        "com/hoyin1600p/cma/transport/BridgeEventLog.java",
+        "com/hoyin1600p/cma/transport/BridgeSettings.java",
+        "com/hoyin1600p/cma/transport/BridgeTokenStore.java",
+]
+
+// Only Minecraft/Mixin/LWJGL-independent classes compatible with Java 17.
+// Include original sources: fixes must reach both editions without duplicate copies.
+def sharedEditionSources = [
+        "com/hoyin1600p/cma/edition/actions/ActionSchema.java",
+        "com/hoyin1600p/cma/edition/actions/ArgumentSchema.java",
+        "com/hoyin1600p/cma/edition/actions/Arguments.java",
+        "com/hoyin1600p/cma/edition/diagnostic/BoundedLogTail.java",
+        "com/hoyin1600p/cma/edition/diagnostic/FrameMetrics.java",
+        "com/hoyin1600p/cma/edition/observation/FrameHealth.java",
+        "com/hoyin1600p/cma/edition/observation/HoverTarget.java",
+        "com/hoyin1600p/cma/edition/observation/SecretFieldPolicy.java",
+        "com/hoyin1600p/cma/edition/observation/SyntheticModifiers.java",
+        "com/hoyin1600p/cma/edition/world/BoundedCluster.java",
+        "com/hoyin1600p/cma/edition/world/CheckpointStore.java",
+        "com/hoyin1600p/cma/edition/world/MovementMath.java",
+]
+
+def sharedEditionTests = [
+        "com/hoyin1600p/cma/edition/diagnostic/BoundedLogTailTest.java",
+        "com/hoyin1600p/cma/edition/observation/FrameHealthTest.java",
+        "com/hoyin1600p/cma/edition/observation/HoverTargetTest.java",
+        "com/hoyin1600p/cma/edition/observation/SecretFieldPolicyTest.java",
+        "com/hoyin1600p/cma/edition/observation/SyntheticModifiersTest.java",
+        "com/hoyin1600p/cma/edition/world/BoundedClusterTest.java",
+        "com/hoyin1600p/cma/edition/world/MovementMathTest.java",
+]
+
+allprojects {
+    group = providers.gradleProperty("mod_group_id").get()
+    version = providers.gradleProperty("mod_version").get()
+    repositories { mavenCentral() }
+}
+
+def verifySources = { String taskName, File directory, List<String> paths ->
+    tasks.register(taskName) {
+        group = "verification"
+        description = "Fails if an explicitly shared source moved or disappeared."
+        def required = paths.collect { new File(directory, it) }
+        inputs.files(required)
+        doLast {
+            def missing = required.findAll { !it.isFile() }
+            if (!missing.isEmpty()) {
+                throw new GradleException("${taskName}: shared sources are missing: ${missing}")
+            }
+        }
+    }
+}
+def verifyProtocol = verifySources("verifySharedProtocolSources", forgeEditionSources, sharedProtocolSources)
+def verifyEdition = verifySources("verifySharedEditionSources", modernEditionSources, sharedEditionSources)
+def verifyTests = verifySources("verifySharedEditionTests", modernEditionTests, sharedEditionTests)
+
+subprojects {
+    plugins.withId("java") {
+        // Separate, filtered directory sets prevent local package includes from pulling
+        // in Minecraft-specific 26.1 classes (including its own EditionPlatform).
+        def protocolJava = objects.sourceDirectorySet("sharedProtocol", "Forge protocol sources")
+        protocolJava.srcDir(forgeEditionSources)
+        sharedProtocolSources.each { protocolJava.include(it) }
+        def editionJava = objects.sourceDirectorySet("sharedEdition", "Java 17 edition sources")
+        editionJava.srcDir(modernEditionSources)
+        sharedEditionSources.each { editionJava.include(it) }
+        def editionTests = objects.sourceDirectorySet("sharedEditionTests", "Java 17 edition tests")
+        editionTests.srcDir(modernEditionTests)
+        sharedEditionTests.each { editionTests.include(it) }
+
+        sourceSets.main.java.srcDir(rootProject.file("common/src/main/java"))
+        sourceSets.main.java.source(protocolJava)
+        sourceSets.main.java.source(editionJava)
+        sourceSets.main.resources.srcDir(rootProject.file("common/src/main/resources"))
+        sourceSets.test.java.source(editionTests)
+
+        java {
+            toolchain.languageVersion = JavaLanguageVersion.of(17)
+        }
+        tasks.withType(JavaCompile).configureEach {
+            dependsOn(verifyProtocol, verifyEdition)
+            options.encoding = "UTF-8"
+            options.release = 17
+            options.compilerArgs.addAll("-Xlint:all", "-Werror")
+        }
+        tasks.named("compileTestJava") {
+            dependsOn(verifyTests)
+            // Loom's mixin processor does not claim JUnit annotations.
+            options.compilerArgs.add("-Xlint:-processing")
+        }
+        tasks.named("test") { dependsOn(verifyTests) }
+    }
+}
+
+tasks.register("buildAll") {
+    group = "build"
+    description = "Builds and tests the Fabric 1.18.2 edition jar."
+    dependsOn(":fabric:build")
+}
