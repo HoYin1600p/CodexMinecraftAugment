@@ -2,7 +2,7 @@
 name: cma-work
 description: Develop or release CMA itself, install or update it, launch or ready a CMA client, or use CMA for in-game control, observation, diagnostics, and benchmarking. Do not invoke merely because a Minecraft or Vault Hunters instance contains CMA; exclude unrelated mod coding, mixin merging, assets, particles, models, and offline JAR or source inspection.
 metadata:
-  skill-version: "1.5.6-claude.3-linux.16"
+  skill-version: "1.5.6-claude.3-linux.17"
   package-sequence: "21"
   agent: "claude-code"
   derived-from: ".agents/skills/cma-work (see UPSTREAM.json)"
@@ -319,9 +319,11 @@ Lessons from long runtime sweeps; check these before scripting a test loop:
 - A server-console `/tp` targets the console's dimension (the overworld), which
   pulls a vault player out and lets Vault Hunters snap them back. Use
   `execute at <player> run tp ...` or `execute in <dimension> ...`.
-- `pkill -f <pattern>` also matches the calling shell when the pattern appears in
-  its command line. Collect exact PIDs (`pgrep -x java` plus a `/proc/<pid>/cwd` or
-  cmdline check) and kill those.
+- `pkill -f <pattern>` and `pgrep -f <pattern>` also match the calling shell when the
+  pattern appears in its command line (for example `for p in $(pgrep -f "x.mjs"); do kill $p; done`),
+  so the shell kills itself and the tool call ends with exit 144. Collect exact PIDs first
+  (`ps -eo pid,args | grep` excluding the grep, `pgrep -x java` plus a `/proc/<pid>/cwd` or
+  cmdline check) and kill those. A Playwright driver may ignore SIGTERM; check it exited.
 - `ui.replace_text` needs a current `screenEpoch` (from `status`, `state.full` or
   `screen.inspect`) and either a focused EditBox or `x`/`y` inside the target field.
 - Chat-based probes (for example a KubeJS `player.chat` handler) must cancel the
