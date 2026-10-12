@@ -88,6 +88,14 @@ glob forms receive argument errors. This namespace syntax is specific to block
 inspection, not entity/harvest selectors. Invalid Minecraft registry identifiers
 at action admission are validation errors rather than internal HTTP failures.
 
+`world.inspect.box` scans an absolute box instead of a sphere around the player:
+corners `x1,y1,z1` and `x2,y2,z2` in any order, both inclusive, with the same
+selector syntax, loaded-only scan, per-tick budget and `limit`. The box may hold
+at most as many positions as a scan at `worldInteraction.maxBlockScanRadius`
+(a 65-block cube at the default 32). The result names `min` and `max` instead of
+`radius`. Use it for columns and walls, such as the headroom above the player
+(`x1=x2`, `z1=z2`, `y1` the feet, `y2` ten blocks up, selector `*`).
+
 Normal synthetic GUI clicks and held-hover captures now supply modifier state to
 both `Screen` helpers and `InputConstants.isKeyDown`, scoped to Minecraft's own
 window/thread. This fixes the path used by vanilla container slots and AE2 player
@@ -1851,6 +1859,7 @@ The following names and argument keys are exact.
 | `world.walk.cardinal` | `distance`, `direction` | Walk north/east/south/west. |
 | `world.inspect.crosshair` | none | Inspect current hit. |
 | `world.inspect.blocks` | optional `selector`, `radius`, optional `limit` | Bounded loaded-block scan by registry ID, `#block-tag`, or `*`; selector defaults to `*`. |
+| `world.inspect.box` | `x1`, `y1`, `z1`, `x2`, `y2`, `z2`, optional `selector`, optional `limit` | The same scan over an absolute box (corners in any order, inclusive), capped at the volume of a `maxBlockScanRadius` scan. |
 | `world.inspect.entities` | optional `selector`, `radius`, optional `limit` | Bounded loaded-entity scan. |
 | `world.find.nearest` | optional `selector`, `radius` | Find nearest loaded block by ID/tag. |
 | `world.find.connected` | start coordinates and optional selector/bounds | Find a bounded connected block cluster. |

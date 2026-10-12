@@ -426,6 +426,91 @@ public final class WorldActions {
 
     public static ControlAction inspectBlocks(String selector, int radius, int limit) {
         validateInspection(radius, limit, CmaConfig.WORLD_MAX_BLOCK_SCAN_RADIUS.get());
+        int diameter = radius * 2 + 1;
+        BlockScanSpace sphere = new BlockScanSpace() {
+            @Override
+            public long total() {
+                return (long) diameter * diameter * diameter;
+            }
+
+            @Override
+            public BlockPos at(long index, BlockPos origin) {
+                int dx = (int) (index % diameter) - radius;
+                long remainder = index / diameter;
+                int dz = (int) (remainder % diameter) - radius;
+                int dy = (int) (remainder / diameter) - radius;
+                if ((long) dx * dx + (long) dy * dy + (long) dz * dz > (long) radius * radius) {
+                    return null;
+                }
+                return origin.offset(dx, dy, dz);
+            }
+
+            @Override
+            public void describe(Map<String, Object> data) {
+                data.put("radius", radius);
+            }
+        };
+        return scanBlocks("world.inspect.blocks", "Inspect blocks " + selector + " within " + radius + " block(s)", selector, limit, sphere);
+    }
+
+    /**
+     * Scans an axis-aligned box of absolute block positions (corners in any order, both inclusive), for checks such as the open air
+     * in a column above the player. The box may hold at most as many positions as the largest radius scan.
+     */
+    public static ControlAction inspectBox(String selector, BlockPos first, BlockPos second, int limit) {
+        int maximumRadius = CmaConfig.WORLD_MAX_BLOCK_SCAN_RADIUS.get();
+        validateInspection(0, limit, maximumRadius);
+        BlockPos min = new BlockPos(Math.min(first.getX(), second.getX()), Math.min(first.getY(), second.getY()), Math.min(first.getZ(), second.getZ()));
+        BlockPos max = new BlockPos(Math.max(first.getX(), second.getX()), Math.max(first.getY(), second.getY()), Math.max(first.getZ(), second.getZ()));
+        long sizeX = (long) max.getX() - min.getX() + 1;
+        long sizeY = (long) max.getY() - min.getY() + 1;
+        long sizeZ = (long) max.getZ() - min.getZ() + 1;
+        long volume = sizeX * sizeY * sizeZ;
+        long maximumVolume = boxVolumeLimit(maximumRadius);
+        if (volume > maximumVolume) {
+            throw new IllegalArgumentException("Box holds " + volume + " positions; at most " + maximumVolume + " (the volume of a radius "
+                    + maximumRadius + " scan, worldInteraction.maxBlockScanRadius)");
+        }
+        BlockScanSpace box = new BlockScanSpace() {
+            @Override
+            public long total() {
+                return volume;
+            }
+
+            @Override
+            public BlockPos at(long index, BlockPos origin) {
+                long x = index % sizeX;
+                long remainder = index / sizeX;
+                long z = remainder % sizeZ;
+                long y = remainder / sizeZ;
+                return min.offset((int) x, (int) y, (int) z);
+            }
+
+            @Override
+            public void describe(Map<String, Object> data) {
+                data.put("min", Map.of("x", min.getX(), "y", min.getY(), "z", min.getZ()));
+                data.put("max", Map.of("x", max.getX(), "y", max.getY(), "z", max.getZ()));
+            }
+        };
+        return scanBlocks("world.inspect.box", "Inspect blocks " + selector + " in the box " + min.toShortString() + " to " + max.toShortString(),
+                selector, limit, box);
+    }
+
+    static long boxVolumeLimit(int maximumRadius) {
+        long diameter = (long) maximumRadius * 2 + 1;
+        return diameter * diameter * diameter;
+    }
+
+    /** The positions a block scan visits: {@code total} indexes, each a position or null when it lies outside the space. */
+    private interface BlockScanSpace {
+        long total();
+
+        BlockPos at(long index, BlockPos origin);
+
+        void describe(Map<String, Object> data);
+    }
+
+    private static ControlAction scanBlocks(String actionName, String description, String selector, int limit, BlockScanSpace space) {
         BlockScanSelector compiled = BlockScanSelector.parse(selector);
         if (compiled.kind() == BlockScanSelector.Kind.EXACT && !ForgeRegistries.BLOCKS.containsKey(compiled.id())) {
             throw new IllegalArgumentException("Unknown block ID: " + compiled.id());
@@ -434,16 +519,15 @@ public final class WorldActions {
                 ? net.minecraft.tags.TagKey.create(net.minecraft.core.Registry.BLOCK_REGISTRY, compiled.id()) : null;
 
         return new DescribedAction(
-                "world.inspect.blocks",
-                "Inspect blocks " + selector + " within " + radius + " block(s)",
+                actionName,
+                description,
                 context -> {
                     Minecraft minecraft = context.minecraft();
                     LocalPlayer player = requirePlayer(minecraft);
                     ClientLevel level = requireLevel(minecraft);
                     ResourceKey<Level> dimension = level.dimension();
                     BlockPos origin = player.blockPosition();
-                    int diameter = radius * 2 + 1;
-                    long total = (long) diameter * diameter * diameter;
+                    long total = space.total();
                     PriorityQueue<BlockMatch> nearest = new PriorityQueue<>(
                             Comparator.comparingDouble(BlockMatch::distanceSquared).reversed()
                     );
@@ -471,16 +555,8 @@ public final class WorldActions {
                             while (cursor < total && consumed < budget) {
                                 long index = cursor++;
                                 consumed++;
-                                int dx = (int) (index % diameter) - radius;
-                                long remainder = index / diameter;
-                                int dz = (int) (remainder % diameter) - radius;
-                                int dy = (int) (remainder / diameter) - radius;
-                                if ((long) dx * dx + (long) dy * dy + (long) dz * dz > (long) radius * radius) {
-                                    continue;
-                                }
-
-                                BlockPos pos = origin.offset(dx, dy, dz);
-                                if (currentLevel.isOutsideBuildHeight(pos)) {
+                                BlockPos pos = space.at(index, origin);
+                                if (pos == null || currentLevel.isOutsideBuildHeight(pos)) {
                                     continue;
                                 }
                                 if (!currentLevel.getChunkSource().hasChunk(pos.getX() >> 4, pos.getZ() >> 4)) {
@@ -527,7 +603,7 @@ public final class WorldActions {
                             Map<String, Object> data = new LinkedHashMap<>();
                             data.put("selector", selector);
                             data.put("origin", Map.of("x", origin.getX(), "y", origin.getY(), "z", origin.getZ()));
-                            data.put("radius", radius);
+                            space.describe(data);
                             data.put("limit", limit);
                             data.put("candidatePositions", total);
                             data.put("scannedLoadedPositions", scanned);

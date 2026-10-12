@@ -259,6 +259,11 @@ public final class ActionCatalog {
             case "world.inspect.crosshair" -> WorldActions.inspectCrosshair();
             case "world.inspect.blocks" -> WorldActions.inspectBlocks(
                     optionalString(values, "selector", "*"), integer(values, "radius"), integer(values, "limit", 256));
+            case "world.inspect.box" -> WorldActions.inspectBox(
+                    optionalString(values, "selector", "*"),
+                    new BlockPos(integer(values, "x1"), integer(values, "y1"), integer(values, "z1")),
+                    new BlockPos(integer(values, "x2"), integer(values, "y2"), integer(values, "z2")),
+                    integer(values, "limit", 256));
             case "world.inspect.entities" -> WorldActions.inspectEntities(
                     optionalString(values, "selector", "*"), decimal(values, "radius"), integer(values, "limit", 256));
             case "world.find.nearest" -> HarvestActions.findNearest(

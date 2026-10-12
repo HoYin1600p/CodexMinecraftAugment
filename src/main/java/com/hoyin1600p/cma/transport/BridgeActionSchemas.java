@@ -492,6 +492,11 @@ public final class BridgeActionSchemas {
                 opt("selector", "string", "*", "Exact block ID, #namespace:tag, namespace:* (such as ae2:*), or * for non-air blocks. Other glob syntax is rejected."),
                 min(req("radius", "integer", "Loaded-block radius; capped by the client's worldInteraction.maxBlockScanRadius config (default 32)."), 0),
                 range(opt("limit", "integer", 256, "Maximum records; capped by the client's worldInteraction.maxInspectionResults config (default 256)."), 1, 4096));
+        add(values, "world.inspect.box", "world", true, "Scan loaded blocks in an absolute box (corners in any order, inclusive), such as the column above the player.",
+                req("x1", "integer", "First corner X."), req("y1", "integer", "First corner Y."), req("z1", "integer", "First corner Z."),
+                req("x2", "integer", "Second corner X."), req("y2", "integer", "Second corner Y."), req("z2", "integer", "Second corner Z."),
+                opt("selector", "string", "*", "Exact block ID, #namespace:tag, namespace:* (such as ae2:*), or * for non-air blocks. Other glob syntax is rejected."),
+                range(opt("limit", "integer", 256, "Maximum records; capped by the client's worldInteraction.maxInspectionResults config (default 256)."), 1, 4096));
         add(values, "world.inspect.entities", "world", true, "Scan loaded entities around the player.",
                 opt("selector", "string", "*", "Registry ID or wildcard."),
                 min(req("radius", "number", "Loaded-entity radius; capped by the client's worldInteraction.maxEntityRadius config (default 128)."), 0),

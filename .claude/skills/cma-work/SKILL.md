@@ -2,7 +2,7 @@
 name: cma-work
 description: Develop or release CMA itself, install or update it, launch or ready a CMA client, or use CMA for in-game control, observation, diagnostics, and benchmarking. Do not invoke merely because a Minecraft or Vault Hunters instance contains CMA; exclude unrelated mod coding, mixin merging, assets, particles, models, and offline JAR or source inspection.
 metadata:
-  skill-version: "1.5.6-claude.3-linux.17"
+  skill-version: "1.5.6-claude.3-linux.18"
   package-sequence: "21"
   agent: "claude-code"
   derived-from: ".agents/skills/cma-work (see UPSTREAM.json)"
@@ -303,13 +303,21 @@ The reference files are verbatim copies of the Codex skill's references. Read
   obelisk waves stay unsupported (win a rune boss fight through its pillar instead: set the
   pillar's `runeCount`, sneak-use it with an empty hand via `input.apply` `key.sneak`, and
   `kill` the boss). Never `vault.teleport` to a `pos` without checking it is open air with a
-  floor (`world.inspect.blocks`): a teleport into a wall suffocates the runner.
+  floor (`world.inspect.box` over the column, or `world.inspect.blocks`): a teleport into a wall suffocates the runner.
+  In a singleplayer world `vault.state` reads the client's synced copy of the vault, which can miss
+  modifier groups and lag their `ticksLeft` (gap d606a4a0); confirm mob modifiers on a freshly
+  summoned mob (`data get entity ... Attributes`) or through the mod under test, not from `vault.state` alone.
 - "Windows control" / desktop input means any desktop-control tool available in
   the Claude session. It remains the last resort with scoped user authority.
 - `gradlew.bat` (Linux: `./gradlew`, which must be executable) runs through the
   logged-command wrapper like any other command.
 
 ## Claude Code: test scripting pitfalls
+
+- The bridge allows 240 POSTs a minute. A tight sampling loop (for example `state.full` every
+  100 ms to trace a jump) exhausts it within a minute and the following calls fail with HTTP 429
+  ("Bridge rate limit exceeded"). Sample at most about 3 times a second, keep traces short, and
+  wait a minute before the next calls when a loop already tripped it.
 
 Lessons from long runtime sweeps; check these before scripting a test loop:
 
