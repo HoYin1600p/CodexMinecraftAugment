@@ -7,17 +7,17 @@ import net.minecraft.client.sounds.SoundEngine;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
  * Records every sound the client starts (client-side, server-sent, positioned and UI) for {@code observe.sounds}.
  * It runs at the end of play, after the instance is resolved, so volume and pitch include the sound's own variation.
- * 26.x names the target by method name because play returns a PlayResult there (void before 26.1) and uses getIdentifier.
+ * 26.x names the target by method name and takes CallbackInfoReturnable because play returns a PlayResult there (void before 26.1); it also reads getIdentifier.
  */
 @Mixin(SoundEngine.class)
 public abstract class SoundEngineRecordingMixin {
     @Inject(method = "play", at = @At("RETURN"))
-    private void cma$recordSound(SoundInstance instance, CallbackInfo callback) {
+    private void cma$recordSound(SoundInstance instance, CallbackInfoReturnable<?> callback) {
         SoundRecorder recorder = SoundRecorder.get();
         if (!recorder.recording() || instance == null) {
             return;
