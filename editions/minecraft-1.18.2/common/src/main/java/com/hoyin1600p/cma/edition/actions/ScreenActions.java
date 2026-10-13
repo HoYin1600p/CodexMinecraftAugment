@@ -28,6 +28,8 @@ import com.hoyin1600p.cma.edition.input.MouseButtonInfo;
 import net.minecraft.core.Registry;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.CreativeModeTab;
+import net.minecraft.world.item.ItemStack;
+import com.hoyin1600p.cma.observation.GuiProbe;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -58,8 +60,10 @@ final class ScreenActions {
                         context -> ActionOutcome.success("Screen read", inspect(context.minecraft()))));
         builder.add("screen.creative_tab", "screen", false,
                 "Select a creative inventory tab by registry ID while the creative inventory is open.",
-                arguments -> creativeTab(arguments.string("tab")),
-                required("tab", "string", "Creative tab registry ID, for example minecraft:building_blocks."));
+                arguments -> creativeTab(arguments.string("tab"), arguments.integer("limit")),
+                required("tab", "string", "Creative tab ID, for example minecraft:building_blocks or buildscape:buildscape_tab. "
+                        + "1.18.2 tabs have no registry id: namespace:key matches the tab's language key."),
+                optional("limit", "integer", 256, "Maximum items returned in data.items (data.itemCount is the full count).").range(1, 4096));
         builder.add("ui.click", "ui", false, "Click the current screen at GUI-scaled coordinates.",
                 arguments -> click(arguments.number("x"), arguments.number("y"),
                         arguments.integer("button"), arguments.integer("modifiers")),
@@ -262,25 +266,35 @@ final class ScreenActions {
                         Map.of("screen", Describe.screen(tickContext.minecraft())));
     }
 
+    /** 1.18.2 tabs have no registry id: match the language key (see GuiProbe.legacyTabMatches). */
     private static CreativeModeTab creativeTabById(String id) {
-        String[] names = {"building_blocks", "decorations", "redstone", "transportation", "misc", "search", "food", "tools", "combat", "brewing", "materials", "inventory"};
-        for (int index = 0; index < names.length; index++) if (id.equals("minecraft:" + names[index])) return CreativeModeTab.TABS[index];
+        for (CreativeModeTab tab : CreativeModeTab.TABS) {
+            if (GuiProbe.legacyTabMatches(id, tab.getRecipeFolderName())) {
+                return tab;
+            }
+        }
         return null;
     }
 
-    private static SimpleAction creativeTab(String tabId) {
-        ResourceLocation id = ResourceLocation.tryParse(tabId);
-        if (id == null || creativeTabById(tabId) == null) {
+    private static SimpleAction creativeTab(String tabId, int limit) {
+        if (creativeTabById(tabId) == null) {
             throw new IllegalArgumentException("Unknown creative tab: " + tabId);
         }
         return SimpleAction.immediate("screen.creative_tab", "Select creative tab " + tabId, context -> {
             if (!(ClientCompat.screen(context.minecraft()) instanceof CreativeModeInventoryScreen screen)) {
-                throw new IllegalStateException("The creative inventory is not open; tap key.inventory in creative mode first");
+                throw new IllegalStateException("The creative inventory is not open; open it in creative mode first (key.raw key.keyboard.e)");
             }
             CreativeModeTab tab = creativeTabById(tabId);
             int page = context.platform().selectCreativeTab(screen, tab);
+            List<GuiProbe.TabItem> items = new ArrayList<>();
+            for (ItemStack stack : screen.getMenu().items) {
+                if (!stack.isEmpty()) {
+                    items.add(new GuiProbe.TabItem(Registry.ITEM.getKey(stack.getItem()).toString(),
+                            stack.getHoverName().getString(), stack.getCount()));
+                }
+            }
             return ActionOutcome.success("Creative tab selected",
-                    Map.of("tab", tabId, "title", tab.getDisplayName().getString(), "page", page));
+                    GuiProbe.creativeTabData(tabId, tab.getDisplayName().getString(), page, items, limit));
         });
     }
 

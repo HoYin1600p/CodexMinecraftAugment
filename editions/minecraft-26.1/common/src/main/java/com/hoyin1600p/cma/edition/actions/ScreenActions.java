@@ -26,6 +26,7 @@ import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 
+import com.hoyin1600p.cma.observation.GuiProbe;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.CreativeModeTab;
@@ -59,8 +60,9 @@ final class ScreenActions {
                         context -> ActionOutcome.success("Screen read", inspect(context.minecraft()))));
         builder.add("screen.creative_tab", "screen", false,
                 "Select a creative inventory tab by registry ID while the creative inventory is open.",
-                arguments -> creativeTab(arguments.string("tab")),
-                required("tab", "string", "Creative tab registry ID, for example minecraft:building_blocks."));
+                arguments -> creativeTab(arguments.string("tab"), arguments.integer("limit")),
+                required("tab", "string", "Creative tab registry ID, for example minecraft:building_blocks or buildscape:buildscape_tab."),
+                optional("limit", "integer", 256, "Maximum items returned in data.items (data.itemCount is the full count).").range(1, 4096));
         builder.add("ui.click", "ui", false, "Click the current screen at GUI-scaled coordinates.",
                 arguments -> click(arguments.number("x"), arguments.number("y"),
                         arguments.integer("button"), arguments.integer("modifiers")),
@@ -261,19 +263,26 @@ final class ScreenActions {
                         Map.of("screen", Describe.screen(tickContext.minecraft())));
     }
 
-    private static SimpleAction creativeTab(String tabId) {
+    private static SimpleAction creativeTab(String tabId, int limit) {
         Identifier id = Identifier.tryParse(tabId);
         if (id == null || !BuiltInRegistries.CREATIVE_MODE_TAB.containsKey(id)) {
             throw new IllegalArgumentException("Unknown creative tab: " + tabId);
         }
         return SimpleAction.immediate("screen.creative_tab", "Select creative tab " + tabId, context -> {
             if (!(ClientCompat.screen(context.minecraft()) instanceof CreativeModeInventoryScreen screen)) {
-                throw new IllegalStateException("The creative inventory is not open; tap key.inventory in creative mode first");
+                throw new IllegalStateException("The creative inventory is not open; open it in creative mode first (key.raw key.keyboard.e)");
             }
             CreativeModeTab tab = BuiltInRegistries.CREATIVE_MODE_TAB.getValue(id);
             int page = context.platform().selectCreativeTab(screen, tab);
+            List<GuiProbe.TabItem> items = new ArrayList<>();
+            for (net.minecraft.world.item.ItemStack stack : screen.getMenu().items) {
+                if (!stack.isEmpty()) {
+                    items.add(new GuiProbe.TabItem(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString(),
+                            stack.getHoverName().getString(), stack.getCount()));
+                }
+            }
             return ActionOutcome.success("Creative tab selected",
-                    Map.of("tab", tabId, "title", tab.getDisplayName().getString(), "page", page));
+                    GuiProbe.creativeTabData(tabId, tab.getDisplayName().getString(), page, items, limit));
         });
     }
 

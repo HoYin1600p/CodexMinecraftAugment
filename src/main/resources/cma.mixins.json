@@ -33,6 +33,7 @@
     "BaritoneIdleBenchmarkMixin",
     "ParticleEngineBenchmarkMixin",
     "ScreenMixin",
+    "CreativeTabInvoker",
     "SoundEngineRecordingMixin"
   ],
   "injectors": {

@@ -77,6 +77,10 @@ for action contracts.
   contract is in
   [`docs/AGENT_LIGHTWEIGHT_CONTROL.md`](../AGENT_LIGHTWEIGHT_CONTROL.md) and
   `CMA_AGENT_HANDBOOK.md` (`input.apply`); do not duplicate it here.
+- Single-press bindings (`key.inventory`, `key.drop`, `key.swapOffhand`, `key.chat`, hotbar keys): vanilla reads
+  them with `consumeClick`, which only a click credits. `input.pulse` and `input.apply` hold a binding down without
+  a click, so `input.pulse key.inventory` does not open the inventory (checked 2026-10-13, by design). Use
+  `key.tap` (click plus hold) or `key.raw` with `{"key":"key.keyboard.e"}`.
 - Sky and camera scenes that teleport the player with `/tp` leave a survival-mode player under
   gravity, so the player falls between the teleport and the capture. Set spectator mode first in
   the plan (`/gamemode spectator`) and restore the owner's mode afterwards. `/cma move` is meant for

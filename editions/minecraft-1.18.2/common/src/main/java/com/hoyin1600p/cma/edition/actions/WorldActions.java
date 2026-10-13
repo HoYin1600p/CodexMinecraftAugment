@@ -7,6 +7,7 @@ import com.hoyin1600p.cma.edition.world.WorldInspection;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
+import com.hoyin1600p.cma.observation.GuiProbe;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.InteractionHand;
@@ -36,6 +37,24 @@ final class WorldActions {
     private WorldActions() {
     }
 
+    /** world.inspect.block: id, properties and block-entity SNBT in the one shape every edition answers with. */
+    private static java.util.Map<String, Object> inspectBlock(net.minecraft.client.multiplayer.ClientLevel level, BlockPos pos) {
+        if (!level.isLoaded(pos)) {
+            return GuiProbe.blockData(pos.getX(), pos.getY(), pos.getZ(), false, null, java.util.Map.of(), null, null);
+        }
+        net.minecraft.world.level.block.state.BlockState state = level.getBlockState(pos);
+        @SuppressWarnings("unchecked")
+        java.util.Map<String, String> properties = (java.util.Map<String, String>) Describe.blockState(state).get("properties");
+        net.minecraft.world.level.block.entity.BlockEntity blockEntity = level.getBlockEntity(pos);
+        String entityType = null;
+        String snbt = null;
+        if (blockEntity != null) {
+            entityType = net.minecraft.core.Registry.BLOCK_ENTITY_TYPE.getKey(blockEntity.getType()).toString();
+            snbt = blockEntity.saveWithFullMetadata().toString();
+        }
+        return GuiProbe.blockData(pos.getX(), pos.getY(), pos.getZ(), true, Describe.blockId(state), properties, entityType, snbt);
+    }
+
     static void register(ActionCatalog.Builder builder) {
         builder.add("world.aim.point", "world", false,
                 "Aim at an exact world point, wait two ticks and report the actual crosshair hit.",
@@ -48,7 +67,7 @@ final class WorldActions {
                     BlockPos pos = new BlockPos(arguments.integer("x"), arguments.integer("y"), arguments.integer("z"));
                     return SimpleAction.immediate("world.inspect.block", "Inspect " + pos.toShortString(), context -> {
                         Describe.requirePlayer(context.minecraft());
-                        return ActionOutcome.success("Block read", Describe.blockAt(context.minecraft().level, pos));
+                        return ActionOutcome.success("Block read", inspectBlock(context.minecraft().level, pos));
                     });
                 },
                 required("x", "integer", "Block X."),

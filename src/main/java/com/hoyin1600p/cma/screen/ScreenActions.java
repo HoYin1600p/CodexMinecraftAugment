@@ -4,6 +4,13 @@ import com.hoyin1600p.cma.api.ActionExecution;
 import com.hoyin1600p.cma.api.ActionOutcome;
 import com.hoyin1600p.cma.api.ControlAction;
 import com.hoyin1600p.cma.control.ControlContext;
+import com.hoyin1600p.cma.mixin.CreativeTabInvoker;
+import com.hoyin1600p.cma.observation.GuiProbe;
+import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.CreativeModeTab;
+import net.minecraft.world.item.ItemStack;
+import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraft.FileUtil;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.Registry;
@@ -340,6 +347,40 @@ public final class ScreenActions {
                 };
             }
         };
+    }
+
+    /** Selects a creative tab by id while the creative inventory is open and lists the items it shows. */
+    public static ControlAction creativeTab(String tabId, int limit) {
+        return immediate("screen_creative_tab", "Select creative tab " + tabId, context -> {
+            Screen current = context.minecraft().screen;
+            if (!(current instanceof CreativeModeInventoryScreen screen)) {
+                return ActionOutcome.failure("The creative inventory is not open; press the inventory key in creative mode first");
+            }
+            CreativeModeTab tab = null;
+            for (CreativeModeTab candidate : CreativeModeTab.TABS) {
+                if (GuiProbe.legacyTabMatches(tabId, candidate.getRecipeFolderName())) {
+                    tab = candidate;
+                    break;
+                }
+            }
+            if (tab == null) {
+                return ActionOutcome.failure("Unknown creative tab: " + tabId);
+            }
+            ((CreativeTabInvoker) screen).cma$selectTab(tab);
+            if (CreativeTabInvoker.cma$selectedTab() != tab.getId()) {
+                return ActionOutcome.failure("The creative inventory did not select " + tabId);
+            }
+            List<GuiProbe.TabItem> items = new ArrayList<>();
+            for (ItemStack stack : screen.getMenu().items) {
+                if (!stack.isEmpty()) {
+                    ResourceLocation id = ForgeRegistries.ITEMS.getKey(stack.getItem());
+                    items.add(new GuiProbe.TabItem(id == null ? "unknown" : id.toString(),
+                            stack.getHoverName().getString(), stack.getCount()));
+                }
+            }
+            return ActionOutcome.success("Creative tab selected", GuiProbe.creativeTabData(
+                    tabId, tab.getDisplayName().getString(), 0, items, limit));
+        });
     }
 
     public static ControlAction close() {

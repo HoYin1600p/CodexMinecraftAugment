@@ -4,6 +4,13 @@ import com.hoyin1600p.cma.api.ActionExecution;
 import com.hoyin1600p.cma.api.ActionOutcome;
 import com.hoyin1600p.cma.api.ControlAction;
 import com.hoyin1600p.cma.control.ControlContext;
+import com.hoyin1600p.cma.observation.GuiProbe;
+import com.mojang.brigadier.StringReader;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import net.minecraft.commands.arguments.item.ItemParser;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.inventory.AbstractContainerMenu;
@@ -12,7 +19,9 @@ import net.minecraft.world.inventory.Slot;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraftforge.registries.ForgeRegistries;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 public final class InventoryActions {
@@ -29,6 +38,60 @@ public final class InventoryActions {
             return ActionOutcome.success("Inspected inventory and container slots", Map.of(
                     "inventory", compact ? InventoryService.compact(snapshot) : snapshot));
         });
+    }
+
+    /** Reads the tooltip lines the game would show for a stack, without hovering it. */
+    public static ControlAction tooltip(Integer slot, Integer menuSlot, Boolean held, String item, boolean advanced) {
+        GuiProbe.TooltipRequest request = GuiProbe.tooltipRequest(slot, menuSlot, held, item, advanced);
+        ItemStack parsed = request.source() == GuiProbe.Source.ITEM ? parseStack(request.item()) : null;
+        return immediate("inventory_tooltip", "Read tooltip of " + request.describe(), context -> {
+            Minecraft minecraft = context.minecraft();
+            LocalPlayer player = minecraft.player;
+            if (player == null) {
+                return ActionOutcome.failure("No playable client world is loaded");
+            }
+            ItemStack stack;
+            switch (request.source()) {
+                case SLOT -> stack = player.getInventory().getItem(request.index());
+                case MENU_SLOT -> {
+                    if (request.index() >= player.containerMenu.slots.size()) {
+                        return ActionOutcome.failure("Menu slot " + request.index() + " is outside the open menu ("
+                                + player.containerMenu.slots.size() + " slots)");
+                    }
+                    stack = player.containerMenu.getSlot(request.index()).getItem();
+                }
+                case HELD -> stack = player.getMainHandItem();
+                default -> stack = parsed;
+            }
+            if (stack.isEmpty()) {
+                return ActionOutcome.failure("The " + request.describe() + " holds no item");
+            }
+            List<Component> components = stack.getTooltipLines(player,
+                    request.advanced() ? TooltipFlag.Default.ADVANCED : TooltipFlag.Default.NORMAL);
+            List<String> lines = new ArrayList<>();
+            List<String> raw = new ArrayList<>();
+            for (Component component : components) {
+                lines.add(component.getString());
+                raw.add(Component.Serializer.toJson(component));
+            }
+            ResourceLocation id = ForgeRegistries.ITEMS.getKey(stack.getItem());
+            return ActionOutcome.success("Read " + lines.size() + " tooltip line(s)", GuiProbe.tooltipData(
+                    request, id == null ? "unknown" : id.toString(), stack.getCount(), lines, raw));
+        });
+    }
+
+    private static ItemStack parseStack(String text) {
+        GuiProbe.ItemSpec spec = GuiProbe.parseItem(text);
+        try {
+            ItemParser parser = new ItemParser(new StringReader(spec.id() + spec.data()), false).parse();
+            ItemStack stack = new ItemStack(parser.getItem());
+            if (parser.getNbt() != null) {
+                stack.setTag(parser.getNbt());
+            }
+            return stack;
+        } catch (CommandSyntaxException exception) {
+            throw new IllegalArgumentException("Invalid item: " + exception.getMessage(), exception);
+        }
     }
 
     public static ControlAction select(String itemId, int preferredHotbarSlot) {

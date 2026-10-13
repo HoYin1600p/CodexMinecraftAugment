@@ -152,3 +152,46 @@ server packets, including positioned block and entity sounds and UI sounds.
 the text (case-insensitive). `volume` and `pitch` are the instance's requested values after the
 sound's own variation, before the player's volume sliders. UI sounds report position 0,0,0.
 Available in every edition; it is not cleared on logout, so start it after joining a world.
+
+## GUI probes: tooltips, creative tabs and block states
+
+Three read/select actions let automated GUI tests assert on what a player would see. All editions answer with the
+same shapes (one shared `GuiProbe` core, thin per-edition game reads).
+
+`inventory.tooltip` returns the tooltip lines the game would show for a stack, without hovering. Give exactly one of
+`slot` (player inventory slot, 0-8 hotbar, 36-39 armor, 40 offhand), `menuSlot` (slot of the open container menu),
+`held` (`true`: main hand) or `item` (item id plus NBT on 1.18.2 or components on 1.21+, built client-side);
+`advanced` (default `false`) adds the F3+H lines. Two sources, none, or an empty stack are rejected.
+`data.lines` is plain text, `data.linesRaw` is one component JSON string per line.
+
+```json
+{"action":"inventory.tooltip","args":{"held":true}}
+{"item":"minecraft:diamond_sword","count":1,"source":"held item","advanced":false,
+ "lines":["Diamond Sword","Test lore","","When in Main Hand:"," 7 Attack Damage"," 1.6 Attack Speed"],
+ "linesRaw":["{\"text\":\"\",\"extra\":[{\"translate\":\"item.minecraft.diamond_sword\"}],\"color\":\"white\"}",
+             "{\"text\":\"Test lore\",\"color\":\"dark_purple\",\"italic\":true}", "..."]}
+```
+
+`screen.creative_tab` selects a creative tab while the creative inventory is open (open it with `key.raw`
+`key.keyboard.e`; see the single-press binding note in `docs/agent/KNOWN_PITFALLS.md`). `tab` is a registry id such as
+`minecraft:building_blocks` or `buildscape:buildscape_tab`; optional `limit` (default 256) caps `data.items`.
+Forge 1.18.2 tabs have no registry id: `minecraft:<name>` selects a vanilla tab and `namespace:key` a modded tab by
+its language key (a trailing `_tab` is ignored, so `buildscape:buildscape_tab` finds the key `buildscape`).
+
+```json
+{"action":"screen.creative_tab","args":{"tab":"buildscape:buildscape_tab","limit":2}}
+{"tab":"buildscape:buildscape_tab","title":"Buildscape","page":0,"itemCount":3154,"truncated":true,
+ "items":[{"id":"buildscape:bit_copper_block","name":"Bit Copper Block","count":1},
+          {"id":"buildscape:bit_copper_block_stairs","name":"Bit Copper Block Stairs","count":1}]}
+```
+
+`world.inspect.block` (`x`, `y`, `z`) reads one loaded block: `data.id`, `data.properties` (state property to string)
+and, for a block entity, `data.blockEntityType` and `data.blockEntity` (its NBT as SNBT text). An unloaded position
+answers `loaded: false`.
+
+```json
+{"action":"world.inspect.block","args":{"x":1,"y":191,"z":0}}
+{"pos":{"x":1,"y":191,"z":0},"loaded":true,"id":"minecraft:chest",
+ "properties":{"facing":"north","type":"single","waterlogged":"false"},
+ "blockEntityType":"minecraft:chest","blockEntity":"{Items:[],id:\"minecraft:chest\",x:1,y:191,z:0}"}
+```

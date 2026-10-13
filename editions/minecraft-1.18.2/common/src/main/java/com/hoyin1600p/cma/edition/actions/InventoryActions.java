@@ -4,6 +4,12 @@ import com.hoyin1600p.cma.api.ActionOutcome;
 import com.hoyin1600p.cma.edition.control.ActionContext;
 import com.hoyin1600p.cma.edition.control.ActionRun;
 import com.hoyin1600p.cma.edition.input.MenuSnapshot;
+import com.hoyin1600p.cma.observation.GuiProbe;
+import com.mojang.brigadier.StringReader;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import net.minecraft.commands.arguments.item.ItemParser;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.Registry;
 import net.minecraft.resources.ResourceLocation;
@@ -28,6 +34,51 @@ final class InventoryActions {
     private static final int SELECTION_CONFIRMATION_TICKS = 40;
 
     private InventoryActions() {
+    }
+
+    private static SimpleAction tooltip(Integer slot, Integer menuSlot, Boolean held, String item, boolean advanced) {
+        GuiProbe.TooltipRequest request = GuiProbe.tooltipRequest(slot, menuSlot, held, item, advanced);
+        ItemStack parsed = request.source() == GuiProbe.Source.ITEM ? parseStack(request.item()) : null;
+        return SimpleAction.immediate("inventory.tooltip", "Read tooltip of " + request.describe(), context -> {
+            LocalPlayer player = Describe.requirePlayer(context.minecraft());
+            ItemStack stack = switch (request.source()) {
+                case SLOT -> player.getInventory().getItem(request.index());
+                case MENU_SLOT -> {
+                    if (request.index() >= player.containerMenu.slots.size()) {
+                        throw new IllegalArgumentException("Menu slot " + request.index() + " is outside the open menu ("
+                                + player.containerMenu.slots.size() + " slots)");
+                    }
+                    yield player.containerMenu.getSlot(request.index()).getItem();
+                }
+                case HELD -> player.getMainHandItem();
+                case ITEM -> parsed;
+            };
+            if (stack.isEmpty()) {
+                throw new IllegalStateException("The " + request.describe() + " holds no item");
+            }
+            List<String> lines = new ArrayList<>();
+            List<String> raw = new ArrayList<>();
+            for (Component component : stack.getTooltipLines(player, advanced ? TooltipFlag.Default.ADVANCED : TooltipFlag.Default.NORMAL)) {
+                lines.add(component.getString());
+                raw.add(Component.Serializer.toJson(component));
+            }
+            return ActionOutcome.success("Read " + lines.size() + " tooltip line(s)", GuiProbe.tooltipData(
+                    request, Registry.ITEM.getKey(stack.getItem()).toString(), stack.getCount(), lines, raw));
+        });
+    }
+
+    private static ItemStack parseStack(String text) {
+        GuiProbe.ItemSpec spec = GuiProbe.parseItem(text);
+        try {
+            ItemParser parser = new ItemParser(new StringReader(spec.id() + spec.data()), false).parse();
+            ItemStack stack = new ItemStack(parser.getItem());
+            if (parser.getNbt() != null) {
+                stack.setTag(parser.getNbt());
+            }
+            return stack;
+        } catch (CommandSyntaxException exception) {
+            throw new IllegalArgumentException("Invalid item: " + exception.getMessage(), exception);
+        }
     }
 
     static void register(ActionCatalog.Builder builder) {
@@ -56,6 +107,19 @@ final class InventoryActions {
                     data.put("carried", MenuSnapshot.stack(context.minecraft(), player.containerMenu.getCarried()));
                     return ActionOutcome.success("Inventory read", data);
                 }));
+        builder.add("inventory.tooltip", "inventory", true,
+                "Read the tooltip lines the game would show for one item, without hovering it. Give exactly one of slot, "
+                        + "menuSlot, held=true or item. Returns data.item, data.count, data.lines (plain text) and "
+                        + "data.linesRaw (component JSON, one string per line).",
+                arguments -> tooltip(arguments.has("slot") ? arguments.integer("slot") : null,
+                        arguments.has("menuSlot") ? arguments.integer("menuSlot") : null,
+                        arguments.has("held") ? arguments.bool("held") : null,
+                        arguments.string("item"), arguments.bool("advanced")),
+                optional("slot", "integer", null, "Player inventory slot: 0-8 hotbar, 9-35 main, 36-39 armor, 40 offhand.").range(0, 40),
+                optional("menuSlot", "integer", null, "Slot index in the currently open container menu.").atLeast(0),
+                optional("held", "boolean", null, "true: the main-hand stack."),
+                optional("item", "string", null, "Item id with optional data, for example minecraft:stick or minecraft:diamond_sword{display:{Lore:['\"x\"']}}; built client-side."),
+                optional("advanced", "boolean", false, "true: advanced tooltips (F3+H), which add the registry id and durability."));
         builder.add("inventory.select", "inventory", false,
                 "Select an item by registry ID: pick it from the hotbar, swap it in from the main inventory, "
                         + "or in creative mode create a stack in the preferred hotbar slot.",

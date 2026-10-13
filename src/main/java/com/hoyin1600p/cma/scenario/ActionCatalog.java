@@ -162,6 +162,9 @@ public final class ActionCatalog {
             case "screen.inspect" -> ObservationActions.screenInspect(bool(values, "actionableOnly", false),
                     bool(values, "includeText", false), integer(values, "frames", 1), bool(values, "overlays", false));
             case "inventory.inspect" -> InventoryActions.inspect(bool(values, "compact", false));
+            case "inventory.tooltip" -> InventoryActions.tooltip(optionalInteger(values, "slot"),
+                    optionalInteger(values, "menuSlot"), optionalBoolean(values, "held"),
+                    optionalString(values, "item", null), bool(values, "advanced", false));
             case "inventory.select" -> InventoryActions.select(
                     string(values, "item"), integer(values, "preferredHotbarSlot", 0));
             case "inventory.click" -> InventoryActions.click(
@@ -197,6 +200,7 @@ public final class ActionCatalog {
             case "input.conflicts" -> DiagnosticActions.inputConflicts();
             case "input.catalog" -> DiagnosticActions.inputCatalog();
             case "screen.close" -> ScreenActions.close();
+            case "screen.creative_tab" -> ScreenActions.creativeTab(string(values, "tab"), integer(values, "limit", 256));
             case "screen.respawn" -> ScreenActions.respawn();
             case "screen.open_pause_menu" -> com.hoyin1600p.cma.screen.MenuActions.pauseMenu();
             case "screen.open_mod_config" -> com.hoyin1600p.cma.screen.MenuActions.modConfig(string(values, "modId"));
@@ -264,6 +268,7 @@ public final class ActionCatalog {
             case "world.walk.cardinal" -> WorldActions.walkCardinal(
                     decimal(values, "distance"),
                     WorldActions.CardinalDirection.valueOf(string(values, "direction").toUpperCase(Locale.ROOT)));
+            case "world.inspect.block" -> WorldActions.inspectBlock(blockPos(values));
             case "world.inspect.crosshair" -> WorldActions.inspectCrosshair();
             case "world.inspect.blocks" -> WorldActions.inspectBlocks(
                     optionalString(values, "selector", "*"), integer(values, "radius"), integer(values, "limit", 256));

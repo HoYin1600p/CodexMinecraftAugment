@@ -7,6 +7,7 @@ import com.hoyin1600p.cma.baritone.BaritoneActions;
 import com.hoyin1600p.cma.baritone.BaritoneIntegration;
 import com.hoyin1600p.cma.config.CmaConfig;
 import com.hoyin1600p.cma.control.ControlContext;
+import com.hoyin1600p.cma.observation.GuiProbe;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -442,6 +443,32 @@ public final class WorldActions {
                 "Inspected crosshair target",
                 WorldInspector.crosshair(context.minecraft(), true)
         ));
+    }
+
+    /** Reads the block state, its properties and block-entity data (as SNBT) at one exact loaded position. */
+    public static ControlAction inspectBlock(BlockPos pos) {
+        return immediate("world.inspect.block", "Inspect block " + pos.toShortString(), context -> {
+            ClientLevel level = context.minecraft().level;
+            if (context.minecraft().player == null || level == null) {
+                return ActionOutcome.failure("No playable client world is loaded");
+            }
+            if (!level.isLoaded(pos)) {
+                return ActionOutcome.success("Block position is not loaded", GuiProbe.blockData(
+                        pos.getX(), pos.getY(), pos.getZ(), false, null, Map.of(), null, null));
+            }
+            BlockState state = level.getBlockState(pos);
+            ResourceLocation id = ForgeRegistries.BLOCKS.getKey(state.getBlock());
+            net.minecraft.world.level.block.entity.BlockEntity blockEntity = level.getBlockEntity(pos);
+            String entityType = null;
+            String snbt = null;
+            if (blockEntity != null) {
+                ResourceLocation typeId = ForgeRegistries.BLOCK_ENTITIES.getKey(blockEntity.getType());
+                entityType = typeId == null ? "unknown" : typeId.toString();
+                snbt = blockEntity.saveWithFullMetadata().toString();
+            }
+            return ActionOutcome.success("Block read", GuiProbe.blockData(pos.getX(), pos.getY(), pos.getZ(), true,
+                    id == null ? "unknown" : id.toString(), WorldInspector.stateProperties(state), entityType, snbt));
+        });
     }
 
     public static ControlAction inspectEntities(String selector, double radius, int limit) {

@@ -14,6 +14,7 @@ def sharedProtocolSources = [
     'com/hoyin1600p/cma/transport/BridgeSettings.java',
     'com/hoyin1600p/cma/transport/BridgeTokenStore.java',
     'com/hoyin1600p/cma/observation/SoundRecorder.java',
+    'com/hoyin1600p/cma/observation/GuiProbe.java',
 ]
 def sharedEditionSources = [
     'com/hoyin1600p/cma/edition/actions/ActionCatalog.java',

@@ -248,6 +248,15 @@ public final class BridgeActionSchemas {
         add(values, "inventory.inspect", "inventory", true,
                 "Read the synchronized menu, selected/carried stacks, complete stack NBT, slot roles, and fingerprint.",
                 opt("compact", "boolean", false, COMPACT_INVENTORY));
+        add(values, "inventory.tooltip", "inventory", true,
+                "Read the tooltip lines the game would show for one item, without hovering it. Give exactly one of slot, "
+                        + "menuSlot, held=true or item. Returns data.item, data.count, data.lines (plain text) and "
+                        + "data.linesRaw (component JSON, one string per line).",
+                range(opt("slot", "integer", null, "Player inventory slot: 0-8 hotbar, 9-35 main, 36-39 armor, 40 offhand."), 0, 40),
+                min(opt("menuSlot", "integer", null, "Slot index in the currently open container menu."), 0),
+                opt("held", "boolean", null, "true: the main-hand stack."),
+                opt("item", "string", null, "Item id with optional data, for example minecraft:stick or minecraft:diamond_sword{display:{Lore:['\"x\"']}}; built client-side."),
+                opt("advanced", "boolean", false, "true: advanced tooltips (F3+H), which add the registry id and durability."));
         add(values, "inventory.select", "inventory", false,
                 "Select an item by registry ID, moving it into a requested hotbar slot when necessary.",
                 req("item", "string", "Item registry ID."),
@@ -325,6 +334,12 @@ public final class BridgeActionSchemas {
                         "Generate structures; default false for flat and debug worlds, true otherwise."));
         add(values, "screen.servers", "screen", true, "List visible multiplayer server entries semantically.");
         add(values, "screen.close", "screen", false, "Close the current screen and verify world control returns.");
+        add(values, "screen.creative_tab", "screen", false,
+                "Select a creative inventory tab while the creative inventory is open. Returns data.tab, data.title and "
+                        + "data.items (id, name, count of the items the tab shows). Forge 1.18.2 tabs have no registry id: "
+                        + "minecraft:building_blocks style names select vanilla tabs, namespace:key selects a modded tab by its language key.",
+                req("tab", "string", "Creative tab id, for example minecraft:building_blocks or buildscape:buildscape_tab."),
+                range(opt("limit", "integer", 256, "Maximum items returned (data.itemCount is the full count)."), 1, 4096));
         add(values, "screen.respawn", "screen", false,
                 "On the death screen, press Respawn (Spectate in hardcore) once it activates and verify the player is alive.");
         add(values, "screen.open_pause_menu", "screen", false,
@@ -517,6 +532,10 @@ public final class BridgeActionSchemas {
                 min(req("distance", "number", "Distance in blocks."), 0),
                 enumeration(req("direction", "string", "Cardinal direction."), "north", "east", "south", "west"));
         add(values, "world.inspect.crosshair", "world", true, "Inspect the current crosshair target.");
+        add(values, "world.inspect.block", "world", true,
+                "Read one exact loaded block: data.id, data.properties (block-state property to string value) and "
+                        + "data.blockEntity (the block entity's NBT as SNBT text, absent when there is none).",
+                req("x", "integer", "Block X."), req("y", "integer", "Block Y."), req("z", "integer", "Block Z."));
         add(values, "world.inspect.blocks", "world", true, "Scan loaded blocks around the player.",
                 opt("selector", "string", "*", "Exact block ID, #namespace:tag, namespace:* (such as ae2:*), or * for non-air blocks. Other glob syntax is rejected."),
                 min(req("radius", "integer", "Loaded-block radius; capped by the client's worldInteraction.maxBlockScanRadius config (default 32)."), 0),
