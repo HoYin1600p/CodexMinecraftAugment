@@ -24,10 +24,11 @@ class ObservationActionSchemaTest {
     @Test
     void registersAllActionsAndPreservesMutationGates() {
         ActionCatalog catalog = catalog();
-        assertEquals(Set.of("observe.capture", "observe.status", "observe.heartbeat", "observe.click",
+        assertEquals(Set.of("observe.capture", "observe.status", "observe.heartbeat", "observe.sounds", "observe.click",
                 "observe.click_current", "observe.hover_capture", "wait.stable_frames", "assert.not_frozen"), catalog.actionNames());
         assertTrue(catalog.isReadOnly("observe.capture"));
         assertTrue(catalog.isReadOnly("observe.heartbeat"));
+        assertTrue(catalog.isReadOnly("observe.sounds"));
         assertFalse(catalog.isReadOnly("observe.click"));
         assertFalse(catalog.isReadOnly("observe.click_current"));
         assertFalse(catalog.isReadOnly("observe.hover_capture"));
@@ -43,6 +44,21 @@ class ObservationActionSchemaTest {
         JsonObject invalid = new JsonObject();
         invalid.addProperty("source", "game");
         assertThrows(IllegalArgumentException.class, () -> Arguments.validate(catalog.schema("observe.capture"), invalid));
+    }
+
+    @Test
+    void soundRecorderActionDefaultsToReadAndRejectsUnknownModes() {
+        ActionCatalog catalog = catalog();
+        Arguments defaults = Arguments.validate(catalog.schema("observe.sounds"), new JsonObject());
+        assertEquals("read", defaults.string("mode"));
+        assertFalse(defaults.has("since"));
+        assertFalse(defaults.has("contains"));
+        JsonObject start = new JsonObject();
+        start.addProperty("mode", "start");
+        assertEquals("start", Arguments.validate(catalog.schema("observe.sounds"), start).string("mode"));
+        JsonObject invalid = new JsonObject();
+        invalid.addProperty("mode", "listen");
+        assertThrows(IllegalArgumentException.class, () -> Arguments.validate(catalog.schema("observe.sounds"), invalid));
     }
 
     @Test

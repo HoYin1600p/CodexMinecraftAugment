@@ -202,6 +202,21 @@ public final class ObservationActions {
         return data;
     }
 
+    /** Sound recorder control: {@code start} clears and records, {@code read} returns the buffer, {@code stop} ends recording. */
+    public static ControlAction sounds(String mode, Long since, String contains) {
+        if (!mode.equals("start") && !mode.equals("read") && !mode.equals("stop")) {
+            throw new IllegalArgumentException("mode must be start, read or stop");
+        }
+        return immediate("observe_sounds", "Sound recorder " + mode, context -> {
+            SoundRecorder recorder = SoundRecorder.get();
+            return switch (mode) {
+                case "start" -> ActionOutcome.success("Sound recording started", recorder.start());
+                case "stop" -> ActionOutcome.success("Sound recording stopped", recorder.stop());
+                default -> ActionOutcome.success("Read recorded sounds", recorder.read(since, contains));
+            };
+        });
+    }
+
     private static ControlAction immediate(String type, String description, ImmediateOperation operation) {
         return new DescribedAction(type, description) {
             @Override

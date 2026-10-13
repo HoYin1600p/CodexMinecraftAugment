@@ -7,6 +7,7 @@ import com.hoyin1600p.cma.edition.observation.FrameHealth;
 import com.hoyin1600p.cma.edition.observation.HoverCapture;
 import com.hoyin1600p.cma.edition.observation.HoverTarget;
 import com.hoyin1600p.cma.edition.observation.ObservationService;
+import com.hoyin1600p.cma.observation.SoundRecorder;
 
 import java.util.Map;
 import java.util.concurrent.CompletionException;
@@ -43,6 +44,27 @@ public final class ObservationActions {
                                 Map.of("intervalTicks", service.heartbeatTicks(), "source", service.heartbeatOverridden() ? "session" : "config"));
                     });
                 }, optional("intervalTicks", "integer", null, "Capture interval; 0 disables, omit to return to the config.").range(0, 72000));
+        builder.add("observe.sounds", "observation", true,
+                "Record the sounds the client plays (client-side and server-sent, positioned and UI) in a ring buffer of "
+                        + SoundRecorder.CAPACITY + " entries. start clears the buffer and begins recording; read returns data.sounds "
+                        + "(id, category, x, y, z, volume, pitch, tick, gameTime), oldest first; stop ends recording but keeps the buffer.",
+                arguments -> {
+                    String mode = arguments.string("mode");
+                    Long since = arguments.has("since") ? (long) arguments.integer("since") : null;
+                    String contains = arguments.has("contains") ? arguments.string("contains") : null;
+                    return SimpleAction.immediate("observe.sounds", "Sound recorder " + mode, context -> {
+                        SoundRecorder recorder = SoundRecorder.get();
+                        return switch (mode) {
+                            case "start" -> ActionOutcome.success("Sound recording started", recorder.start());
+                            case "stop" -> ActionOutcome.success("Sound recording stopped", recorder.stop());
+                            default -> ActionOutcome.success("Read recorded sounds", recorder.read(since, contains));
+                        };
+                    });
+                },
+                optional("mode", "string", "read", "start: clear the buffer and record; read: return the recorded sounds; stop: stop recording.")
+                        .oneOf("start", "read", "stop"),
+                optional("since", "integer", null, "read only: keep entries whose client tick is at least this value (data.tick is the current tick).").atLeast(0),
+                optional("contains", "string", null, "read only: keep entries whose sound id contains this text, case-insensitive."));
         builder.add("observe.click", "observation", false, "Click a current semantic widget safely.",
                 arguments -> click((long) arguments.integer("frameId"), arguments.string("elementId"),
                         arguments.integer("button"), arguments.integer("modifiers")),

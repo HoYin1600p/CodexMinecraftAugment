@@ -132,3 +132,23 @@ jpegQuality = 0.84
 ```
 
 Set `historyLimit` to `0` to retain only the latest pair. Set `heartbeatEnabled` to `true` to keep unchanged-state heartbeat captures on permanently for an instance (prefer the per-session `observe.heartbeat` action).
+
+## Sound events
+
+`observe.sounds` lets automated tests check which sounds play instead of listening. `mode=start`
+clears a ring buffer (2000 entries, oldest dropped first) and begins recording; `mode=read`
+(default) returns `data.sounds`; `mode=stop` ends recording but keeps the buffer until the next
+start. The recorder hooks `SoundEngine.play`, so it sees sounds from both client-side code and
+server packets, including positioned block and entity sounds and UI sounds.
+
+```json
+{"action":"observe.sounds","args":{"mode":"read","contains":"stone"}}
+{"recording":true,"buffered":1,"capacity":2000,"totalRecorded":1,"dropped":0,"tick":8120,"count":1,
+ "sounds":[{"id":"minecraft:block.stone.break","category":"blocks","x":10.5,"y":64.5,"z":-3.5,
+            "volume":1.0,"pitch":0.8,"tick":8118,"gameTime":9440}]}
+```
+
+`since` keeps entries whose client `tick` is at least the value; `contains` keeps ids containing
+the text (case-insensitive). `volume` and `pitch` are the instance's requested values after the
+sound's own variation, before the player's volume sliders. UI sounds report position 0,0,0.
+Available in every edition; it is not cleared on logout, so start it after joining a world.

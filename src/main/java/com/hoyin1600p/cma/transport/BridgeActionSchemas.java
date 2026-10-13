@@ -233,6 +233,17 @@ public final class BridgeActionSchemas {
                         + "Heartbeat is off by default; ordinary testing captures on demand.",
                 range(opt("intervalTicks", "integer", null,
                         "Capture interval in ticks (100 = 5 s); 0 disables; omit to return to the config."), 0, 72000));
+        add(values, "observe.sounds", "observation", true,
+                "Record the sounds the client plays (client-side and server-sent, positioned and UI) in a ring buffer of "
+                        + com.hoyin1600p.cma.observation.SoundRecorder.CAPACITY + " entries. start clears the buffer and begins recording; "
+                        + "read returns data.sounds (id, category, x, y, z, volume, pitch, tick, gameTime), oldest first; "
+                        + "stop ends recording but keeps the buffer.",
+                enumeration(opt("mode", "string", "read",
+                        "start: clear the buffer and record; read: return the recorded sounds; stop: stop recording."),
+                        "start", "read", "stop"),
+                min(opt("since", "integer", null,
+                        "read only: keep entries whose client tick is at least this value (data.tick is the current tick)."), 0),
+                opt("contains", "string", null, "read only: keep entries whose sound id contains this text, case-insensitive."));
 
         add(values, "inventory.inspect", "inventory", true,
                 "Read the synchronized menu, selected/carried stacks, complete stack NBT, slot roles, and fingerprint.",

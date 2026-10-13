@@ -78,6 +78,7 @@ public final class ObservationService {
     }
 
     public static void clientTick(Minecraft minecraft) {
+        com.hoyin1600p.cma.observation.SoundRecorder.tick();
         ObservationService service = get(minecraft);
         service.ticks++;
         service.expireReadback();

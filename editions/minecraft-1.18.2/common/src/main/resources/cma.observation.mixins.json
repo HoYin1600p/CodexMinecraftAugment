@@ -9,7 +9,8 @@
                    "WindowFramebufferCaptureMixin",
                    "MinecraftObservationInputMixin",
                    "MouseObservationInputMixin",
-                   "ActionQueueObservationMixin"
+                   "ActionQueueObservationMixin",
+                   "SoundEngineRecordingMixin"
                ],
     "injectors":  {
                       "defaultRequire":  1

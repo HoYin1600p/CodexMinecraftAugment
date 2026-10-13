@@ -156,6 +156,9 @@ public final class ActionCatalog {
                     string(values, "elementId"), integer(values, "button", 0), integer(values, "modifiers", 0));
             case "observe.status" -> ObservationActions.status();
             case "observe.heartbeat" -> ObservationActions.heartbeat(optionalInteger(values, "intervalTicks"));
+            case "observe.sounds" -> ObservationActions.sounds(optionalString(values, "mode", "read"),
+                    values.has("since") && !values.get("since").isJsonNull() ? Long.valueOf(longInteger(values, "since")) : null,
+                    optionalString(values, "contains", null));
             case "screen.inspect" -> ObservationActions.screenInspect(bool(values, "actionableOnly", false),
                     bool(values, "includeText", false), integer(values, "frames", 1), bool(values, "overlays", false));
             case "inventory.inspect" -> InventoryActions.inspect(bool(values, "compact", false));

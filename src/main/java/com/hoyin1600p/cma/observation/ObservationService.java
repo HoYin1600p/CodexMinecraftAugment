@@ -117,6 +117,7 @@ public final class ObservationService {
     }
 
     public void clientTick(Minecraft minecraft) {
+        SoundRecorder.tick();
         if (com.hoyin1600p.cma.benchmark.BenchmarkIsolation.owned()) return;
         if (!CmaConfig.OBSERVATIONS_ENABLED.get()) {
             return;

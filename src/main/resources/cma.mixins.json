@@ -32,7 +32,8 @@
     "ScreenTooltipCaptureMixin",
     "BaritoneIdleBenchmarkMixin",
     "ParticleEngineBenchmarkMixin",
-    "ScreenMixin"
+    "ScreenMixin",
+    "SoundEngineRecordingMixin"
   ],
   "injectors": {
     "defaultRequire": 1
