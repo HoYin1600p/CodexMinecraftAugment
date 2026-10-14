@@ -141,6 +141,7 @@ archive must be removed, add a new row explaining why and identifying its SHA-25
 
 | UTC time | Agent | Purpose/change | Evidence session | Commit |
 | --- | --- | --- | --- | --- |
+| 2026-10-14T20:35:23Z | Claude Code | Document prism-codex.ps1 launch -Server in the Claude skill reference | `2026-10-14T20-33-53.892Z-claude-code-document-prism-codex.ps1-launch--server-join-a-m-7f787d1c` | 007e791 |
 | 2026-10-14T06:08:54Z | Claude Code | Claude cma-work skill linux.19: /kill on Vault Hunters-promoted champions fires no LivingDeathEvent (kill with world.aim.entity + world.attack.entity), scale-aware VaultEndScreen Claim point, Status helper in CmaGuiHelpers.ps1 | `2026-10-14T06-07-28.511Z-claude-code-claude-cma-work-skill-vault-hunters-champion-kil-bce62c30` | This commit (branch `linux`) |
 | 2026-10-12T20:05:06Z | Claude Code | world.inspect.box (absolute box block scan, shared scanner with world.inspect.blocks); Claude skill linux.18: bridge rate-limit pitfall, vault.state singleplayer client-copy note (gap d606a4a0) | `2026-10-12T19-55-39.926Z-claude-code-approved-cma-improvements-from-the-masucompanion-ac206adf` | This commit (branch `linux`) |
 | 2026-10-11T12:45:04Z | Claude Code | Claude cma-work skill linux.17: Finish-CmaWork.ps1 parameter values in script-parameters.md; pkill/pgrep -f self-match note extended | `2026-10-11T12-43-40.999Z-claude-code-claude-skill-docs-list-finish-cmawork.ps1-parame-590c5f16` | This commit (branch `linux`) |
