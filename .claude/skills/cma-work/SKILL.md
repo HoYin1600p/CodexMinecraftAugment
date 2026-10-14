@@ -2,7 +2,7 @@
 name: cma-work
 description: Develop or release CMA itself, install or update it, launch or ready a CMA client, or use CMA for in-game control, observation, diagnostics, and benchmarking. Do not invoke merely because a Minecraft or Vault Hunters instance contains CMA; exclude unrelated mod coding, mixin merging, assets, particles, models, and offline JAR or source inspection.
 metadata:
-  skill-version: "1.5.6-claude.3-linux.18"
+  skill-version: "1.5.6-claude.3-linux.19"
   package-sequence: "21"
   agent: "claude-code"
   derived-from: ".agents/skills/cma-work (see UPSTREAM.json)"
@@ -307,6 +307,12 @@ The reference files are verbatim copies of the Codex skill's references. Read
   In a singleplayer world `vault.state` reads the client's synced copy of the vault, which can miss
   modifier groups and lag their `ticksLeft` (gap d606a4a0); confirm mob modifiers on a freshly
   summoned mob (`data get entity ... Attributes`) or through the mod under test, not from `vault.state` alone.
+  `/kill` on a champion that Vault Hunters has promoted (a mob carrying the `vault_champion` tag, with vault-scaled
+  health) removes it without a `LivingDeathEvent`, so nothing that listens for champion deaths fires (VH3 3.21.6,
+  singleplayer). Kill champions with real hits instead: `world.aim.entity` with the mob's `uuid` (from
+  `world.inspect.entities`), then `world.attack.entity` with `expectedId` and `uuid` until it dies; vanilla weapons do
+  little damage in a vault, and `attribute <uuid> minecraft:generic.knockback_resistance base set 1` keeps a no-AI
+  mob under the crosshair.
 - "Windows control" / desktop input means any desktop-control tool available in
   the Claude session. It remains the last resort with scoped user authority.
 - `gradlew.bat` (Linux: `./gradlew`, which must be executable) runs through the
@@ -375,7 +381,9 @@ Lessons from long runtime sweeps; check these before scripting a test loop:
   player is away from the screen (for example `/the_vault vault kick`). They stay open over the
   next scene, and `vault.portal.enter` then silently enters nothing. Before each new vault, check
   `status` for a screen and click its Claim button (GUI 362,219 in VH3 Remastered; the screen
-  ignores Escape) until none is left.
+  ignores Escape) until none is left. The button moves with the GUI scale, which can change after a
+  relaunch (VH3 3.21.7 at 854x480: framebuffer 575,218, GUI 575,218 at scale 1 and 287,109 at scale 2):
+  read the screen size from `screen.inspect` and scale the point, or take a `PngShot` to find it.
 
 ## Non-negotiable boundaries
 
