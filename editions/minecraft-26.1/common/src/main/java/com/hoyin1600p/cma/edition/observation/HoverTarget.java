@@ -1,7 +1,12 @@
 package com.hoyin1600p.cma.edition.observation;
 
 /** Pure parsing/selection constraints shared by both Minecraft versions. */
-public record HoverTarget(Integer menuId, Integer slotIndex, Double x, Double y, int modifiers, int settleFrames) {
+public record HoverTarget(Integer menuId, Integer slotIndex, Double x, Double y, int modifiers, int settleFrames,
+                          boolean includeText) {
+    public HoverTarget(Integer menuId, Integer slotIndex, Double x, Double y, int modifiers, int settleFrames) {
+        this(menuId, slotIndex, x, y, modifiers, settleFrames, false);
+    }
+
     public HoverTarget {
         boolean slot = slotIndex != null;
         if (slot ? menuId == null || x != null || y != null : x == null || y == null) {

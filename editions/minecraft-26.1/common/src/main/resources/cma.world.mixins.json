@@ -2,7 +2,9 @@
   "required": true,
   "minVersion": "0.8",
   "package": "com.hoyin1600p.cma.edition.mixin.world",
-  "client": [],
+  "client": [
+    "MinecraftPickBlockInvoker"
+  ],
   "injectors": {
     "defaultRequire": 1
   }

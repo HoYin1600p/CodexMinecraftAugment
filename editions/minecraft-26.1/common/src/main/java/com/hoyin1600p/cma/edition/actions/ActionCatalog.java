@@ -31,6 +31,7 @@ public final class ActionCatalog {
         KeyActions.register(builder);
         InventoryActions.register(builder);
         WorldActions.register(builder);
+        WorldProbeActions.register(builder);
         ScreenActions.register(builder);
         AssertActions.register(builder);
         // Tier-1 parity with the Forge line; each area owns its own class.

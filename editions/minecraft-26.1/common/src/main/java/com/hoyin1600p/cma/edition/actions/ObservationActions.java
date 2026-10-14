@@ -7,6 +7,8 @@ import com.hoyin1600p.cma.edition.observation.FrameHealth;
 import com.hoyin1600p.cma.edition.observation.HoverCapture;
 import com.hoyin1600p.cma.edition.observation.HoverTarget;
 import com.hoyin1600p.cma.edition.observation.ObservationService;
+import com.hoyin1600p.cma.edition.observation.ParticleReader;
+import com.hoyin1600p.cma.observation.ParticleCensus;
 import com.hoyin1600p.cma.observation.SoundRecorder;
 
 import java.util.Map;
@@ -81,7 +83,7 @@ public final class ObservationActions {
                     HoverTarget target = new HoverTarget(arguments.has("menuId") ? arguments.integer("menuId") : null,
                             arguments.has("slotIndex") ? arguments.integer("slotIndex") : null,
                             arguments.has("x") ? arguments.number("x") : null, arguments.has("y") ? arguments.number("y") : null,
-                            arguments.integer("modifiers"), arguments.integer("settleFrames"));
+                            arguments.integer("modifiers"), arguments.integer("settleFrames"), arguments.bool("includeText"));
                     return new SimpleAction("observe.hover_capture", "Capture a rendered tooltip", context -> new HoverCapture(context, target));
                 },
                 optional("menuId", "integer", null, "Expected synchronized menu ID; required with slotIndex.").atLeast(0),
@@ -89,7 +91,38 @@ public final class ObservationActions {
                 optional("x", "number", null, "GUI coordinate; requires y, excludes slotIndex.").atLeast(0),
                 optional("y", "number", null, "GUI coordinate; requires x, excludes slotIndex.").atLeast(0),
                 optional("modifiers", "integer", 1, "Shift=1, Control=2, Alt=4; no native OS input.").range(0, 7),
-                optional("settleFrames", "integer", 2, "Complete hover-rendered frames before capture.").range(2, 60));
+                optional("settleFrames", "integer", 2, "Complete hover-rendered frames before capture.").range(2, 60),
+                optional("includeText", "boolean", false, "Also return data.text, the text, item icons and tooltip lines drawn "
+                        + "while the hover was held (source tooltip, item or font, with GUI x/y and colour), and data.textCapture."));
+        builder.add("observe.particles", "observation", true,
+                "Read-only census of the live client particles. Returns data.count (matches), data.engineTotal (all live "
+                        + "particles), data.byType (type id to count), data.bbox (min/max x,y,z or null), data.colors (top 8 "
+                        + "r,g,b buckets with counts, 0-255) and data.particles (type, x, y, z, r, g, b, age; capped by limit). "
+                        + "Particles added without a type (for example firework sparks) report unknown:<class>. "
+                        + "A particle is counted only while it is alive, so read soon after causing it.",
+                arguments -> {
+                    ParticleCensus.Query query = ParticleCensus.query(arguments.has("type") ? arguments.string("type") : null,
+                            arguments.has("centerX") ? arguments.number("centerX") : null,
+                            arguments.has("centerY") ? arguments.number("centerY") : null,
+                            arguments.has("centerZ") ? arguments.number("centerZ") : null,
+                            arguments.has("radius") ? arguments.number("radius") : null,
+                            arguments.has("limit") ? arguments.integer("limit") : null);
+                    return SimpleAction.immediate("observe.particles", "Census of live particles", context -> {
+                        var player = context.minecraft().player;
+                        if (player == null || context.minecraft().level == null) {
+                            return ActionOutcome.failure("No playable client world is loaded");
+                        }
+                        var samples = ParticleReader.samples(context.minecraft());
+                        return ActionOutcome.success("Counted " + samples.size() + " live particle(s)",
+                                ParticleCensus.census(query, samples, player.getX(), player.getY(), player.getZ()));
+                    });
+                },
+                optional("type", "string", "*", "Particle type id such as minecraft:flame (namespace optional), or * for all."),
+                optional("centerX", "number", null, "Centre of the radius filter; give all three or none (none: the player)."),
+                optional("centerY", "number", null, "Centre Y."),
+                optional("centerZ", "number", null, "Centre Z."),
+                optional("radius", "number", null, "Only particles within this many blocks of the centre; omit for every particle.").atLeast(0),
+                optional("limit", "integer", 64, "Entries returned in data.particles (counts still cover every match).").range(0, 1000));
         builder.add("wait.stable_frames", "wait", true, "Wait for a stable frame-time window.",
                 arguments -> stableFrames(arguments.number("maximumMilliseconds"), arguments.integer("consecutiveFrames"),
                         arguments.integer("timeoutTicks")),

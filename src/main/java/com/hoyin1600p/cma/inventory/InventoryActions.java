@@ -41,8 +41,10 @@ public final class InventoryActions {
     }
 
     /** Reads the tooltip lines the game would show for a stack, without hovering it. */
-    public static ControlAction tooltip(Integer slot, Integer menuSlot, Boolean held, String item, boolean advanced) {
+    public static ControlAction tooltip(Integer slot, Integer menuSlot, Boolean held, String item, boolean advanced,
+                                        Integer modifiersArgument) {
         GuiProbe.TooltipRequest request = GuiProbe.tooltipRequest(slot, menuSlot, held, item, advanced);
+        int modifiers = GuiProbe.tooltipModifiers(modifiersArgument);
         ItemStack parsed = request.source() == GuiProbe.Source.ITEM ? parseStack(request.item()) : null;
         return immediate("inventory_tooltip", "Read tooltip of " + request.describe(), context -> {
             Minecraft minecraft = context.minecraft();
@@ -66,8 +68,10 @@ public final class InventoryActions {
             if (stack.isEmpty()) {
                 return ActionOutcome.failure("The " + request.describe() + " holds no item");
             }
-            List<Component> components = stack.getTooltipLines(player,
-                    request.advanced() ? TooltipFlag.Default.ADVANCED : TooltipFlag.Default.NORMAL);
+            ItemStack tooltipStack = stack;
+            List<Component> components = com.hoyin1600p.cma.control.SyntheticScreenModifiers.withModifiers(modifiers,
+                    () -> tooltipStack.getTooltipLines(player,
+                            request.advanced() ? TooltipFlag.Default.ADVANCED : TooltipFlag.Default.NORMAL));
             List<String> lines = new ArrayList<>();
             List<String> raw = new ArrayList<>();
             for (Component component : components) {
@@ -76,7 +80,7 @@ public final class InventoryActions {
             }
             ResourceLocation id = ForgeRegistries.ITEMS.getKey(stack.getItem());
             return ActionOutcome.success("Read " + lines.size() + " tooltip line(s)", GuiProbe.tooltipData(
-                    request, id == null ? "unknown" : id.toString(), stack.getCount(), lines, raw));
+                    request, id == null ? "unknown" : id.toString(), stack.getCount(), lines, raw, modifiers));
         });
     }
 

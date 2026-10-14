@@ -10,7 +10,13 @@
                    "MinecraftObservationInputMixin",
                    "MouseObservationInputMixin",
                    "ActionQueueObservationMixin",
-                   "SoundEngineRecordingMixin"
+                   "SoundEngineRecordingMixin",
+                   "ParticleEngineAccessor",
+                   "ParticleAccessor",
+                   "ParticleCreationMixin",
+                   "FontTextCaptureMixin",
+                   "ItemRendererCaptureMixin",
+                   "ScreenTooltipCaptureMixin"
                ],
     "injectors":  {
                       "defaultRequire":  1

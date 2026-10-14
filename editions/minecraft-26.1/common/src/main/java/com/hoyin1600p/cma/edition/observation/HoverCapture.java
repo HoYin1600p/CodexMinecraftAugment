@@ -6,6 +6,7 @@ import com.hoyin1600p.cma.edition.client.WindowCompat;
 import com.hoyin1600p.cma.edition.control.ActionContext;
 import com.hoyin1600p.cma.edition.control.ActionRun;
 import com.hoyin1600p.cma.edition.mixin.observation.ContainerObservationAccessor;
+import com.hoyin1600p.cma.observation.RenderedTextLog;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.screens.Screen;
@@ -55,6 +56,7 @@ public final class HoverCapture implements ActionRun {
         screenshots = context.screenshotDirectory();
         if (ClientCompat.screen(minecraft) != null) begin();
         active = this;
+        if (target.includeText()) RenderedTextLog.arm();
     }
 
     private void begin() {
@@ -138,6 +140,7 @@ public final class HoverCapture implements ActionRun {
                     capture.x * capture.windowWidth / capture.width, capture.y * capture.windowHeight / capture.height);
             capture.screen.mouseMoved(capture.x, capture.y);
             capture.prepared = true;
+            if (capture.target.includeText()) RenderedTextLog.setRecording(true);
         } catch (RuntimeException exception) {
             capture.fail("Hover dispatch failed: " + exception.getClass().getSimpleName());
         }
@@ -147,6 +150,7 @@ public final class HoverCapture implements ActionRun {
         HoverCapture capture = active;
         if (capture == null || !capture.prepared) return;
         capture.prepared = false;
+        if (capture.target.includeText()) RenderedTextLog.setRecording(false);
         try {
             if (!capture.valid()) { capture.fail("Hover context changed before readback"); return; }
             if (++capture.renderedFrames < capture.target.settleFrames()) return;
@@ -161,6 +165,7 @@ public final class HoverCapture implements ActionRun {
             data.put("slotIndex", capture.slot == null ? -1 : capture.slot.index);
             data.put("x", capture.x); data.put("y", capture.y); data.put("modifiers", capture.target.modifiers());
             data.put("renderedFrames", capture.renderedFrames); data.put("captured", true); data.put("tooltipContentVerified", false);
+            if (capture.target.includeText()) data.putAll(RenderedTextLog.take(true));
             Screenshot.takeScreenshot(ClientCompat.mainRenderTarget(capture.minecraft), image -> {
                 try {
                     WRITER.execute(() -> {
@@ -205,6 +210,7 @@ public final class HoverCapture implements ActionRun {
         releaseScope();
         if (closed) return;
         closed = true;
+        if (target.includeText()) RenderedTextLog.cancel();
         if (active == this) active = null;
         if (ClientCompat.screen(minecraft) == screen && screen != null && windowWidth > 0 && windowHeight > 0) {
             try {

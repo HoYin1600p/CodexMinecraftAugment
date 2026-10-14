@@ -207,4 +207,78 @@ public final class GuiProbe {
     private static String normalizeTab(String text) {
         return text.replace("_", "").toLowerCase(Locale.ROOT);
     }
+
+    /** Largest accepted GLFW modifier mask (Shift 1, Control 2, Alt 4, Super 8). */
+    public static final int MAX_MODIFIERS = 15;
+
+    /** Validates the optional {@code modifiers} argument of {@code inventory.tooltip}; absent means none. */
+    public static int tooltipModifiers(Integer modifiers) {
+        int mask = modifiers == null ? 0 : modifiers;
+        if (mask < 0 || mask > MAX_MODIFIERS) {
+            throw new IllegalArgumentException("modifiers must be a GLFW modifier mask between 0 and " + MAX_MODIFIERS
+                    + " (Shift 1, Control 2, Alt 4, Super 8)");
+        }
+        return mask;
+    }
+
+    /** Same as {@link #tooltipData} plus the modifier mask the lines were read with. */
+    public static Map<String, Object> tooltipData(TooltipRequest request, String itemId, int count,
+                                                  List<String> lines, List<String> linesRaw, int modifiers) {
+        Map<String, Object> data = tooltipData(request, itemId, count, lines, linesRaw);
+        data.put("modifiers", modifiers);
+        return data;
+    }
+
+    /**
+     * Result of {@code world.pick_block}. {@code hitType} is the crosshair target the pick used (block, entity or
+     * miss); {@code nbt} is the picked stack's tag as SNBT and empty when the stack has none.
+     */
+    public static Map<String, Object> pickData(String hitType, String targetId, boolean sneak, boolean control,
+                                               String item, int count, String nbt, int selectedSlot) {
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("hitType", hitType);
+        if (targetId != null) {
+            data.put("target", targetId);
+        }
+        data.put("sneak", sneak);
+        data.put("control", control);
+        data.put("item", item);
+        data.put("count", count);
+        data.put("hasNbt", nbt != null && !nbt.isEmpty());
+        data.put("nbt", nbt == null ? "" : nbt);
+        data.put("selectedSlot", selectedSlot);
+        return data;
+    }
+
+    /** Lower-case name of a vanilla hit-result type: {@code block}, {@code entity} or {@code miss}. */
+    public static String hitTypeName(String vanillaName) {
+        return vanillaName == null ? "miss" : vanillaName.toLowerCase(Locale.ROOT);
+    }
+
+    /**
+     * Result of {@code world.inspect.ticks}. The scheduled-tick flags answer "is a tick of this block or fluid
+     * queued at this exact position"; the counts are the whole level's pending queues.
+     */
+    public static Map<String, Object> tickData(int x, int y, int z, String block, String fluid,
+                                               boolean blockTickScheduled, boolean fluidTickScheduled,
+                                               int blockTickCount, int fluidTickCount) {
+        Map<String, Object> data = new LinkedHashMap<>();
+        Map<String, Object> pos = new LinkedHashMap<>();
+        pos.put("x", x);
+        pos.put("y", y);
+        pos.put("z", z);
+        data.put("pos", pos);
+        data.put("block", block);
+        data.put("fluid", fluid);
+        data.put("blockTickScheduled", blockTickScheduled);
+        data.put("fluidTickScheduled", fluidTickScheduled);
+        data.put("pendingCount", blockTickCount + fluidTickCount);
+        data.put("blockTickCount", blockTickCount);
+        data.put("fluidTickCount", fluidTickCount);
+        return data;
+    }
+
+    /** Failure text for {@code world.inspect.ticks} when only a remote server is attached. */
+    public static final String NO_INTEGRATED_SERVER = "no_integrated_server: scheduled ticks can only be read from the "
+            + "integrated server of a singleplayer world";
 }

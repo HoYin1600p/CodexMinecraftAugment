@@ -2,7 +2,7 @@
     "required":  true,
     "package":  "com.hoyin1600p.cma.edition.mixin.world",
     "client":  [
-
+                   "MinecraftPickBlockInvoker"
                ],
     "injectors":  {
                       "defaultRequire":  1

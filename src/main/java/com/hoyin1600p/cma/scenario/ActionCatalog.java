@@ -148,7 +148,10 @@ public final class ActionCatalog {
             case "observe.hover_capture" -> com.hoyin1600p.cma.observation.HoverCaptureActions.capture(
                     optionalInteger(values, "menuId"), optionalInteger(values, "slotIndex"),
                     values.has("x") ? decimal(values, "x") : null, values.has("y") ? decimal(values, "y") : null,
-                    integer(values, "modifiers", 1), integer(values, "settleFrames", 2));
+                    integer(values, "modifiers", 1), integer(values, "settleFrames", 2), bool(values, "includeText", false));
+            case "observe.particles" -> ObservationActions.particles(optionalString(values, "type", null),
+                    optionalDecimal(values, "centerX"), optionalDecimal(values, "centerY"), optionalDecimal(values, "centerZ"),
+                    optionalDecimal(values, "radius"), optionalInteger(values, "limit"));
             case "observe.click" -> ObservationActions.clickElement(
                     longInteger(values, "frameId"), string(values, "elementId"), integer(values, "button", 0),
                     integer(values, "modifiers", 0));
@@ -164,7 +167,8 @@ public final class ActionCatalog {
             case "inventory.inspect" -> InventoryActions.inspect(bool(values, "compact", false));
             case "inventory.tooltip" -> InventoryActions.tooltip(optionalInteger(values, "slot"),
                     optionalInteger(values, "menuSlot"), optionalBoolean(values, "held"),
-                    optionalString(values, "item", null), bool(values, "advanced", false));
+                    optionalString(values, "item", null), bool(values, "advanced", false),
+                    optionalInteger(values, "modifiers"));
             case "inventory.select" -> InventoryActions.select(
                     string(values, "item"), integer(values, "preferredHotbarSlot", 0));
             case "inventory.click" -> InventoryActions.click(
@@ -269,6 +273,9 @@ public final class ActionCatalog {
                     decimal(values, "distance"),
                     WorldActions.CardinalDirection.valueOf(string(values, "direction").toUpperCase(Locale.ROOT)));
             case "world.inspect.block" -> WorldActions.inspectBlock(blockPos(values));
+            case "world.inspect.ticks" -> WorldActions.inspectTicks(blockPos(values),
+                    optionalString(values, "block", null), optionalString(values, "fluid", null));
+            case "world.pick_block" -> WorldActions.pickBlock(bool(values, "sneak", false), bool(values, "control", false));
             case "world.inspect.crosshair" -> WorldActions.inspectCrosshair();
             case "world.inspect.blocks" -> WorldActions.inspectBlocks(
                     optionalString(values, "selector", "*"), integer(values, "radius"), integer(values, "limit", 256));

@@ -75,6 +75,37 @@ class GuiProbeTest {
     }
 
     @Test
+    void tooltipModifiersAreAGlfwMask() {
+        assertEquals(0, GuiProbe.tooltipModifiers(null));
+        assertEquals(1, GuiProbe.tooltipModifiers(1));
+        assertEquals(15, GuiProbe.tooltipModifiers(15));
+        assertThrows(IllegalArgumentException.class, () -> GuiProbe.tooltipModifiers(16));
+        assertThrows(IllegalArgumentException.class, () -> GuiProbe.tooltipModifiers(-1));
+        GuiProbe.TooltipRequest request = GuiProbe.tooltipRequest(null, null, true, null, false);
+        assertEquals(1, GuiProbe.tooltipData(request, "minecraft:stick", 1, List.of("a"), List.of("\"a\""), 1).get("modifiers"));
+        assertFalse(GuiProbe.tooltipData(request, "minecraft:stick", 1, List.of("a"), List.of("\"a\"")).containsKey("modifiers"));
+    }
+
+    @Test
+    void pickAndTickAnswersHaveStableShapes() {
+        Map<String, Object> pick = GuiProbe.pickData(GuiProbe.hitTypeName("BLOCK"), "minecraft:chest", false, true,
+                "minecraft:chest", 1, "{BlockEntityTag:{}}", 4);
+        assertEquals("block", pick.get("hitType"));
+        assertEquals(true, pick.get("hasNbt"));
+        assertEquals(4, pick.get("selectedSlot"));
+        Map<String, Object> plain = GuiProbe.pickData("miss", null, false, false, "minecraft:air", 0, null, 0);
+        assertEquals("", plain.get("nbt"));
+        assertEquals(false, plain.get("hasNbt"));
+        assertFalse(plain.containsKey("target"));
+        assertEquals("miss", GuiProbe.hitTypeName(null));
+
+        Map<String, Object> ticks = GuiProbe.tickData(1, 2, 3, "minecraft:oak_leaves", "minecraft:water", false, true, 4, 5);
+        assertEquals(false, ticks.get("blockTickScheduled"));
+        assertEquals(true, ticks.get("fluidTickScheduled"));
+        assertEquals(9, ticks.get("pendingCount"));
+    }
+
+    @Test
     void legacyTabNamesMatchVanillaAndModdedKeys() {
         assertTrue(GuiProbe.legacyTabMatches("minecraft:building_blocks", "buildingBlocks"));
         assertTrue(GuiProbe.legacyTabMatches("building_blocks", "buildingBlocks"));

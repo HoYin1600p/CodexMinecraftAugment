@@ -195,3 +195,66 @@ answers `loaded: false`.
  "properties":{"facing":"north","type":"single","waterlogged":"false"},
  "blockEntityType":"minecraft:chest","blockEntity":"{Items:[],id:\"minecraft:chest\",x:1,y:191,z:0}"}
 ```
+
+## Pick-block, scheduled ticks, particles and hover text
+
+Four more probes for automated behaviour tests. Every edition answers with the same shapes (shared `GuiProbe`,
+`ParticleCensus` and `RenderedTextLog` cores, thin per-edition game reads).
+
+`world.pick_block` runs the game's own middle-click code (`Minecraft.pickBlock()` through a Mixin invoker) on the
+crosshair target, so aim first with `world.aim.block`. `sneak` holds the sneak key until the player really sneaks (some
+blocks read it); `control` makes Control read as held, which in creative mode copies the block entity's data. The answer
+is the picked stack: `data.hitType` (`block`, `entity`, `miss`), `data.target`, `data.item`, `data.count`, `data.nbt`
+(the stack's tag as SNBT on 1.18.2, its component patch on 1.21+; empty when none), `data.hasNbt` and
+`data.selectedSlot`. A miss fails with the same data. Creative mode puts the stack in the hotbar; survival only selects
+a matching stack the player already carries. On 1.21+ the server answers the pick, so the action waits (at most 20
+ticks) for the selected stack to change.
+
+```json
+{"action":"world.pick_block","args":{"control":true}}
+{"hitType":"block","target":"minecraft:chest","sneak":false,"control":true,"item":"minecraft:chest","count":1,
+ "hasNbt":true,"nbt":"{BlockEntityTag:{Items:[],id:\"minecraft:chest\",x:4,y:-60,z:2},display:{Lore:['\"(+NBT)\"']}}",
+ "selectedSlot":2}
+```
+
+`world.inspect.ticks` (`x`, `y`, `z`, optional `block` and `fluid` ids) reads the integrated server's scheduled-tick
+queues at one position: `data.blockTickScheduled`, `data.fluidTickScheduled` and `data.pendingCount` (the whole level's
+queues; `blockTickCount` and `fluidTickCount` split it). The block and fluid default to the ones at the position, so a
+waterlogged block is checked for a scheduled water tick. Ticks run: a water update is queued for five ticks, so read it
+inside a native plan right after the change. It fails with `no_integrated_server` in a remote world.
+
+```json
+{"action":"world.inspect.ticks","args":{"x":8,"y":-60,"z":2}}
+{"pos":{"x":8,"y":-60,"z":2},"block":"minecraft:oak_stairs","fluid":"minecraft:water","blockTickScheduled":false,
+ "fluidTickScheduled":true,"pendingCount":20,"blockTickCount":0,"fluidTickCount":20}
+```
+
+`observe.particles` is a read-only census of the live client particles (`type` id or `*`, `centerX/Y/Z` with `radius`,
+`limit` of listed particles, default 64). `data.count` counts the matches, `data.engineTotal` every live particle,
+`data.byType` maps type ids to counts, `data.bbox` is the matches' bounding box (null when none), `data.colors` the top
+eight `r,g,b` buckets (0-255) and `data.particles` the first `limit` matches with position, colour and age. A Mixin on
+particle creation remembers each particle's type; particles added without one (for example firework sparks) report
+`unknown:<class>`. Particles live a few seconds, so read soon after causing them. `data.bbox` is `null` (editions) or
+absent (Forge 1.18.2) when nothing matches. Only sprite particles carry a colour on 26.x; other particles read white.
+
+```json
+{"action":"observe.particles","args":{"type":"minecraft:end_rod","limit":1}}
+{"count":50,"engineTotal":63,"byType":{"minecraft:end_rod":50},
+ "bbox":{"min":{"x":-0.68,"y":-59.84,"z":5.37},"max":{"x":1.55,"y":-58.15,"z":7.82}},
+ "colors":[{"r":255,"g":255,"b":255,"hex":"#ffffff","count":50}],"truncated":true,
+ "particles":[{"type":"minecraft:end_rod","x":0.71,"y":-58.24,"z":6.21,"r":255,"g":255,"b":255,"age":18}]}
+```
+
+`inventory.tooltip` takes `modifiers` (GLFW mask, Shift = 1) so lines that appear only while Shift is held are read
+(`Screen.hasShiftDown` sees the synthetic mask). `observe.hover_capture` takes `includeText:true` and then also returns
+`data.text`, every string, item icon and tooltip line drawn while the hover was held, each `{source, text, x, y, color}`
+with `source` `tooltip`, `item` or `font` and GUI coordinates, plus `data.textCapture` (`complete`, `truncated`,
+`no_font_calls`, `no_frame`). On 26.x the held hover now reaches the rendered screen (before, no tooltip was drawn in
+the captured image on 26.2).
+
+```json
+{"action":"observe.hover_capture","args":{"menuId":0,"slotIndex":48,"modifiers":1,"includeText":true}}
+{"captured":true,"modifiers":1,"textCapture":"complete",
+ "text":[{"source":"tooltip","text":"Shulker Box","x":412,"y":267,"color":16777215},
+         {"source":"tooltip","text":"Dirt x3","x":412,"y":279,"color":16777215}]}
+```

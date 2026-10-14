@@ -16,6 +16,8 @@ def sharedProtocolSources = [
         "com/hoyin1600p/cma/transport/BridgeTokenStore.java",
         "com/hoyin1600p/cma/observation/SoundRecorder.java",
         "com/hoyin1600p/cma/observation/GuiProbe.java",
+        "com/hoyin1600p/cma/observation/ParticleCensus.java",
+        "com/hoyin1600p/cma/observation/RenderedTextLog.java",
 ]
 
 allprojects {

@@ -10,8 +10,17 @@
     "WindowFramebufferCaptureMixin",
     "MinecraftObservationInputMixin",
     "MouseObservationInputMixin",
+    "HoverPointerMixin",
     "ActionQueueObservationMixin",
-    "SoundEngineRecordingMixin"
+    "SoundEngineRecordingMixin",
+    "ParticleEngineAccessor",
+    "ParticleGroupAccessor",
+    "ParticleAccessor",
+    "SingleQuadParticleAccessor",
+    "ParticleCreationMixin",
+    "GuiTextRenderStateAccessor",
+    "GuiTextCaptureMixin",
+    "GuiGraphicsCaptureMixin"
   ],
   "injectors": {
     "defaultRequire": 1

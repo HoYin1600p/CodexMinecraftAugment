@@ -206,7 +206,21 @@ public final class BridgeActionSchemas {
                 min(opt("x", "number", null, "GUI-scaled coordinate; requires y, excludes slotIndex."), 0),
                 min(opt("y", "number", null, "GUI-scaled coordinate; requires x, excludes slotIndex."), 0),
                 range(opt("modifiers", "integer", 1, "Screen helper mask: Shift=1, Control=2, Alt=4. Not a remapped sneak key or native OS input."), 0, 7),
-                range(opt("settleFrames", "integer", 2, "Complete hover-rendered frames before capture."), 2, 60));
+                range(opt("settleFrames", "integer", 2, "Complete hover-rendered frames before capture."), 2, 60),
+                opt("includeText", "boolean", false, "Also return data.text, the text, item icons and tooltip lines drawn "
+                        + "while the hover was held (source tooltip, item or font, with GUI x/y and colour), and data.textCapture."));
+        add(values, "observe.particles", "observation", true,
+                "Read-only census of the live client particles. Returns data.count (matches), data.engineTotal (all live "
+                        + "particles), data.byType (type id to count), data.bbox (min/max x,y,z or null), data.colors (top 8 "
+                        + "r,g,b buckets with counts, 0-255) and data.particles (type, x, y, z, r, g, b, age; capped by limit). "
+                        + "Particles added without a type (for example firework sparks) report unknown:<class>. "
+                        + "A particle is counted only while it is alive, so read soon after causing it.",
+                opt("type", "string", "*", "Particle type id such as minecraft:flame (namespace optional), or * for all."),
+                opt("centerX", "number", null, "Centre of the radius filter; give all three or none (none: the player)."),
+                opt("centerY", "number", null, "Centre Y."),
+                opt("centerZ", "number", null, "Centre Z."),
+                min(opt("radius", "number", null, "Only particles within this many blocks of the centre; omit for every particle."), 0),
+                range(opt("limit", "integer", 64, "Entries returned in data.particles (counts still cover every match)."), 0, 1000));
         add(values, "observe.click", "observation", false, "Click a current semantic widget safely.",
                 req("frameId", "integer", "Observation frame ID."), req("elementId", "string", "Stable element ID."),
                 range(opt("button", "integer", 0, "Mouse button."), 0, 8),
@@ -256,7 +270,9 @@ public final class BridgeActionSchemas {
                 min(opt("menuSlot", "integer", null, "Slot index in the currently open container menu."), 0),
                 opt("held", "boolean", null, "true: the main-hand stack."),
                 opt("item", "string", null, "Item id with optional data, for example minecraft:stick or minecraft:diamond_sword{display:{Lore:['\"x\"']}}; built client-side."),
-                opt("advanced", "boolean", false, "true: advanced tooltips (F3+H), which add the registry id and durability."));
+                opt("advanced", "boolean", false, "true: advanced tooltips (F3+H), which add the registry id and durability."),
+                range(opt("modifiers", "integer", 0, "GLFW modifier mask the lines are read with: Shift=1, Control=2, Alt=4, Super=8. "
+                        + "Shift-gated lines (hold Shift for details) only appear with modifiers=1."), 0, 15));
         add(values, "inventory.select", "inventory", false,
                 "Select an item by registry ID, moving it into a requested hotbar slot when necessary.",
                 req("item", "string", "Item registry ID."),
@@ -536,6 +552,20 @@ public final class BridgeActionSchemas {
                 "Read one exact loaded block: data.id, data.properties (block-state property to string value) and "
                         + "data.blockEntity (the block entity's NBT as SNBT text, absent when there is none).",
                 req("x", "integer", "Block X."), req("y", "integer", "Block Y."), req("z", "integer", "Block Z."));
+        add(values, "world.inspect.ticks", "world", true,
+                "Read whether the integrated server has a block tick and a fluid tick scheduled at one exact position. "
+                        + "Returns data.blockTickScheduled, data.fluidTickScheduled and data.pendingCount (the level's whole queues; "
+                        + "data.blockTickCount and data.fluidTickCount split it). Fails with no_integrated_server in a remote world.",
+                req("x", "integer", "Block X."), req("y", "integer", "Block Y."), req("z", "integer", "Block Z."),
+                opt("block", "string", null, "Block id to look for; default: the block at the position."),
+                opt("fluid", "string", null, "Fluid id to look for (for example minecraft:water or minecraft:flowing_water); default: the fluid at the position."));
+        add(values, "world.pick_block", "world", false,
+                "Pick the block under the crosshair with the game's own middle-click code (aim first with world.aim.block). "
+                        + "Returns data.hitType (block, entity or miss), data.item, data.count, data.nbt (the picked stack's tag as SNBT, "
+                        + "empty when none), data.hasNbt and data.selectedSlot. Creative mode puts the stack in the hotbar; survival only "
+                        + "selects a matching stack the player already carries.",
+                opt("sneak", "boolean", false, "Hold the sneak key for the pick (some blocks read it)."),
+                opt("control", "boolean", false, "Pick with Control held; in creative mode this copies the block entity's data."));
         add(values, "world.inspect.blocks", "world", true, "Scan loaded blocks around the player.",
                 opt("selector", "string", "*", "Exact block ID, #namespace:tag, namespace:* (such as ae2:*), or * for non-air blocks. Other glob syntax is rejected."),
                 min(req("radius", "integer", "Loaded-block radius; capped by the client's worldInteraction.maxBlockScanRadius config (default 32)."), 0),

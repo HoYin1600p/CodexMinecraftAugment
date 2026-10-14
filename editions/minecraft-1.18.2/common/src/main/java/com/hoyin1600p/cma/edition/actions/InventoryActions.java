@@ -36,7 +36,8 @@ final class InventoryActions {
     private InventoryActions() {
     }
 
-    private static SimpleAction tooltip(Integer slot, Integer menuSlot, Boolean held, String item, boolean advanced) {
+    private static SimpleAction tooltip(Integer slot, Integer menuSlot, Boolean held, String item, boolean advanced,
+                                        int modifiers) {
         GuiProbe.TooltipRequest request = GuiProbe.tooltipRequest(slot, menuSlot, held, item, advanced);
         ItemStack parsed = request.source() == GuiProbe.Source.ITEM ? parseStack(request.item()) : null;
         return SimpleAction.immediate("inventory.tooltip", "Read tooltip of " + request.describe(), context -> {
@@ -58,12 +59,15 @@ final class InventoryActions {
             }
             List<String> lines = new ArrayList<>();
             List<String> raw = new ArrayList<>();
-            for (Component component : stack.getTooltipLines(player, advanced ? TooltipFlag.Default.ADVANCED : TooltipFlag.Default.NORMAL)) {
+            ItemStack tooltipStack = stack;
+            List<Component> components = com.hoyin1600p.cma.edition.observation.SyntheticModifiers.withModifiers(modifiers,
+                    () -> tooltipStack.getTooltipLines(player, advanced ? TooltipFlag.Default.ADVANCED : TooltipFlag.Default.NORMAL));
+            for (Component component : components) {
                 lines.add(component.getString());
                 raw.add(Component.Serializer.toJson(component));
             }
             return ActionOutcome.success("Read " + lines.size() + " tooltip line(s)", GuiProbe.tooltipData(
-                    request, Registry.ITEM.getKey(stack.getItem()).toString(), stack.getCount(), lines, raw));
+                    request, Registry.ITEM.getKey(stack.getItem()).toString(), stack.getCount(), lines, raw, modifiers));
         });
     }
 
@@ -114,12 +118,14 @@ final class InventoryActions {
                 arguments -> tooltip(arguments.has("slot") ? arguments.integer("slot") : null,
                         arguments.has("menuSlot") ? arguments.integer("menuSlot") : null,
                         arguments.has("held") ? arguments.bool("held") : null,
-                        arguments.string("item"), arguments.bool("advanced")),
+                        arguments.string("item"), arguments.bool("advanced"), arguments.integer("modifiers")),
                 optional("slot", "integer", null, "Player inventory slot: 0-8 hotbar, 9-35 main, 36-39 armor, 40 offhand.").range(0, 40),
                 optional("menuSlot", "integer", null, "Slot index in the currently open container menu.").atLeast(0),
                 optional("held", "boolean", null, "true: the main-hand stack."),
                 optional("item", "string", null, "Item id with optional data, for example minecraft:stick or minecraft:diamond_sword{display:{Lore:['\"x\"']}}; built client-side."),
-                optional("advanced", "boolean", false, "true: advanced tooltips (F3+H), which add the registry id and durability."));
+                optional("advanced", "boolean", false, "true: advanced tooltips (F3+H), which add the registry id and durability."),
+                optional("modifiers", "integer", 0, "GLFW modifier mask the lines are read with: Shift=1, Control=2, Alt=4, Super=8. "
+                        + "Shift-gated lines (hold Shift for details) only appear with modifiers=1.").range(0, 15));
         builder.add("inventory.select", "inventory", false,
                 "Select an item by registry ID: pick it from the hotbar, swap it in from the main inventory, "
                         + "or in creative mode create a stack in the preferred hotbar slot.",
