@@ -51,9 +51,19 @@ final class ScreenActions {
         builder.add("screen.close", "screen", false, "Close the current screen and verify world control returns.",
                 arguments -> new SimpleAction("screen.close", "Close screen", ScreenActions::close));
         builder.add("screen.inspect", "observation", true,
-                "Read the open screen's widgets (class, text, bounds, state) without a framebuffer capture.",
-                arguments -> SimpleAction.immediate("screen.inspect", "Inspect screen",
-                        context -> ActionOutcome.success("Screen read", inspect(context.minecraft()))));
+                "Read the open screen's widgets (class, text, bounds, state) without a framebuffer capture. "
+                        + "includeText also returns the text, item icons and tooltip lines the screen draws without widgets.",
+                arguments -> new SimpleAction("screen.inspect", "Inspect screen",
+                        context -> ScreenTextInspect.start(context, ClientCompat.screen(context.minecraft()) != null,
+                                ctx -> inspect(ctx.minecraft()), arguments.bool("actionableOnly"),
+                                arguments.bool("includeText"), arguments.integer("frames"))),
+                optional("actionableOnly", "boolean", false, "Return only widgets with clickable bounds."),
+                optional("includeText", "boolean", false, "Also return text, item icons and tooltips drawn by the screen "
+                        + "(labels, tabs and panels that mod screens draw without widgets), with GUI positions. "
+                        + "Waits for the next rendered frame(s). Appearance still needs observe.capture."),
+                optional("frames", "integer", 1, "Rendered frames to merge when includeText is true.").range(1, 5),
+                optional("overlays", "boolean", false, "Accepted for the Forge 1.18.2 argument set; with includeText "
+                        + "this edition records every frame draw of the open screen, and has no item-list overlay to omit."));
         builder.add("screen.creative_tab", "screen", false,
                 "Select a creative inventory tab by registry ID while the creative inventory is open.",
                 arguments -> creativeTab(arguments.string("tab"), arguments.integer("limit")),
@@ -297,12 +307,21 @@ final class ScreenActions {
     private static Map<String, Object> inspect(Minecraft minecraft) {
         Map<String, Object> data = new LinkedHashMap<>(Describe.screen(minecraft));
         data.put("screenEpoch", ScreenEpochs.current(minecraft));
+        com.mojang.blaze3d.platform.Window window = minecraft.getWindow();
+        Map<String, Object> viewport = new LinkedHashMap<>();
+        viewport.put("framebufferWidth", window.getWidth());
+        viewport.put("framebufferHeight", window.getHeight());
+        viewport.put("guiWidth", window.getGuiScaledWidth());
+        viewport.put("guiHeight", window.getGuiScaledHeight());
+        viewport.put("guiScale", window.getGuiScale());
+        data.put("viewport", viewport);
         Screen screen = ClientCompat.screen(minecraft);
         if (screen == null) {
             return data;
         }
         List<Map<String, Object>> widgets = new ArrayList<>();
         collectWidgets(screen, widgets);
+        data.put("widgetCount", widgets.size());
         data.put("widgets", widgets);
         data.put("truncated", widgets.size() >= MAX_LISTED_WIDGETS);
         return data;

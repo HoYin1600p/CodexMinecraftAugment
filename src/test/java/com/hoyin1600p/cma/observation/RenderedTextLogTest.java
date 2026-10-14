@@ -38,6 +38,43 @@ class RenderedTextLogTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void frameCaptureKeepsOnlyTheScreenDrawScopeAndCountsScreenFrames() {
+        RenderedTextLog.armFrames(2);
+        assertFalse(RenderedTextLog.recording());
+        RenderedTextLog.frameStart();
+        assertTrue(RenderedTextLog.recording());
+        RenderedTextLog.text("hud text", 1, 1, 0);
+        RenderedTextLog.item("minecraft:apple", 1, 2, 2);
+        RenderedTextLog.screenStart();
+        RenderedTextLog.text("Screen label", 10, 5, 0xFFFFFF);
+        RenderedTextLog.item("minecraft:dirt", 2, 30, 30);
+        RenderedTextLog.screenEnd();
+        RenderedTextLog.frameEnd();
+        assertFalse(RenderedTextLog.recording());
+        assertFalse(RenderedTextLog.framesComplete());
+        RenderedTextLog.frameStart();
+        RenderedTextLog.text("no screen this frame", 3, 3, 0);
+        RenderedTextLog.frameEnd();
+        assertEquals(1, RenderedTextLog.framesRecorded(), "a frame without a screen draw is not counted");
+        RenderedTextLog.frameStart();
+        RenderedTextLog.screenStart();
+        RenderedTextLog.text("Screen label", 10, 5, 0xFFFFFF);
+        RenderedTextLog.screenEnd();
+        RenderedTextLog.frameEnd();
+        assertTrue(RenderedTextLog.framesComplete());
+        RenderedTextLog.frameStart();
+        assertFalse(RenderedTextLog.recording(), "no recording after the requested frames");
+        Map<String, Object> data = RenderedTextLog.take(true);
+        assertEquals("complete", data.get("textCapture"));
+        List<Map<String, Object>> text = (List<Map<String, Object>>) data.get("text");
+        assertEquals(2, text.size());
+        assertEquals("Screen label", text.get(0).get("text"));
+        assertEquals("minecraft:dirt x2", text.get(1).get("text"));
+        assertFalse(RenderedTextLog.framesComplete());
+    }
+
+    @Test
     void reportsMissingFramesAndFontCalls() {
         RenderedTextLog.arm();
         assertEquals("no_frame", RenderedTextLog.take(false).get("textCapture"));

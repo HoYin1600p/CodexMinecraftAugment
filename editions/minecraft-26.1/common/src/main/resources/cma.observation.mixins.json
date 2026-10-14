@@ -20,7 +20,8 @@
     "ParticleCreationMixin",
     "GuiTextRenderStateAccessor",
     "GuiTextCaptureMixin",
-    "GuiGraphicsCaptureMixin"
+    "GuiGraphicsCaptureMixin",
+    "ScreenDrawScopeMixin"
   ],
   "injectors": {
     "defaultRequire": 1

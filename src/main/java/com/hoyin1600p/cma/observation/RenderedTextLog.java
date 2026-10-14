@@ -25,6 +25,11 @@ public final class RenderedTextLog {
     private static int fontCalls;
     private static boolean truncated;
     private static boolean armed;
+    private static boolean frameMode;
+    private static int framesWanted;
+    private static int framesDone;
+    private static int screenDepth;
+    private static boolean screenDrawn;
     private static final List<Map<String, Object>> ENTRIES = new ArrayList<>();
     private static final Set<String> SEEN = new HashSet<>();
 
@@ -38,6 +43,8 @@ public final class RenderedTextLog {
         tooltipDepth = 0;
         fontCalls = 0;
         truncated = false;
+        frameMode = false;
+        screenDepth = 0;
         armed = true;
         recording = false;
     }
@@ -54,9 +61,67 @@ public final class RenderedTextLog {
         return recording;
     }
 
+    /**
+     * Starts a capture of the next {@code frames} (1 to 5) whole rendered frames, for {@code screen.inspect
+     * includeText}. {@link #frameStart} and {@link #frameEnd} bracket each frame; the in-game HUD is skipped by keeping only what is drawn between
+     * {@link #screenStart} and {@link #screenEnd} so only the open screen's own text and items remain.
+     */
+    public static synchronized void armFrames(int frames) {
+        arm();
+        frameMode = true;
+        screenDrawn = false;
+        framesWanted = Math.max(1, Math.min(5, frames));
+        framesDone = 0;
+    }
+
+    /** A frame is about to render (start of the client's render tick). */
+    public static synchronized void frameStart() {
+        if (frameMode && armed && framesDone < framesWanted) {
+            recording = true;
+        }
+    }
+
+    /** The frame finished rendering. */
+    public static synchronized void frameEnd() {
+        if (frameMode && recording) {
+            recording = false;
+            tooltipDepth = 0;
+            screenDepth = 0;
+            // A frame without a screen draw (for example a frame between screens) is not counted.
+            if (screenDrawn) {
+                framesDone++;
+            }
+            screenDrawn = false;
+        }
+    }
+
+    public static synchronized boolean framesComplete() {
+        return frameMode && framesDone >= framesWanted;
+    }
+
+    public static synchronized int framesRecorded() {
+        return framesDone;
+    }
+
+    /** The open screen starts drawing; in frame mode only text and items drawn inside this scope are kept. */
+    public static synchronized void screenStart() {
+        if (recording) {
+            screenDepth++;
+            screenDrawn = true;
+        }
+    }
+
+    public static synchronized void screenEnd() {
+        if (screenDepth > 0) {
+            screenDepth--;
+        }
+    }
+
     public static synchronized void cancel() {
         armed = false;
         recording = false;
+        frameMode = false;
+        screenDepth = 0;
         ENTRIES.clear();
         SEEN.clear();
     }
@@ -85,6 +150,9 @@ public final class RenderedTextLog {
             return;
         }
         synchronized (RenderedTextLog.class) {
+            if (frameMode && screenDepth == 0) {
+                return;
+            }
             fontCalls++;
             add(tooltipDepth > 0 ? "tooltip" : "font", text, x, y, color & 0xFFFFFF);
         }
@@ -96,6 +164,9 @@ public final class RenderedTextLog {
             return;
         }
         synchronized (RenderedTextLog.class) {
+            if (frameMode && screenDepth == 0) {
+                return;
+            }
             add("item", id + (count > 1 ? " x" + count : ""), x, y, 0);
         }
     }

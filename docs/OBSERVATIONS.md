@@ -77,6 +77,18 @@ bottom, and bounded to 500. Nothing is recorded unless armed, and never during a
 benchmark. This reads what was drawn, not how it looks: use `observe.capture` for
 appearance.
 
+The Fabric/NeoForge/Forge editions (1.18.2, 1.21.1, 26.x) accept the same arguments and
+return the same `textCapture` / `text` fields. They record through the shared
+`RenderedTextLog` (the hooks `observe.hover_capture includeText` uses), armed for the
+next `frames` frames that draw the open screen and limited to the screen's own draw
+(`Screen.renderWithTooltip` on 1.21.1, `Screen.extractRenderStateWithTooltipAndSubtitles` on 26.x,
+the `Screen.render` call in `GameRenderer.render` on 1.18.2), so the in-game HUD beneath is not recorded.
+`overlays` is accepted but has no effect (no item-list overlay hooks). Editions also return
+`viewport` and `widgetCount`; `actionableOnly` keeps widgets with positive bounds. On 26.x, button labels
+drawn through widget text collectors can be missing from `text` (the same limit as hover capture).
+`screen.width` / `screen.height` are GUI-scaled everywhere (framebuffer / `viewport.guiScale`), so
+a different size on two instances means a different window or GUI scale, not a different meaning.
+
 ## Semantic Widgets
 
 The inspector walks `Screen.children()`, additional renderable controls, and nested public container children. It recognizes:

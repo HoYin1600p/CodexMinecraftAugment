@@ -2,7 +2,7 @@
 name: cma-work
 description: Develop or release CMA itself, install or update it, launch or ready a CMA client, or use CMA for in-game control, observation, diagnostics, and benchmarking. Do not invoke merely because a Minecraft or Vault Hunters instance contains CMA; exclude unrelated mod coding, mixin merging, assets, particles, models, and offline JAR or source inspection.
 metadata:
-  skill-version: "1.5.6-claude.7"
+  skill-version: "1.5.6-claude.8"
   package-sequence: "23"
   agent: "claude-code"
   derived-from: ".agents/skills/cma-work (see UPSTREAM.json)"
@@ -252,8 +252,9 @@ The reference files are verbatim copies of the Codex skill's references. Read
   1.21.1 editions (`sharedEditionSources`), so a fix there reaches every edition; their input, screen and world
   classes are edition copies (port input fixes by hand). 26.3 replaced GLFW with SDL3: window/key/mouse access goes
   through `WindowCompat`/`WindowEvents` adapters (`common/src/mc26.x`), and the GLFW key codes in action arguments
-  are translated. Edition differences: the Forge-line `compact` / `includeText` arguments are rejected with HTTP 400
-  (`inventory.inspect` and `screen.inspect` take no arguments); `screen.create_world` gameMode is survival or
+  are translated. Edition differences: `inventory.inspect compact` is rejected with HTTP 400
+  (it takes no arguments), while `screen.inspect` takes `actionableOnly`, `includeText`, `frames` and `overlays`
+  like the root (editions also return `viewport` and `widgetCount`; `overlays` has no effect there); `screen.create_world` gameMode is survival or
   creative on 26.x (1.18.2 also adventure/hardcore, 1.21.1 also hardcore). Read `GET /v1/actions?index=true` on the
   running client before planning.
 - Owner's test-instance standard (decision 2026-10-10): the `CMA <mc> - <Loader>` instances open maximized with music

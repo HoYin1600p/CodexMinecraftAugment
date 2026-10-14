@@ -28,6 +28,7 @@ def sharedEditionSources = [
     'com/hoyin1600p/cma/edition/actions/KeyActions.java',
     'com/hoyin1600p/cma/edition/actions/NavigationActions.java',
     'com/hoyin1600p/cma/edition/actions/ObservationActions.java',
+    'com/hoyin1600p/cma/edition/actions/ScreenTextInspect.java',
     'com/hoyin1600p/cma/edition/actions/SimpleAction.java',
 
     'com/hoyin1600p/cma/edition/actions/ViewActions.java',

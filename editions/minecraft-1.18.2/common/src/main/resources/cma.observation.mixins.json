@@ -16,7 +16,8 @@
                    "ParticleCreationMixin",
                    "FontTextCaptureMixin",
                    "ItemRendererCaptureMixin",
-                   "ScreenTooltipCaptureMixin"
+                   "ScreenTooltipCaptureMixin",
+                   "ScreenDrawScopeMixin"
                ],
     "injectors":  {
                       "defaultRequire":  1
