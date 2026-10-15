@@ -210,9 +210,11 @@ public final class ActionCatalog {
             case "screen.open_mod_config" -> com.hoyin1600p.cma.screen.MenuActions.modConfig(string(values, "modId"));
             case "screen.worlds" -> ScreenActions.worlds();
             case "screen.open_world" -> ScreenActions.openWorld(
-                    optionalString(values, "name", ""), optionalInteger(values, "index"),optionalString(values,"folderId",null));
+                    optionalString(values, "name", ""), optionalInteger(values, "index"),optionalString(values,"folderId",null),
+                    !Boolean.FALSE.equals(optionalBoolean(values, "confirmExperimental")));
             case "screen.enter_world" -> ScreenActions.enterWorld(
-                    optionalString(values, "name", ""), optionalInteger(values, "index"),optionalString(values,"folderId",null));
+                    optionalString(values, "name", ""), optionalInteger(values, "index"),optionalString(values,"folderId",null),
+                    !Boolean.FALSE.equals(optionalBoolean(values, "confirmExperimental")));
             case "screen.create_world" -> ScreenActions.createWorld(com.hoyin1600p.cma.screen.WorldCreationOptions.parse(
                     string(values, "name"), optionalString(values, "gameMode", null),
                     optionalBoolean(values, "cheats"), optionalString(values, "worldType", null),

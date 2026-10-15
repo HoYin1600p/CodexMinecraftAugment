@@ -70,7 +70,8 @@ public final class WorldScreenActions {
                 args -> openWorld(args, false),
                 optional("folderId", "string", null, "Exact save folder ID; use alone."),
                 optional("name", "string", "", "Exact world display name."),
-                optional("index", "integer", null, "Current list index.").atLeast(0));
+                optional("index", "integer", null, "Current list index.").atLeast(0),
+                optional("confirmExperimental", "boolean", true, "Press I know what I'm doing! on the experimental-settings load warning that mod worldgen can raise; result reports experimentalConfirmed."));
         builder.add("screen.create_world", "screen", false, "Request creation of a singleplayer world; follow with wait.world.",
                 args -> createWorld(WorldCreationOptions.parse(args.string("name"), args.string("gameMode"), args.bool("cheats"),
                         args.string("worldType"), args.string("seed"), args.has("generateStructures") ? args.bool("generateStructures") : null),
@@ -134,13 +135,15 @@ public final class WorldScreenActions {
             selected.joinWorld();
             return ActionOutcome.success("Requested exact singleplayer world", data);
         });
-        if (!enter) return operation;
+        boolean confirmExperimental = arguments.bool("confirmExperimental");
+        if (!enter) return new SimpleAction(type, "Open one exact world", context ->
+                awaitExperimentalLoadWarning(operation.start(context), context.minecraft(), confirmExperimental));
         return new SimpleAction(type, "Enter one exact or sole world", context -> {
             if (context.minecraft().level != null && context.minecraft().player != null) {
                 return ActionRun.completed(ActionOutcome.success("A client world is already loaded", Map.of("alreadyLoaded", true, "elapsedTicks", 1)));
             }
             boolean opened = !(ClientCompat.screen(context.minecraft()) instanceof SelectWorldScreen);
-            ActionRun run = operation.start(context);
+            ActionRun run = awaitExperimentalLoadWarning(operation.start(context), context.minecraft(), confirmExperimental);
             return new ActionRun() {
                 private int ticks;
                 @Override public ActionOutcome tick(ActionContext current) throws Exception {
@@ -155,6 +158,65 @@ public final class WorldScreenActions {
                 @Override public void cancel(ActionContext current) { run.cancel(current); }
             };
         });
+    }
+
+    /** Ticks screen.enter_world/open_world watch for the experimental load warning after requesting the join (26.x loads the world data asynchronously). */
+    private static final int EXPERIMENTAL_LOAD_WAIT_TICKS = 100;
+    private static final String EXPERIMENTAL_LOAD_TITLE_KEY = "selectWorld.backupQuestion.experimental";
+
+    /** True once the integrated server is starting or the level screen shows: the warning, if any, has already been answered or never came. */
+    private static boolean levelLoadStarted(Minecraft minecraft, Screen screen) {
+        if (minecraft.level != null || minecraft.player != null || minecraft.hasSingleplayerServer()) return true;
+        if (screen == null) return false;
+        String name = screen.getClass().getSimpleName().toLowerCase(java.util.Locale.ROOT);
+        return name.contains("levelloading") || name.contains("receiving");
+    }
+
+    /** True for the load-time experimental-settings warning (BackupConfirmScreen, or Forge's ConfirmScreen) and only that one. */
+    private static boolean isExperimentalLoadWarning(Screen screen) {
+        return screen != null && screen.getTitle().getContents() instanceof TranslatableContents contents
+                && contents.getKey().equals(EXPERIMENTAL_LOAD_TITLE_KEY);
+    }
+
+    /**
+     * Vanilla shows the experimental-settings warning when an existing world with an experimental lifecycle is opened.
+     * After the join is requested, press "I know what I'm doing!" (load without a backup) and report experimentalConfirmed.
+     */
+    private static ActionRun awaitExperimentalLoadWarning(ActionRun joinRun, Minecraft minecraft, boolean confirm) {
+        return new ActionRun() {
+            private ActionOutcome joined;
+            private Map<String, Object> result;
+            private int ticks;
+            @Override public ActionOutcome tick(ActionContext current) throws Exception {
+                if (joined == null) {
+                    ActionOutcome outcome = joinRun.tick(current);
+                    if (outcome == null || !outcome.success()) return outcome;
+                    joined = outcome;
+                    result = new LinkedHashMap<>(outcome.data());
+                }
+                Screen screen = ClientCompat.screen(minecraft);
+                ticks++;
+                if (isExperimentalLoadWarning(screen)) {
+                    if (!confirm) {
+                        result.put("experimentalConfirmed", false);
+                        result.put("experimentalDialogOpen", true);
+                        return ActionOutcome.success("Requested exact singleplayer world; the experimental-settings warning awaits an answer", result);
+                    }
+                    Button proceed = button(screen, "selectWorld.backupJoinSkipButton");
+                    if (proceed == null) proceed = button(screen, "gui.proceed");
+                    if (proceed == null) return ticks < EXPERIMENTAL_LOAD_WAIT_TICKS ? null
+                            : ActionOutcome.failure("The experimental-settings load warning has no active proceed button");
+                    proceed.onPress(WindowCompat.keyEvent(KEY_ENTER, 0, 0));
+                    result.put("experimentalConfirmed", true);
+                    return ActionOutcome.success("Requested exact singleplayer world; confirmed the experimental-settings warning", result);
+                }
+                // Still on the world list: the load has not reached its warning yet.
+                if (ticks < EXPERIMENTAL_LOAD_WAIT_TICKS && !levelLoadStarted(minecraft, screen)) return null;
+                result.put("experimentalConfirmed", false);
+                return ActionOutcome.success(joined.message(), result);
+            }
+            @Override public void cancel(ActionContext current) { joinRun.cancel(current); }
+        };
     }
 
     private static SimpleAction onWorldList(String type, Function<SelectWorldScreen, ActionOutcome> operation) {

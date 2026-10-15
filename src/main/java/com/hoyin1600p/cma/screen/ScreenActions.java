@@ -81,7 +81,10 @@ public final class ScreenActions {
         return openWorld(name,requestedIndex,null);
     }
     public static ControlAction openWorld(String name, Integer requestedIndex, String folderId) {
-        return onWorldList("screen_open_world", "Open an exact singleplayer world", screen -> {
+        return openWorld(name, requestedIndex, folderId, true);
+    }
+    public static ControlAction openWorld(String name, Integer requestedIndex, String folderId, boolean confirmExperimental) {
+        return withExperimentalLoadWarning(onWorldList("screen_open_world", "Open an exact singleplayer world", screen -> {
             WorldSelectionList list = findChild(screen, WorldSelectionList.class);
             WorldSelectionList.WorldListEntry selected = folderId==null ? selectWorld(list,name,requestedIndex) : selectFolder(list,name,requestedIndex,folderId);
             Map<String, Object> data = new LinkedHashMap<>();
@@ -90,14 +93,17 @@ public final class ScreenActions {
             data.put("folderId",folderId(selected));
             selected.joinWorld();
             return ActionOutcome.success("Requested exact singleplayer world", data);
-        });
+        }), confirmExperimental);
     }
 
     public static ControlAction enterWorld(String name, Integer requestedIndex) {
         return enterWorld(name,requestedIndex,null);
     }
     public static ControlAction enterWorld(String name, Integer requestedIndex, String folderId) {
-        return new ControlAction() {
+        return enterWorld(name, requestedIndex, folderId, true);
+    }
+    public static ControlAction enterWorld(String name, Integer requestedIndex, String folderId, boolean confirmExperimental) {
+        return withExperimentalLoadWarning(new ControlAction() {
             @Override
             public String type() {
                 return "screen_enter_world";
@@ -163,6 +169,72 @@ public final class ScreenActions {
                         }
                         return null;
                     }
+                };
+            }
+        }, confirmExperimental);
+    }
+
+    private static final int EXPERIMENTAL_LOAD_WAIT_TICKS = 100;
+    private static final String EXPERIMENTAL_LOAD_TITLE_KEY = "selectWorld.backupQuestion.experimental";
+
+    /** True once the integrated server is starting or the level screen shows: the warning, if any, has already been answered or never came. */
+    private static boolean levelLoadStarted(Minecraft minecraft, Screen screen) {
+        if (minecraft.level != null || minecraft.player != null || minecraft.hasSingleplayerServer()) return true;
+        if (screen == null) return false;
+        String name = screen.getClass().getSimpleName().toLowerCase(java.util.Locale.ROOT);
+        return name.contains("levelloading") || name.contains("receiving");
+    }
+
+    /** True for the load-time experimental-settings warning (Forge ConfirmScreen or vanilla BackupConfirmScreen) and only that one. */
+    private static boolean isExperimentalLoadWarning(Screen screen) {
+        return screen != null && screen.getTitle() instanceof TranslatableComponent title
+                && title.getKey().equals(EXPERIMENTAL_LOAD_TITLE_KEY);
+    }
+
+    /**
+     * Opening an existing world whose worldgen has an experimental lifecycle raises a warning screen. After the join is
+     * requested, press its proceed button (no backup) and report experimentalConfirmed; confirm=false leaves it open.
+     */
+    private static ControlAction withExperimentalLoadWarning(ControlAction inner, boolean confirm) {
+        return new ControlAction() {
+            @Override public String type() { return inner.type(); }
+            @Override public String describe() { return inner.describe(); }
+            @Override public ActionExecution start(ControlContext context) throws Exception {
+                ActionExecution join = inner.start(context);
+                return new ActionExecution() {
+                    private ActionOutcome joined;
+                    private Map<String, Object> result;
+                    private int ticks;
+                    @Override public ActionOutcome tick(ControlContext tickContext) throws Exception {
+                        if (joined == null) {
+                            ActionOutcome outcome = join.tick(tickContext);
+                            if (outcome == null || !outcome.success()) return outcome;
+                            if (outcome.data().containsKey("alreadyLoaded")) return outcome;
+                            joined = outcome;
+                            result = new LinkedHashMap<>(outcome.data());
+                        }
+                        Screen screen = tickContext.minecraft().screen;
+                        ticks++;
+                        if (isExperimentalLoadWarning(screen)) {
+                            if (!confirm) {
+                                result.put("experimentalConfirmed", false);
+                                result.put("experimentalDialogOpen", true);
+                                return ActionOutcome.success("Requested exact singleplayer world; the experimental-settings warning awaits an answer", result);
+                            }
+                            Button proceed = findActiveButton(screen, "selectWorld.backupJoinSkipButton");
+                            if (proceed == null) proceed = findActiveButton(screen, "gui.proceed");
+                            if (proceed == null) return ticks < EXPERIMENTAL_LOAD_WAIT_TICKS ? null
+                                    : ActionOutcome.failure("The experimental-settings load warning has no active proceed button");
+                            proceed.onPress();
+                            result.put("experimentalConfirmed", true);
+                            return ActionOutcome.success("Requested exact singleplayer world; confirmed the experimental-settings warning", result);
+                        }
+                        if (ticks < EXPERIMENTAL_LOAD_WAIT_TICKS && !levelLoadStarted(tickContext.minecraft(), screen)) return null;
+                        result.put("experimentalConfirmed", false);
+                        return ActionOutcome.success(joined.message(), result);
+                    }
+                    @Override public void cancel(ControlContext c) { join.cancel(c); }
+                    @Override public ActionOutcome cancellationTick(ControlContext c) throws Exception { return join.cancellationTick(c); }
                 };
             }
         };

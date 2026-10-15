@@ -330,12 +330,14 @@ public final class BridgeActionSchemas {
         add(values, "screen.open_world", "screen", false, "Open one exact singleplayer world entry.",
                 opt("folderId", "string", null, "Exact unique save folder ID; use alone, not name or index."),
                 opt("name", "string", "", "Exact world display name."),
-                min(opt("index", "integer", null, "Optional current list index."), 0));
+                min(opt("index", "integer", null, "Optional current list index."), 0),
+                opt("confirmExperimental", "boolean", true, "Press I know what I'm doing! on the experimental-settings load warning that mod worldgen can raise; result reports experimentalConfirmed."));
         add(values, "screen.enter_world", "screen", false,
                 "From the title menu, world list or disconnected screen, open one exact world; without a selector, require exactly one world.",
                 opt("folderId", "string", null, "Exact unique save folder ID; use alone, not name or index."),
                 opt("name", "string", "", "Exact world display name."),
-                min(opt("index", "integer", null, "Optional current list index."), 0));
+                min(opt("index", "integer", null, "Optional current list index."), 0),
+                opt("confirmExperimental", "boolean", true, "Press I know what I'm doing! on the experimental-settings load warning that mod worldgen can raise; result reports experimentalConfirmed."));
         add(values, "screen.create_world", "screen", false,
                 "Singleplayer only, and only while no world is loaded (title or world-list screens, including modded title screens): "
                         + "create a new world through the vanilla creation path and complete once the player is inside.",

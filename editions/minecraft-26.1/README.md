@@ -158,7 +158,8 @@ Edition differences: `screen.create_world` accepts `gameMode` survival or creati
 screen has no adventure or spectator; create the world, then use `/gamemode`). On servers, `recipe.*` sees only
 the recipe displays the server sent, so exact recipe ids are unavailable there. `screen.create_world` presses Yes on
 the experimental-settings warning that mod worldgen can raise (`confirmExperimental`, default true; the result reports
-`experimentalConfirmed`).
+`experimentalConfirmed`). `screen.enter_world` and `screen.open_world` take the same argument for the
+experimental load warning of an existing world ("I know what I'm doing!", no backup).
 
 Behaviour notes:
 

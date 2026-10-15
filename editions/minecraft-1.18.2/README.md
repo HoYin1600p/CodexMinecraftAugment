@@ -90,6 +90,8 @@ Not yet in this edition (tier 2, mod integrations): Baritone (`baritone.*`, `wor
 actions (`vault.*`). Background control leases (`/v1/control`) return HTTP 503.
 
 Edition differences: `screen.create_world` accepts survival, creative, adventure and hardcore.
+`screen.enter_world` and `screen.open_world` take `confirmExperimental` (default true) and answer the experimental load warning
+of an existing world ("I know what I'm doing!", no backup); the result reports `experimentalConfirmed`.
 Hardcore forces survival, hard difficulty and cheats off. World creation uses the same vanilla
 `Minecraft.createLevel` route as the root Forge 1.18.2 edition and returns immediately after the
 request; follow it with `wait.world`.

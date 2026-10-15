@@ -47,7 +47,8 @@ final class ScreenActions {
                 WorldScreenActions::enterWorld,
                 optional("folderId", "string", null, "Exact save folder ID; use alone."),
                 optional("name", "string", "", "Exact world display name."),
-                optional("index", "integer", null, "Current list index.").atLeast(0));
+                optional("index", "integer", null, "Current list index.").atLeast(0),
+                optional("confirmExperimental", "boolean", true, "Press I know what I'm doing! on the experimental-settings load warning that mod worldgen can raise; result reports experimentalConfirmed."));
         builder.add("screen.close", "screen", false, "Close the current screen and verify world control returns.",
                 arguments -> new SimpleAction("screen.close", "Close screen", ScreenActions::close));
         builder.add("screen.inspect", "observation", true,

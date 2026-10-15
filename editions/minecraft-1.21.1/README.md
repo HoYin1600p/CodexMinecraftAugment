@@ -89,6 +89,9 @@ The bridge binds IPv4 loopback and retains protocol v1 authentication, arming an
 
 - `screen.create_world` keeps the 26.1 argument names and accepts survival, creative and hardcore. `confirmExperimental`
   (default true) answers the experimental-settings warning with Yes; the result reports `experimentalConfirmed`.
+- `screen.enter_world` and `screen.open_world` take `confirmExperimental` (default true): the experimental load warning of an
+  existing world (`selectWorld.backupQuestion.experimental`) is answered with "I know what I'm doing!" (no backup), and the
+  result reports `experimentalConfirmed`.
   Hardcore disables cheats as vanilla does. Adventure and spectator require a later `/gamemode`.
 - Recipes use `RecipeHolder<?>` and RecipeManager. Exact recipe IDs, types and serializers are available
   on servers; there are no numeric display IDs. Multiplayer search still covers unlocked recipes.
