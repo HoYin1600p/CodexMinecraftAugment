@@ -6,6 +6,10 @@ Claude too. Read it now:
 
 @AGENTS.md
 
+The documentation map for agents, with what CMA supports today (Forge 1.18.2 root plus the Fabric, NeoForge and Forge
+editions for 1.18.2, 1.21.1 and 26.x) and which reference fits which task, is
+[`docs/agent/README.md`](docs/agent/README.md).
+
 For Claude Code, use the Claude edition of the repository-owned skill at
 [`.claude/skills/cma-work/SKILL.md`](.claude/skills/cma-work/SKILL.md) for every
 CMA development, testing, client-control, release, update, or limitation-reporting

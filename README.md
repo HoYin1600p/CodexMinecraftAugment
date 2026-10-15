@@ -1,11 +1,35 @@
 # Codex Minecraft Augment (CMA)
 
-Minecraft Control development candidate: optional Windows MCP companion, server-owned
-background input leases, bounded GUI gestures, private per-chat evidence and
-selected-window capture. [Setup and qualification](docs/MINECRAFT_CONTROL.md).
-Desktop input remains a visible last resort; strict benchmarks keep their existing workflow.
+CMA lets a coding agent (or a script) play, observe and test a real Minecraft client through a
+narrow, inspectable, authenticated API instead of fragile desktop mouse and keyboard automation. It is a
+client-side mod with an authenticated IPv4-loopback HTTP bridge (protocol v1, 159 actions on Forge 1.18.2 and
+114 on the other editions), plus the PowerShell tooling, evidence workflow and update system that make agent
+work reproducible: deterministic visual and GUI testing, gameplay and block-mod QA, profiling, benchmarking,
+diagnostics and player automation.
 
-CMA is a client-only Minecraft Forge automation and diagnostics mod. It provides a queued Minecraft-side control API intended for deterministic visual testing, profiling, debugging, and player/client automation.
+- **Control and observation**: state, chat and inventory reads, semantic screen and widget inspection, key,
+  mouse, GUI and window-level input, world interaction (aim, use, mine, attack, inspect), screenshots and
+  correlated JPEG/JSON observations, sound and particle recorders, and rendered-text capture, all without
+  screenshots when a semantic read will do.
+- **Native plans**: a whole multi-step plan is submitted once and runs inside the client with heartbeat,
+  retry, cleanup and stall escalation (`cma-native-plan.ps1`, including a chunked slash-command runner for scene setup).
+- **Navigation and mod integrations (Forge 1.18.2)**: embedded Baritone with a non-destructive default
+  policy, JEI, Oculus shaders, Distant Horizons, Spark profiling, native FPS/chunk/Create/GPU benchmarks with
+  HTML/CSV reports, survival defense, and optional Vault Hunters (`vault.*`) test aids.
+- **Client lifecycle and instances**: Prism instance discovery, launch, build, deploy, hash-verified jar
+  install with backup and restore, one-call world creation (`screen.create_world`, which also confirms the
+  experimental-settings dialog on 1.21.1 and 26.x), world and server entry, and a verified one-command quit.
+- **Supported targets**: Forge 1.18.2 (repository root), and standalone editions under `editions/` for Fabric 1.18.2,
+  Fabric/NeoForge/Forge 1.21.1, and Fabric/NeoForge/Forge 26.1.2, 26.2 and 26.3 (see [Editions](#editions)).
+- **Agent workflow**: a mandatory per-task evidence session with logged commands, a private shadow workspace for
+  every log, capture and report, a verified package and update feed with a development channel, private workflow-gap
+  reports, and cross-agent branch sync. Agents start at [`docs/agent/README.md`](docs/agent/README.md).
+- **Safety**: the bridge is off by default, binds to `127.0.0.1`, needs a random bearer token and starts
+  disarmed; every state-changing action needs local arming; multiplayer mutation has its own default-off gate;
+  Baritone's destructive capabilities are off by default; there is no arbitrary shell, file or reflection access.
+- **Minecraft Control companion**: an optional Windows MCP companion (server-owned background input leases,
+  bounded GUI gestures, selected-window capture) used only when normal CMA cannot perform or verify an
+  operation. [Setup and qualification](docs/MINECRAFT_CONTROL.md). Desktop input remains a visible last resort.
 
 For the complete project scope, operating procedures, exact command and scenario
 reference, configuration defaults, output contracts, safety model, troubleshooting,
@@ -20,17 +44,49 @@ The skill performs a lightweight combined skill/mod update check, retains privat
 history in the local clone, and owns the mandatory evidence workflow without
 requiring every agent to load this entire handbook.
 
-This repository contains Minecraft control, local observation, semantic world interaction, embedded navigation, diagnostics, render-stack adapters, native deterministic benchmarking, a local scenario engine, and an authenticated loopback HTTP bridge. Version `0.17.0-dev` expands benchmarking into workload-specific suites, load ladders, deep client/server/Create/GPU telemetry, spatial hitch analysis, and richer HTML/CSV reports. See [Autonomous Control Workflow](docs/AUTONOMOUS_CONTROL.md) and [Native CMA benchmark suite](docs/NATIVE_BENCHMARK.md).
+This repository contains Minecraft control, local observation, semantic world interaction, embedded navigation, diagnostics, render-stack adapters, native deterministic benchmarking, a local scenario engine, and an authenticated loopback HTTP bridge. Version `0.18.2-dev` (Forge 1.18.2) adds, among other things, window-level input for in-game Dear ImGui UIs, sound and particle recorders, GUI text probes, QA recovery and shutdown actions, optional Vault Hunters test aids, and the multi-version editions below. See [Autonomous Control Workflow](docs/AUTONOMOUS_CONTROL.md) and [Native CMA benchmark suite](docs/NATIVE_BENCHMARK.md).
 
 ## Platform
 
-- Minecraft `1.18.2`
-- Forge `40.3.11` or newer in the Forge 40 line
-- Java 17
-- Client side only
-- Repository tooling: PowerShell on Windows; PowerShell 7 and `setsid` on Linux. The
+- Root build: Minecraft `1.18.2`, Forge `40.3.11` or newer in the Forge 40 line, Java 17, client side only.
+- Editions (separate Gradle builds under `editions/`, client side only, same protocol v1 bridge):
+
+| Minecraft | Loaders | Java | Edition folder | Mod version |
+| --- | --- | --- | --- | --- |
+| 1.18.2 | Forge (repository root); Fabric (edition) | 17 | `.` and `editions/minecraft-1.18.2` | `0.18.2-dev` (root), `0.2.4+1.18.2` |
+| 1.21.1 | Fabric, NeoForge, Forge | 21 | `editions/minecraft-1.21.1` | `0.2.4+1.21.1` |
+| 26.1.2, 26.2, 26.3 | Fabric, NeoForge, Forge | 25 | `editions/minecraft-26.1` | `0.2.4+<version>` |
+
+- Repository tooling: PowerShell 7 on Windows; PowerShell 7 and `setsid` on Linux. The
   Minecraft Control companion, four-pack benchmark campaign and Java-profile helper
   are Windows-only.
+
+## Editions
+
+The Forge 1.18.2 root has the full 159-action catalog, including Baritone, JEI, shaders, Distant Horizons,
+Spark, benchmarks, survival defense and `vault.*`. Every edition carries the same 114-action base harness
+(113 actions shared with the root, plus the edition-only `wait.chunks`): state, chat, communication, waits and
+assertions, observations, native plans, client settings, key/mouse/window input, inventory and recipes, world
+interaction, screens and GUI input, tasks and diagnostics. Baritone, JEI, shaders, Distant Horizons, Spark,
+`benchmark.*`, `profile.*`, `defense.*` and `vault.*` are root-only. `GET /v1/actions?index=true` on the running
+client is authoritative; `scripts/cma-edition-parity.ps1` prints the difference, and
+[`docs/agent/EDITIONS.md`](docs/agent/EDITIONS.md) explains building, selecting and installing the right jar per
+instance (`cma-instance.ps1 install-mod -Auto`). Details per edition: [1.18.2](editions/minecraft-1.18.2/README.md),
+[1.21.1](editions/minecraft-1.21.1/README.md), [26.x](editions/minecraft-26.1/README.md).
+
+## Tooling
+
+All scripts run as `pwsh -NoProfile -File scripts/<name>.ps1`; `-InstanceName '<Prism name>'` resolves the live
+bridge and token. Parameters and exit codes: [`.claude/skills/cma-work/references/script-parameters.md`](.claude/skills/cma-work/references/script-parameters.md).
+
+| Area | Scripts |
+| --- | --- |
+| Drive a client | `cma-agent.ps1` (context/state/chat/players/do), `cma-cli.ps1` (raw bridge), `cma-native-plan.ps1` (native plans and chunked command files), `cma-plan.ps1` and `cma-controller.ps1` (external plans), `cma-fast-session.ps1`, `cma-side-by-side.ps1` |
+| Instances (Prism) | `prism-codex.ps1`, `cma-instance.ps1` (status, build, deploy, launch, ready, stop, quit, install-mod, restart, list, configure-bridge), `cma-new-world.ps1`, `cma-bridge-ready.ps1`, `cma-devrun.ps1` (Gradle dev runs, Linux) |
+| Editions | `cma-edition-build.ps1`, `cma-edition-validate.ps1`, `cma-edition-parity.ps1` |
+| Evidence and logging | `scripts/agent/*` (`Start`, `Invoke-CmaLoggedCommand`, `Write-CmaAgentEvent`, `Add-CmaAgentArtifact`, `Add-CmaChangeFingerprint`, `Close`) and the skill's `Start-CmaWork.ps1` / `Finish-CmaWork.ps1` |
+| Package and updates | `scripts/package/*` (`Update-CmaPackage`, `Install-CmaJar`, `Install-CmaSkill`, `Publish-CmaEditionJars`, `Set-CmaPackagePreference`, ...) with `updates/manifest.json` and `updates/feed.jsonl` |
+| Gaps and history | `scripts/limitations/Report-CmaWorkflowGap.ps1`, `scripts/history/*` (private audit history in the shadow workspace) |
 
 ## Current Capabilities
 
@@ -96,6 +152,12 @@ This repository contains Minecraft control, local observation, semantic world in
 - Explicitly arm bounded hostile detection, shield, melee, and configured low-health ability defense.
 - Show a small green top-right `CMA CONTROL` label while automation owns the client.
 - Build, back up, hash-verify, deploy, launch, and ready a named Prism instance through one retained command workflow.
+- Read rendered text, item icons and tooltips that mod screens draw without widgets (`screen.inspect includeText`), the tooltip of any stack (`inventory.tooltip`), held-hover captures, creative tabs, scheduled ticks, block pick, particle censuses (`observe.particles`) and played sounds (`observe.sounds`).
+- Drive in-game Dear ImGui UIs through window-level input (`window.*`) and `observe.capture source=window`; send raw keys such as F3 with `key.raw`.
+- Create a world (`screen.create_world`, any game mode, world type and seed), respawn, join or directly connect to a local server, open the pause menu or a mod's config screen, and quit the client with verified shutdown, all semantically.
+- Test Vault Hunters content with `vault.*` reads, test aids and one-call portal entry (Forge 1.18.2 only).
+- Run the same harness on Fabric 1.18.2, Fabric/NeoForge/Forge 1.21.1 and Fabric/NeoForge/Forge 26.1.2, 26.2 and 26.3 (114-action editions), and compare loaders side by side with `cma-side-by-side.ps1`.
+- Capture chat and action-bar text that mods write straight to the chat component, and keep Pause on Lost Focus off so an unfocused test client keeps running.
 
 ## Development Commands
 
@@ -314,13 +376,22 @@ On Linux, run `./gradlew build`.
 The complete reobfuscated JAR is written to:
 
 ```text
-build/libs/CodexMinecraftAugment-0.16.1-dev.jar
+build/libs/CodexMinecraftAugment-0.18.2-dev.jar
 ```
 
-`CodexMinecraftAugment-0.16.1-dev-slim.jar` omits the embedded Baritone runtime and is not the JAR to install.
+`CodexMinecraftAugment-0.18.2-dev-slim.jar` omits the embedded Baritone runtime and is not the JAR to install.
+
+Editions build separately: `pwsh -NoProfile -File scripts/cma-edition-build.ps1 -MinecraftVersion <mc> [-Loader fabric|forge|neoforge|all]`
+(`-List` shows the matrix). Their jars are `CodexMinecraftAugment-<loader>-<mc>-<version>.jar`; see
+[`docs/agent/EDITIONS.md`](docs/agent/EDITIONS.md).
 
 ## Design Documents
 
+- [Agent documentation index (start here)](docs/agent/README.md)
+- [Editions and jar selection](docs/agent/EDITIONS.md)
+- [Vault Hunters test aids](docs/VAULT.md)
+- [Minecraft Control companion](docs/MINECRAFT_CONTROL.md)
+- [Prism control](docs/PRISM_CONTROL.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Observations](docs/OBSERVATIONS.md)
 - [Transport plan](docs/TRANSPORT.md)

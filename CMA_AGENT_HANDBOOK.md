@@ -18,19 +18,25 @@ wraps the evidence workflow: `run` (logged command from stdin), `event`, `artifa
 (`scripts/package/Set-CmaClaudeSkillBinding.ps1`) and `gap-repeat`
 (`scripts/limitations/Report-CmaWorkflowGapRepeat.ps1`, a linked repeat of an existing report).
 
-## Unreleased (branch `linux`) 26.1 edition for Fabric and NeoForge
+## Editions (Fabric, NeoForge and Forge on 1.18.2, 1.21.1 and 26.x)
 
-`editions/minecraft-26.1` is a standalone build of CMA for Minecraft 26.1.2 with a shared
-`common` core plus thin Fabric and NeoForge launchers. It keeps the protocol v1 loopback bridge,
-token, event, artifact and result formats, so `scripts/cma-cli.ps1` works unchanged on both loaders.
-It provides a block-mod QA subset of 41 actions, including `wait.chunks`, `world.inspect.block` and
-`screen.creative_tab` (the Forge 1.18.2 root has both since the GUI-probe change, with the same response shape). Plans, background control, observations,
-Baritone, benchmarks, Spark and JEI are not part of it. `scripts/cma-side-by-side.ps1` runs one step
-file against several clients in lockstep (for example a Fabric and a NeoForge client on different
-ports) and reports every result field that differs, with per-client screenshots. Build,
-configuration, instance registration, the action table and the comparison format are in
-[`editions/minecraft-26.1/README.md`](editions/minecraft-26.1/README.md). The root Forge build is
-unaffected. The edition compiles seven Minecraft-independent protocol classes from `src/main/java`
+Besides the Forge 1.18.2 root build (159 actions), `editions/` holds standalone client builds that keep the
+protocol v1 loopback bridge, token, event, artifact and result formats, so every repository script works
+unchanged against them. `editions/minecraft-1.18.2` is Fabric 1.18.2 (Java 17); `editions/minecraft-1.21.1`
+is Fabric, NeoForge and Forge 1.21.1 (Java 21; Forge is a nested Gradle build started by `buildAll`);
+`editions/minecraft-26.1` is Fabric, NeoForge and Forge for 26.1.2, 26.2 and 26.3 (Java 25). Every edition
+carries the same 114-action base harness (the 113 root actions listed by `scripts/cma-edition-parity.ps1`
+as `shared`, plus the edition-only `wait.chunks`), native plans, observations, window input, world and
+screen actions including `screen.create_world`, recipes, tasks and diagnostics. Baritone, JEI, shaders,
+Distant Horizons, Spark, benchmarks, `defense.*` and `vault.*` exist only in the root build; background control
+leases (`/v1/control`) return HTTP 503 on editions. Selection, building and installing per instance:
+[`docs/agent/EDITIONS.md`](docs/agent/EDITIONS.md); per-edition tables and behaviour notes:
+[`editions/minecraft-26.1/README.md`](editions/minecraft-26.1/README.md),
+[`editions/minecraft-1.21.1/README.md`](editions/minecraft-1.21.1/README.md) and
+[`editions/minecraft-1.18.2/README.md`](editions/minecraft-1.18.2/README.md). `scripts/cma-side-by-side.ps1` runs
+one step file against several clients in lockstep (for example a Fabric and a NeoForge client on different
+ports) and reports every result field that differs, with per-client screenshots. The root Forge build is
+unaffected. The 26.1 edition compiles Minecraft-independent protocol classes from `src/main/java`
 and fails its build if they move. A CMA-held `key.attack` continues attacks even when the client
 window is unfocused (0.2.1); real input and the OS cursor are unaffected. Since 0.2.2 `state.chat`
 also records text shown without a chat event (`kind` `display`: `/title` action bars, F3 debug
@@ -255,9 +261,10 @@ must be corrected in the same commit as the implementation.
 | Short name | CMA |
 | Current version | `0.18.2-dev` |
 | Mod ID | `cma` |
-| Minecraft | `1.18.2` |
-| Forge | `40.3.11` or a compatible newer Forge 40 release |
-| Java target | Java 17 bytecode |
+| Minecraft | `1.18.2` (root build); editions also target `1.21.1`, `26.1.2`, `26.2`, `26.3` |
+| Forge | `40.3.11` or a compatible newer Forge 40 release (root build) |
+| Editions | Fabric 1.18.2; Fabric, NeoForge, Forge 1.21.1; Fabric, NeoForge, Forge 26.1.2/26.2/26.3 (`editions/`, mod version `0.2.4+<minecraft version>`) |
+| Java target | Java 17 bytecode (root); editions use Java 17, 21 or 25 per profile |
 | Logical side | Client only |
 | Repository | `E:\Git Repo's\CodexMinecraftAugment` (maintainer's Windows clone; any clone path works on Linux) |
 | Complete artifact | `libs/CodexMinecraftAugment-0.18.2-dev.jar` |
@@ -273,7 +280,8 @@ video streamer, or general-purpose scripting runtime.
 
 ## 2. Current scope and status
 
-Version 0.18.1-dev implements the Minecraft control system, second external bridge,
+Version 0.18.2-dev (Forge 1.18.2; the editions under `editions/` implement the 114-action base harness, see
+`docs/agent/EDITIONS.md`) implements the Minecraft control system, second external bridge,
 durable external orchestration layer, native deterministic benchmarking, semantic
 inventory/container control, fast Prism session startup, atomic composite input,
 bounded lightweight client-state reads, and native in-client plans with heartbeat,
@@ -324,6 +332,15 @@ The implemented feature groups are:
 - Per-instance runtime discovery, live hotkey inventories, focus-aware execution,
   semantic world/server selection, task contracts, recipe planning/crafting,
   scoped tree harvesting, bounded opt-in survival defense, and active-control HUD.
+- Window-level input and window capture for in-game Dear ImGui UIs (`window.*`,
+  `observe.capture source=window`), raw keys (`key.raw`), rendered-text/item/tooltip capture
+  (`screen.inspect includeText`), `inventory.tooltip`, `observe.sounds`, `observe.particles`,
+  `world.pick_block`, `world.inspect.ticks`.
+- QA recovery and lifecycle: `screen.create_world`, `screen.respawn`, `screen.connect`, `screen.join_server`,
+  `client.quit` with verified shutdown, `cma-instance.ps1` install/restore/restart/configure-bridge.
+- Optional Vault Hunters test aids (`vault.*`, root build only) and the multi-version editions.
+- Agent infrastructure: per-task evidence sessions with logged commands, verified package/update feed,
+  private workflow-gap reports, cross-agent branch sync, and the optional Minecraft Control companion.
 
 ## 3. Safety and authority model
 
@@ -1731,6 +1748,7 @@ The following names and argument keys are exact.
 | `client.video_settings` | `vsync`, `frameLimit` | Set and persist VSync and the 1.18.2 frame limiter; 260 is unlimited. |
 | `client.reload_resources` | none | Reload client resources. |
 | `client.disconnect` | none | Save and leave the loaded world, then wait for the title screen. |
+| `client.quit` | none | Standalone: save and disconnect, acknowledge, then call normal Minecraft shutdown after two seconds. Verify process exit separately (`cma-instance.ps1 quit`); never inside a plan. See the 0.17.1 runtime additions at the top of this handbook. |
 | `key.press` | `key` | Hold translation-key mapping; like a physical press it also clicks the mapping once (`consumeClick()` readers react). |
 | `key.release` | `key` | Release mapping. |
 | `key.tap` | `key`, optional `ticks` | Tap mapping; default one tick. |
@@ -1785,23 +1803,26 @@ The following names and argument keys are exact.
 | `input.conflicts` | none | List mapping conflicts. |
 | `input.catalog` | none | List every live key mapping, modifier, context, state, default, and conflict for this instance. |
 | `screen.close` | none | Close the current screen and verify world control returns. |
+| `screen.open_pause_menu` | none | Open the vanilla pause menu from gameplay and verify it on the next tick; no simulated Escape. |
+| `screen.open_mod_config` | `modId` | Open a registered config screen (Forge factory; Fabric through Mod Menu when installed) from Pause, Title or Mods and verify the exact resulting screen; `config_unavailable` when the mod registers none. |
+| `observe.hover_capture` | `menuId` + `slotIndex`, or `x` + `y`; optional `modifiers` (0-7, Shift=1), `settleFrames` (2-60, default 2), `includeText` (default false) | Hold a virtual hover and Screen modifiers through rendered frames, then capture a private PNG (ten-second deadline). `includeText` also returns the text, item icons and tooltip lines drawn during the hover. Inspect the pixels before claiming tooltip content. |
 | `screen.creative_tab` | `tab`, optional `limit` (default 256) | Select a creative inventory tab while the creative inventory is open (open it with `key.raw` `key.keyboard.e`). `tab` is a registry id such as `minecraft:building_blocks` or `buildscape:buildscape_tab`; Forge 1.18.2 tabs have no registry id, so `namespace:key` matches the tab's language key and `minecraft:` selects vanilla tabs. Returns `data.tab`, `data.title`, `data.page`, `data.itemCount`, `data.truncated` and `data.items[*]` (`id`, `name`, `count`). See `docs/OBSERVATIONS.md`. |
 | `screen.respawn` | none | On the death screen, press Respawn (Spectate in hardcore) once active and verify the player is alive. |
 | `screen.worlds` | none | List semantic singleplayer world entries. |
-| `screen.open_world` | optional exact `name` or `index` | Open one exact world. `screen.worlds`, `screen.open_world` and `screen.enter_world` open the vanilla world list themselves when no world is loaded and the screen is not a `SelectWorldScreen` (for example a modded title screen). |
-| `screen.create_world` | `name`; optional `gameMode` (survival/creative/adventure/spectator, default creative), `cheats` (default true), `worldType` (default/flat/large_biomes/amplified/debug, default flat), `seed`, `generateStructures` (default false for flat/debug, else true) | Forge line only (the 26.1 edition lacks it). Singleplayer, only while no world is loaded. Creates the world through the vanilla `Minecraft#createLevel` path with a unique save folder (`FileUtil.findAvailableName`). Like `screen.enter_world`, it completes once the creation is requested, because loading a level resets the controller; follow it with `wait.world`. Returns `name`, `folderId`, `worldType`, `gameMode`, `cheats`, `generateStructures`, `seed`, `nextStep`. The 1.21.1 and 26.x editions go through the real Create World screen instead; their `confirmExperimental` argument (default true) presses Yes on the experimental-settings warning (`selectWorld.warning.experimental.title`) that mod worldgen can raise, and the result adds `experimentalConfirmed`. The Forge 1.18.2 line and the 1.18.2 edition call `createLevel` directly and never show it. |
-| `screen.enter_world` | optional exact `name` or `index` | From a title, disconnected or world-list screen, open an exact world; with no selector, require one sole world. |
+| `screen.open_world` | optional exact `folderId` (use alone), `name` or `index` | Open one exact world. `screen.worlds`, `screen.open_world` and `screen.enter_world` open the vanilla world list themselves when no world is loaded and the screen is not a `SelectWorldScreen` (for example a modded title screen). |
+| `screen.create_world` | `name`; optional `gameMode` (survival/creative/adventure/spectator, default creative), `cheats` (default true), `worldType` (default/flat/large_biomes/amplified/debug, default flat), `seed`, `generateStructures` (default false for flat/debug, else true) | Present in every edition (the 26.x edition accepts `gameMode` survival or creative only, the 1.21.1 edition also hardcore, the 1.18.2 edition also adventure and hardcore). Singleplayer, only while no world is loaded. Creates the world through the vanilla `Minecraft#createLevel` path with a unique save folder (`FileUtil.findAvailableName`). Like `screen.enter_world`, it completes once the creation is requested, because loading a level resets the controller; follow it with `wait.world`. Returns `name`, `folderId`, `worldType`, `gameMode`, `cheats`, `generateStructures`, `seed`, `nextStep`. The 1.21.1 and 26.x editions go through the real Create World screen instead; their `confirmExperimental` argument (default true) presses Yes on the experimental-settings warning (`selectWorld.warning.experimental.title`) that mod worldgen can raise, and the result adds `experimentalConfirmed`. The Forge 1.18.2 line and the 1.18.2 edition call `createLevel` directly and never show it. |
+| `screen.enter_world` | optional exact `folderId` (use alone), `name` or `index` | From a title, disconnected or world-list screen, open an exact world; with no selector, require one sole world. |
 | `screen.servers` | none | List semantic saved/LAN server entries. |
 | `screen.join_server` | optional exact `name`, `address`, or `index` | Join one exact server; opens the server list from the title or disconnected screen first. |
 | `screen.connect` | `address` | Direct connection to `localhost` or a loopback/private IP literal from the title, server list or disconnected screen; public addresses and host names are rejected. |
-| `task.begin` | optional task preconditions and item contracts | Validate and begin bounded work. |
+| `task.begin` | optional `name` (default `unnamed`), `expectedGameMode`, `expectedDimension` (empty means any), `requireAlive` (true), `requireNoScreen` (true), `requireSurvivalDrops` (false; rejects creative for item-producing work), `minimumHealth`, `minimumFood`, `maximumDistanceFromStart` (0 disables), `requiredItems` (object, registry ID to starting count), `completionItems` (object, final counts), `completionDeltas` (object, required positive item deltas) | Validate and begin bounded work. |
 | `task.status` | none | Read task baseline and progress. |
 | `task.complete` | none | Verify completion and close the task. |
 | `task.abort` | optional `reason` | Abort and record the reason. |
 | `recipe.search` | `query`, optional `limit` | Search all loaded recipe outputs by ID/name. |
 | `recipe.plan` | `item`, optional `count`, `recipeId` | Resolve ingredients and inventory availability. |
 | `recipe.craft` | `item`, optional `count`, `recipeId` | Craft through the open synchronized recipe-book menu. |
-| `defense.start` | bounded radius/attack/shield/health/cooldown/ability options | Explicitly arm survival defense. |
+| `defense.start` | optional `radius` (1-32, default 8), `attack` (true), `useShield` (true), `attackReach` (1-6, 3), `attackCooldownTicks` (1-200, 12), `abilityHealthThreshold` (0-40, 8), `abilityCooldownTicks` (1-72000, 200), `abilityKeys` (array of translation keys triggered at low health) | Explicitly arm survival defense. |
 | `defense.status` | none | Read current threat and defense state. |
 | `defense.panic` | none | Trigger configured emergency bindings and shield. |
 | `defense.stop` | optional `reason` | Disarm and release defense input. |
@@ -1810,7 +1831,7 @@ The following names and argument keys are exact.
 | `baritone.policy` | none | Reapply/report policy. |
 | `benchmark.status` | none | Read native CMA benchmark structured status. Runs alongside an active `benchmark.run` instead of queueing behind it. |
 | `benchmark.configure` | optional `speed`, `preloadRuns`, `warmupTicks`, `maxTrialTicks`, `compareCycles`, `frameCsv`, `forceSpectator`, `reportScreenshots`, `speedLadder`, `renderDistanceLadder`, `factoryState`, `worldSnapshotId`, `hitchThresholdMs`, `maxHitches` | Configure the current benchmark session, load ladder, reproducibility labels, hitch capture, and unmeasured report screenshots. |
-| `benchmark.preflight` | optional deterministic guard fields | Validate benchmark conditions without starting measurement. Defaults require overworld spectator mode, noon +/- 20 ticks, daylight cycle off, clear weather, 32 chunks, VSync off, frame limit 260+, focused Minecraft, shaders/DH off, and a live render heartbeat. |
+| `benchmark.preflight` | optional guard fields `expectedDimension`, `expectedRenderDistance` (0-64), `expectedTimeOfDay` (-1..23999), `timeTolerance` (0-1200), `requireDaylightCycleOff`, `requireClearWeather`, `requireVsyncOff`, `minimumFrameLimit` (0-1000), `requireFocused`, `requireSpectator`, `requireShadersDisabled`, `requireDistantHorizonsDisabled`, `focusGraceTicks` (0-200), `maximumStallTicks` (200-72000); `benchmark.run` takes the same fields | Validate benchmark conditions without starting measurement. Defaults require overworld spectator mode, noon +/- 20 ticks, daylight cycle off, clear weather, 32 chunks, VSync off, frame limit 260+, focused Minecraft, shaders/DH off, and a live render heartbeat. |
 | `benchmark.run` | `mode`, `profile`, optional `count`, `routeFile`, `timeoutTicks`, `disableAfter`, deterministic guard fields | Start, guard, await, and correlate a native benchmark result; VRO is required only for `compare` and `compare-exact`. |
 | `benchmark.abort` | none | Abort active benchmark work. Runs alongside an active `benchmark.run`; the run then fails with its abort reason. A run whose window stays unfocused (or has a screen open) for 60 s fails with `focus_lost`. |
 | `world.checkpoint.save` | `name` | Save process-local pose. |
@@ -1833,13 +1854,14 @@ The following names and argument keys are exact.
 | `world.inspect.blocks` | optional `selector`, `radius`, optional `limit` | Bounded loaded-block scan by registry ID, `#block-tag`, or `*`; selector defaults to `*`. |
 | `world.inspect.entities` | optional `selector`, `radius`, optional `limit` | Bounded loaded-entity scan. |
 | `world.find.nearest` | optional `selector`, `radius` | Find nearest loaded block by ID/tag. |
-| `world.find.connected` | start coordinates and optional selector/bounds | Find a bounded connected block cluster. |
-| `world.harvest.tree` | optional search/log/drop bounds | Navigate non-destructively and mine one connected tree with verified input; abort if the selected tool is lost or changed while logs remain. |
+| `world.find.connected` | `x`, `y`, `z`, optional `selector` (block ID or `#tag`, default `#minecraft:logs`), `maximumBlocks` (1-4096, 256), `maximumDistance` (1-128, 16) | Find a bounded connected block cluster. |
+| `world.harvest.tree` | optional `searchRadius` (1-128, 16), `maximumLogs` (1-256, 64), `minimumDrops` (0-256, 1) | Navigate non-destructively and mine one connected tree with verified input; abort if the selected tool is lost or changed while logs remain. |
 | `world.use.block` | `expectedId`, optional `x`, `y`, `z` | Verified block use. |
 | `world.use.entity` | `expectedId`, optional `uuid` | Verified entity use. |
 | `world.attack.entity` | `expectedId`, optional `uuid` | Verified entity attack. |
 | `wait.world` | optional `timeoutTicks` | Wait until world and player exist; default 1,200. |
 | `wait.screen` | `contains`, optional `timeoutTicks` | Wait for screen class/text match. |
+| `wait.chunks` | optional `stableTicks` (1-200, default 10), `timeoutTicks` (1-144000, default 600) | Edition builds only (not in the Forge 1.18.2 root): wait until the level renderer reports every visible section compiled for `stableTicks` consecutive ticks. Use it before screenshots after teleports or large block changes. |
 | `wait.stable_frames` | optional `maximumMilliseconds`, `consecutiveFrames`, `timeoutTicks` | Wait for bounded consecutive frame times. |
 | `assert.mod` | `modId`, optional `loaded` | Assert mod presence/absence; loaded defaults true. |
 | `assert.shader` | `enabled` | Assert shader state. |

@@ -70,6 +70,26 @@ for action contracts.
   `screen.open_world` and `screen.enter_world` accept `folderId` alone
   (`docs/MINECRAFT_CONTROL.md`, "Runtime boundaries").
 
+- On 1.21.1 and 26.x, `screen.create_world` goes through the real Create World screen, and mod worldgen can raise
+  the experimental-settings warning. `confirmExperimental` (default true) presses Yes and the result reports
+  `experimentalConfirmed`; pass false to stop at the dialog. The Forge 1.18.2 root and the 1.18.2 edition never
+  show it. After the call completes, follow it with `wait.world`: the controller resets while the level loads.
+
+## Mod screens and non-vanilla UI
+
+- Mod screens often draw text, item icons and tooltips without widgets. `screen.inspect` with `includeText=true`
+  (optionally `frames` 1-5 and `overlays`) returns what is drawn during the next rendered frames; without it
+  a mod screen can look empty. `actionableOnly` trims the widget list to clickable bounds.
+- In-game Dear ImGui UIs (Axiom editor) draw outside the main render target: capture with
+  `observe.capture source=window` and drive them with `window.*`, never with a desktop screenshot.
+- On editions, run `wait.chunks` after a teleport or large block change before taking screenshots; the root build
+  has no such action (use `wait.stable_frames`).
+- Several actions exist only in the Forge 1.18.2 root (Baritone, JEI, shaders, Distant Horizons, Spark,
+  benchmarks, `vault.*`). Read `GET /v1/actions?index=true` on the running client before planning; an action
+  missing from that list is not available on that build, not a bug. `docs/agent/EDITIONS.md` lists the split.
+- Keybinds that mods read while the window is inactive may ignore CMA's synthetic input; Minecraft's own
+  Pause on Lost Focus is kept off by CMA so an unfocused test client keeps running.
+
 ## Input and camera work
 
 - Hold-type keybinds (a key that must stay down): hold with `key.press` (or `input.apply`), and

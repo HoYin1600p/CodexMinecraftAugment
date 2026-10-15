@@ -238,8 +238,8 @@ The reference files are verbatim copies of the Codex skill's references. Read
   cannot pick another build, waits for the bridge), `create-world` (creative superflat through the real Create World
   screen), `invoke -Action <name> -ArgumentsJson '<json>'`, `screenshot -Name <n> -OutputPath <png>` (downloads and
   hash-checks) and `quit` (waits for the exact game process). Give side-by-side dev runs different ports.
-- Supported targets (docs/agent/EDITIONS.md): Forge 1.18.2 is the repository root (full 152-action catalog incl.
-  Baritone, JEI, shaders, DH, Spark, vault). Three editions carry the same 109-action base harness:
+- Supported targets (docs/agent/EDITIONS.md): Forge 1.18.2 is the repository root (full 159-action catalog incl.
+  Baritone, JEI, shaders, DH, Spark, vault). Three editions carry the same 114-action base harness:
   `editions/minecraft-1.18.2` (Fabric, Java 17), `editions/minecraft-1.21.1` (Fabric, NeoForge, Forge; Java 21;
   Forge is a nested Gradle 8.8 build started by `buildAll`) and `editions/minecraft-26.1` (Fabric, NeoForge, Forge
   for 26.1.2, 26.2 and 26.3; Java 25). Test instances are `CMA <mc> - <Loader>` (for example `CMA 26.3 - Forge`;
@@ -255,7 +255,9 @@ The reference files are verbatim copies of the Codex skill's references. Read
   are translated. Edition differences: `inventory.inspect compact` is rejected with HTTP 400
   (it takes no arguments), while `screen.inspect` takes `actionableOnly`, `includeText`, `frames` and `overlays`
   like the root (editions also return `viewport` and `widgetCount`; `overlays` has no effect there); `screen.create_world` gameMode is survival or
-  creative on 26.x (1.18.2 also adventure/hardcore, 1.21.1 also hardcore). Read `GET /v1/actions?index=true` on the
+  creative on 26.x (1.18.2 also adventure/hardcore, 1.21.1 also hardcore); the 1.21.1 and 26.x editions drive the real
+  Create World screen and answer the experimental-settings warning with Yes unless `confirmExperimental=false`
+  (the result reports `experimentalConfirmed`). Read `GET /v1/actions?index=true` on the
   running client before planning.
 - Owner's test-instance standard (decision 2026-10-10): the `CMA <mc> - <Loader>` instances open maximized with music
   off and GUI scale 3 (re-apply after a client closes, since the game rewrites options.txt), and every world
