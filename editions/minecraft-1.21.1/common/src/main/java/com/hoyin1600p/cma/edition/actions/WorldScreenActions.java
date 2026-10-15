@@ -12,6 +12,7 @@ import com.hoyin1600p.cma.edition.screens.WorldCreationBridge;
 import com.hoyin1600p.cma.edition.screens.WorldCreationOptions;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.ConnectScreen;
 import net.minecraft.client.gui.screens.DeathScreen;
 import net.minecraft.client.gui.screens.DisconnectedScreen;
@@ -29,6 +30,7 @@ import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.multiplayer.resolver.ServerAddress;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
 
 import java.util.ArrayList;
@@ -66,13 +68,15 @@ public final class WorldScreenActions {
                 optional("index", "integer", null, "Current list index.").atLeast(0));
         builder.add("screen.create_world", "screen", false, "Request creation of a singleplayer world; follow with wait.world.",
                 args -> createWorld(WorldCreationOptions.parse(args.string("name"), args.string("gameMode"), args.bool("cheats"),
-                        args.string("worldType"), args.string("seed"), args.has("generateStructures") ? args.bool("generateStructures") : null)),
+                        args.string("worldType"), args.string("seed"), args.has("generateStructures") ? args.bool("generateStructures") : null),
+                        args.bool("confirmExperimental")),
                 required("name", "string", "World display name; save folder is made unique."),
                 optional("gameMode", "string", "creative", "Game mode.").oneOf("survival", "creative", "hardcore"),
                 optional("cheats", "boolean", true, "Allow commands."),
                 optional("worldType", "string", "flat", "World type.").oneOf("default", "flat", "large_biomes", "amplified", "debug"),
                 optional("seed", "string", "", "Numeric or text seed; empty is random."),
-                optional("generateStructures", "boolean", null, "Defaults off for flat/debug, on otherwise."));
+                optional("generateStructures", "boolean", null, "Defaults off for flat/debug, on otherwise."),
+                optional("confirmExperimental", "boolean", true, "Press Yes on the experimental-settings warning that mod worldgen can raise; result reports experimentalConfirmed."));
         builder.add("screen.servers", "screen", true, "List visible multiplayer server entries.",
                 args -> SimpleAction.immediate("screen.servers", "Inspect servers", context -> {
                     ServerSelectionList list = child(require(context.minecraft(), JoinMultiplayerScreen.class), ServerSelectionList.class);
@@ -193,7 +197,18 @@ public final class WorldScreenActions {
     /** How long screen.create_world waits for the title menu to settle (loading overlay gone) before refusing. */
     private static final int IDLE_MENU_WAIT_TICKS = 200;
 
-    private static SimpleAction createWorld(WorldCreationOptions options) {
+    /** Ticks screen.create_world watches for the experimental-settings warning after requesting creation. */
+    private static final int EXPERIMENTAL_DIALOG_WAIT_TICKS = 40;
+    private static final String EXPERIMENTAL_TITLE_KEY = "selectWorld.warning.experimental.title";
+
+    /** True for the creation-time ConfirmScreen vanilla opens for an experimental registry lifecycle (and only that one). */
+    private static boolean isExperimentalWarning(Screen screen) {
+        return screen instanceof ConfirmScreen confirm
+                && confirm.getTitle().getContents() instanceof TranslatableContents contents
+                && contents.getKey().equals(EXPERIMENTAL_TITLE_KEY);
+    }
+
+    private static SimpleAction createWorld(WorldCreationOptions options, boolean confirmExperimental) {
         return new SimpleAction("screen.create_world", "Create world " + options.name(), context -> {
             Minecraft minecraft = context.minecraft();
             if (minecraft.level != null || minecraft.player != null || minecraft.hasSingleplayerServer()) {
@@ -204,7 +219,11 @@ public final class WorldScreenActions {
                 private int idleWaitTicks;
                 private boolean dispatched;
                 private Screen preparing;
+                private CreateWorldScreen requested;
+                private Map<String, Object> result;
+                private int dialogTicks;
                 @Override public ActionOutcome tick(ActionContext current) {
+                    if (dispatched) return awaitExperimentalDialog();
                     if (preparing == null) {
                         // Right after launch the title screen can still be covered by the resource-loading overlay.
                         Screen parent = leaveDisconnected(minecraft);
@@ -255,8 +274,35 @@ public final class WorldScreenActions {
                     data.put("cheats", options.cheats()); data.put("generateStructures", options.generateStructures());
                     data.put("seed", ui.getSettings().options().seed()); data.put("nextStep", "wait.world");
                     dispatched = true;
+                    requested = create;
+                    result = data;
                     minecraft.execute(() -> { if (ClientCompat.screen(minecraft) == create) bridge.cma$requestCreation(); });
-                    return ActionOutcome.success("Requested singleplayer world creation", data);
+                    return null;
+                }
+                /**
+                 * Vanilla opens the experimental-settings ConfirmScreen synchronously from onCreate when a mod's worldgen has an
+                 * experimental lifecycle. Answer it here, before the level load resets the controller, so wait.world can succeed.
+                 */
+                private ActionOutcome awaitExperimentalDialog() {
+                    Screen screen = ClientCompat.screen(minecraft);
+                    dialogTicks++;
+                    if (isExperimentalWarning(screen)) {
+                        if (!confirmExperimental) {
+                            result.put("experimentalConfirmed", false);
+                            result.put("experimentalDialogOpen", true);
+                            return ActionOutcome.success("Requested singleplayer world creation; the experimental-settings warning awaits an answer", result);
+                        }
+                        Button yes = button(screen, "gui.yes");
+                        if (yes == null) return dialogTicks < EXPERIMENTAL_DIALOG_WAIT_TICKS ? null
+                                : ActionOutcome.failure("The experimental-settings warning has no active Yes button");
+                        yes.onPress();
+                        result.put("experimentalConfirmed", true);
+                        return ActionOutcome.success("Requested singleplayer world creation; confirmed the experimental-settings warning", result);
+                    }
+                    // Still on the Create World screen: onCreate has not run yet (or the dialog is about to open).
+                    if (screen == requested && dialogTicks < EXPERIMENTAL_DIALOG_WAIT_TICKS) return null;
+                    result.put("experimentalConfirmed", false);
+                    return ActionOutcome.success("Requested singleplayer world creation", result);
                 }
                 @Override public void cancel(ActionContext current) {
                     if (!dispatched && preparing != null && ClientCompat.screen(minecraft) == preparing

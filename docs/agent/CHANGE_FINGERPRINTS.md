@@ -141,6 +141,7 @@ archive must be removed, add a new row explaining why and identifying its SHA-25
 
 | UTC time | Agent | Purpose/change | Evidence session | Commit |
 | --- | --- | --- | --- | --- |
+| 2026-10-15T20:06:26Z | Claude Code | Add screen.create_world confirmExperimental (presses Yes on the experimental-settings warning, reports experimentalConfirmed) to the 1.21.1 and 26.x editions; in-game checked on CMA 26.2 Forge (true) and Fabric (false) | `2026-10-15T20-03-32.889Z-claude-code-screen.create_world-confirmexperimental-in-game--1ff8ff5e` | This commit (branch `claude`) |
 | 2026-10-14T04:14:37Z | Claude Code | Port screen.inspect actionableOnly/includeText/frames/overlays (plus viewport, widgetCount) to every edition with screen draw scope hooks; window-size meaning checked, no change needed | `2026-10-14T03-41-47.861Z-claude-code-port-screen.inspect-includetext-frames-overlays--5ecaa480` | This commit (branch `claude`) |
 | 2026-10-13T21:40:00Z | Claude Code | Add observe.particles, world.pick_block, world.inspect.ticks, inventory.tooltip modifiers and observe.hover_capture includeText to every edition; 26.x held hover now reaches the rendered screen | `2026-10-11T03-55-09.537Z-claude-code-milestone-1-load-the-shared-code-buildscape-forg-3f895637` | This commit (branch `claude`) |
 | 2026-10-13T14:47:44Z | Claude Code | Add observe.sounds sound recorder action to every edition | `2026-10-11T03-55-09.537Z-claude-code-milestone-1-load-the-shared-code-buildscape-forg-3f895637` | This commit (branch `claude`) |

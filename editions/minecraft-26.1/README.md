@@ -156,7 +156,9 @@ actions (`vault.*`). Background control leases (`/v1/control`) return HTTP 503.
 
 Edition differences: `screen.create_world` accepts `gameMode` survival or creative only (the 26.x Create World
 screen has no adventure or spectator; create the world, then use `/gamemode`). On servers, `recipe.*` sees only
-the recipe displays the server sent, so exact recipe ids are unavailable there.
+the recipe displays the server sent, so exact recipe ids are unavailable there. `screen.create_world` presses Yes on
+the experimental-settings warning that mod worldgen can raise (`confirmExperimental`, default true; the result reports
+`experimentalConfirmed`).
 
 Behaviour notes:
 

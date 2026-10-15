@@ -87,7 +87,8 @@ The bridge binds IPv4 loopback and retains protocol v1 authentication, arming an
 | Tasks and diagnostics | `task.begin`, `task.status`, `task.complete`, `task.abort`, `diagnostics.snapshot`, `diagnostics.threads`, `diagnostics.marker`, `diagnostics.bundle`, `render.status` |
 ## 1.21.1 differences and behavior
 
-- `screen.create_world` keeps the 26.1 argument names and accepts survival, creative and hardcore.
+- `screen.create_world` keeps the 26.1 argument names and accepts survival, creative and hardcore. `confirmExperimental`
+  (default true) answers the experimental-settings warning with Yes; the result reports `experimentalConfirmed`.
   Hardcore disables cheats as vanilla does. Adventure and spectator require a later `/gamemode`.
 - Recipes use `RecipeHolder<?>` and RecipeManager. Exact recipe IDs, types and serializers are available
   on servers; there are no numeric display IDs. Multiplayer search still covers unlocked recipes.
