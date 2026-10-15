@@ -14,15 +14,19 @@ diagnostics and player automation.
 - **Native plans**: a whole multi-step plan is submitted once and runs inside the client with heartbeat,
   retry, cleanup and stall escalation (`cma-native-plan.ps1`, including a chunked slash-command runner for scene setup).
 - **Navigation and mod integrations (Forge 1.18.2)**: embedded Baritone with a non-destructive default
-  policy, JEI, Oculus shaders, Distant Horizons, Spark profiling, native FPS/chunk/Create/GPU benchmarks with
-  HTML/CSV reports, survival defense, and optional Vault Hunters (`vault.*`) test aids.
+  policy, JEI, Oculus shaders, Distant Horizons, Spark profiling, native FPS/chunk/Create/GPU benchmarks (workload
+  suites, load ladders, client/server/Create/GPU telemetry, spatial hitch analysis) with self-contained HTML/CSV
+  reports, survival defense, and optional Vault Hunters (`vault.*`) test aids.
+- **Diagnostics**: client, world, player, memory, chunk, entity, window and frame snapshots, thread dumps, markers
+  and bounded diagnostic bundles (telemetry, observations, render and shader configuration, latest-log tail).
 - **Client lifecycle and instances**: Prism instance discovery, launch, build, deploy, hash-verified jar
   install with backup and restore, one-call world creation (`screen.create_world`, which also confirms the
   experimental-settings dialog on 1.21.1 and 26.x), world and server entry, and a verified one-command quit.
 - **Supported targets**: Forge 1.18.2 (repository root), and standalone editions under `editions/` for Fabric 1.18.2,
   Fabric/NeoForge/Forge 1.21.1, and Fabric/NeoForge/Forge 26.1.2, 26.2 and 26.3 (see [Editions](#editions)).
 - **Agent workflow**: a mandatory per-task evidence session with logged commands, a private shadow workspace for
-  every log, capture and report, a verified package and update feed with a development channel, private workflow-gap
+  every log, capture and report, a private per-clone audit history of completed actions, verified self-updates of the
+  mod jar and skill from a package manifest and update feed (with a development channel), private workflow-gap
   reports, and cross-agent branch sync. Agents start at [`docs/agent/README.md`](docs/agent/README.md).
 - **Safety**: the bridge is off by default, binds to `127.0.0.1`, needs a random bearer token and starts
   disarmed; every state-changing action needs local arming; multiplayer mutation has its own default-off gate;
@@ -71,7 +75,10 @@ interaction, screens and GUI input, tasks and diagnostics. Baritone, JEI, shader
 `benchmark.*`, `profile.*`, `defense.*` and `vault.*` are root-only. `GET /v1/actions?index=true` on the running
 client is authoritative; `scripts/cma-edition-parity.ps1` prints the difference, and
 [`docs/agent/EDITIONS.md`](docs/agent/EDITIONS.md) explains building, selecting and installing the right jar per
-instance (`cma-instance.ps1 install-mod -Auto`). Details per edition: [1.18.2](editions/minecraft-1.18.2/README.md),
+instance (`cma-instance.ps1 install-mod -Auto`). The Fabric 1.18.2 edition (`editions/minecraft-1.18.2`, Java 17,
+`0.2.4+1.18.2`, 114 actions) is separate from the Forge 1.18.2 root: it opens its config screen through Mod Menu when
+installed, captures chat and action-bar text with vanilla mixins (Fabric 1.18.2 has no client message event), and
+creates worlds directly through `createLevel` like the root. Details per edition: [1.18.2](editions/minecraft-1.18.2/README.md),
 [1.21.1](editions/minecraft-1.21.1/README.md), [26.x](editions/minecraft-26.1/README.md).
 
 ## Tooling
