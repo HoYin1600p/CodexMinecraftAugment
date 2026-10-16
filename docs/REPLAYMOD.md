@@ -8,7 +8,7 @@ videos without hand-driving the GUI.
 
 ## Both sides may change
 
-The ReplayMod fork at `/mnt/data/MasuCraft Mods/ReplayMod` (Forge 1.18.2 port) is
+The ReplayMod fork at `/mnt/data/Minecraft/Forks/ReplayMod` (Forge 1.18.2 port) is
 ours, so the best end result wins over adapting to ReplayMod as it is:
 
 - When a feature is fragile or impossible to drive from CMA (private state, GUI-only
