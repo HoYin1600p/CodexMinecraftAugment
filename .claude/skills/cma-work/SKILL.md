@@ -2,7 +2,7 @@
 name: cma-work
 description: Develop or release CMA itself, install or update it, launch or ready a CMA client, or use CMA for in-game control, observation, diagnostics, and benchmarking. Do not invoke merely because a Minecraft or Vault Hunters instance contains CMA; exclude unrelated mod coding, mixin merging, assets, particles, models, and offline JAR or source inspection.
 metadata:
-  skill-version: "1.5.6-claude.3-linux.20"
+  skill-version: "1.5.6-claude.3-linux.21"
   package-sequence: "21"
   agent: "claude-code"
   derived-from: ".agents/skills/cma-work (see UPSTREAM.json)"
@@ -384,6 +384,17 @@ Lessons from long runtime sweeps; check these before scripting a test loop:
   ignores Escape) until none is left. The button moves with the GUI scale, which can change after a
   relaunch (VH3 3.21.7 at 854x480: framebuffer 575,218, GUI 575,218 at scale 1 and 287,109 at scale 2):
   read the screen size from `screen.inspect` and scale the point, or take a `PngShot` to find it.
+- On Linux KDE (KWin) a client window that opens maximized refuses `client.resize` ("The window manager
+  did not apply WxH") and screenshots come out at the monitor's work-area size. For a fixed capture size,
+  set `overrideWidth`/`overrideHeight` in the instance's `options.txt` (or the dev run's `run/options.txt`)
+  while the game is closed, or crop to the wanted aspect afterwards.
+- `gamerule send_command_feedback false` (used to keep chat clean for screenshots) makes every later
+  `command` action fail with "Command produced no feedback" even though the command ran. Pass
+  `allowUnverified:true` for those commands, or switch feedback back on before commands whose result
+  matters.
+- Iris 1.11.3 on a NeoForge 26.1.2 Gradle dev run crashed on world entry with Complementary Reimagined
+  r5.9.3 (`IllegalStateException: Missing sampler Sampler1`), while the same pack ran on Fabric 26.1.2.
+  For Fabric vs NeoForge comparison shots there, capture both sides without shaders.
 
 ## Non-negotiable boundaries
 
