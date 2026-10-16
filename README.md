@@ -389,7 +389,8 @@ build/libs/CodexMinecraftAugment-0.18.2-dev.jar
 `CodexMinecraftAugment-0.18.2-dev-slim.jar` omits the embedded Baritone runtime and is not the JAR to install.
 
 Editions build separately: `pwsh -NoProfile -File scripts/cma-edition-build.ps1 -MinecraftVersion <mc> [-Loader fabric|forge|neoforge|all]`
-(`-List` shows the matrix). Their jars are `CodexMinecraftAugment-<loader>-<mc>-<version>.jar`; see
+(`-List` shows the matrix). Their jars are `CodexMinecraftAugment-<loader>-<mc>-<version>.jar`, kept per
+version in `build/editions/<mc>/`; `scripts/cma-edition-validate.ps1` builds all of them, editions in parallel; see
 [`docs/agent/EDITIONS.md`](docs/agent/EDITIONS.md).
 
 ## Design Documents

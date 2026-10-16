@@ -30,7 +30,7 @@ registry), otherwise resolution fails with "Launch the instance first".
 | `cma-controller.ps1` | (long-running) | Persistent controller: `-BaseUrl`/`-TokenFile` or `-InstanceName`/`-GameRoot`, `-PrismRoot`, `-Workspace`, `-EventWaitMillis`, `-ReconnectDelaySeconds`, `-DownloadObservations` |
 | `cma-side-by-side.ps1` | (none) | `-Client 'label\|tokenFile\|baseUrl,...'` (two or more), `-StepsPath`, `-OutputDirectory`, `-ContinueOnMismatch`; exit 2 when any step differs |
 | `cma-edition-build.ps1` | (none) | `-MinecraftVersion`, `-Loader all\|fabric\|forge\|neoforge`, `-OutputDirectory`, `-MaxWorkers`, `-SharedGradleHome`, `-DryRun`, `-List`, `-RepositoryRoot` |
-| `cma-edition-validate.ps1` | (none) | Builds every edition profile: `-MinecraftVersion` (list), `-MaxWorkers` |
+| `cma-edition-validate.ps1` | (none) | Builds every edition profile, edition directories in parallel (versions sharing a directory in sequence): `-MinecraftVersion` (list), `-MaxWorkers` (per group; 0 = half the cores split across groups), `-LogDirectory`, `-DryRun`. Logs and `summary.txt` per run |
 | `cma-edition-parity.ps1` | (none) | `-CommitRange '<base>..<head>'` (classifies commits as `automatic`, `port-candidate`, `forge-only`, `review` per edition), `-RepositoryRoot` |
 | `cma-startup-diagnostics.ps1` | (none) | Read-only launch diagnosis: `-GameRoot`/`-InstancePath`, `-CaptureLogBaseline`, `-LogBaseline`, `-Format Json\|Object`, `-ProcessSnapshot`, `-WindowTitles`, `-UpdaterWindowContent`; see `docs/agent/STARTUP_DIAGNOSTICS.md` |
 | `agent\Invoke-CmaLoggedCommand.ps1` | (wrapper) | exactly one of `-Command <text>` or `-File <script.ps1>`; `-ArgumentList` / `-ScriptArguments` / `-ArgumentListJson` (File only, values passed intact); `-WorkingDirectory` (default: repo root) |
@@ -100,7 +100,8 @@ registry), otherwise resolution fails with "Launch the instance first".
 - **`cma-edition-build.ps1 [-MinecraftVersion <mc>] [-Loader all|fabric|forge|neoforge] [-OutputDirectory <dir>] [-DryRun] [-List]`**
   finds the edition whose `editions/*/versions/<mc>.properties` profile matches (1.18.2, 1.21.1, 26.1.2, 26.2, 26.3),
   builds the requested loaders with the profile's Java version and a CMA-only Gradle home, and prints jar paths and
-  SHA-256. `-List` prints the edition/version/loader/Java matrix without building. Do not hand-type `-P` overrides.
+  SHA-256. Jars are also kept in `build/editions/<mc>/` (a later version's `clean` cannot remove them); `-List` prints the
+  edition/version/loader/Java matrix with that `jarPath` without building. Do not hand-type `-P` overrides.
 - **`prism-codex.ps1 launch -WaitForGameSeconds <n>`** stops early with Prism's own reason (from
   `logs/PrismLauncher-0.log`) when Prism cannot resolve or launch the instance, for example a metadata checksum
   mismatch from a stale Prism meta cache (fixed by restarting Prism after its index refreshes).

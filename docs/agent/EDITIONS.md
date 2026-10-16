@@ -39,16 +39,32 @@ They declare `minecraft_version`, `mod_version`, loader version keys, `java_vers
 `-List` prints a JSON row per edition, version and loader, including Java version
 and whether its expected JAR exists. It does not require Java or run Gradle.
 `-Loader all` runs `clean buildAll`; a single loader runs its `clean` and `build`
-tasks. Validation without a version list builds all discovered versions.
-`-DryRun` prints the build plan; `-OutputDirectory` copies the resulting JARs.
+tasks; both run Gradle with `--no-daemon`. `-DryRun` prints the build plan.
 Build results include JAR paths and SHA-256 values.
+
+Every build starts with `clean`, and the versions of one edition project (26.1.2,
+26.2, 26.3 in `editions/minecraft-26.1`) share its `build/libs`, so each build also
+copies its JARs to `<repository>/build/editions/<minecraft version>/` (or to
+`-OutputDirectory`). That folder is git-ignored and survives later builds. `-List`
+reports it as `jarPath` (`outputPath`; `libsPath` is the build/libs location, used as
+`jarPath` only for a JAR built before the folder existed), so `cma-instance.ps1`
+deploys and `Publish-CmaEditionJars.ps1` pick the right version's JAR.
+
+`cma-edition-validate.ps1` without a version list builds all discovered versions.
+Edition directories build in parallel (separate processes); versions that share a
+directory build one after another inside it. The default is half the logical
+processors split across the groups (at least 2 workers each); `-MaxWorkers <n>` sets
+the workers per group. Per-version logs, a `summary.txt` and the wall time go to
+`<shadow>/logs/edition-validate/<UTC time>/` (`-LogDirectory`). On failure it prints
+the failing logs' tails and exits 1; `-DryRun` prints the groups. Child builds are
+ended with the script.
 
 Set `JAVA_HOME_17`, `JAVA_HOME_21` or `JAVA_HOME_25`, or install JDKs under the
 usual platform install roots. The profile selects the exact Java toolchain major;
 Gradle itself uses Java 21 or newer. Discovered JDK paths are passed to Gradle for
 local toolchain resolution. The default Gradle user home is
 `<shadow>/temp/gradle-home-editions`; `-SharedGradleHome` uses the shared home.
-JARs land in `<edition>/<loader>/build/libs/` as
+JARs land in `<edition>/<loader>/build/libs/` and are copied to `build/editions/<minecraft version>/` as
 `CodexMinecraftAugment-<loader>-<minecraft version>-<mod_version>.jar`.
 
 Parity compares root Forge action schemas with every edition, reporting missing

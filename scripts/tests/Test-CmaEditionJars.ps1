@@ -279,10 +279,10 @@ param([string]$GameRoot, [string]$RepositoryRoot, [string]$RuntimeRoot, [switch]
         Set-Content -LiteralPath (Join-Path $versions "$($edition[1]).properties") -Encoding utf8NoBOM -Value "java_version=$($edition[3])`nloaders=$($edition[2])`nminecraft_version=$($edition[1])`nmod_version=0.2.4+$($edition[1])"
     }
     $deployFabric = Invoke-Instance @('deploy', '-Instance', 'fabric1211', '-DryRun')
-    Assert-True ($deployFabric.code -eq 0 -and $deployFabric.result.jar -like '*minecraft-1.21.1*fabric*CodexMinecraftAugment-fabric-1.21.1-0.2.4+1.21.1.jar' -and
+    Assert-True ($deployFabric.code -eq 0 -and $deployFabric.result.jar -like '*build?editions?1.21.1?CodexMinecraftAugment-fabric-1.21.1-0.2.4+1.21.1.jar' -and
         $deployFabric.result.deployTarget.loader -eq 'fabric') "deploy picks the edition build for a Fabric 1.21.1 instance: $($deployFabric.text)"
     $deployNeo = Invoke-Instance @('deploy', '-Instance', 'neo1211', '-DryRun')
-    Assert-True ($deployNeo.code -eq 0 -and $deployNeo.result.jar -like '*neoforge*CodexMinecraftAugment-neoforge-1.21.1-*.jar') "deploy picks the NeoForge build: $($deployNeo.text)"
+    Assert-True ($deployNeo.code -eq 0 -and $deployNeo.result.jar -like '*CodexMinecraftAugment-neoforge-1.21.1-*.jar') "deploy picks the NeoForge build: $($deployNeo.text)"
     $deployRoot = Invoke-Instance @('deploy', '-Instance', 'forge1182', '-DryRun')
     Assert-True ($deployRoot.code -eq 0 -and $deployRoot.result.deployTarget.minecraftVersion -eq '1.18.2' -and $deployRoot.result.jar -notlike '*editions*') "deploy keeps the repository-root build for Forge 1.18.2: $($deployRoot.text)"
     $deployNone = Invoke-Instance @('deploy', '-Instance', 'forge1201', '-DryRun')

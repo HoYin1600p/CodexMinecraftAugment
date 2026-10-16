@@ -65,6 +65,7 @@ with Gradle directly, below):
 
 ```powershell
 pwsh -NoProfile -File scripts/cma-edition-build.ps1 -MinecraftVersion 26.2 [-Loader all|fabric|neoforge] [-OutputDirectory <dir>]
+# jars are also copied to <repository>/build/editions/26.2/, so building 26.3 next does not remove them
 ```
 
 or pass the profile's values to Gradle yourself (each `versions/<version>.properties` line becomes a `-P` property):

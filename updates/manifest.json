@@ -157,9 +157,9 @@
   },
   "claudeSkill": {
     "name": "cma-work",
-    "version": "1.5.6-claude.9",
+    "version": "1.5.6-claude.10",
     "path": ".claude/skills/cma-work",
-    "sha256": "55b837f267856281babf3ef860d16ddc57fed0cd9b79bf16e7400ea5a55aa4a1"
+    "sha256": "67353cd47933815b0912d025f52fbf32088ff707ae3ef3c0a832118404310b55"
   },
   "companion": {
     "version": "0.1.2",

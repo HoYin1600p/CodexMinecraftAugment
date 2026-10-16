@@ -53,6 +53,21 @@ try {
     Assert-True (@($forge).Count -eq 1 -and $forge[0].javaVersion -eq 21 -and $forge[0].jarExists) 'Forge jar presence and Java version must be listed.'
     Assert-True (@($matrix | Where-Object { $_.jarExists }).Count -eq 1) 'Missing jars must be reported as absent.'
     Assert-True (@($matrix | Where-Object { $_.minecraftVersion -eq '26.2' -and $_.javaVersion -eq 25 }).Count -eq 2) 'Legacy profiles must default to Java 25 and two loaders.'
+    # A jar only in build/libs (built before the per-version folder existed) is reported from there ...
+    Assert-True ($forge[0].jarPath -eq $forge[0].libsPath) 'A legacy build/libs jar must be reported as the jar path.'
+    # ... and once the per-version copy exists it wins, with 26.x versions in separate folders.
+    $kept = Join-Path $repository 'build/editions/1.21.1'
+    [IO.Directory]::CreateDirectory($kept) | Out-Null
+    [IO.File]::WriteAllText((Join-Path $kept 'CodexMinecraftAugment-forge-1.21.1-1.0.jar'), 'fixture')
+    $matrix = @((. (Join-Path $PSScriptRoot '../cma-edition-build.ps1') -RepositoryRoot $repository -List) | ConvertFrom-Json)
+    $forge = @($matrix | Where-Object { $_.minecraftVersion -eq '1.21.1' -and $_.loader -eq 'forge' })
+    Assert-True ($forge[0].jarPath -eq $forge[0].outputPath -and $forge[0].jarPath -like '*build?editions?1.21.1?CodexMinecraftAugment-forge-1.21.1-1.0.jar') 'The per-version copy must be the jar path.'
+    $paths = @($matrix | Where-Object { $_.edition -eq 'minecraft-26.1' } | ForEach-Object { Split-Path -Parent $_.outputPath } | Sort-Object -Unique)
+    Assert-True ($paths.Count -eq 3) 'Each version of a shared edition needs its own jar folder.'
+    $dry = (pwsh -NoProfile -File (Join-Path $PSScriptRoot '../cma-edition-validate.ps1') -RepositoryRoot $repository -DryRun -LogDirectory (Join-Path $repository 'logs')) | ConvertFrom-Json
+    Assert-True (@($dry.groups).Count -eq 3 -and $dry.workersPerGroup -ge 2) 'Validation must run one group per edition directory.'
+    $shared = @($dry.groups | Where-Object { $_.edition -eq 'minecraft-26.1' })
+    Assert-True ((@($shared[0].versions) -join ',') -eq '26.1.2,26.2,26.3') 'Versions sharing a directory must stay together, in order.'
 
     $profiles = @(Get-CmaEditionProfiles -Root $repository)
     $legacy = Resolve-CmaEditionProfile -Profiles $profiles -Version '26.2'

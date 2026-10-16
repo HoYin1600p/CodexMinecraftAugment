@@ -20,7 +20,7 @@ def forgeBuild = tasks.register('buildForge', Exec) {
     mustRunAfter(subprojects.collect { "${it.path}:build" })
     workingDir = file('forge')
     doFirst {
-        def args = ['build', '--parallel', '--max-workers=2']
+        def args = ['build', '--no-daemon', '--parallel', '--max-workers=2']
         if (gradle.startParameter.taskNames.any { it.tokenize(':').last() == 'clean' }) args.add(0, 'clean')
         // Forward the resolved profile, including defaults, to the standalone build.
         ['java_version', 'minecraft_version', 'forge_version', 'forgegradle_version',

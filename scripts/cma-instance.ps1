@@ -134,7 +134,7 @@ function Get-EditionBuildRows {
 
 # The jar to deploy into one instance. The repository root builds Forge 1.18.2 (also used when the instance's version or
 # loader cannot be read, as before); any other Minecraft version and loader needs the matching edition build, which is
-# built with cma-edition-build.ps1 (its own Java toolchain) and taken from <edition>/<loader>/build/libs.
+# built with cma-edition-build.ps1 (its own Java toolchain) and taken from build/editions/<mc> (the row's jarPath).
 function Build-DeployJar {
     param($Instance)
     $target = Get-CmaInstanceTarget -Instance $Instance

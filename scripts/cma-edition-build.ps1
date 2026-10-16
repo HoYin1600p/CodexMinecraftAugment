@@ -4,7 +4,8 @@ param(
     [string]$MinecraftVersion = '26.2',
     [ValidateSet('all', 'fabric', 'forge', 'neoforge')]
     [string]$Loader = 'all',
-    # Directory to copy the built jars into (in addition to <loader>/build/libs).
+    # Directory to copy the built jars into (in addition to <loader>/build/libs). Default:
+    # <repository>/build/editions/<minecraft version>, which a later build of another version never cleans.
     [string]$OutputDirectory = '',
     [ValidateRange(1, 64)]
     [int]$MaxWorkers = 8,
@@ -43,6 +44,14 @@ function Get-CmaEditionProfiles {
             [pscustomobject]@{ edition = $directory.Name; directory = $directory.FullName; profile = $file.FullName; minecraftVersion = $file.BaseName; javaVersion = $major; loaders = $names; properties = $values }
         }
     }
+}
+
+# Stable per-version jar folder. Each build runs "clean", and versions that share one edition project (26.1.2, 26.2 and
+# 26.3) share its build/libs, so the jars are copied here to survive the next version's clean. It sits outside the
+# edition projects (their "clean" removes their own build folders); build/ is git-ignored.
+function Get-CmaEditionOutputDirectory {
+    param([string]$Root, [string]$Version)
+    return Join-Path $Root "build/editions/$Version"
 }
 
 function Resolve-CmaEditionProfile {
@@ -92,11 +101,16 @@ if ($List) {
         foreach ($name in $item.loaders) {
             $modVersion = if ($item.properties.Contains('mod_version')) { [string]$item.properties['mod_version'] } else { '' }
             $jarName = "CodexMinecraftAugment-$name-$($item.minecraftVersion)-$modVersion.jar"
-            $jarPath = Join-Path $item.directory "$name/build/libs/$jarName"
+            $outputPath = Join-Path (Get-CmaEditionOutputDirectory -Root $repository -Version $item.minecraftVersion) $jarName
+            $libsPath = Join-Path $item.directory "$name/build/libs/$jarName"
+            # jarPath is the per-version copy that survives later builds; a jar built before that folder existed
+            # is still found in build/libs (its file name carries the Minecraft version, so it is the right one).
+            $jarPath = if (-not (Test-Path -LiteralPath $outputPath -PathType Leaf) -and (Test-Path -LiteralPath $libsPath -PathType Leaf)) { $libsPath } else { $outputPath }
             [ordered]@{
                 edition = $item.edition; minecraftVersion = $item.minecraftVersion; javaVersion = $item.javaVersion; loader = $name
                 modVersion = $modVersion; jarName = $jarName; jarPath = $jarPath
                 jarExists = (Test-Path -LiteralPath $jarPath -PathType Leaf)
+                outputPath = $outputPath; libsPath = $libsPath
             }
         }
     })
@@ -114,11 +128,12 @@ if ($null -eq $runtime) { throw 'Gradle requires a JDK 21 or newer; set JAVA_HOM
 $javaHome = $runtime.home
 $tasks = if ($Loader -eq 'all') { @('clean', 'buildAll') } else { @(":${Loader}:clean", ":${Loader}:build") }
 $gradleArguments = @($tasks) + @($properties.Keys | ForEach-Object { "-P$_=$($properties[$_])" }) +
-    @("-Dorg.gradle.java.installations.paths=$(@($homes.home) -join ',')", '--parallel', "--max-workers=$MaxWorkers", '--console=plain')
+    @("-Dorg.gradle.java.installations.paths=$(@($homes.home) -join ',')", '--no-daemon', '--parallel', "--max-workers=$MaxWorkers", '--console=plain')
+if (-not $OutputDirectory) { $OutputDirectory = Get-CmaEditionOutputDirectory -Root $repository -Version $MinecraftVersion }
 $gradleHome = if ($SharedGradleHome) { '' } else { Join-Path (Get-CmaShadowWorkspace -RepositoryRoot $repository) 'temp/gradle-home-editions' }
 $plan = [ordered]@{
     minecraftVersion = $MinecraftVersion; loader = $Loader; profile = $profilePath; javaHome = $javaHome
-    gradleUserHome = $(if ($gradleHome) { $gradleHome } else { '(shared ~/.gradle)' }); arguments = $gradleArguments
+    gradleUserHome = $(if ($gradleHome) { $gradleHome } else { '(shared ~/.gradle)' }); outputDirectory = $OutputDirectory; arguments = $gradleArguments
 }
 if ($DryRun) { [ordered]@{ dryRun = $true; plan = $plan } | ConvertTo-Json -Depth 5; exit 0 }
 
