@@ -5,6 +5,7 @@ import com.hoyin1600p.cma.edition.client.ClientCompat;
 import com.hoyin1600p.cma.api.ActionOutcome;
 import com.hoyin1600p.cma.edition.control.ActionContext;
 import com.hoyin1600p.cma.edition.control.ActionRun;
+import com.hoyin1600p.cma.edition.control.PointerOverride;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.events.ContainerEventHandler;
@@ -60,6 +61,13 @@ final class ScreenActions {
                 required("y", "number", "GUI Y coordinate."),
                 optional("button", "integer", 0, "Mouse button.").range(0, 7),
                 optional("modifiers", "integer", 0, "GLFW modifier mask: Shift=1, Control=2, Alt=4, Super=8.").range(0, 15));
+        builder.add("ui.hover", "ui", false,
+                "Hold the GUI cursor at GUI-scaled coordinates on the current screen so hover states and tooltips render; "
+                        + "the OS pointer does not move. Ends when the screen changes, on reset, cancel or key.release_all, or with clear=true.",
+                arguments -> hover(arguments.number("x"), arguments.number("y"), arguments.bool("clear")),
+                optional("x", "number", -1.0, "GUI X coordinate; required unless clear is true."),
+                optional("y", "number", -1.0, "GUI Y coordinate; required unless clear is true."),
+                optional("clear", "boolean", false, "Release the held cursor instead of holding one."));
         builder.add("ui.scroll", "ui", false, "Scroll the current screen at GUI-scaled coordinates.",
                 arguments -> {
                     double x = arguments.number("x");
@@ -173,6 +181,23 @@ final class ScreenActions {
             int page = context.platform().selectCreativeTab(screen, tab);
             return ActionOutcome.success("Creative tab selected",
                     Map.of("tab", tabId, "title", tab.getDisplayName().getString(), "page", page));
+        });
+    }
+
+    private static SimpleAction hover(double x, double y, boolean clear) {
+        if (clear) {
+            return SimpleAction.immediate("ui.hover", "Release held cursor", context -> {
+                PointerOverride.release();
+                return ActionOutcome.success("Held cursor released", Map.of());
+            });
+        }
+        if (x < 0 || y < 0) {
+            throw new IllegalArgumentException("ui.hover needs non-negative x and y unless clear is true");
+        }
+        return SimpleAction.immediate("ui.hover", "Hover " + x + "," + y, context -> {
+            Screen screen = requireScreen(context.minecraft());
+            PointerOverride.hold(screen, x, y);
+            return ActionOutcome.success("Cursor held", Map.of("x", x, "y", y, "screen", screen.getClass().getName()));
         });
     }
 

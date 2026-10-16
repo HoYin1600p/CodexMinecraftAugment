@@ -5,7 +5,8 @@
     "MinecraftHeldAttackMixin",
     "ChatListenerDispatchMixin",
     "ChatComponentDisplayCaptureMixin",
-    "OverlayMessageCaptureMixin"
+    "OverlayMessageCaptureMixin",
+    "MouseHandlerPointerOverrideMixin"
   ],
   "injectors": {
     "defaultRequire": 1

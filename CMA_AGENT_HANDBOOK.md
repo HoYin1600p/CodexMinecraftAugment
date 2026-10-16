@@ -23,7 +23,7 @@ wraps the evidence workflow: `run` (logged command from stdin), `event`, `artifa
 `editions/minecraft-26.1` is a standalone build of CMA for Minecraft 26.1.2 with a shared
 `common` core plus thin Fabric and NeoForge launchers. It keeps the protocol v1 loopback bridge,
 token, event, artifact and result formats, so `scripts/cma-cli.ps1` works unchanged on both loaders.
-It provides a block-mod QA subset of 41 actions, including `wait.chunks`, `world.inspect.block` and
+It provides a block-mod QA subset of 42 actions, including `wait.chunks`, `world.inspect.block` and
 `screen.creative_tab`, which the Forge edition lacks. Plans, background control, observations,
 Baritone, benchmarks, Spark and JEI are not part of it. `scripts/cma-side-by-side.ps1` runs one step
 file against several clients in lockstep (for example a Fabric and a NeoForge client on different
@@ -38,6 +38,9 @@ feedback, mods writing to the chat directly) and keeps 1024 messages; `display` 
 acknowledgement. Every CMA client (Forge line from package 22, 26.1 edition from 0.2.4) keeps Minecraft's
 Pause on Lost Focus off: each client tick switches it off and saves `options.txt` if it was on (also after
 F3+P), so a controlled client keeps running while another window, such as a second test client, has focus.
+Since 0.2.5 `ui.hover` holds a GUI-scaled cursor on the open screen, so slot tooltips and hover states render in
+`screenshot` captures without moving the OS pointer; it ends when the screen changes, on reset, cancel or
+`key.release_all`, or with `clear=true` (the Forge line covers the same need with `observe.hover_capture`).
 
 ## Unreleased (branch `linux`) upstream 0.18.2-dev merge on Linux
 

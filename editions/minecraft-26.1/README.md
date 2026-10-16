@@ -103,7 +103,7 @@ Local commands on both loaders: `/cma bridge status|start|stop|arm|disarm|token 
 | Keys | `key.press`, `key.release`, `key.tap`, `key.release_all` |
 | Inventory | `inventory.inspect`, `inventory.select` (creative mode can create the stack) |
 | World | `world.inspect.block`, `world.inspect.blocks`, `world.inspect.crosshair`, `world.aim.block`, `world.use.block`, `world.mine.block` |
-| Screens | `screen.enter_world`, `screen.close`, `screen.inspect`, `screen.creative_tab`, `ui.click`, `ui.scroll`, `ui.key`, `ui.type` |
+| Screens | `screen.enter_world`, `screen.close`, `screen.inspect`, `screen.creative_tab`, `ui.click`, `ui.hover`, `ui.scroll`, `ui.key`, `ui.type` |
 | Assertions | `assert.mod`, `assert.dimension`, `assert.screen` |
 
 Not part of this edition: native plans, background control leases, observations, Baritone,
@@ -125,6 +125,10 @@ Behaviour notes:
 - Server command feedback arrives before the matching block update, and a teleport ends before its
   destination chunks load. Aiming and mining retry for up to 100 ticks, so a block placed by
   `/setblock`, or a target right after a long teleport, is still found.
+- `ui.hover x y` holds a GUI-scaled cursor for the open screen: rendering reads it instead of the OS
+  pointer, so container slot tooltips and widget hover states show up in the next `screenshot`. The real
+  pointer never moves. The hold ends when the screen changes, on reset, cancel or `key.release_all`, or with
+  `ui.hover clear=true`.
 - `command` fails on red feedback. A command with no feedback fails unless `allowUnverified` is true.
 - `key.press key.attack` holds the attack button like a physical mouse button, including in an
   unfocused window: while CMA holds that mapping, vanilla's "mouse grabbed" check for continuing an
