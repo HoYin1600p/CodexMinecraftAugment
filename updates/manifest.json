@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "sequence": 25,
-  "packageVersion": "0.18.2-dev+skill.25",
-  "publishedAt": "2026-10-10T22:49:33Z",
+  "sequence": 26,
+  "packageVersion": "0.18.2-dev+skill.26",
+  "publishedAt": "2026-10-18T14:26:27Z",
   "officialRemotes": [
     "https://github.com/HoYin1600p/CodexMinecraftAugment.git",
     "git@github.com:HoYin1600p/CodexMinecraftAugment.git"
@@ -151,9 +151,9 @@
   },
   "skill": {
     "name": "cma-work",
-    "version": "1.5.6",
+    "version": "1.6.0",
     "path": ".agents/skills/cma-work",
-    "sha256": "8233a5e48c5bbfa68169330ef2774409de0b418ca39c2802ddc12a6c04b15501"
+    "sha256": "753984e62792189b761df20a88521731042037aeded2e2059f105c5231f9f1fb"
   },
   "claudeSkill": {
     "name": "cma-work",

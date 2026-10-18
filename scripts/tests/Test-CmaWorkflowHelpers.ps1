@@ -46,7 +46,9 @@ try {
     $added = & (Join-Path $repository 'scripts/agent/Add-CmaChangeFingerprint.ps1') -RepositoryRoot $fingerprintRoot -Purpose "Pipe | and`nnewline" -Commit 'abc1234' -EvidenceSession 'session-1' | ConvertFrom-Json
     $lines = [System.IO.File]::ReadAllLines($fingerprintFile)
     Assert-HelperTest ($lines[4] -eq $added.row -and $lines[5] -eq '| old | x | y | z | w |') 'The new fingerprint row must be the first table row.'
-    Assert-HelperTest ($added.row -match '^\| \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ \| Claude Code \| Pipe \\\| and newline \| `session-1` \| abc1234 \|$') 'Fingerprint cells must be escaped and single-line.'
+    Assert-HelperTest ($added.row -match '^\| \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ \| HoY \| Pipe \\\| and newline \| `Private verification retained externally` \| abc1234 \|$') 'Fingerprint cells must be escaped, single-line and free of private session identifiers.'
+    Assert-HelperTest ($added.evidenceSession -eq 'session-1' -and -not $added.row.Contains('session-1')) 'Private evidence linkage must remain outside the public table.'
+    Assert-HelperThrows { & (Join-Path $repository 'scripts/agent/Add-CmaChangeFingerprint.ps1') -RepositoryRoot $fingerprintRoot -Purpose 'Refused attribution' -Agent 'OpenAI Codex' -EvidenceSession 'session-1' } 'Public fingerprints must refuse tool attribution.'
 
     $bindingRoot = Join-Path $fixture 'binding'
     foreach ($relative in 'updates/manifest.json', '.claude/skills/cma-work') {

@@ -2,6 +2,12 @@
 
 The repository is the canonical package. The repo skill lives at `.agents/skills/cma-work`; a managed user copy makes it available outside the repository. The skill is never embedded in the mod JAR.
 
+The manifest's `mod.editions` selects a JAR by the instance's exact Minecraft version and loader.
+Use `cma-instance.ps1 install-mod -Instance '<name>' -Auto` for that selection; do not install the
+root Forge JAR into another edition. See `docs/agent/EDITIONS.md` in the resolved repository.
+Codex startup refreshes only its managed skill with `-SkillAgent codex`; a general update can
+explicitly choose `all`. GUI/feed helpers are included in the verified Codex skill tree.
+
 Minecraft Control is an optional separate Windows companion, not part of the JAR.
 Track its version/protocol independently. A development-only companion entry is
 not a remote release; never invent a download URL. Building/installing the mod

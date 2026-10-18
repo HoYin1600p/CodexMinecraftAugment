@@ -2,6 +2,10 @@
 
 Use the cheapest structured CMA path that proves the requested result.
 
+Resolve clients with `-InstanceName` and use the current schema for their edition. See
+[runtime-workflows.md](runtime-workflows.md) for edition differences, Vault integration and batch commands.
+Run in-game test lists as mc-check specs (`docs/agent/SCRIPTED_TESTING.md` in the resolved repository).
+
 Use normal CMA scripts/actions/plans first. Only if that route cannot perform or
 verify the required operation, file its private gap and read
 [minecraft-control.md](minecraft-control.md) for the `minecraft_*` fallback before
@@ -18,7 +22,7 @@ not prove background safety; require the compatible opt-in ownership protocol.
 7. Broaden inspection only after `NEEDS_ATTENTION`, terminal failure, or silence beyond the declared deadline plus one heartbeat.
 8. Prefer semantic reads over screenshots. Capture pixels only for visual correctness, rendering failures, or unknown custom screens.
    Screenshots remain essential for GUI, new-block and render-mod work. Use `screen.inspect` for widgets,
-   `compact=true` on `state.full`/`inventory.inspect`, and `GET /v1/actions?index=true` for discovery.
+   root Forge's `compact=true` on `state.full`/`inventory.inspect` (edition inventory takes no arguments), and `GET /v1/actions?index=true` for discovery.
    Heartbeat captures are off by default: for visual/render testing (Distant Horizons, VRO, Embeddium,
    shaders, flicker, corruption, frozen frames, watching a scene) enable them yourself with
    `observe.heartbeat intervalTicks=100` (shorter for flicker) and turn them off afterwards, without
@@ -102,7 +106,9 @@ entries. `recipe.search` is Minecraft RecipeManager evidence only. Use `jei.filt
 or `jei.show` for semantic JEI UI control; custom non-vanilla recipe objects may
 not expose IDs/ingredients, and item focus uses a default stack, not arbitrary NBT.
 
-Submit `client.quit` as a standalone action, after any plan/scenario finishes.
+Use `scripts/cma-instance.ps1 quit -Instance '<name>'` after any plan/scenario finishes.
+It submits standalone `client.quit`, waits for the exact process and retries once. For a direct bridge
+caller, submit `client.quit` as a standalone action.
 It leaves/saves the world before scheduling normal shutdown. Its result is an
 acknowledgement, not proof of exit: verify the exact client process exits before
 replacing a JAR. `client.disconnect` is also standalone and leaves the client open.

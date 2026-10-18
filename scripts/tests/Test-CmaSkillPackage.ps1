@@ -67,6 +67,53 @@ try {
     }
     Assert-CmaTest ([string]$resolvedFromInstalledSkill -eq $root) `
         'The installed skill could not resolve its saved canonical repository path outside the checkout.'
+    # Installed Codex helpers must work outside the repository without consuming the other adapter's feed state.
+    foreach ($helper in 'CmaSkillCommon.ps1', 'Get-CmaUpdates.ps1', 'CmaGuiHelpers.ps1', 'Remove-SecretFromLogs.ps1') {
+        $helperPath = Join-Path $firstInstall.destination "scripts\$helper"
+        Assert-CmaTest (Test-Path -LiteralPath $helperPath -PathType Leaf) "Installed Codex copy lacks scripts\$helper."
+        $parseErrors = $null
+        [System.Management.Automation.Language.Parser]::ParseFile($helperPath, [ref]$null, [ref]$parseErrors) | Out-Null
+        Assert-CmaTest ($parseErrors.Count -eq 0) "Installed Codex scripts\$helper does not parse."
+    }
+    $codexSeen = Join-Path $temporaryRoot 'codex-feed-seen.txt'
+    Push-Location $temporaryRoot
+    try {
+        $codexFeed = Join-Path $firstInstall.destination 'scripts\Get-CmaUpdates.ps1'
+        $unread = (& pwsh -NoProfile -NonInteractive -File $codexFeed -SeenFile $codexSeen) -join "`n"
+        Assert-CmaTest ($unread -match "== #$($validation.sequence) ") 'Installed Codex helper did not resolve the saved repository/feed.'
+        $null = & pwsh -NoProfile -NonInteractive -File $codexFeed -SeenFile $codexSeen -Acknowledge
+        Assert-CmaTest ([int](Get-Content -LiteralPath $codexSeen -Raw) -eq [int]$validation.sequence) 'Codex feed acknowledgement was not retained.'
+        $read = (& pwsh -NoProfile -NonInteractive -File $codexFeed -SeenFile $codexSeen) -join "`n"
+        Assert-CmaTest ($read -match 'nothing new') 'Acknowledged Codex feed entries were returned again.'
+    } finally { Pop-Location }
+
+    # The shared package state can remember another worktree. Codex defaults must resolve back to its main checkout.
+    $canonicalFixture = Join-Path $temporaryRoot 'canonical-checkout'
+    $worktreeFixture = Join-Path $temporaryRoot 'saved-worktree'
+    New-Item -ItemType Directory -Force -Path (Join-Path $canonicalFixture 'updates'), (Join-Path $canonicalFixture 'scripts/agent') | Out-Null
+    [IO.File]::WriteAllText((Join-Path $canonicalFixture 'updates/manifest.json'), '{}')
+    [IO.File]::WriteAllText((Join-Path $canonicalFixture 'scripts/agent/Start-CmaAgentSession.ps1'), '# fixture')
+    & git -C $canonicalFixture init --quiet
+    if ($LASTEXITCODE -ne 0) { throw 'Could not initialize the canonical-checkout fixture.' }
+    & git -C $canonicalFixture add .
+    & git -C $canonicalFixture commit --quiet -m 'Add resolver fixture'
+    if ($LASTEXITCODE -ne 0) { throw 'Could not commit the resolver fixture.' }
+    & git -C $canonicalFixture worktree add --detach --quiet $worktreeFixture HEAD
+    if ($LASTEXITCODE -ne 0) { throw 'Could not create the saved worktree fixture.' }
+    $fixtureStatePath = Join-Path $env:LOCALAPPDATA 'CodexMinecraftAugment/package/state.json'
+    $originalFixtureState = [IO.File]::ReadAllText($fixtureStatePath)
+    $worktreeState = $originalFixtureState | ConvertFrom-Json
+    $worktreeState.repositoryRoot = $worktreeFixture
+    [IO.File]::WriteAllText($fixtureStatePath, ($worktreeState | ConvertTo-Json -Depth 50))
+    Push-Location $temporaryRoot
+    try {
+        $resolvedFromSavedWorktree = & (Join-Path $firstInstall.destination 'scripts/Start-CmaWork.ps1') -Agent 'isolated test' -Purpose 'resolve repository' -ResolveRepositoryOnly
+        Assert-CmaTest ([IO.Path]::GetFullPath([string]$resolvedFromSavedWorktree) -eq [IO.Path]::GetFullPath($canonicalFixture)) 'Installed Codex startup resolved the saved worktree instead of the canonical checkout.'
+    } finally {
+        Pop-Location
+        [IO.File]::WriteAllText($fixtureStatePath, $originalFixtureState)
+    }
+
     $secondInstall = (& (Join-Path $root 'scripts\package\Install-CmaSkill.ps1') -RepositoryRoot $root) | ConvertFrom-Json
     Assert-CmaTest $secondInstall.current 'The second isolated skill installation was not a verified no-op.'
 

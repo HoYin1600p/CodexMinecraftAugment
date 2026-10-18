@@ -2,7 +2,7 @@
 param(
     [Parameter(Mandatory = $true)][ValidateNotNullOrEmpty()][string]$Purpose,
     [string]$Commit = '',
-    [string]$Agent = 'Claude Code',
+    [string]$Agent = 'HoY',
     [string]$EvidenceSession = '',
     [string]$RepositoryRoot = ''
 )
@@ -21,9 +21,11 @@ if ([string]::IsNullOrWhiteSpace($EvidenceSession)) {
     $EvidenceSession = [string]$session.sessionId
 }
 if ([string]::IsNullOrWhiteSpace($Commit)) {
-    $branch = (& git -C $RepositoryRoot branch --show-current).Trim()
-    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($branch)) { throw 'Cannot determine the current branch; pass -Commit.' }
-    $Commit = "This commit (branch ``$branch``)"
+    $Commit = 'This commit'
+}
+
+if ($Agent -match '(?i)\b(Claude|Codex|OpenAI|assistant|AI)\b') {
+    throw 'Public fingerprints require a human contributor label; keep tool attribution in private evidence.'
 }
 
 function ConvertTo-CmaTableCell([string]$Value) {
@@ -38,7 +40,7 @@ if ($headerCount -ne 1) { throw "Expected exactly one fingerprint table header i
 
 $timestamp = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')
 $row = '| {0} | {1} | {2} | `{3}` | {4} |' -f $timestamp, (ConvertTo-CmaTableCell $Agent), (ConvertTo-CmaTableCell $Purpose),
-    (ConvertTo-CmaTableCell $EvidenceSession), (ConvertTo-CmaTableCell $Commit)
+    'Private verification retained externally', (ConvertTo-CmaTableCell $Commit)
 $updated = $text.Replace($header, $header + $row + $newline)
 [System.IO.File]::WriteAllText($fingerprintPath, $updated, [System.Text.UTF8Encoding]::new($false))
-[ordered]@{ path = $fingerprintPath; row = $row } | ConvertTo-Json
+[ordered]@{ path = $fingerprintPath; row = $row; evidenceSession = $EvidenceSession } | ConvertTo-Json
