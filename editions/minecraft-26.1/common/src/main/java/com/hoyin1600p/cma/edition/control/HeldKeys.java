@@ -57,6 +57,7 @@ public final class HeldKeys {
         }
         held.clear();
         refreshAttackHeld();
+        PointerOverride.release();
         return released + OwnedInput.releaseAll();
     }
 

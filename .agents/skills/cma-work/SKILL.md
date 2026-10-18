@@ -2,8 +2,8 @@
 name: cma-work
 description: Develop or release CMA itself, install or update it, launch or ready a CMA client, or use CMA for in-game control, observation, diagnostics, and benchmarking. Do not invoke merely because a Minecraft or Vault Hunters instance contains CMA; exclude unrelated mod coding, mixin merging, assets, particles, models, and offline JAR or source inspection.
 metadata:
-  skill-version: "1.6.0"
-  package-sequence: "26"
+  skill-version: "1.6.1"
+  package-sequence: "27"
 ---
 
 # CMA work

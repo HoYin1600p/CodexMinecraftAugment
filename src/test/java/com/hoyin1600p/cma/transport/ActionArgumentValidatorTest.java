@@ -51,6 +51,16 @@ class ActionArgumentValidatorTest {
     }
 
     @Test
+    void boxInspectionNeedsBothCornersAndFillsDefaults() {
+        assertTrue(rejection("world.inspect.box", "{\"x1\":0,\"y1\":64,\"z1\":0,\"x2\":0,\"y2\":80}").contains("Missing required argument 'z2'"));
+        assertTrue(rejection("world.inspect.box", "{\"x1\":0,\"y1\":64.5,\"z1\":0,\"x2\":0,\"y2\":80,\"z2\":0}").contains("must be an integer"));
+        JsonObject result = ActionArgumentValidator.validate(schema("world.inspect.box"),
+                json("{\"x1\":3,\"y1\":80,\"z1\":-2,\"x2\":3,\"y2\":64,\"z2\":-2}"));
+        assertEquals(256, result.get("limit").getAsInt());
+        assertEquals("*", result.get("selector").getAsString());
+    }
+
+    @Test
     void acceptsIntegralNumbersCaseInsensitiveEnumsAndFillsDefaults() {
         JsonObject result = ActionArgumentValidator.validate(schema("world.inspect.blocks"), json("{\"radius\":4.0}"));
         assertEquals(256, result.get("limit").getAsInt());

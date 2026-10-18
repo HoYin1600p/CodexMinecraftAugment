@@ -6,6 +6,7 @@ import com.hoyin1600p.cma.edition.client.WindowCompat;
 import com.hoyin1600p.cma.api.ActionOutcome;
 import com.hoyin1600p.cma.edition.control.ActionContext;
 import com.hoyin1600p.cma.edition.control.ActionRun;
+import com.hoyin1600p.cma.edition.control.PointerOverride;
 import com.hoyin1600p.cma.edition.mixin.screens.EditBoxAccessor;
 import com.hoyin1600p.cma.edition.screens.ScreenEpochs;
 import com.hoyin1600p.cma.edition.screens.GuiGesture;
@@ -81,6 +82,12 @@ final class ScreenActions {
                 required("y", "number", "GUI Y coordinate."),
                 optional("button", "integer", 0, "Mouse button.").range(0, 7),
                 optional("modifiers", "integer", 0, "GLFW modifier mask: Shift=1, Control=2, Alt=4, Super=8.").range(0, 15));
+        builder.add("ui.hover", "ui", false,
+                "Hold a virtual GUI pointer for rendering; ends on screen/epoch change, reset, cancel or clear=true.",
+                arguments -> hover(arguments.number("x"), arguments.number("y"), arguments.bool("clear")),
+                optional("x", "number", 0, "GUI X coordinate.").atLeast(0),
+                optional("y", "number", 0, "GUI Y coordinate.").atLeast(0),
+                optional("clear", "boolean", false, "Release the held virtual pointer."));
         builder.add("ui.gesture", "screen", false,
                 "Bounded hover/click/double_click/drag, independent of the host cursor; inspect resulting pixels/state.",
                 arguments -> gesture(GuiGesture.parse(arguments.string("kind"), arguments.array("points"),
@@ -146,6 +153,26 @@ final class ScreenActions {
             throw new IllegalStateException("No screen is open");
         }
         return screen;
+    }
+
+    private static SimpleAction hover(double x, double y, boolean clear) {
+        return SimpleAction.immediate("ui.hover", "Hold virtual GUI pointer", context -> {
+            if (clear) {
+                PointerOverride.release();
+                return ActionOutcome.success("Virtual pointer released", Map.of("held", false));
+            }
+            Minecraft minecraft = context.minecraft();
+            Screen screen = requireScreen(minecraft);
+            if (ClientCompat.overlay(minecraft) != null) throw new IllegalStateException("A covering overlay is open");
+            if (!Double.isFinite(x) || !Double.isFinite(y) || x >= screen.width || y >= screen.height) {
+                throw new IllegalArgumentException("Hover point must be inside the current screen");
+            }
+            long epoch = ScreenEpochs.current(minecraft);
+            PointerOverride.hold(screen, x, y, () -> ClientCompat.screen(minecraft) == screen
+                    && ClientCompat.overlay(minecraft) == null && ScreenEpochs.current(minecraft) == epoch);
+            screen.mouseMoved(x, y);
+            return ActionOutcome.success("Virtual pointer held", Map.of("held", true, "x", x, "y", y, "screenEpoch", epoch));
+        });
     }
 
     private static SimpleAction gesture(GuiGesture spec) {

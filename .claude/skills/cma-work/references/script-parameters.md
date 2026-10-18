@@ -65,6 +65,9 @@ registry), otherwise resolution fails with "Launch the instance first".
 
 ## `cma-instance.ps1` behaviour
 
+`prism-codex.ps1 launch -Server <host[:port]>` joins a multiplayer server directly. Launch acceptance
+does not establish bridge readiness: wait for a successful `cma-cli.ps1 status` before the first action.
+
 - **Running state.** `list`, `quit`, `install-mod`, `deploy`, `restart`, `stop` and `Install-CmaJar.ps1` share one resolver
   (`scripts/cma-game-process.ps1`). A JVM is the instance's game when it is java/javaw and its `--gameDir` is that
   instance's game root (`processMatch: gameDir`), or when it is the CMA runtime registry's PID with a java/javaw

@@ -254,6 +254,19 @@ final class VaultServerOps {
                 }
                 data.put("goalsCompleted", result[0]);
             }
+            case TILES -> {
+                int[] result = completeGoalList(adapter, adapter.value(main, keys.get("TILES")));
+                if (result[1] > 0) {
+                    return ActionOutcome.failure("unsupported objective " + type + ": " + result[1] + " tile(s) lack CURRENT and TOTAL");
+                }
+                data.put("tilesCompleted", result[0]);
+            }
+            case BINGO_BOARD -> {
+                ActionOutcome failure = settleBingoBoard(adapter, adapter.value(main, keys.get("TASK")), data);
+                if (failure != null) {
+                    return failure;
+                }
+            }
             case UNSUPPORTED -> {
                 return ActionOutcome.failure("unsupported objective " + type);
             }
@@ -298,21 +311,80 @@ final class VaultServerOps {
         int unusable = 0;
         if (adapter.value(objective, goalsKey) instanceof Map<?, ?> goals) {
             for (Object value : goals.values()) {
-                List<?> list = value instanceof List<?> values ? values : List.of(value);
-                for (Object goal : list) {
-                    Map<String, Object> keys = adapter.goalKeys(goal);
-                    Object targetKey = keys.containsKey("TOTAL") ? keys.get("TOTAL") : keys.get("TARGET");
-                    Integer target = targetKey == null ? null : adapter.integer(goal, targetKey);
-                    if (!keys.containsKey("CURRENT") || target == null) {
-                        unusable++;
-                        continue;
-                    }
-                    adapter.set(goal, keys.get("CURRENT"), target);
-                    completed++;
-                }
+                int[] result = completeGoalList(adapter, value);
+                completed += result[0];
+                unusable += result[1];
             }
         }
         return new int[]{completed, unusable};
+    }
+
+    /** One goal, or a list of goals or scavenger bingo tiles: returns {completed, without usable keys}. */
+    private static int[] completeGoalList(VaultAdapter adapter, Object value) {
+        int completed = 0;
+        int unusable = 0;
+        List<?> list = value instanceof List<?> values ? values : value == null ? List.of() : List.of(value);
+        for (Object goal : list) {
+            Map<String, Object> keys = adapter.goalKeys(goal);
+            Object targetKey = keys.containsKey("TOTAL") ? keys.get("TOTAL") : keys.get("TARGET");
+            Integer target = targetKey == null ? null : adapter.integer(goal, targetKey);
+            if (!keys.containsKey("CURRENT") || target == null) {
+                unusable++;
+                continue;
+            }
+            adapter.set(goal, keys.get("CURRENT"), target);
+            completed++;
+        }
+        return new int[]{completed, unusable};
+    }
+
+    /**
+     * Settles every square and line the way the board's own tick does (detaching each square's task), and drops pending line
+     * rewards, so {@code areAllCompleted()} holds: a full board, which also satisfies blackout boards. Returns a failure or null.
+     */
+    private static ActionOutcome settleBingoBoard(VaultAdapter adapter, Object task, Map<String, Object> data) {
+        VaultAdapter.BingoBoard board = adapter.optionals().bingoBoard;
+        if (board == null) {
+            return ActionOutcome.failure("bingo completion is unavailable: "
+                    + adapter.missingCapabilities().get(VaultAdapter.BINGO_BOARD));
+        }
+        if (!board.bingoTask.isInstance(task)) {
+            return ActionOutcome.failure("unsupported objective the_vault:bingo: its task is not a single bingo board");
+        }
+        try {
+            boolean[] squares = (boolean[]) board.settledSquares.get(task);
+            boolean[] lines = (boolean[]) board.settledLines.get(task);
+            List<?> rewards = (List<?>) board.rewards.get(task);
+            if (squares == null || lines == null || rewards == null) {
+                return ActionOutcome.failure("the bingo board is not populated yet");
+            }
+            int squaresSettled = 0;
+            for (int index = 0; index < squares.length; index++) {
+                if (!squares[index]) {
+                    VaultAdapter.call(board.detach, VaultAdapter.call(board.child, task, index));
+                    squares[index] = true;
+                    squaresSettled++;
+                }
+            }
+            int linesSettled = 0;
+            for (int index = 0; index < lines.length; index++) {
+                if (!lines[index]) {
+                    lines[index] = true;
+                    linesSettled++;
+                }
+            }
+            for (Object reward : rewards) {
+                VaultAdapter.call(board.detach, reward);
+            }
+            data.put("squares", squares.length);
+            data.put("squaresSettled", squaresSettled);
+            data.put("linesSettled", linesSettled);
+            data.put("rewardsDropped", rewards.size());
+            rewards.clear();
+            return null;
+        } catch (IllegalAccessException exception) {
+            throw new VaultAdapter.VaultCallException("bingo board fields are not accessible: " + exception.getMessage());
+        }
     }
 
     // ------------------------------------------------------------------- exit

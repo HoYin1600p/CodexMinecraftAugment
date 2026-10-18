@@ -141,6 +141,7 @@ archive must be removed, add a new row explaining why and identifying its SHA-25
 
 | UTC time | Agent | Purpose/change | Evidence session | Commit |
 | --- | --- | --- | --- | --- |
+| 2026-10-18T21:56:58Z | HoY | Import optional replay playback, absolute box inspection, bingo completion, owned background mining, 26.x virtual hover and portable workflow guidance; preserve current edition and input contracts. | `Private verification retained externally` | This commit |
 | 2026-10-18T14:26:27Z | HoY | Synchronize current instance, edition and scripted-testing workflows; isolate feed state and managed skill refresh, keep public fingerprints free of private session details, and reserve mock bridge ports with bounded startup diagnostics | Private verification retained externally | This commit |
 | 2026-10-18T14:18:18Z | Claude Code | Scripted in-game tests first (mc-check test format docs and skill rule) | `2026-10-18T14-16-41.447Z-claude-code-document-mc-check-scripted-test-format-as-the-de-03a70fe0` | ecdf076 |
 | 2026-10-16T22:00:44Z | Claude Code | Parallel edition validation, per-version jar folders, Gradle without daemons | `2026-10-16T21-52-33.792Z-claude-code-parallel-edition-validation-with-per-version-jar-f9c62b50` | 747cddf |

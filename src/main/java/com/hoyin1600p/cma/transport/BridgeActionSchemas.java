@@ -572,6 +572,11 @@ public final class BridgeActionSchemas {
                 opt("selector", "string", "*", "Exact block ID, #namespace:tag, namespace:* (such as ae2:*), or * for non-air blocks. Other glob syntax is rejected."),
                 min(req("radius", "integer", "Loaded-block radius; capped by the client's worldInteraction.maxBlockScanRadius config (default 32)."), 0),
                 range(opt("limit", "integer", 256, "Maximum records; capped by the client's worldInteraction.maxInspectionResults config (default 256)."), 1, 4096));
+        add(values, "world.inspect.box", "world", true, "Scan loaded blocks in an absolute box (corners in any order, inclusive), such as the column above the player.",
+                req("x1", "integer", "First corner X."), req("y1", "integer", "First corner Y."), req("z1", "integer", "First corner Z."),
+                req("x2", "integer", "Second corner X."), req("y2", "integer", "Second corner Y."), req("z2", "integer", "Second corner Z."),
+                opt("selector", "string", "*", "Exact block ID, #namespace:tag, namespace:* (such as ae2:*), or * for non-air blocks. Other glob syntax is rejected."),
+                range(opt("limit", "integer", 256, "Maximum records; capped by the client's worldInteraction.maxInspectionResults config (default 256)."), 1, 4096));
         add(values, "world.inspect.entities", "world", true, "Scan loaded entities around the player.",
                 opt("selector", "string", "*", "Registry ID or wildcard."),
                 min(req("radius", "number", "Loaded-entity radius; capped by the client's worldInteraction.maxEntityRadius config (default 128)."), 0),
@@ -601,6 +606,33 @@ public final class BridgeActionSchemas {
         add(values, "world.attack.entity", "world", false, "Attack a freshly verified crosshair entity.",
                 req("expectedId", "string", "Expected entity registry ID."),
                 opt("uuid", "uuid", null, "Optional exact entity UUID."));
+
+        add(values, "replay.status", "replay", true,
+                "Report whether the optional ReplayMod adapter is available and, when a replay is open, its name, duration, time, paused state, speed, sync/async mode, jump progress, camera pose and spectated entity. Always succeeds.");
+        add(values, "replay.list", "replay", true,
+                "List replays in ReplayMod's replay folder, newest first, with size, duration, server name and recording date from each replay's metadata.",
+                opt("filter", "string", "", "Case-insensitive name substring."),
+                range(opt("offset", "integer", 0, "Page offset."), 0, 1000000),
+                range(opt("limit", "integer", 32, "Page size."), 1, 256));
+        add(values, "replay.open", "replay", false,
+                "Open a replay by name from the title screen and wait until the camera is in the replay world.",
+                req("name", "string", "Replay name from replay.list (file name without .mcpr)."),
+                opt("ignoreModCompat", "boolean", false, "Open even when ReplayMod reports missing or different mods."),
+                range(opt("timeoutSeconds", "integer", 300, "Wall-clock limit for loading the replay."), 1, 1800));
+        add(values, "replay.play", "replay", false,
+                "Resume playback at the overlay speed, like the play button.",
+                opt("speed", "number", null, "Optional speed slider step to select first (0.1 to 0.9, then 1.0 upward in 0.25 steps)."));
+        add(values, "replay.pause", "replay", false, "Pause playback, like the pause button.");
+        add(values, "replay.speed", "replay", false,
+                "Set the overlay speed slider; applies immediately while playing.",
+                req("speed", "number", "Speed slider step (0.1 to 0.9, then 1.0 upward in 0.25 steps)."));
+        add(values, "replay.jump", "replay", false,
+                "Jump to a replay time through ReplayMod's timeline jump, including backward jumps that restart the replay, and wait until it has finished.",
+                range(req("timeMs", "integer", "Target replay time in milliseconds, 0 to the replay duration."), 0, 2147483647),
+                opt("retainCamera", "boolean", true, "Keep the camera position across the jump."),
+                range(opt("timeoutSeconds", "integer", 300, "Wall-clock limit for the jump."), 1, 1800));
+        add(values, "replay.exit", "replay", false, "Leave the open replay and wait until its world has unloaded.",
+                range(opt("timeoutSeconds", "integer", 120, "Wall-clock limit for closing the replay."), 1, 1800));
 
         add(values, "vault.status", "vault", true,
                 "Report whether the optional Vault Hunters adapter is available, its version and capabilities, and the active vault ID. Always succeeds.");

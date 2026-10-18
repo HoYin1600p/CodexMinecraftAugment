@@ -9,6 +9,12 @@ Use `scripts/cma-instance.ps1 list` to resolve Prism folder IDs, display names, 
 running state. Pass `-InstanceName '<name>'` to `cma-agent.ps1`, `cma-cli.ps1` and
 `cma-native-plan.ps1`; they resolve the current bridge and token. Avoid copying ports or credentials.
 
+`launch` returns when Prism accepts the request, before bridge startup and runtime registration.
+Before the first action, poll `cma-cli.ps1 status -InstanceName '<name>'` with a bounded deadline
+and a five-second interval until it exits successfully. A bridge-listening log line alone is insufficient.
+Use `cma-fast-session.ps1 ready -MenuOnly` for an authorized launch that should stop at the menu;
+`cma-instance.ps1 ready` can also enter a world. Do not depend on another tool's home-directory helpers.
+
 For large scene setup, write commands to a shadow file and use
 `cma-native-plan.ps1 commands -InstanceName '<name>' -File <commands.txt>`.
 It chunks and paces requests, retries HTTP 429 and reports errors by source line. Non-command actions
@@ -41,6 +47,16 @@ Build a target with `cma-edition-build.ps1 -MinecraftVersion <version> -Loader <
 `-List` reports the matrix. Common edition sources propagate automatically; copied input, screen
 and world sources need an explicit port. Version 26.3 uses SDL3 through the repository adapters;
 action arguments still use translated GLFW key codes.
+
+Root Forge adds `world.inspect.box` for inclusive absolute corners, with the same selectors and
+loaded-block budget as `world.inspect.blocks`. Its volume is capped by the configured maximum scan radius.
+26.x adds `ui.hover` (`x`, `y`, or `clear=true`) for persistent GUI hover in screenshots; it releases
+on a screen/epoch change or input reset. Bounded `ui.gesture` takes priority while active.
+Root Forge uses `observe.hover_capture` for bounded hover evidence.
+
+Optional ReplayMod playback on root Forge exposes `replay.status`, `list`, `open`, `play`, `pause`,
+`speed`, `jump` and `exit`. Read `docs/REPLAYMOD.md`; camera-path editing, recording and video-render
+controls remain planned. A missing or incompatible ReplayMod port reports unavailability.
 
 Root `state.full` and `inventory.inspect` accept compact inventory options. Edition
 `inventory.inspect` takes no arguments and rejects `compact`; check schemas before constructing plans.
@@ -86,3 +102,7 @@ This is world mutation, not a read-only probe.
 have a nested lodestone gate; read the objective tree and satisfy the in-game lodestone interaction
 within test scope. Queued summary screens can block later entry: inspect the current screen and
 use its observed Claim button until dismissed. Never reuse coordinates from a different capture.
+
+Bingo completion settles board squares/lines and scavenger tiles but bypasses line rewards; the client
+board may lag integrated-server state. Inspect safe headroom/floor before an authorized vault teleport.
+For synced-state and champion-death caveats read `docs/agent/KNOWN_PITFALLS.md`.

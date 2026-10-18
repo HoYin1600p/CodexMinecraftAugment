@@ -51,6 +51,11 @@ function CmaCli([string]$Operation, [hashtable]$Extra = @{}) {
     & $script:Cli $Operation -BaseUrl $script:BaseUrl -TokenFile $script:TokenFile @Extra
 }
 
+# Bridge status (armed, control session, event sequence). It is a cma-cli operation, not an action, so Cma 'status' fails.
+function Status() {
+    return (CmaCli 'status' | Out-String | ConvertFrom-Json)
+}
+
 function Set-CanvasScale([int]$CanvasWidth, [int]$CanvasHeight) {
     # Older CMA reported widget bounds in the screen's canvas units; CMA from 2026-10-03 reports them already
     # transformed to GUI units. Detect which: canvas-unit bounds overflow the GUI size on a scaled screen.

@@ -6,6 +6,9 @@ for action contracts.
 
 ## Chat and command output
 
+- `gamerule send_command_feedback false` suppresses the acknowledgement used by `command` actions.
+  Keep feedback enabled for assertions; use `allowUnverified=true` only when accepting an unverified result.
+
 - Client-side chat (messages printed by client commands and mods that write straight to the chat
   component) reaches `state.chat` as `CLIENT` records, and as `feedback` of a `client_handled`
   command, only on a CMA JAR that includes the display capture (package 18, mod `0.18.2-dev` and
@@ -20,6 +23,12 @@ for action contracts.
 
 ## Bridge port in use
 
+- Prism launch acceptance and a bridge-listening log line do not guarantee that CMA's runtime registry is ready.
+  Poll `cma-cli.ps1 status -InstanceName '<name>'` every five seconds with a bounded deadline before the first
+  action. `cma-fast-session.ps1 ready -MenuOnly` can wait at the menu; instance `ready` can enter a world.
+- The default bridge limit is 240 POST requests per minute. Keep short sampling loops at about three calls
+  per second or less, including other requests. Prefer paced native plans; honor HTTP 429 and its retry delay.
+
 - `Unable to start the configured CMA bridge` / `Address already in use` with nothing listening on the
   port means another socket uses it, often an outbound connection that took it as an ephemeral port
   (check `ss -tanp | grep :<port>`). The bridge retries for about two minutes; a long-lived connection
@@ -28,6 +37,12 @@ for action contracts.
   `/cma bridge start` typed in the chat screen once the port is free.
 
 ## Window size and screenshots
+
+- KDE/KWin can refuse `client.resize` for a maximized window. Within authorized instance setup, set
+  `overrideWidth`/`overrideHeight` while the game is closed, or crop the retained capture afterward.
+- An upstream observation found Iris 1.11.3 with Complementary Reimagined r5.9.3 failing on world entry
+  in a NeoForge 26.1.2 dev run (`Missing sampler Sampler1`), while Fabric worked. This is a specific
+  compatibility observation: compare both loaders without shaders when reproducing that configuration.
 
 - A CMA launch gets its window size from the game's `options.txt` (`overrideWidth` and
   `overrideHeight`), not from Prism's `instance.cfg` window keys, which did not take effect in
@@ -76,6 +91,13 @@ for action contracts.
   show it. After the call completes, follow it with `wait.world`: the controller resets while the level loads.
 
 ## Mod screens and non-vanilla UI
+
+- Vault summary Claim buttons move when GUI scale changes. Inspect the current screen or fresh screenshot;
+  never reuse a coordinate from a previous launch. Queued summaries can block the next vault entry.
+- `vault.state` reads synced client data, which can miss modifier groups or lag their timers. Verify a mob
+  modifier on a fresh entity's attributes or through the mod under test. In an upstream VH3 3.21.6 observation,
+  `/kill` on promoted `vault_champion` mobs skipped `LivingDeathEvent`; use real `world.attack.entity` hits
+  within authorized tests when asserting death listeners, with current entity ID/UUID guards.
 
 - Mod screens often draw text, item icons and tooltips without widgets. `screen.inspect` with `includeText=true`
   (optionally `frames` 1-5 and `overlays`) returns what is drawn during the next rendered frames; without it

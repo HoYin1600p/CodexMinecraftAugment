@@ -44,6 +44,7 @@ screenshots.
 | `server_room_id` | `VaultUtils.resolveRoomTemplateId`, `RegionPos.of`, `GridGenerator.LAYOUT` | `vault.state integrated=true` |
 | `server_template_cache` | `GridGenerator.getTemplateCacheDebugSnapshot` | `vault.template_cache` |
 | `chest_details`, `pylon_details`, `ispawner_details` | chest, pylon and ispawner block entity members | `vault.room.scan` details |
+| `bingo_board` | `BingoTask` private `settledTasks`, `settledBingos`, `rewards` (bound by exact name), `getChild(int)`, `Task.onDetach()` | `vault.objective.complete` on bingo |
 
 ## Regions
 
@@ -97,7 +98,8 @@ Optional `integrated` (boolean, default false). One snapshot of the active vault
 - Modifier groups are per ID and HUD visibility; `applied` counts entries the server
   has already applied (`CONSUMED`); `ticksLeft` lists up to 16 timed entries.
 - Objective `progress` includes whichever of `count`, `target`, `base_target`,
-  `completedPlayers`, `bossDead`, `progress` and `goals` the objective has. The tree is
+  `completedPlayers`, `bossDead`, `progress`, `goals` and (scavenger bingo) `tiles` with
+  `tilesCompleted` the objective has. The tree is
   cut at depth 6.
 - `region.discoveredRoom` comes from the player's `ROOMS_DISCOVERED` stat and is
   absent until the region is discovered.
@@ -225,7 +227,9 @@ bail or death):
 | lodestone, crake pedestal, grid gateway | every runner added to `COMPLETED_PLAYERS` |
 | kill boss, herald | `BOSS_DEAD` set |
 | scavenger, elixir | every goal's `CURRENT` set to its `TOTAL`/`TARGET` |
-| anything else (for example obelisk waves, bingo, royale) | fails with `unsupported objective <type>` |
+| scavenger bingo | every tile's `CURRENT` set to its `TOTAL`; the board's next tick settles the tiles and lines and opens the gateway |
+| bingo (one board, not PvP) | every square and line settled as the board's own tick does (each square's task detached), pending line rewards dropped: a full board, so `areAllCompleted()` holds and blackout boards are satisfied too |
+| anything else (for example obelisk waves, rune boss, royale, Wolds bingo variants) | fails with `unsupported objective <type>` |
 
 Argument errors are rejected before queueing: missing `regionZ` with `regionX`,
 `radiusRegions` above 2, unknown `kinds`, `seconds` of 0 for `add`, an invalid
@@ -258,7 +262,9 @@ R = Remastered (20.0.3). Behaviour is gated on member presence, not version numb
   `enabled=false`. `vault.time.set/add` do not touch the special timers of
   rebirth objectives or the Vessel fight, which `/the_vault vault addTime` also edits.
 - `vault.objective.complete` bypasses objective side effects (modifiers from eating
-  cakes, brazier lighting and so on). The cake objective multiplies objective
+  cakes, brazier lighting, bingo line rewards and so on). On bingo the server board is
+  complete at once (VH announces the open gateways), but the client's board display can
+  keep showing unsettled squares, because the forced settle does not resend the board. The cake objective multiplies objective
   experience by `COUNT` when the player leaves, so forced completion changes XP.
 - `vault.exit` skips the reward crate and the victory flow. Use
   `vault.objective.complete` when the reward itself is under test.

@@ -173,7 +173,11 @@ fill. Neither action loads chunks.
 
 `world.aim.block` succeeds only when the settled crosshair identifies the exact
 requested position. `world.mine.block` holds normal attack input only after that
-same verification and succeeds only when the original block changes.
+same verification and succeeds only when the original block changes. Vanilla keeps
+attacking only while the mouse is grabbed. `BackgroundAttackMixin` also permits
+continuation while CMA's input controller holds the attack mapping, so background
+mining works without grabbing the native cursor. Lack of window focus alone never
+bypasses the check; cancellation/reset releases the owned mapping.
 
 `baritone.goto` defaults to an exact goal with `maximumFallbackRadius=2`. If the
 exact block is unreachable, it retries radius one and two before failing, and its

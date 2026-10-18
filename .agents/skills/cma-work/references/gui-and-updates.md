@@ -47,6 +47,7 @@ must be running with a live bridge.
 | `Shot 'name'` | Capture and keep a named copy (the capture itself is overwritten by the next one) |
 | `PngShot 'name' [-Crop w,h \| x,y,w,h] [-KeepPointer]` | Full-quality PNG through F2 (lossless, full framebuffer; `Shot` is the bridge capture). Parks the pointer in the corner first unless `-KeepPointer` (hover states), waits for the new file, and crops to `w,h` centered or an exact `x,y,w,h` in framebuffer pixels. Cropping uses System.Drawing on Windows and python3 with Pillow elsewhere. Consecutive calls wait until 11 s after the previous one, because each F2 posts a "Saved screenshot" chat line that stays visible behind open screens for 10 s. Use it for showcase and before/after images |
 | `Close-AllScreens` | Close open screens before finishing |
+| `Status` | Bridge status as an object; `status` is a CLI operation, not an action |
 | `Cma`, `CmaCli`, `Widgets`, `Val` | Low-level calls the above are built from |
 
 Security: `screen.inspect` and CMA observation snapshots hold the real value of masked text boxes. Never print
