@@ -2,7 +2,7 @@
 name: cma-work
 description: Develop or release CMA itself, install or update it, launch or ready a CMA client, or use CMA for in-game control, observation, diagnostics, and benchmarking. Do not invoke merely because a Minecraft or Vault Hunters instance contains CMA; exclude unrelated mod coding, mixin merging, assets, particles, models, and offline JAR or source inspection.
 metadata:
-  skill-version: "1.5.6-claude.10"
+  skill-version: "1.5.6-claude.11"
   package-sequence: "23"
   agent: "claude-code"
   derived-from: ".agents/skills/cma-work (see UPSTREAM.json)"
@@ -193,6 +193,12 @@ not add a `.claude/` settings file, local memory or transcript to Git
 
 ## Route the task
 
+- **Testing comes first as scripts.** For any in-game test, test list or test plan, read
+  [SCRIPTED_TESTING.md](../../../docs/agent/SCRIPTED_TESTING.md) in the resolved repository and run the tests as
+  `mc-check` specs (`$REPOS/claude-skills/tools/mc-check/Invoke-McCheck.ps1`, about 1-2 s per action). Never play a test
+  list one action per model turn (15-30 s per action); if no spec exists, write the spec first. Drive a client by hand
+  only for what a spec cannot do (investigating a reported failure, a visual judgement, an unexpected screen), and
+  delegated workers get specs to run, not test lists to click through.
 - For repository edits, builds, tests, commits, or releases, read [repository-work.md](references/repository-work.md).
 - For Minecraft control, diagnostics, observations, plans, or Prism work, read [client-control.md](references/client-control.md).
 - For script parameters, exit codes and one-line invocations, read the Claude-side [script-parameters.md](references/script-parameters.md).

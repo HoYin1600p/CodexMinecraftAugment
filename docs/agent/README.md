@@ -21,6 +21,7 @@ every document below must be corrected in the same commit as a behaviour change.
 
 | Task | Read |
 | --- | --- |
+| Any in-game test or test plan (run it as scripted `mc-check` specs FIRST; never play a test list by hand) | [`SCRIPTED_TESTING.md`](SCRIPTED_TESTING.md) |
 | Edit, build, test, commit or release CMA | skill `references/repository-work.md`; `docs/agent/CHANGE_FINGERPRINTS.md` (add a top row per change) |
 | Control, observe, diagnose or benchmark a client | skill `references/client-control.md`; handbook section 9.5 (action catalog) and `docs/BRIDGE.md` (protocol) |
 | Script parameters, exit codes, one-liners | Claude skill `references/script-parameters.md` |

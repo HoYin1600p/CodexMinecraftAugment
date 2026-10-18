@@ -38,6 +38,10 @@ Claude-specific requirements (details in the skill):
   `-GapReview`.
 - Never delete files in this shared repository or in its shadow workspace that Claude did not create
   in the current work. Report leftovers (stray files, old backups, other agents' output) to the user instead.
+- In-game tests run as scripted `mc-check` specs first (about 1-2 s per action), never as an agent playing a test
+  list one action per model turn (15-30 s per action). Read
+  [`docs/agent/SCRIPTED_TESTING.md`](docs/agent/SCRIPTED_TESTING.md) before any test run or test plan; drive a client
+  by hand only for what a spec cannot do (investigating a reported failure, a visual judgement, an unexpected screen).
 - Before visual, chat-output, multi-instance or camera tests, read
   [`docs/agent/KNOWN_PITFALLS.md`](docs/agent/KNOWN_PITFALLS.md); the Claude skill's
   `references/gui-and-updates.md` covers `Get-CmaUpdates.ps1`, `CmaGuiHelpers.ps1` and `install-mod -Restore`.
