@@ -141,6 +141,7 @@ archive must be removed, add a new row explaining why and identifying its SHA-25
 
 | UTC time | Agent | Purpose/change | Evidence session | Commit |
 | --- | --- | --- | --- | --- |
+| 2026-10-18T14:18:18Z | Claude Code | Scripted in-game tests first (mc-check test format docs and skill rule) | `2026-10-18T14-16-41.447Z-claude-code-document-mc-check-scripted-test-format-as-the-de-03a70fe0` | ecdf076 |
 | 2026-10-16T22:00:44Z | Claude Code | Parallel edition validation, per-version jar folders, Gradle without daemons | `2026-10-16T21-52-33.792Z-claude-code-parallel-edition-validation-with-per-version-jar-f9c62b50` | 747cddf |
 | 2026-10-15T20:45:17Z | Claude Code | Refresh README, handbook, EDITIONS, KNOWN_PITFALLS, new docs/agent/README.md index and Claude skill references to the full current scope (159-action root, 114-action editions for 1.18.2/1.21.1/26.x, tooling, create_world confirmExperimental); docs only, Claude skill not rebound | `2026-10-15T20-38-44.645Z-claude-code-refresh-repo-description-and-agent-docs-458e5091` | This commit (branch `claude`) |
 | 2026-10-15T23:05:00Z | Claude Code | Add confirmExperimental to screen.enter_world and screen.open_world on the root and every edition (presses "I know what I'm doing!" on the experimental load warning, reports experimentalConfirmed); in-game checked on CMA 26.2 Forge and CMA 1.21.1 Forge (true); root and 1.18.2 only built | `2026-10-15T22-32-42.478Z-claude-code-screen.enter_world-open_world-confirm-experiment-b6a60e00` | This commit (branch `claude`) |
