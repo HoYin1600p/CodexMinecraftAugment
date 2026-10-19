@@ -2,7 +2,7 @@
 name: cma-work
 description: Develop or release CMA itself, install or update it, launch or ready a CMA client, or use CMA for in-game control, observation, diagnostics, and benchmarking. Do not invoke merely because a Minecraft or Vault Hunters instance contains CMA; exclude unrelated mod coding, mixin merging, assets, particles, models, and offline JAR or source inspection.
 metadata:
-  skill-version: "1.5.6-claude.3-linux.21"
+  skill-version: "1.5.6-claude.3-linux.22"
   package-sequence: "21"
   agent: "claude-code"
   derived-from: ".agents/skills/cma-work (see UPSTREAM.json)"
@@ -395,6 +395,11 @@ Lessons from long runtime sweeps; check these before scripting a test loop:
 - Iris 1.11.3 on a NeoForge 26.1.2 Gradle dev run crashed on world entry with Complementary Reimagined
   r5.9.3 (`IllegalStateException: Missing sampler Sampler1`), while the same pack ran on Fabric 26.1.2.
   For Fabric vs NeoForge comparison shots there, capture both sides without shaders.
+- Write capture scripts so they can be rerun after fixing one camera point. `screen.enter_world` fails with
+  "A world is already loaded", and a `command` that changes nothing (`difficulty` already set, `kill` with
+  no target, `clear` on an empty inventory) is rejected even with `allowUnverified:true`. Catch exactly those
+  replies, and clear plants before their supports in scene functions so a rebuild drops no items into the shots.
+  Teleport-then-capture in creative or survival lets the player fall during the wait: capture in spectator.
 
 ## Non-negotiable boundaries
 
