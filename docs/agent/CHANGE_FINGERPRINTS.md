@@ -141,6 +141,7 @@ archive must be removed, add a new row explaining why and identifying its SHA-25
 
 | UTC time | Agent | Purpose/change | Evidence session | Commit |
 | --- | --- | --- | --- | --- |
+| 2026-10-19T08:24:28Z | Claude Code | Claude skill pitfall for rerunnable capture scripts | `2026-10-19T08-23-26.983Z-claude-code-add-a-rerunnable-plan-pitfall-to-the-claude-cma--f81184c7` | 2ca09dab845b30140aedd72c7805c0d00f5e0b92 |
 | 2026-10-16T11:23:00Z | Claude Code | Claude skill linux.21: pitfalls for KWin maximized windows refusing client.resize, send_command_feedback false breaking command verification, and Iris NeoForge 26.1.2 dev runs crashing with Complementary r5.9.3 | `2026-10-16T11-21-46.765Z-claude-code-add-three-owner-approved-pitfalls-to-the-claude--5f552070` | 9f83469 |
 | 2026-10-16T10:34:36Z | Claude Code | 26.1 edition 0.2.5: ui.hover holds a GUI-scaled cursor on the open screen so slot tooltips and hover states render in screenshots without moving the OS pointer | `2026-10-16T09-24-04.280Z-claude-code-fiverr-gig-image-capture-full-bleed-in-game-scen-d48343db` | a72c990 |
 | 2026-10-14T20:35:23Z | Claude Code | Document prism-codex.ps1 launch -Server in the Claude skill reference | `2026-10-14T20-33-53.892Z-claude-code-document-prism-codex.ps1-launch--server-join-a-m-7f787d1c` | 007e791 |
