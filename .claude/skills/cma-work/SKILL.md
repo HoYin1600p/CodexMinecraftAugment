@@ -2,7 +2,7 @@
 name: cma-work
 description: Develop or release CMA itself, install or update it, launch or ready a CMA client, or use CMA for in-game control, observation, diagnostics, and benchmarking. Do not invoke merely because a Minecraft or Vault Hunters instance contains CMA; exclude unrelated mod coding, mixin merging, assets, particles, models, and offline JAR or source inspection.
 metadata:
-  skill-version: "1.5.6-claude.3-linux.22"
+  skill-version: "1.5.6-claude.3-linux.23"
   package-sequence: "21"
   agent: "claude-code"
   derived-from: ".agents/skills/cma-work (see UPSTREAM.json)"
@@ -324,6 +324,12 @@ The reference files are verbatim copies of the Codex skill's references. Read
   100 ms to trace a jump) exhausts it within a minute and the following calls fail with HTTP 429
   ("Bridge rate limit exceeded"). Sample at most about 3 times a second, keep traces short, and
   wait a minute before the next calls when a loop already tripped it.
+- Key bindings that act on a click (`KeyMapping.consumeClick`: `key.swapOffhand`, Vault Hunters
+  screens and the ability cast key) need `key.tap` with the binding's translation key.
+  `input.pulse` only holds the key down: it reports success while nothing happens (gap e8078616).
+- The Forge 1.18.2 line has no `screen.create_world` (gap dbef83b2). Create a world through the
+  real screens instead: `ui.click` on the widgets `screen.inspect` lists (Singleplayer, cycle
+  "Game Mode" to Creative, which also turns cheats on, then "Create New World").
 
 Lessons from long runtime sweeps; check these before scripting a test loop:
 
