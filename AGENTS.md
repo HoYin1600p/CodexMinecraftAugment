@@ -1,5 +1,8 @@
 # CMA Agent Entry Point
 
+For a map of every agent document (what CMA supports today, which reference fits which task, action areas,
+tooling and safety boundaries) read [`docs/agent/README.md`](docs/agent/README.md).
+
 Use the repository-owned skill at [`.agents/skills/cma-work/SKILL.md`](.agents/skills/cma-work/SKILL.md)
 for every CMA development, testing, client-control, release, update, or limitation-reporting task.
 Codex discovers it automatically from this repository; invoke `$cma-work` explicitly if needed.

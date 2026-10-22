@@ -1,0 +1,29 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.hoyin1600p.cma.edition.mixin.observation",
+  "client": [
+    "EditBoxObservationAccessor",
+    "ScreenObservationAccessor",
+    "ContainerObservationAccessor",
+    "MinecraftObservationMixin",
+    "WindowFramebufferCaptureMixin",
+    "MinecraftObservationInputMixin",
+    "MouseObservationInputMixin",
+    "HoverPointerMixin",
+    "ActionQueueObservationMixin",
+    "SoundEngineRecordingMixin",
+    "ParticleEngineAccessor",
+    "ParticleGroupAccessor",
+    "ParticleAccessor",
+    "SingleQuadParticleAccessor",
+    "ParticleCreationMixin",
+    "GuiTextRenderStateAccessor",
+    "GuiTextCaptureMixin",
+    "GuiGraphicsCaptureMixin",
+    "ScreenDrawScopeMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

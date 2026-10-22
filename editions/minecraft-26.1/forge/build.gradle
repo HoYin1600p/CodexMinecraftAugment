@@ -1,0 +1,66 @@
+plugins {
+    id "java-library"
+    id "net.minecraftforge.gradle" version "${forgegradle_version}"
+}
+
+base {
+    archivesName = "CodexMinecraftAugment-forge-${minecraft_version}"
+}
+
+minecraft {
+    runs {
+        configureEach {
+            workingDir = layout.projectDirectory.dir("run")
+        }
+        register("client")
+    }
+}
+
+repositories {
+    minecraft.mavenizer(it)
+    maven fg.forgeMaven
+    maven fg.minecraftLibsMaven
+    // Mod Menu's public API, compile-only: screen.open_mod_config uses it when Mod Menu is installed.
+    maven {
+        url = "https://maven.terraformersmc.com/releases"
+        content { includeGroup "com.terraformersmc" }
+    }
+    mavenCentral()
+}
+
+dependencies {
+    implementation minecraft.dependency("net.minecraftforge:forge:${forge_version}")
+}
+
+def resolvedModVersion = project.version.toString()
+def targetMinecraftVersion = minecraft_version.toString()
+def targetForgeVersion = forge_version.toString()
+// forge_version is "<minecraft version>-<forge version>"; mods.toml needs the loader's own major version.
+def forgeLoaderMajor = targetForgeVersion.substring(targetMinecraftVersion.length() + 1).tokenize(".").first()
+// Exactly the profile's Minecraft version, as the NeoForge launcher declares.
+def minecraftRange = "[${targetMinecraftVersion}]"
+
+processResources {
+    inputs.property("version", resolvedModVersion)
+    inputs.property("minecraftVersion", targetMinecraftVersion)
+    inputs.property("forgeLoaderMajor", forgeLoaderMajor)
+    filesMatching("META-INF/mods.toml") {
+        expand("version": resolvedModVersion, "minecraft_version": targetMinecraftVersion,
+                "forge_loader_major": forgeLoaderMajor, "minecraft_range": minecraftRange)
+    }
+}
+
+tasks.named("jar", Jar) {
+    manifest {
+        // Forge's Mixin support discovers configs from the jar manifest (or --mixin.config on the command line).
+        attributes["MixinConfigs"] = [
+                "cma.mixins.json",
+                "cma.forge.mixins.json",
+                "cma.screens.mixins.json",
+                "cma.observation.mixins.json",
+                "cma.input.mixins.json",
+                "cma.world.mixins.json",
+                "cma.client.mixins.json",
+        ].join(",")
+    }
+}

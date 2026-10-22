@@ -12,6 +12,8 @@ param(
     [ValidateRange(0, 1800)]
     [int]$WaitForGameSeconds = 0,
     [string]$RuntimeDirectory = '',
+    # Image-name pattern a game process must match (test seam; stops a recycled PID of another program counting).
+    [string]$GameProcessPattern = '',
     [switch]$ForceNew,
     [switch]$DryRun
 )
@@ -20,6 +22,9 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'cma-runtime-paths.ps1')
 . (Join-Path $PSScriptRoot 'cma-platform.ps1')
+. (Join-Path $PSScriptRoot 'cma-game-process.ps1')
+. (Join-Path $PSScriptRoot 'cma-prism-log.ps1')
+if ([string]::IsNullOrWhiteSpace($GameProcessPattern)) { $GameProcessPattern = Get-CmaGameImagePattern }
 
 $repositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 if ([string]::IsNullOrWhiteSpace($PrismRoot)) {
@@ -135,15 +140,17 @@ function Get-InstanceVersion {
     }
 }
 
-function Test-InstanceRunning {
-    param([string]$InstancePath, [string]$GameRoot, $JavaProcesses)
-    foreach ($process in $JavaProcesses) {
-        if ((Test-CmaCommandLineUsesPath -CommandLine $process.CommandLine -Path $GameRoot) -or
-            (Test-CmaCommandLineUsesPath -CommandLine $process.CommandLine -Path $InstancePath)) {
-            return [int]$process.ProcessId
-        }
+# The instance's game process (shared resolver, see cma-game-process.ps1): a java/javaw JVM whose --gameDir is
+# the game root, or the runtime registry's PID when its image and recorded start time check out.
+function Resolve-InstanceGameProcess {
+    param([string]$GameRoot, $JavaProcesses, $Registry)
+    $arguments = @{ GameRoot = $GameRoot; JavaProcesses = @($JavaProcesses); ImagePattern = $GameProcessPattern }
+    if ($null -ne $Registry -and $Registry.Contains('processId')) {
+        $arguments.RegistryProcessId = [int]$Registry['processId']
+        if ($Registry.Contains('processStartedAt')) { $arguments.RegistryProcessStartedAt = [string]$Registry['processStartedAt'] }
+        if ($Registry.Contains('updatedAt')) { $arguments.RegistryUpdatedAt = [string]$Registry['updatedAt'] }
     }
-    return 0
+    return Resolve-CmaGameProcess @arguments
 }
 
 function Get-CmaRuntimeRegistry {
@@ -155,17 +162,18 @@ function Get-CmaRuntimeRegistry {
     try {
         $registry = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
         $processId = [int]$registry.processId
-        $processActive = $processId -gt 0 -and $null -ne (Get-Process -Id $processId -ErrorAction SilentlyContinue)
+        $startedProperty = $registry.PSObject.Properties['processStartedAt']
         return [ordered]@{
             path = $path
-            processActive = $processActive
+            processActive = $false
             processId = $processId
+            processStartedAt = ConvertTo-CmaIsoTimestamp $(if ($null -eq $startedProperty) { $null } else { $startedProperty.Value })
             lifecyclePhase = [string]$registry.lifecyclePhase
             windowFocused = [bool]$registry.windowFocused
             controlling = [bool]$registry.control.controlling
             activeAction = [string]$registry.control.activeAction
             bridge = $registry.bridge
-            updatedAt = [string]$registry.updatedAt
+            updatedAt = ConvertTo-CmaIsoTimestamp $registry.updatedAt
         }
     } catch {
         return [ordered]@{ path = $path; processActive = $false; error = $_.Exception.Message }
@@ -237,10 +245,14 @@ function Get-PrismInstances {
         }
         $gameRoot = Resolve-InstanceGameRoot $directory.FullName
         $version = Get-InstanceVersion $directory.FullName
-        $processId = Test-InstanceRunning $directory.FullName $gameRoot $javaProcesses
         $cmaRuntime = Get-CmaRuntimeRegistry $gameRoot
-        if ($processId -eq 0 -and $null -ne $cmaRuntime -and $cmaRuntime.processActive) {
-            $processId = [int]$cmaRuntime.processId
+        $game = Resolve-InstanceGameProcess -GameRoot $gameRoot -JavaProcesses $javaProcesses -Registry $cmaRuntime
+        $processId = [int]$game.processId
+        if ($null -ne $cmaRuntime -and $cmaRuntime.Contains('processId')) {
+            # processActive now means "the registry PID is this game", not "some process has that PID".
+            $cmaRuntime['processActive'] = $game.running -and $game.processId -eq [int]$cmaRuntime['processId']
+            $cmaRuntime['staleProcessId'] = [int]$game.staleRegistryPid
+            $cmaRuntime['staleReason'] = [string]$game.staleReason
         }
         $records.Add([ordered]@{
             instanceId = $directory.Name
@@ -254,6 +266,9 @@ function Get-PrismInstances {
             overrideJavaArguments = $instanceConfig.ContainsKey('OverrideJavaArgs') -and $instanceConfig['OverrideJavaArgs'] -eq 'true'
             running = $processId -ne 0
             processId = $processId
+            processMatch = [string]$game.method
+            staleRegistryPid = [int]$game.staleRegistryPid
+            staleRegistryReason = [string]$game.staleReason
             cmaRuntime = $cmaRuntime
         })
     }
@@ -352,6 +367,9 @@ try {
             $alreadyRunning = [bool]$record.running
             $requestProcessId = 0
             $submitted = $false
+            $prismLog = Get-CmaPrismLogPath -PrismRoot $PrismRoot
+            $prismLogOffset = Get-CmaPrismLogOffset -Path $prismLog
+            $launchFailure = $null
             if (-not $alreadyRunning -or $ForceNew) {
                 if (-not $DryRun) {
                     $requestProcess = Start-CmaDetachedProcess -FilePath $launcher -Arguments @($arguments) `
@@ -371,6 +389,12 @@ try {
                         $gameProcessId = [int]$refreshed.processId
                         break
                     }
+                    # Prism reports component and launch errors only in its own log (and a window); stop waiting then.
+                    if ($submitted) {
+                        $launchFailure = Find-CmaPrismLaunchFailure -Text (Read-CmaPrismLogSince -Path $prismLog -Offset $prismLogOffset) `
+                            -InstanceNames @([string]$record.name, [string]$record.instanceId)
+                        if ($null -ne $launchFailure) { break }
+                    }
                     Start-Sleep -Milliseconds $delay
                     $delay = [Math]::Min(1000, [Math]::Max(100, $delay * 2))
                 } while ([DateTimeOffset]::UtcNow -lt $deadline)
@@ -389,7 +413,12 @@ try {
                 requestSubmitted = $submitted
                 requestProcessId = $requestProcessId
                 gameProcessId = $gameProcessId
+                launchFailure = $launchFailure
                 eventPath = $eventPath
+            }
+            if ($null -ne $launchFailure) {
+                $result | ConvertTo-Json -Depth 8 | Write-Output
+                throw "Prism could not launch '$($record.name)': $($launchFailure.reason) (from $prismLog). Fix the Prism-side problem; CMA did not change the instance."
             }
         }
     }

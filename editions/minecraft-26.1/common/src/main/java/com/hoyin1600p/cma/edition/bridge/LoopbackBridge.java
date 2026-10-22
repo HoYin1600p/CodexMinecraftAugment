@@ -14,12 +14,13 @@ import com.hoyin1600p.cma.edition.actions.ActionSchema;
 import com.hoyin1600p.cma.edition.actions.ArgumentSchema;
 import com.hoyin1600p.cma.edition.control.BridgeGateway;
 import com.hoyin1600p.cma.edition.control.EditionAction;
+import com.hoyin1600p.cma.edition.plan.PlanService;
 import com.hoyin1600p.cma.transport.BridgeArtifactStore;
 import com.hoyin1600p.cma.transport.BridgeEventLog;
 import com.hoyin1600p.cma.transport.BridgeSettings;
 import com.hoyin1600p.cma.transport.BridgeTokenStore;
-import com.mojang.logging.LogUtils;
 import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
@@ -59,12 +60,12 @@ import java.util.function.Supplier;
 /**
  * Protocol v1 authenticated HTTP/1.1 bridge on IPv4 loopback, wire-compatible with the Forge edition's
  * LoopbackHttpTransport for health, status, actions, requests, results, reset, events and artifacts.
- * Native plans, background control leases and observation transfer are not part of this edition.
+ * Native plans use the same queue and mutation gates as individual actions.
  */
 public final class LoopbackBridge implements AutoCloseable {
     public static final int PROTOCOL_VERSION = 1;
 
-    private static final Logger LOGGER = LogUtils.getLogger();
+    private static final Logger LOGGER = LoggerFactory.getLogger("cma/bridge-http");
     private static final Gson GSON = new GsonBuilder()
             .disableHtmlEscaping()
             .serializeNulls()
@@ -98,6 +99,7 @@ public final class LoopbackBridge implements AutoCloseable {
     private volatile ExecutorService workers;
     private volatile Thread acceptThread;
     private volatile BridgeGateway gateway;
+    private volatile PlanService plans;
 
     public LoopbackBridge(
             String edition,
@@ -127,6 +129,7 @@ public final class LoopbackBridge implements AutoCloseable {
             return;
         }
         this.gateway = Objects.requireNonNull(bridgeGateway, "gateway");
+        this.plans = new PlanService(bridgeGateway, catalog, catalog.readOnlyActions(), events);
         // Core size equals maximum because ThreadPoolExecutor only grows once its queue is full.
         ThreadPoolExecutor executor = new ThreadPoolExecutor(
                 WORKER_THREADS, WORKER_THREADS, 30L, TimeUnit.SECONDS, new ArrayBlockingQueue<>(32),
@@ -178,7 +181,7 @@ public final class LoopbackBridge implements AutoCloseable {
         if (current == null) {
             return 0;
         }
-        int cancelled = 0;
+        int cancelled = plans == null ? 0 : plans.cancelActive();
         synchronized (submissions) {
             for (Submission submission : submissions.values()) {
                 Optional<ControlResult> result = current.result(submission.cmaRequestId());
@@ -215,7 +218,8 @@ public final class LoopbackBridge implements AutoCloseable {
         result.put("tokenFingerprint", BridgeTokenStore.fingerprint(token));
         result.put("observationTransferAvailable", false);
         result.put("artifactTransferAvailable", artifacts != null);
-        result.put("nativePlanExecutionAvailable", false);
+        result.put("nativePlanExecutionAvailable", true);
+        if (plans != null) result.put("plans", plans.capabilities());
         result.put("controlSession", Map.of("supported", false));
         if (current != null) {
             current.active().ifPresent(active -> result.put("active", resultMap(active)));
@@ -225,6 +229,7 @@ public final class LoopbackBridge implements AutoCloseable {
 
     @Override
     public synchronized void close() {
+        revokeAuthorization();
         running = false;
         ServerSocket server = serverSocket;
         serverSocket = null;
@@ -292,6 +297,7 @@ public final class LoopbackBridge implements AutoCloseable {
              BufferedInputStream input = new BufferedInputStream(socket.getInputStream());
              BufferedOutputStream output = new BufferedOutputStream(socket.getOutputStream())) {
             HttpResponse response;
+            long unreadBodyBytes = 0L;
             try {
                 HttpRequest request = readRequest(input);
                 if (request.method().equals("POST") && !rateLimiter.tryAcquire()) {
@@ -301,13 +307,45 @@ public final class LoopbackBridge implements AutoCloseable {
                 response = route(request);
             } catch (HttpFailure failure) {
                 response = error(failure.status(), failure.getMessage());
+                unreadBodyBytes = failure.unreadBodyBytes();
             } catch (RuntimeException exception) {
                 LOGGER.warn("CMA bridge request failed", exception);
                 response = error(500, "Internal bridge error");
             }
             writeResponse(output, response);
+            if (unreadBodyBytes > 0L) {
+                drainRejectedBody(socket, input, output, unreadBodyBytes);
+            }
         } catch (IOException exception) {
             LOGGER.debug("CMA bridge connection closed with an I/O error", exception);
+        }
+    }
+
+    /** At most this much of a rejected request body is read and discarded. */
+    private static final long MAX_REJECTED_BODY_DRAIN_BYTES = 8L * 1024L * 1024L;
+
+    /**
+     * After an early rejection (413), the client may still be sending the declared body. Closing with unread bytes
+     * makes the OS reset the connection, and the client can lose the response it was sent. Half-close our side,
+     * then read and discard what the client still sends (bounded in bytes and time) before the socket closes.
+     */
+    private static void drainRejectedBody(Socket socket, BufferedInputStream input, BufferedOutputStream output, long declared)
+            throws IOException {
+        output.flush();
+        socket.shutdownOutput();
+        socket.setSoTimeout(2000);
+        long remaining = Math.min(declared, MAX_REJECTED_BODY_DRAIN_BYTES);
+        byte[] buffer = new byte[8192];
+        try {
+            while (remaining > 0L) {
+                int read = input.read(buffer, 0, (int) Math.min(buffer.length, remaining));
+                if (read < 0) {
+                    break;
+                }
+                remaining -= read;
+            }
+        } catch (java.net.SocketTimeoutException timeout) {
+            // The client stopped sending; close now.
         }
     }
 
@@ -369,14 +407,13 @@ public final class LoopbackBridge implements AutoCloseable {
             return requestRoute(request);
         }
         if (path.equals("/v1/plans") || path.startsWith("/v1/plans/")) {
-            throw new HttpFailure(503, "Native plan execution is not available in the " + edition + " edition");
+            return PlanRoutes.handle(this, request, edition);
         }
         if (path.equals("/v1/control") || path.startsWith("/v1/control/")) {
             throw new HttpFailure(503, "Background control sessions are not available in the " + edition + " edition");
         }
         if (path.startsWith("/v1/observations/")) {
-            throw new HttpFailure(503, "Observation transfer is not available in the " + edition
-                    + " edition; use the screenshot action and artifacts endpoint");
+            return ObservationRoutes.handle(this, request, edition);
         }
         throw new HttpFailure(404, "Unknown bridge endpoint");
     }
@@ -407,14 +444,14 @@ public final class LoopbackBridge implements AutoCloseable {
         return json(200, result);
     }
 
-    private boolean mutationAuthorized(long epoch) {
+    boolean mutationAuthorized(long epoch) {
         BridgeGateway current = gateway;
         return authorizationEpoch.get() == epoch && running && armed.getAsBoolean()
                 && current != null && !current.resetPending()
                 && (!multiplayerConnected.getAsBoolean() || settings.allowMultiplayerControl());
     }
 
-    private HttpResponse submit(String body) throws HttpFailure {
+    private synchronized HttpResponse submit(String body) throws HttpFailure {
         long epoch = authorizationEpoch.get();
         BridgeGateway current = requireGateway();
         JsonObject request = parseObject(body);
@@ -461,6 +498,9 @@ public final class LoopbackBridge implements AutoCloseable {
             }
             if (current.queuedCount() >= settings.maxQueueDepth()) {
                 throw new HttpFailure(429, "CMA action queue is at the bridge limit");
+            }
+            if (plans != null && plans.hasActivePlan()) {
+                throw new HttpFailure(409, "A native plan owns the CMA controller lease");
             }
             EditionAction action;
             try {
@@ -616,7 +656,7 @@ public final class LoopbackBridge implements AutoCloseable {
         return result;
     }
 
-    private BridgeGateway requireGateway() throws HttpFailure {
+    BridgeGateway requireGateway() throws HttpFailure {
         BridgeGateway current = gateway;
         if (current == null) {
             throw new HttpFailure(503, "Bridge is stopping");
@@ -720,7 +760,10 @@ public final class LoopbackBridge implements AutoCloseable {
             }
         }
         if (contentLength < 0 || contentLength > settings.maxRequestBytes()) {
-            throw new HttpFailure(413, "HTTP request body exceeds the configured limit");
+            throw new HttpFailure(413, "HTTP request body exceeds the configured limit", contentLength);
+        }
+        if ((target.equals("/v1/plans") || target.startsWith("/v1/plans?")) && contentLength > 65536) {
+            throw new HttpFailure(413, "Native plan request exceeds the 64 KiB request limit", contentLength);
         }
         byte[] body = input.readNBytes(contentLength);
         if (body.length != contentLength) {
@@ -818,7 +861,7 @@ public final class LoopbackBridge implements AutoCloseable {
         };
     }
 
-    private static HttpResponse json(int status, Object value) {
+    static HttpResponse json(int status, Object value) {
         return binary(status, "application/json; charset=utf-8", GSON.toJson(value).getBytes(StandardCharsets.UTF_8), Map.of());
     }
 
@@ -835,7 +878,7 @@ public final class LoopbackBridge implements AutoCloseable {
         return json(status, value);
     }
 
-    private static JsonObject parseObject(String body) throws HttpFailure {
+    static JsonObject parseObject(String body) throws HttpFailure {
         try {
             return requireObject(JsonParser.parseString(body), "request body");
         } catch (RuntimeException exception) {
@@ -843,14 +886,14 @@ public final class LoopbackBridge implements AutoCloseable {
         }
     }
 
-    private static JsonObject requireObject(JsonElement value, String name) throws HttpFailure {
+    static JsonObject requireObject(JsonElement value, String name) throws HttpFailure {
         if (value == null || !value.isJsonObject()) {
             throw new HttpFailure(400, name + " must be a JSON object");
         }
         return value.getAsJsonObject();
     }
 
-    private static void rejectUnknownFields(JsonObject object, Set<String> accepted) throws HttpFailure {
+    static void rejectUnknownFields(JsonObject object, Set<String> accepted) throws HttpFailure {
         Set<String> unknown = new LinkedHashSet<>(object.keySet());
         unknown.removeAll(accepted);
         if (!unknown.isEmpty()) {
@@ -858,7 +901,7 @@ public final class LoopbackBridge implements AutoCloseable {
         }
     }
 
-    private static int requiredInt(JsonObject object, String name) throws HttpFailure {
+    static int requiredInt(JsonObject object, String name) throws HttpFailure {
         try {
             if (!object.has(name) || !object.get(name).isJsonPrimitive()) {
                 throw new IllegalArgumentException(name);
@@ -884,7 +927,7 @@ public final class LoopbackBridge implements AutoCloseable {
         }
     }
 
-    private static UUID requiredUuid(JsonObject object, String name) throws HttpFailure {
+    static UUID requiredUuid(JsonObject object, String name) throws HttpFailure {
         try {
             return UUID.fromString(requiredString(object, name));
         } catch (IllegalArgumentException exception) {
@@ -892,7 +935,7 @@ public final class LoopbackBridge implements AutoCloseable {
         }
     }
 
-    private static Map<String, String> queryParameters(String query, Set<String> accepted) throws HttpFailure {
+    static Map<String, String> queryParameters(String query, Set<String> accepted) throws HttpFailure {
         Map<String, String> result = new LinkedHashMap<>();
         if (query == null || query.isBlank()) {
             return result;
@@ -913,7 +956,7 @@ public final class LoopbackBridge implements AutoCloseable {
         return result;
     }
 
-    private static int integerParameter(Map<String, String> parameters, String name, int fallback, int minimum, int maximum)
+    static int integerParameter(Map<String, String> parameters, String name, int fallback, int minimum, int maximum)
             throws HttpFailure {
         String value = parameters.get(name);
         if (value == null) {
@@ -930,7 +973,7 @@ public final class LoopbackBridge implements AutoCloseable {
         }
     }
 
-    private static long longParameter(Map<String, String> parameters, String name, long fallback, long minimum, long maximum)
+    static long longParameter(Map<String, String> parameters, String name, long fallback, long minimum, long maximum)
             throws HttpFailure {
         String value = parameters.get(name);
         if (value == null) {
@@ -975,6 +1018,32 @@ public final class LoopbackBridge implements AutoCloseable {
         return value == null ? "" : value.toString();
     }
 
+    PlanService requirePlans() throws HttpFailure {
+        requireGateway();
+        if (plans == null) throw new HttpFailure(503, "Native plan execution is unavailable");
+        return plans;
+    }
+
+    BridgeSettings settings() {
+        return settings;
+    }
+
+    long authorizationEpoch() {
+        return authorizationEpoch.get();
+    }
+
+    void checkPlanAdmission() throws HttpFailure {
+        BridgeGateway current = requireGateway();
+        if (current.resetPending()) throw new HttpFailure(409, "Client reset cleanup is pending");
+        if (!armed.getAsBoolean()) throw new HttpFailure(423, "Bridge is disarmed; arm it locally with /cma bridge arm");
+        if (multiplayerConnected.getAsBoolean() && !settings.allowMultiplayerControl()) {
+            throw new HttpFailure(403, "Bridge multiplayer control is disabled by configuration");
+        }
+        if (current.queuedCount() >= settings.maxQueueDepth()) {
+            throw new HttpFailure(429, "CMA action queue is at the bridge limit");
+        }
+    }
+
     private static boolean isTerminal(ActionStatus status) {
         return status != ActionStatus.QUEUED && status != ActionStatus.RUNNING;
     }
@@ -1000,14 +1069,25 @@ public final class LoopbackBridge implements AutoCloseable {
     static final class HttpFailure extends Exception {
         private static final long serialVersionUID = 1L;
         private final int status;
+        /** Declared request-body bytes left unread when the request was rejected; drained after the response. */
+        private final long unreadBodyBytes;
 
         HttpFailure(int status, String message) {
+            this(status, message, 0L);
+        }
+
+        HttpFailure(int status, String message, long unreadBodyBytes) {
             super(message);
             this.status = status;
+            this.unreadBodyBytes = Math.max(0L, unreadBodyBytes);
         }
 
         int status() {
             return status;
+        }
+
+        long unreadBodyBytes() {
+            return unreadBodyBytes;
         }
     }
 

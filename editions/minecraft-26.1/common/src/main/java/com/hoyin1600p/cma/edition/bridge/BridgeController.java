@@ -7,8 +7,8 @@ import com.hoyin1600p.cma.edition.runtime.EditionRuntimePaths;
 import com.hoyin1600p.cma.transport.BridgeArtifactStore;
 import com.hoyin1600p.cma.transport.BridgeEventLog;
 import com.hoyin1600p.cma.transport.BridgeTokenStore;
-import com.mojang.logging.LogUtils;
 import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.util.LinkedHashMap;
@@ -17,7 +17,7 @@ import java.util.function.Supplier;
 
 /** Owns the bridge lifecycle and arming state; every bridge start or token rotation begins disarmed. */
 public final class BridgeController {
-    private static final Logger LOGGER = LogUtils.getLogger();
+    private static final Logger LOGGER = LoggerFactory.getLogger("cma/bridge");
 
     private final String edition;
     private final EditionSettings settings;
@@ -68,7 +68,7 @@ public final class BridgeController {
         events.publish("bridge.started", Map.of("port", created.boundPort()));
         if (armOnStart) {
             armed = true;
-            LOGGER.warn("CMA bridge was armed automatically by autoArmOnStart; use only in isolated automation instances");
+            LOGGER.info("CMA bridge was armed automatically by autoArmOnStart; use only in isolated automation instances");
             events.publish("bridge.armed", Map.of("automatic", true));
         }
     }

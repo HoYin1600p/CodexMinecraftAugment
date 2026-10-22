@@ -7,7 +7,7 @@ modId="cma"
 version="${version}"
 displayName="Codex Minecraft Augment (26.1 edition)"
 authors="HoYin1600p"
-description='''Client-side automation and diagnostics bridge for controlled Minecraft testing. Block-mod QA subset of CMA for Minecraft 26.1.2.'''
+description='''Client-side automation and diagnostics bridge for controlled Minecraft testing. Block-mod QA subset of CMA for Minecraft ${minecraft_version}.'''
 
 [[mixins]]
 config="cma.mixins.json"
@@ -15,16 +15,31 @@ config="cma.mixins.json"
 [[mixins]]
 config="cma.neoforge.mixins.json"
 
+[[mixins]]
+config="cma.screens.mixins.json"
+
+[[mixins]]
+config="cma.observation.mixins.json"
+
+[[mixins]]
+config="cma.input.mixins.json"
+
+[[mixins]]
+config="cma.world.mixins.json"
+
+[[mixins]]
+config="cma.client.mixins.json"
+
 [[dependencies.cma]]
 modId="neoforge"
 type="required"
-versionRange="[26.1.2.95,)"
+versionRange="[${neoforge_version},)"
 ordering="NONE"
 side="CLIENT"
 
 [[dependencies.cma]]
 modId="minecraft"
 type="required"
-versionRange="[26.1.2,26.2)"
+versionRange="[${minecraft_version}]"
 ordering="NONE"
 side="CLIENT"

@@ -12,10 +12,19 @@ sourceSets {
     }
 }
 
+repositories {
+    // Mod Menu's public API, compile-only: screen.open_mod_config uses it when Mod Menu is installed.
+    maven {
+        url = "https://maven.terraformersmc.com/releases"
+        content { includeGroup "com.terraformersmc" }
+    }
+}
+
 dependencies {
     minecraft "com.mojang:minecraft:${minecraft_version}"
     implementation "net.fabricmc:fabric-loader:${fabric_loader_version}"
     implementation "net.fabricmc.fabric-api:fabric-api:${fabric_api_version}"
+    compileOnly("com.terraformersmc:modmenu:${modmenu_version}") { transitive = false }
 
     testImplementation platform("org.junit:junit-bom:5.11.4")
     testImplementation "org.junit.jupiter:junit-jupiter"
@@ -44,4 +53,8 @@ processResources {
 
 tasks.named("test") {
     useJUnitPlatform()
+    // Tests that touch Minecraft classes write logs/latest.log into the working directory; keep it under build/.
+    def testRunDirectory = layout.buildDirectory.dir("test-run").get().asFile
+    workingDir = testRunDirectory
+    doFirst { testRunDirectory.mkdirs() }
 }

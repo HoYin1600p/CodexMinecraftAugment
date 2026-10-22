@@ -3,11 +3,14 @@ package com.hoyin1600p.cma.edition.actions;
 import com.hoyin1600p.cma.api.ActionOutcome;
 import com.hoyin1600p.cma.edition.control.ActionContext;
 import com.hoyin1600p.cma.edition.control.ActionRun;
+import com.hoyin1600p.cma.edition.world.WorldInspection;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
+import com.hoyin1600p.cma.observation.GuiProbe;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import com.hoyin1600p.cma.edition.client.ClientCompat;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.level.block.state.BlockState;
@@ -35,13 +38,37 @@ final class WorldActions {
     private WorldActions() {
     }
 
+    /** world.inspect.block: id, properties and block-entity SNBT in the one shape every edition answers with. */
+    private static java.util.Map<String, Object> inspectBlock(net.minecraft.client.multiplayer.ClientLevel level, BlockPos pos) {
+        if (!level.isLoaded(pos)) {
+            return GuiProbe.blockData(pos.getX(), pos.getY(), pos.getZ(), false, null, java.util.Map.of(), null, null);
+        }
+        net.minecraft.world.level.block.state.BlockState state = level.getBlockState(pos);
+        @SuppressWarnings("unchecked")
+        java.util.Map<String, String> properties = (java.util.Map<String, String>) Describe.blockState(state).get("properties");
+        net.minecraft.world.level.block.entity.BlockEntity blockEntity = level.getBlockEntity(pos);
+        String entityType = null;
+        String snbt = null;
+        if (blockEntity != null) {
+            entityType = net.minecraft.core.registries.BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(blockEntity.getType()).toString();
+            snbt = blockEntity.saveWithFullMetadata(level.registryAccess()).toString();
+        }
+        return GuiProbe.blockData(pos.getX(), pos.getY(), pos.getZ(), true, Describe.blockId(state), properties, entityType, snbt);
+    }
+
     static void register(ActionCatalog.Builder builder) {
+        builder.add("world.aim.point", "world", false,
+                "Aim at an exact world point, wait two ticks and report the actual crosshair hit.",
+                WorldActions::aimPoint,
+                required("x", "number", "World X."),
+                required("y", "number", "World Y."),
+                required("z", "number", "World Z."));
         builder.add("world.inspect.block", "world", true, "Read the block state at one exact loaded position.",
                 arguments -> {
                     BlockPos pos = new BlockPos(arguments.integer("x"), arguments.integer("y"), arguments.integer("z"));
                     return SimpleAction.immediate("world.inspect.block", "Inspect " + pos.toShortString(), context -> {
                         Describe.requirePlayer(context.minecraft());
-                        return ActionOutcome.success("Block read", Describe.blockAt(context.minecraft().level, pos));
+                        return ActionOutcome.success("Block read", inspectBlock(context.minecraft().level, pos));
                     });
                 },
                 required("x", "integer", "Block X."),
@@ -92,6 +119,30 @@ final class WorldActions {
                 required("z", "integer", "Block Z."),
                 optional("expectedSelector", "string", "*", "Expected block ID, #tag, namespace:* or *."),
                 optional("maximumTicks", "integer", 300, "Maximum mining ticks.").range(1, 1200));
+    }
+
+    private static SimpleAction aimPoint(Arguments arguments) {
+        Vec3 target = new Vec3(arguments.number("x"), arguments.number("y"), arguments.number("z"));
+        return new SimpleAction("world.aim.point", "Aim at " + target, context -> {
+            LocalPlayer player = Describe.requirePlayer(context.minecraft());
+            ViewActions.lookAt(player, target);
+            return new ActionRun() {
+                private int elapsedTicks;
+
+                @Override
+                public ActionOutcome tick(ActionContext tickContext) {
+                    if (++elapsedTicks < 2) {
+                        return null;
+                    }
+                    Minecraft current = tickContext.minecraft();
+                    LocalPlayer currentPlayer = Describe.requirePlayer(current);
+                    Map<String, Object> hit = WorldInspection.crosshair(current, GameTarget.current(current, currentPlayer));
+                    return ActionOutcome.success("Aimed at point; inspect hitResult before using", Map.of(
+                            "target", WorldInspection.vector(target), "hitResult", hit, "hitType", hit.get("type"),
+                            "elapsedTicks", elapsedTicks, "yaw", currentPlayer.getYRot(), "pitch", currentPlayer.getXRot()));
+                }
+            };
+        });
     }
 
     private static SimpleAction scan(Arguments arguments) {
@@ -251,7 +302,7 @@ final class WorldActions {
             String heldItem = Describe.item(player.getMainHandItem()).get("item").toString();
             InteractionResult result = minecraft.gameMode.useItemOn(player, InteractionHand.MAIN_HAND, hit);
             if (result.consumesAction()) {
-                player.swing(InteractionHand.MAIN_HAND);
+                ClientCompat.swingMainHand(player);
             }
             BlockPos adjacent = pos.relative(hit.getDirection());
             return new ActionRun() {
@@ -309,7 +360,7 @@ final class WorldActions {
                                 "Block at %s did not change within %d ticks", pos.toShortString(), maximumTicks));
                     }
                     current.gameMode.continueDestroyBlock(pos, face);
-                    current.player.swing(InteractionHand.MAIN_HAND);
+                    ClientCompat.swingMainHand(current.player);
                     return null;
                 }
 
@@ -329,7 +380,7 @@ final class WorldActions {
                     original = candidate;
                     face = hit.getDirection();
                     current.gameMode.startDestroyBlock(pos, face);
-                    current.player.swing(InteractionHand.MAIN_HAND);
+                    ClientCompat.swingMainHand(current.player);
                     return null;
                 }
 

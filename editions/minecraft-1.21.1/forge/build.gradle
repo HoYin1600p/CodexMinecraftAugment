@@ -1,0 +1,38 @@
+plugins {
+    id 'java'
+    id 'net.minecraftforge.gradle'
+}
+def defaults = new Properties()
+file('../gradle.properties').withInputStream { defaults.load(it) }
+defaults.each { key, value -> if (!project.hasProperty(key.toString())) project.ext.set(key.toString(), value) }
+group = mod_group_id
+version = mod_version
+base.archivesName = "CodexMinecraftAugment-forge-${minecraft_version}"
+ext.editionRoot = file('..')
+repositories { mavenCentral() }
+apply from: file('../shared-sources.gradle')
+
+minecraft {
+    // Forge 1.20.6+ ships Mojang names; do not reobfuscate to legacy SRG names.
+    reobf = false
+    mappings channel: 'official', version: minecraft_version
+    runs {
+        client {
+            workingDirectory project.file('run')
+            mods { cma { source sourceSets.main } }
+        }
+    }
+}
+dependencies { minecraft "net.minecraftforge:forge:${forge_version}" }
+
+processResources {
+    inputs.properties(version: project.version.toString(), minecraftVersion: minecraft_version)
+    filesMatching('META-INF/mods.toml') {
+        expand(version: project.version.toString(), minecraft_version: minecraft_version)
+    }
+    // Forge 1.21.1 uses Mojang names; refmaps are only needed by Fabric's remap.
+    filesMatching('cma*.mixins.json') { filter { it.contains('"refmap"') ? '' : it } }
+}
+tasks.named('jar') {
+    manifest.attributes('MixinConfigs': 'cma.mixins.json,cma.screens.mixins.json,cma.observation.mixins.json,cma.input.mixins.json,cma.world.mixins.json,cma.client.mixins.json,cma.forge.mixins.json')
+}

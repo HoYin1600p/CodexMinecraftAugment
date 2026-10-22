@@ -185,7 +185,8 @@ public final class BridgeActionSchemas {
                 range(opt("modifiers", "integer", 0, "GLFW modifier mask: Shift=1, Control=2, Alt=4, Super=8."), 0, 15));
         add(values, "ui.scroll", "ui", false, "Scroll the current screen at GUI coordinates.",
                 req("x", "number", "GUI X coordinate."), req("y", "number", "GUI Y coordinate."),
-                req("amount", "number", "Scroll amount."));
+                req("amount", "number", "Scroll amount."),
+                range(opt("modifiers", "integer", 0, "GLFW modifier mask held during the scroll: Shift=1, Control=2, Alt=4, Super=8."), 0, 15));
         add(values, "ui.key", "ui", false, "Dispatch a GLFW key event to the current screen.",
                 req("keyCode", "integer", "GLFW key code."), opt("scanCode", "integer", 0, "Platform scan code."),
                 opt("modifiers", "integer", 0, "GLFW modifier mask."));
@@ -205,7 +206,21 @@ public final class BridgeActionSchemas {
                 min(opt("x", "number", null, "GUI-scaled coordinate; requires y, excludes slotIndex."), 0),
                 min(opt("y", "number", null, "GUI-scaled coordinate; requires x, excludes slotIndex."), 0),
                 range(opt("modifiers", "integer", 1, "Screen helper mask: Shift=1, Control=2, Alt=4. Not a remapped sneak key or native OS input."), 0, 7),
-                range(opt("settleFrames", "integer", 2, "Complete hover-rendered frames before capture."), 2, 60));
+                range(opt("settleFrames", "integer", 2, "Complete hover-rendered frames before capture."), 2, 60),
+                opt("includeText", "boolean", false, "Also return data.text, the text, item icons and tooltip lines drawn "
+                        + "while the hover was held (source tooltip, item or font, with GUI x/y and colour), and data.textCapture."));
+        add(values, "observe.particles", "observation", true,
+                "Read-only census of the live client particles. Returns data.count (matches), data.engineTotal (all live "
+                        + "particles), data.byType (type id to count), data.bbox (min/max x,y,z or null), data.colors (top 8 "
+                        + "r,g,b buckets with counts, 0-255) and data.particles (type, x, y, z, r, g, b, age; capped by limit). "
+                        + "Particles added without a type (for example firework sparks) report unknown:<class>. "
+                        + "A particle is counted only while it is alive, so read soon after causing it.",
+                opt("type", "string", "*", "Particle type id such as minecraft:flame (namespace optional), or * for all."),
+                opt("centerX", "number", null, "Centre of the radius filter; give all three or none (none: the player)."),
+                opt("centerY", "number", null, "Centre Y."),
+                opt("centerZ", "number", null, "Centre Z."),
+                min(opt("radius", "number", null, "Only particles within this many blocks of the centre; omit for every particle."), 0),
+                range(opt("limit", "integer", 64, "Entries returned in data.particles (counts still cover every match)."), 0, 1000));
         add(values, "observe.click", "observation", false, "Click a current semantic widget safely.",
                 req("frameId", "integer", "Observation frame ID."), req("elementId", "string", "Stable element ID."),
                 range(opt("button", "integer", 0, "Mouse button."), 0, 8),
@@ -232,10 +247,32 @@ public final class BridgeActionSchemas {
                         + "Heartbeat is off by default; ordinary testing captures on demand.",
                 range(opt("intervalTicks", "integer", null,
                         "Capture interval in ticks (100 = 5 s); 0 disables; omit to return to the config."), 0, 72000));
+        add(values, "observe.sounds", "observation", true,
+                "Record the sounds the client plays (client-side and server-sent, positioned and UI) in a ring buffer of "
+                        + com.hoyin1600p.cma.observation.SoundRecorder.CAPACITY + " entries. start clears the buffer and begins recording; "
+                        + "read returns data.sounds (id, category, x, y, z, volume, pitch, tick, gameTime), oldest first; "
+                        + "stop ends recording but keeps the buffer.",
+                enumeration(opt("mode", "string", "read",
+                        "start: clear the buffer and record; read: return the recorded sounds; stop: stop recording."),
+                        "start", "read", "stop"),
+                min(opt("since", "integer", null,
+                        "read only: keep entries whose client tick is at least this value (data.tick is the current tick)."), 0),
+                opt("contains", "string", null, "read only: keep entries whose sound id contains this text, case-insensitive."));
 
         add(values, "inventory.inspect", "inventory", true,
                 "Read the synchronized menu, selected/carried stacks, complete stack NBT, slot roles, and fingerprint.",
                 opt("compact", "boolean", false, COMPACT_INVENTORY));
+        add(values, "inventory.tooltip", "inventory", true,
+                "Read the tooltip lines the game would show for one item, without hovering it. Give exactly one of slot, "
+                        + "menuSlot, held=true or item. Returns data.item, data.count, data.lines (plain text) and "
+                        + "data.linesRaw (component JSON, one string per line).",
+                range(opt("slot", "integer", null, "Player inventory slot: 0-8 hotbar, 9-35 main, 36-39 armor, 40 offhand."), 0, 40),
+                min(opt("menuSlot", "integer", null, "Slot index in the currently open container menu."), 0),
+                opt("held", "boolean", null, "true: the main-hand stack."),
+                opt("item", "string", null, "Item id with optional data, for example minecraft:stick or minecraft:diamond_sword{display:{Lore:['\"x\"']}}; built client-side."),
+                opt("advanced", "boolean", false, "true: advanced tooltips (F3+H), which add the registry id and durability."),
+                range(opt("modifiers", "integer", 0, "GLFW modifier mask the lines are read with: Shift=1, Control=2, Alt=4, Super=8. "
+                        + "Shift-gated lines (hold Shift for details) only appear with modifiers=1."), 0, 15));
         add(values, "inventory.select", "inventory", false,
                 "Select an item by registry ID, moving it into a requested hotbar slot when necessary.",
                 req("item", "string", "Item registry ID."),
@@ -293,14 +330,34 @@ public final class BridgeActionSchemas {
         add(values, "screen.open_world", "screen", false, "Open one exact singleplayer world entry.",
                 opt("folderId", "string", null, "Exact unique save folder ID; use alone, not name or index."),
                 opt("name", "string", "", "Exact world display name."),
-                min(opt("index", "integer", null, "Optional current list index."), 0));
+                min(opt("index", "integer", null, "Optional current list index."), 0),
+                opt("confirmExperimental", "boolean", true, "Press I know what I'm doing! on the experimental-settings load warning that mod worldgen can raise; result reports experimentalConfirmed."));
         add(values, "screen.enter_world", "screen", false,
                 "From the title menu, world list or disconnected screen, open one exact world; without a selector, require exactly one world.",
                 opt("folderId", "string", null, "Exact unique save folder ID; use alone, not name or index."),
                 opt("name", "string", "", "Exact world display name."),
-                min(opt("index", "integer", null, "Optional current list index."), 0));
+                min(opt("index", "integer", null, "Optional current list index."), 0),
+                opt("confirmExperimental", "boolean", true, "Press I know what I'm doing! on the experimental-settings load warning that mod worldgen can raise; result reports experimentalConfirmed."));
+        add(values, "screen.create_world", "screen", false,
+                "Singleplayer only, and only while no world is loaded (title or world-list screens, including modded title screens): "
+                        + "create a new world through the vanilla creation path and complete once the player is inside.",
+                req("name", "string", "World display name; the save folder is made unique automatically."),
+                enumeration(opt("gameMode", "string", "creative", "survival, creative, adventure or spectator."),
+                        "survival", "creative", "adventure", "spectator"),
+                opt("cheats", "boolean", true, "Allow cheats (commands)."),
+                enumeration(opt("worldType", "string", "flat", "World type."),
+                        "default", "flat", "large_biomes", "amplified", "debug"),
+                opt("seed", "string", "", "Optional seed text (numbers are used as-is, other text is hashed, empty is random)."),
+                opt("generateStructures", "boolean", null,
+                        "Generate structures; default false for flat and debug worlds, true otherwise."));
         add(values, "screen.servers", "screen", true, "List visible multiplayer server entries semantically.");
         add(values, "screen.close", "screen", false, "Close the current screen and verify world control returns.");
+        add(values, "screen.creative_tab", "screen", false,
+                "Select a creative inventory tab while the creative inventory is open. Returns data.tab, data.title and "
+                        + "data.items (id, name, count of the items the tab shows). Forge 1.18.2 tabs have no registry id: "
+                        + "minecraft:building_blocks style names select vanilla tabs, namespace:key selects a modded tab by its language key.",
+                req("tab", "string", "Creative tab id, for example minecraft:building_blocks or buildscape:buildscape_tab."),
+                range(opt("limit", "integer", 256, "Maximum items returned (data.itemCount is the full count)."), 1, 4096));
         add(values, "screen.respawn", "screen", false,
                 "On the death screen, press Respawn (Spectate in hardcore) once it activates and verify the player is alive.");
         add(values, "screen.open_pause_menu", "screen", false,
@@ -471,6 +528,11 @@ public final class BridgeActionSchemas {
         add(values, "world.look", "world", false, "Look at a world-space point.",
                 req("x", "number", "World X."), req("y", "number", "World Y."),
                 req("z", "number", "World Z."));
+        add(values, "world.aim.point", "world", false,
+                "Aim the camera at an exact world point, wait two ticks and report what the crosshair actually hits "
+                        + "(hitResult type block/entity/miss, block position and face or entity, hit location). Never uses anything.",
+                req("x", "number", "World X."), req("y", "number", "World Y."),
+                req("z", "number", "World Z."));
         add(values, "world.aim.block", "world", false, "Aim at a loaded block and verify the settled crosshair target.",
                 req("x", "integer", "Block X."), req("y", "integer", "Block Y."),
                 req("z", "integer", "Block Z."));
@@ -488,6 +550,24 @@ public final class BridgeActionSchemas {
                 min(req("distance", "number", "Distance in blocks."), 0),
                 enumeration(req("direction", "string", "Cardinal direction."), "north", "east", "south", "west"));
         add(values, "world.inspect.crosshair", "world", true, "Inspect the current crosshair target.");
+        add(values, "world.inspect.block", "world", true,
+                "Read one exact loaded block: data.id, data.properties (block-state property to string value) and "
+                        + "data.blockEntity (the block entity's NBT as SNBT text, absent when there is none).",
+                req("x", "integer", "Block X."), req("y", "integer", "Block Y."), req("z", "integer", "Block Z."));
+        add(values, "world.inspect.ticks", "world", true,
+                "Read whether the integrated server has a block tick and a fluid tick scheduled at one exact position. "
+                        + "Returns data.blockTickScheduled, data.fluidTickScheduled and data.pendingCount (the level's whole queues; "
+                        + "data.blockTickCount and data.fluidTickCount split it). Fails with no_integrated_server in a remote world.",
+                req("x", "integer", "Block X."), req("y", "integer", "Block Y."), req("z", "integer", "Block Z."),
+                opt("block", "string", null, "Block id to look for; default: the block at the position."),
+                opt("fluid", "string", null, "Fluid id to look for (for example minecraft:water or minecraft:flowing_water); default: the fluid at the position."));
+        add(values, "world.pick_block", "world", false,
+                "Pick the block under the crosshair with the game's own middle-click code (aim first with world.aim.block). "
+                        + "Returns data.hitType (block, entity or miss), data.item, data.count, data.nbt (the picked stack's tag as SNBT, "
+                        + "empty when none), data.hasNbt and data.selectedSlot. Creative mode puts the stack in the hotbar; survival only "
+                        + "selects a matching stack the player already carries.",
+                opt("sneak", "boolean", false, "Hold the sneak key for the pick (some blocks read it)."),
+                opt("control", "boolean", false, "Pick with Control held; in creative mode this copies the block entity's data."));
         add(values, "world.inspect.blocks", "world", true, "Scan loaded blocks around the player.",
                 opt("selector", "string", "*", "Exact block ID, #namespace:tag, namespace:* (such as ae2:*), or * for non-air blocks. Other glob syntax is rejected."),
                 min(req("radius", "integer", "Loaded-block radius; capped by the client's worldInteraction.maxBlockScanRadius config (default 32)."), 0),
@@ -681,6 +761,7 @@ public final class BridgeActionSchemas {
                 || name.equals("screen.respawn")
                 || name.equals("screen.open_world")
                 || name.equals("screen.enter_world")
+                || name.equals("screen.create_world")
                 || name.equals("screen.join_server")
                 || name.equals("screen.connect")) {
             return "focused";

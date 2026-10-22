@@ -3,8 +3,8 @@ package com.hoyin1600p.cma.edition.control;
 import com.hoyin1600p.cma.api.ActionOutcome;
 import com.hoyin1600p.cma.api.ActionStatus;
 import com.hoyin1600p.cma.api.ControlResult;
-import com.mojang.logging.LogUtils;
 import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.PrintWriter;
 import java.io.StringWriter;
@@ -24,7 +24,7 @@ import java.util.function.Consumer;
 
 /** Runs one action at a time on the client thread, retaining bounded result history for bridge polling. */
 public final class ActionQueue implements BridgeGateway {
-    private static final Logger LOGGER = LogUtils.getLogger();
+    private static final Logger LOGGER = LoggerFactory.getLogger("cma/control");
     private static final int STACK_TRACE_LIMIT = 16_384;
 
     private final Deque<UUID> queued = new ArrayDeque<>();
@@ -66,11 +66,15 @@ public final class ActionQueue implements BridgeGateway {
         if (current == null) {
             return;
         }
+        if (current.stoppingStatus != null) {
+            pollCleanup(current, context);
+            return;
+        }
         if (current.cancelRequested) {
             stop(current, context, ActionStatus.CANCELLED, "Cancelled", Map.of());
             return;
         }
-        if (++current.elapsedTicks > maxActionTicks) {
+        if (++current.elapsedTicks > maxActionTicks && !current.run.managesTimeout()) {
             stop(current, context, ActionStatus.FAILED,
                     "Action exceeded the global timeout of " + maxActionTicks + " ticks", Map.of());
             return;
@@ -86,7 +90,7 @@ public final class ActionQueue implements BridgeGateway {
                 stop(current, context, ActionStatus.FAILED, outcome.message(), outcome.data());
             }
         } catch (Exception exception) {
-            LOGGER.warn("CMA action {} failed", current.action.type(), exception);
+            logActionFailure("CMA action {} failed", current.action.type(), exception);
             stop(current, context, ActionStatus.FAILED, exception.toString(), exceptionData(exception));
         }
     }
@@ -114,7 +118,7 @@ public final class ActionQueue implements BridgeGateway {
                 next.run = Objects.requireNonNull(next.action.start(context), "Action returned no run");
                 return next;
             } catch (Exception exception) {
-                LOGGER.warn("Unable to start CMA action {}", next.action.type(), exception);
+                logActionFailure("Unable to start CMA action {}", next.action.type(), exception);
                 context.heldKeys().releaseAll();
                 finish(next, ActionStatus.FAILED, exception.toString(), exceptionData(exception));
             }
@@ -123,6 +127,9 @@ public final class ActionQueue implements BridgeGateway {
 
     private void stop(Entry entry, ActionContext context, ActionStatus status, String message, Map<String, Object> data) {
         Map<String, Object> resultData = new LinkedHashMap<>(data);
+        entry.stoppingStatus = status;
+        entry.stoppingMessage = message;
+        entry.stoppingData = resultData;
         try {
             if (entry.run != null) {
                 entry.run.cancel(context);
@@ -132,7 +139,25 @@ public final class ActionQueue implements BridgeGateway {
         } finally {
             context.heldKeys().releaseAll();
         }
-        finish(entry, status, message, resultData);
+        pollCleanup(entry, context);
+    }
+
+    private void pollCleanup(Entry entry, ActionContext context) {
+        try {
+            ActionOutcome cleanup = entry.run == null ? ActionOutcome.success("No cleanup")
+                    : entry.run.cancellationTick(context);
+            if (cleanup == null && ++entry.cleanupTicks <= 1000) {
+                return;
+            }
+            if (cleanup == null || !cleanup.success()) {
+                entry.stoppingData.put("cleanupError", cleanup == null
+                        ? "Cleanup exceeded 1000 ticks" : cleanup.message());
+            }
+        } catch (Exception exception) {
+            entry.stoppingData.put("cleanupError", exception.toString());
+        }
+        context.heldKeys().releaseAll();
+        finish(entry, entry.stoppingStatus, entry.stoppingMessage, entry.stoppingData);
     }
 
     private void finish(Entry entry, ActionStatus status, String message, Map<String, Object> data) {
@@ -267,6 +292,19 @@ public final class ActionQueue implements BridgeGateway {
         }
     }
 
+    /**
+     * Argument or state validation failures are expected rejections: the caller already receives the same
+     * message in the action result, so they log one INFO line without a stack trace. Anything else keeps WARN
+     * with the trace.
+     */
+    private static void logActionFailure(String format, String actionType, Exception exception) {
+        if (exception instanceof IllegalStateException || exception instanceof IllegalArgumentException) {
+            LOGGER.info(format + ": {}", actionType, exception.getMessage());
+        } else {
+            LOGGER.warn(format, actionType, exception);
+        }
+    }
+
     private static Map<String, Object> exceptionData(Exception exception) {
         StringWriter stack = new StringWriter();
         exception.printStackTrace(new PrintWriter(stack));
@@ -290,6 +328,10 @@ public final class ActionQueue implements BridgeGateway {
         private ActionRun run;
         private volatile boolean cancelRequested;
         private int elapsedTicks;
+        private ActionStatus stoppingStatus;
+        private String stoppingMessage;
+        private Map<String, Object> stoppingData;
+        private int cleanupTicks;
 
         private Entry(UUID id, String source, EditionAction action, Instant submittedAt) {
             this.id = id;

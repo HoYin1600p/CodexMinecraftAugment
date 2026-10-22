@@ -10,6 +10,16 @@ public interface ActionRun {
     default void cancel(ActionContext context) {
     }
 
+    /** Polls declared cleanup after cancel; ordinary actions finish immediately. */
+    default ActionOutcome cancellationTick(ActionContext context) throws Exception {
+        return ActionOutcome.success("Cleanup complete");
+    }
+
+    /** Bounded composite runs enforce their own per-step deadlines. */
+    default boolean managesTimeout() {
+        return false;
+    }
+
     static ActionRun completed(ActionOutcome outcome) {
         return context -> outcome;
     }

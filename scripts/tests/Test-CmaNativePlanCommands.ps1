@@ -15,7 +15,7 @@ $token = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
 $fixture = Join-Path (Get-CmaShadowWorkspace) ('temp\native-plan-commands-test-' + [Guid]::NewGuid().ToString('N'))
 [IO.Directory]::CreateDirectory($fixture) | Out-Null
 $saved = @{}
-foreach ($name in 'CMA_CODEX_WORKSPACES_ROOT', 'CMA_RUNTIME_ROOT', 'CMA_BASE_URL', 'CMA_TOKEN_FILE') {
+foreach ($name in 'CMA_CODEX_WORKSPACES_ROOT', 'CMA_RUNTIME_ROOT', 'CMA_BASE_URL', 'CMA_TOKEN_FILE', 'CMA_GAME_PROCESS_PATTERN') {
     $saved[$name] = [Environment]::GetEnvironmentVariable($name)
 }
 $script:checks = 0
@@ -230,6 +230,8 @@ try {
     # --- -InstanceName resolution (runtime registry fixture, resolve cache seeded like a previous resolve) ---
     $env:CMA_CODEX_WORKSPACES_ROOT = $fixture
     $env:CMA_RUNTIME_ROOT = Join-Path $fixture 'runtime'
+    # The registry fixtures name this test host as the game process.
+    $env:CMA_GAME_PROCESS_PATTERN = '^(pwsh|powershell)$'
     Remove-Item Env:CMA_BASE_URL, Env:CMA_TOKEN_FILE -ErrorAction SilentlyContinue
     . (Join-Path $repository 'scripts/cma-runtime-paths.ps1')
     . (Join-Path $repository 'scripts/cma-shadow-paths.ps1')
@@ -256,6 +258,32 @@ try {
     Assert-Native ($run.exit -eq 0) 'native-plan: explicit -BaseUrl wins over the instance address'
     $run = Invoke-Script $planScript @('list', '-InstanceName', 'Dead-Inst', '-PrismRoot', $prismRoot)
     Assert-Native ($run.exit -ne 0) 'native-plan: the instance address is used without -BaseUrl (dead port fails)'
+    # Unreachable bridge held by a pre-launch updater: the read-only probe's reason replaces the connection error.
+    $stubDiagnostics = Join-Path $fixture 'stub-diagnostics.ps1'
+    [IO.File]::WriteAllText($stubDiagnostics, @'
+param([string]$GameRoot, [string]$InstancePath, [string]$Format)
+[ordered]@{ state = $env:CMA_TEST_PROBE_STATE; reason = 'A prelaunch updater (unsup) window owned by this instance is holding startup.'; nextStep = 'Ask the user to review the unsup window.' }
+'@, [Text.UTF8Encoding]::new($false))
+    $env:CMA_STARTUP_DIAGNOSTICS_SCRIPT = $stubDiagnostics
+    $env:CMA_TEST_PROBE_STATE = 'prelaunch_updater_active'
+    $agentScript = Join-Path $repository 'scripts/cma-agent.ps1'
+    foreach ($case in @(
+            @{ name = 'native-plan'; script = $planScript; args = @('list', '-InstanceName', 'Dead-Inst', '-PrismRoot', $prismRoot) },
+            @{ name = 'cma-cli'; script = $cliScript; args = @('health', '-InstanceName', 'Dead-Inst', '-PrismRoot', $prismRoot) },
+            @{ name = 'cma-agent'; script = $agentScript; args = @('state', '-InstanceName', 'Dead-Inst', '-PrismRoot', $prismRoot) })) {
+        $run = Invoke-Script $case.script $case.args
+        Assert-Native ($run.exit -ne 0 -and "$($run.err)$($run.out)" -match 'prelaunch_updater_active' -and "$($run.err)$($run.out)" -match 'prelaunch updater') "$($case.name) fails fast with the updater reason when the bridge is unreachable (exit $($run.exit)): $($run.err)"
+    }
+    $env:CMA_TEST_PROBE_STATE = 'unknown'
+    foreach ($case in @(
+            @{ name = 'native-plan'; script = $planScript; args = @('list', '-InstanceName', 'Dead-Inst', '-PrismRoot', $prismRoot) },
+            @{ name = 'cma-cli'; script = $cliScript; args = @('health', '-InstanceName', 'Dead-Inst', '-PrismRoot', $prismRoot) })) {
+        $run = Invoke-Script $case.script $case.args
+        Assert-Native ($run.exit -ne 0 -and "$($run.err)$($run.out)" -notmatch 'prelaunch_updater_active') "$($case.name) keeps its connection error when no updater holds startup (exit $($run.exit))"
+    }
+    $run = Invoke-Script $planScript @('list', '-InstanceName', 'Live-Inst', '-PrismRoot', $prismRoot)
+    Assert-Native ($run.exit -eq 0) 'a reachable bridge never runs the updater probe path'
+    Remove-Item Env:CMA_STARTUP_DIAGNOSTICS_SCRIPT, Env:CMA_TEST_PROBE_STATE
     $env:CMA_BASE_URL = 'http://127.0.0.1:1'
     $run = Invoke-Script $planScript @('list', '-InstanceName', 'Live-Inst', '-PrismRoot', $prismRoot)
     Assert-Native ($run.exit -eq 0) 'native-plan: -InstanceName beats CMA_BASE_URL'

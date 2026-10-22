@@ -2,6 +2,7 @@ package com.hoyin1600p.cma.state;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.TextComponent;
+import net.minecraft.network.chat.TranslatableComponent;
 import org.junit.jupiter.api.Test;
 
 import java.util.UUID;
@@ -85,5 +86,55 @@ class ClientStateServiceTest {
         assertTrue(ClientStateService.isCommandRejection(batch.messages().get(0)));
         assertFalse(ClientStateService.isCommandRejection(batch.messages().get(1)));
         assertTrue(batch.messages().get(0).json().contains("red"));
+    }
+
+    @Test
+    void dataGetNbtOutputWithRedNestedPartsIsNotARejection() {
+        ClientStateService service = new ClientStateService();
+        TextComponent nbt = new TextComponent("{Health: 20.0");
+        nbt.append(new TextComponent("f").withStyle(ChatFormatting.RED));
+        nbt.append(new TextComponent(", Air: 300").withStyle(ChatFormatting.GOLD));
+        nbt.append(new TextComponent("s").withStyle(ChatFormatting.RED));
+        nbt.append(new TextComponent("}"));
+        service.recordChat(new TranslatableComponent("commands.data.entity.query", "Dev", nbt), "SYSTEM", null);
+
+        ClientStateService.ChatRecord record = service.chatAfter(0, 10).messages().get(0);
+        assertTrue(record.json().contains("red"));
+        assertFalse(ClientStateService.isCommandRejection(record));
+    }
+
+    @Test
+    void successFeedbackWithErrorLookingTextIsNotARejection() {
+        ClientStateService service = new ClientStateService();
+        service.recordChat(new TranslatableComponent("commands.data.entity.query", "Dev",
+                new TextComponent("{CustomName: \"unknown command at position 3\"}")), "SYSTEM", null);
+        assertFalse(ClientStateService.isCommandRejection(service.chatAfter(0, 10).messages().get(0)));
+    }
+
+    @Test
+    void errorTranslationKeysAreRejectedEvenWithoutColour() {
+        ClientStateService service = new ClientStateService();
+        service.recordChat(new TranslatableComponent("command.unknown.command"), "SYSTEM", null);
+        service.recordChat(new TranslatableComponent("command.context.here"), "SYSTEM", null);
+        service.recordChat(new TranslatableComponent("commands.generic.permission"), "SYSTEM", null);
+        service.recordChat(new TranslatableComponent("argument.entity.notfound.player"), "SYSTEM", null);
+        for (ClientStateService.ChatRecord record : service.chatAfter(0, 10).messages()) {
+            assertTrue(ClientStateService.isCommandRejection(record), record.translationKey());
+        }
+    }
+
+    @Test
+    void redTopLevelPermissionTextIsStillRejected() {
+        ClientStateService service = new ClientStateService();
+        service.recordChat(new TextComponent("You do not have permission to use this command"), "SYSTEM", null);
+        service.recordChat(new TextComponent("Some failure").withStyle(ChatFormatting.RED), "SYSTEM", null);
+        for (ClientStateService.ChatRecord record : service.chatAfter(0, 10).messages()) {
+            assertTrue(ClientStateService.isCommandRejection(record));
+        }
+    }
+
+    @Test
+    void unacknowledgedHintExplainsSilentNoOps() {
+        assertTrue(com.hoyin1600p.cma.control.CommandDispatch.UNACKNOWLEDGED_HINT.contains("allowUnverified"));
     }
 }

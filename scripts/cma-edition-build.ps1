@@ -1,0 +1,183 @@
+[CmdletBinding()]
+param(
+    # Build profile in editions/*/versions/<version>.properties.
+    [string]$MinecraftVersion = '26.2',
+    [ValidateSet('all', 'fabric', 'forge', 'neoforge')]
+    [string]$Loader = 'all',
+    # Directory to copy the built jars into (in addition to <loader>/build/libs). Default:
+    # <repository>/build/editions/<minecraft version>, which a later build of another version never cleans.
+    [string]$OutputDirectory = '',
+    [ValidateRange(1, 64)]
+    [int]$MaxWorkers = 8,
+    # Use the machine's shared ~/.gradle instead of the CMA-only Gradle home.
+    [switch]$SharedGradleHome,
+    [switch]$DryRun,
+    [switch]$List,
+    [string]$RepositoryRoot = ''
+)
+
+# Builds a discovered edition profile using its declared loaders and Java toolchain.
+# Prints JSON with the jar paths and SHA-256 values. Exit 0 on success.
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'agent/AgentLog.Common.ps1')
+. (Join-Path $PSScriptRoot 'cma-platform.ps1')
+
+function Get-CmaEditionProfiles {
+    param([string]$Root)
+    $editionsRoot = Join-Path $Root 'editions'
+    if (-not (Test-Path -LiteralPath $editionsRoot)) { return }
+    foreach ($directory in @(Get-ChildItem -LiteralPath $editionsRoot -Directory | Sort-Object Name)) {
+        $versionsRoot = Join-Path $directory.FullName 'versions'
+        if (-not (Test-Path -LiteralPath $versionsRoot)) { continue }
+        foreach ($file in @(Get-ChildItem -LiteralPath $versionsRoot -Filter '*.properties' -File | Sort-Object Name)) {
+            $values = [ordered]@{}
+            foreach ($line in Get-Content -LiteralPath $file.FullName) {
+                if ($line -match '^\s*([A-Za-z0-9_.]+)\s*=\s*(.*?)\s*$') { $values[$Matches[1]] = $Matches[2] }
+            }
+            $major = if ($values.Contains('java_version')) { [int]$values['java_version'] } else { 25 }
+            if ($major -notin 17, 21, 25) { throw "Unsupported java_version in $($file.FullName): $major" }
+            $names = @(if ($values.Contains('loaders')) { $values['loaders'] -split ',' | ForEach-Object { $_.Trim() } } else { 'fabric', 'neoforge' })
+            if (@($names).Count -eq 0 -or @($names | Where-Object { $_ -notin 'fabric', 'forge', 'neoforge' }).Count -gt 0 -or @($names | Sort-Object -Unique).Count -ne @($names).Count) {
+                throw "Invalid loaders in $($file.FullName): $($names -join ',')"
+            }
+            [pscustomobject]@{ edition = $directory.Name; directory = $directory.FullName; profile = $file.FullName; minecraftVersion = $file.BaseName; javaVersion = $major; loaders = $names; properties = $values }
+        }
+    }
+}
+
+# Stable per-version jar folder. Each build runs "clean", and versions that share one edition project (26.1.2, 26.2 and
+# 26.3) share its build/libs, so the jars are copied here to survive the next version's clean. It sits outside the
+# edition projects (their "clean" removes their own build folders); build/ is git-ignored.
+function Get-CmaEditionOutputDirectory {
+    param([string]$Root, [string]$Version)
+    return Join-Path $Root "build/editions/$Version"
+}
+
+function Resolve-CmaEditionProfile {
+    param([object[]]$Profiles, [string]$Version)
+    $candidates = @($Profiles | Where-Object { $_.minecraftVersion -eq $Version })
+    if (@($candidates).Count -ne 1) {
+        $paths = if (@($candidates).Count) { @($candidates | ForEach-Object profile) } else { @($Profiles | ForEach-Object profile) }
+        throw "Expected exactly one edition profile for Minecraft $Version; found $(@($candidates).Count). Candidates: $($paths -join ', ')"
+    }
+    return $candidates[0]
+}
+
+function Get-CmaProfileLoaders {
+    param($Profile, [string]$RequestedLoader)
+    if ($RequestedLoader -eq 'all') { return $Profile.loaders }
+    if ($RequestedLoader -notin $Profile.loaders) { throw "Loader $RequestedLoader is not supported by $($Profile.edition) / $($Profile.minecraftVersion); supported: $($Profile.loaders -join ', ')" }
+    return @($RequestedLoader)
+}
+
+function Find-CmaJavaHomes {
+    $candidates = @()
+    foreach ($major in 17, 21, 25) {
+        $configured = [Environment]::GetEnvironmentVariable("JAVA_HOME_$major")
+        if ($configured) { $candidates += $configured }
+    }
+    if ($env:JAVA_HOME) { $candidates += $env:JAVA_HOME }
+    $roots = if (Test-CmaWindowsPlatform) {
+        @("$env:ProgramFiles\Java", "$env:ProgramFiles\Eclipse Adoptium", "$env:ProgramFiles\Microsoft", "$env:ProgramFiles\Zulu", "$env:USERPROFILE\.jdks")
+    } else { @('/usr/lib/jvm', "$HOME/.jdks", "$HOME/.sdkman/candidates/java") }
+    foreach ($root in $roots) {
+        if (Test-Path -LiteralPath $root) { $candidates += @(Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue | ForEach-Object FullName) }
+    }
+    $javaName = if (Test-CmaWindowsPlatform) { 'java.exe' } else { 'java' }
+    foreach ($candidateHome in @($candidates | Select-Object -Unique)) {
+        $java = Join-Path $candidateHome "bin/$javaName"
+        if (-not (Test-Path -LiteralPath $java)) { continue }
+        $release = Join-Path $candidateHome 'release'
+        $version = if (Test-Path -LiteralPath $release) { [regex]::Match((Get-Content -LiteralPath $release -Raw), '(?m)^JAVA_VERSION="([^"]+)"').Groups[1].Value } else { '' }
+        if ($version -match '^(\d+)') { [pscustomobject]@{ major = [int]$Matches[1]; home = $candidateHome } }
+    }
+}
+
+$repository = if ($RepositoryRoot) { (Resolve-Path -LiteralPath $RepositoryRoot).Path } else { (Resolve-Path (Join-Path $PSScriptRoot '..')).Path }
+$profiles = @(Get-CmaEditionProfiles -Root $repository)
+if ($List) {
+    $matrix = @(foreach ($item in $profiles) {
+        foreach ($name in $item.loaders) {
+            $modVersion = if ($item.properties.Contains('mod_version')) { [string]$item.properties['mod_version'] } else { '' }
+            $jarName = "CodexMinecraftAugment-$name-$($item.minecraftVersion)-$modVersion.jar"
+            $outputPath = Join-Path (Get-CmaEditionOutputDirectory -Root $repository -Version $item.minecraftVersion) $jarName
+            $libsPath = Join-Path $item.directory "$name/build/libs/$jarName"
+            # jarPath is the per-version copy that survives later builds; a jar built before that folder existed
+            # is still found in build/libs (its file name carries the Minecraft version, so it is the right one).
+            $jarPath = if (-not (Test-Path -LiteralPath $outputPath -PathType Leaf) -and (Test-Path -LiteralPath $libsPath -PathType Leaf)) { $libsPath } else { $outputPath }
+            [ordered]@{
+                edition = $item.edition; minecraftVersion = $item.minecraftVersion; javaVersion = $item.javaVersion; loader = $name
+                modVersion = $modVersion; jarName = $jarName; jarPath = $jarPath
+                jarExists = (Test-Path -LiteralPath $jarPath -PathType Leaf)
+                outputPath = $outputPath; libsPath = $libsPath
+            }
+        }
+    })
+    ConvertTo-Json -InputObject $matrix -Depth 5
+    return
+}
+$selected = Resolve-CmaEditionProfile -Profiles $profiles -Version $MinecraftVersion
+$edition = $selected.directory; $profilePath = $selected.profile; $properties = $selected.properties
+$loaders = @(Get-CmaProfileLoaders -Profile $selected -RequestedLoader $Loader)
+$homes = @(Find-CmaJavaHomes)
+$toolchain = $homes | Where-Object { $_.major -eq $selected.javaVersion } | Select-Object -First 1
+if ($null -eq $toolchain) { throw "Install JDK $($selected.javaVersion) or set JAVA_HOME_$($selected.javaVersion)." }
+$runtime = if ($selected.javaVersion -ge 21) { $toolchain } else { $homes | Where-Object { $_.major -ge 21 } | Sort-Object major | Select-Object -First 1 }
+if ($null -eq $runtime) { throw 'Gradle requires a JDK 21 or newer; set JAVA_HOME_21 or JAVA_HOME_25.' }
+$javaHome = $runtime.home
+$tasks = if ($Loader -eq 'all') { @('clean', 'buildAll') } else { @(":${Loader}:clean", ":${Loader}:build") }
+$gradleArguments = @($tasks) + @($properties.Keys | ForEach-Object { "-P$_=$($properties[$_])" }) +
+    @("-Dorg.gradle.java.installations.paths=$(@($homes.home) -join ',')", '--no-daemon', '--parallel', "--max-workers=$MaxWorkers", '--console=plain')
+if (-not $OutputDirectory) { $OutputDirectory = Get-CmaEditionOutputDirectory -Root $repository -Version $MinecraftVersion }
+$gradleHome = if ($SharedGradleHome) { '' } else { Join-Path (Get-CmaShadowWorkspace -RepositoryRoot $repository) 'temp/gradle-home-editions' }
+$plan = [ordered]@{
+    minecraftVersion = $MinecraftVersion; loader = $Loader; profile = $profilePath; javaHome = $javaHome
+    gradleUserHome = $(if ($gradleHome) { $gradleHome } else { '(shared ~/.gradle)' }); outputDirectory = $OutputDirectory; arguments = $gradleArguments
+}
+if ($DryRun) { [ordered]@{ dryRun = $true; plan = $plan } | ConvertTo-Json -Depth 5; exit 0 }
+
+$wrapper = if (Test-CmaWindowsPlatform) { Join-Path $edition 'gradlew.bat' } else { Join-Path $edition 'gradlew' }
+$previousJava = $env:JAVA_HOME; $previousGradle = $env:GRADLE_USER_HOME
+try {
+    $env:JAVA_HOME = $javaHome
+    if ($gradleHome) { $env:GRADLE_USER_HOME = $gradleHome }
+    Push-Location -LiteralPath $edition
+    try { & $wrapper @gradleArguments | ForEach-Object { Write-Host $_ } } finally { Pop-Location }
+    if ($LASTEXITCODE -ne 0) { throw "Edition build failed (Gradle exit $LASTEXITCODE)." }
+} finally {
+    $env:JAVA_HOME = $previousJava; $env:GRADLE_USER_HOME = $previousGradle
+}
+
+$jars = foreach ($name in $loaders) {
+    $jarPath = Join-Path $edition "$name/build/libs/CodexMinecraftAugment-$name-$MinecraftVersion-$($properties['mod_version']).jar"
+    $jar = if (Test-Path -LiteralPath $jarPath -PathType Leaf) { Get-Item -LiteralPath $jarPath } else { $null }
+    if ($null -eq $jar) { throw "No $name jar for $MinecraftVersion found in $name/build/libs." }
+    # The jar must declare the targeted Minecraft version (a hard-coded range made NeoForge refuse 26.2).
+    $metadataEntry = switch ($name) { 'fabric' { 'fabric.mod.json' } 'forge' { 'META-INF/mods.toml' } 'neoforge' { 'META-INF/neoforge.mods.toml' } }
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip = [System.IO.Compression.ZipFile]::OpenRead($jar.FullName)
+    try {
+        $entry = $zip.GetEntry($metadataEntry)
+        if ($null -eq $entry) { throw "$($jar.Name) has no $metadataEntry." }
+        $reader = [System.IO.StreamReader]::new($entry.Open())
+        try { $metadata = $reader.ReadToEnd() } finally { $reader.Dispose() }
+    } finally { $zip.Dispose() }
+    if ($metadata -match '\$\{') { throw "$($jar.Name): $metadataEntry still contains unexpanded placeholders." }
+    $versionPattern = '(?<![0-9.])' + [regex]::Escape($MinecraftVersion) + '(?![0-9])'
+    $minecraftLine = @($metadata -split "`r?`n" | Where-Object { $_ -match '"minecraft"\s*:' })
+    $dependencyBlock = [regex]::Match($metadata, '(?s)modId\s*=\s*"minecraft".*?versionRange\s*=\s*"([^"]*)"')
+    $declared = if ($name -eq 'fabric') { $minecraftLine -join ' ' } elseif ($dependencyBlock.Success) { $dependencyBlock.Groups[1].Value } else { '' }
+    if ($declared -notmatch $versionPattern) {
+        throw "$($jar.Name): $metadataEntry declares Minecraft '$declared', not $MinecraftVersion; the loader would refuse it."
+    }
+    $path = $jar.FullName
+    if ($OutputDirectory) {
+        New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
+        $path = Join-Path $OutputDirectory $jar.Name
+        Copy-Item -LiteralPath $jar.FullName -Destination $path -Force
+    }
+    [ordered]@{ loader = $name; jar = $path; sha256 = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant() }
+}
+[ordered]@{ ok = $true; plan = $plan; jars = @($jars) } | ConvertTo-Json -Depth 5
+exit 0

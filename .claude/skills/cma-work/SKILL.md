@@ -2,8 +2,8 @@
 name: cma-work
 description: Develop or release CMA itself, install or update it, launch or ready a CMA client, or use CMA for in-game control, observation, diagnostics, and benchmarking. Do not invoke merely because a Minecraft or Vault Hunters instance contains CMA; exclude unrelated mod coding, mixin merging, assets, particles, models, and offline JAR or source inspection.
 metadata:
-  skill-version: "1.5.6-claude.3-linux.23"
-  package-sequence: "21"
+  skill-version: "1.5.6-claude.11-linux.1"
+  package-sequence: "23"
   agent: "claude-code"
   derived-from: ".agents/skills/cma-work (see UPSTREAM.json)"
 ---
@@ -13,7 +13,7 @@ metadata:
 This is the Claude Code copy of the repository-owned Codex skill
 `.agents/skills/cma-work`. Every rule of the Codex skill applies unchanged; the
 sections marked **Claude Code** only explain how to satisfy those rules with
-Claude Code's tools and on the `linux` branch. Where they seem to conflict,
+Claude Code's tools and on the `claude` branch. Where they seem to conflict,
 the stricter reading wins.
 
 Use the repository and the running client's live schema as authority. Keep work reconstructable without loading the entire handbook for ordinary tasks.
@@ -33,14 +33,13 @@ CMA being installed in an instance is incidental, not a trigger. Vault Hunters w
 Claude Code must run natively on the host that runs Minecraft (Windows or Linux)
 with the CMA **Claude worktree** as the project directory (on Windows normally
 `E:\Git Repo's\CodexMinecraftAugment-claude`; on Linux a `CodexMinecraftAugment-claude`
-worktree beside the main clone), branch `linux`. On the Masuary fork (`origin`), `main`
-and `claude` mirror HoY's branches (`upstream`); `linux` is the Claude line. WSL, a VM or a cloud sandbox
+worktree beside the main clone), branch `claude`. WSL, a VM or a cloud sandbox
 cannot reach the host's loopback bridge or launch its Prism; do not attempt CMA
 work there. Linux needs PowerShell 7 (`pwsh`) and util-linux `setsid`.
 
-Claude Code's Bash tool is Git Bash on Windows and the login shell on Linux. Run
-every CMA PowerShell script as `pwsh -NoProfile -File <script> ...` (fall back to
-`powershell` only if `pwsh` is missing), from the worktree root. When the session also offers a native
+Claude Code's Bash tool is Git Bash on Windows and the login shell on Linux. Run every CMA PowerShell script as
+`pwsh -NoProfile -File <script> ...` (fall back to `powershell` only if `pwsh`
+is missing), from the worktree root. When the session also offers a native
 PowerShell tool, prefer it: CMA commands are PowerShell and the repository path
 contains an apostrophe (`Git Repo's`), which is easy to mis-quote in Bash.
 Each tool call starts in the session's project directory, so prefix commands with
@@ -49,27 +48,16 @@ when the session was not opened in the worktree.
 
 Before the startup command, and without other inspection:
 
-1. `git branch --show-current` must print `linux`. Never commit to `main`,
+1. `git branch --show-current` must print `claude`. Never commit to `main`,
    never switch this worktree to `main`, and never push, merge into `main`,
    or publish without explicit user authorization.
 2. `git diff --quiet main -- .agents/skills/cma-work updates/manifest.json updates/feed.jsonl`
    must succeed, unless the user authorized a Claude-side package release (the
    manifest then also binds `claudeSkill`). The package updater run by startup installs this
    branch's `.agents` skill into the managed user skill shared with Codex, so a
-   stale or divergent copy here would overwrite Codex's installation. The owner
-   allows `linux` (skill, manifest, feed and package releases) to run ahead of
-   `main`, so a difference does not block CMA work: proceed from `linux` and name
-   the divergence in the handoff. Merging into or pushing `main` still needs
-   explicit approval.
-   When the user has authorized merging `main` or `upstream/claude`, start that merge
-   (`git merge --no-ff --no-commit <ref>`) before startup so `.agents` already matches
-   `main`, and resolve any conflict inside `.claude/skills/cma-work` first: startup
-   would otherwise install the older `.agents` skill over Codex's copy, or try to install
-   a conflict-marked Claude skill. Record these pre-startup steps as events afterwards.
-   Until `claudeSkill` is rebound, startup's update check refuses with a fingerprint
-   mismatch; that refusal is expected and installs nothing. After the merge commit, run
-   `scripts/cma-edition-parity.ps1 -CommitRange '<merge>^1..<merge>^2'` and report its
-   `port-candidate` commits as fixes the 26.1 edition may need.
+   stale or divergent copy here would overwrite Codex's installation. If it
+   differs without that authorization, stop and ask the user to authorize merging
+   `main` into `claude` first.
 3. Read `.claude/skills/cma-work/UPSTREAM.json`. If its `skillSha256` differs from
    `skill.sha256` in `updates/manifest.json`, the Codex skill changed: after
    startup, update this Claude copy (verbatim references/scripts plus any new
@@ -79,16 +67,14 @@ Before the startup command, and without other inspection:
    `CLAUDE_CODE_SESSION_ID`, so each conversation gets its own context even in a
    shared worktree. Run `pwsh -NoProfile -File scripts/agent/Get-CmaAgentSession.ps1`
    (an error saying there is no active session means none is open for this
-   conversation). Codex scopes evidence by `CODEX_THREAD_ID`; any other agent
-   sharing a checkout without `CLAUDE_CODE_SESSION_ID` must set a unique, stable
-   `CMA_SESSION_CONTEXT` for the task and pass it to every command process, never
-   another agent's selector. If it reports a session whose `Purpose` is not your task, stop:
+   conversation). If it reports a session whose `Purpose` is not your task, stop:
    never log into another conversation's session.
 
 Keep `.agents/skills/cma-work`, `updates/manifest.json`, `updates/feed.jsonl`
 and `libs/` identical to `main` unless the user explicitly authorizes a
 Claude-side package release. Skill-only changes for Claude go in
-`.claude/skills/cma-work`.
+`.claude/skills/cma-work`; package, skill and JAR releases are made from `main`
+after Codex imports the feature through the branch-sync log.
 
 ## Claude Code: managed user copy
 
@@ -131,10 +117,10 @@ wrapper), read every unread entry in full before launching or controlling a clie
 `Start-CmaWork` output. Run it with `-Acknowledge` only after acting on the entries. Details:
 [gui-and-updates.md](references/gui-and-updates.md).
 
-**Claude Code:** on the `linux` branch a development-channel update performs
+**Claude Code:** on the `claude` branch a development-channel update performs
 `git merge --ff-only origin/main`. If it reports that the update did not
-fast-forward, `main` has moved ahead: do not force anything; report it (merge
-`main` into `linux` only with user approval).
+fast-forward, `main` has moved ahead: do not force anything; report it and use
+the branch-sync procedure below (merge `main` into `claude` only with user approval).
 The package state and learned feed sequence are machine-wide and shared with
 Codex; mention any `learnedEntries` in the handoff so they are not lost to the user.
 
@@ -174,10 +160,8 @@ After startup, run every terminal command through `scripts/agent/Invoke-CmaLogge
   -Instance <id> -BridgePort <port> [-AutoArmOnStart true|false]
   [-AllowMultiplayerControl true|false] [-DisableBridge] [-DryRun]` edits
   `config/cma/cma-client.toml` and refuses a running client or a port another
-  instance already has enabled.
-- Waiting: do not poll with `sleep` loops. Run long work with `run_in_background`
-  and wait for its notification, or block once with
-  `~/.claude/tools/wait-until` (log regex, file, port, process exit; see its `--help`).
+  instance already has enabled. Changing auto-arm or multiplayer control needs the
+  owner's authorization for that instance.
 - The same logging rule applies to the native PowerShell tool: after startup,
   every PowerShell tool call that runs a command also goes through the wrapper.
 - Claude Code's command guard may refuse any PowerShell command whose text contains
@@ -209,6 +193,12 @@ not add a `.claude/` settings file, local memory or transcript to Git
 
 ## Route the task
 
+- **Testing comes first as scripts.** For any in-game test, test list or test plan, read
+  [SCRIPTED_TESTING.md](../../../docs/agent/SCRIPTED_TESTING.md) in the resolved repository and run the tests as
+  `mc-check` specs (`$REPOS/claude-skills/tools/mc-check/Invoke-McCheck.ps1`, about 1-2 s per action). Never play a test
+  list one action per model turn (15-30 s per action); if no spec exists, write the spec first. Drive a client by hand
+  only for what a spec cannot do (investigating a reported failure, a visual judgement, an unexpected screen), and
+  delegated workers get specs to run, not test lists to click through.
 - For repository edits, builds, tests, commits, or releases, read [repository-work.md](references/repository-work.md).
 - For Minecraft control, diagnostics, observations, plans, or Prism work, read [client-control.md](references/client-control.md).
 - For script parameters, exit codes and one-line invocations, read the Claude-side [script-parameters.md](references/script-parameters.md).
@@ -254,18 +244,50 @@ The reference files are verbatim copies of the Codex skill's references. Read
   cannot pick another build, waits for the bridge), `create-world` (creative superflat through the real Create World
   screen), `invoke -Action <name> -ArgumentsJson '<json>'`, `screenshot -Name <n> -OutputPath <png>` (downloads and
   hash-checks) and `quit` (waits for the exact game process). Give side-by-side dev runs different ports.
-- The 26.1 edition (Fabric/NeoForge 26.1.x and 26.2) has a smaller action set than the Forge line: no native
-  plans (so no `cma-native-plan.ps1 commands`; send scene setup as a datapack function plus one `command`), no
-  observations, and the Forge-line `compact` / `includeText` arguments are rejected with HTTP 400:
-  `inventory.inspect` and `screen.inspect` take no arguments, `state.full` only `afterSequence` and `chatLimit`. Screenshot artifact IDs are not the image
-  SHA-256; look the capture up by `relativePath` in the `screenshots` artifact listing (`cma-devrun.ps1
-  screenshot` does this). Read `GET /v1/actions?index=true` on the running client before planning.
+- Supported targets (docs/agent/EDITIONS.md): Forge 1.18.2 is the repository root (full 159-action catalog incl.
+  Baritone, JEI, shaders, DH, Spark, vault). Three editions carry the same 114-action base harness:
+  `editions/minecraft-1.18.2` (Fabric, Java 17), `editions/minecraft-1.21.1` (Fabric, NeoForge, Forge; Java 21;
+  Forge is a nested Gradle 8.8 build started by `buildAll`) and `editions/minecraft-26.1` (Fabric, NeoForge, Forge
+  for 26.1.2, 26.2 and 26.3; Java 25). Test instances are `CMA <mc> - <Loader>` (for example `CMA 26.3 - Forge`;
+  bridge ports 47680-47690); `CMA 26 Fabric` / `CMA 26 Neo` are older 26.2 instances. Editions have observations,
+  native plans (`cma-native-plan.ps1 commands`), world/screen actions incl. `screen.create_world`
+  (`cma-new-world.ps1`, `cma-fast-session.ps1`), input and window input, entities, checkpoints, tasks, recipes and
+  diagnostics; no Baritone, JEI, shaders, Distant Horizons, Spark, `defense.*` or `vault.*`. Build one target with
+  `scripts/cma-edition-build.ps1 -MinecraftVersion <mc> [-Loader fabric|forge|neoforge]`; `-List` prints the
+  version/loader/Java matrix. Minecraft-independent 26.1 common classes are compiled in place by the 1.18.2 and
+  1.21.1 editions (`sharedEditionSources`), so a fix there reaches every edition; their input, screen and world
+  classes are edition copies (port input fixes by hand). 26.3 replaced GLFW with SDL3: window/key/mouse access goes
+  through `WindowCompat`/`WindowEvents` adapters (`common/src/mc26.x`), and the GLFW key codes in action arguments
+  are translated. Edition differences: `inventory.inspect compact` is rejected with HTTP 400
+  (it takes no arguments), while `screen.inspect` takes `actionableOnly`, `includeText`, `frames` and `overlays`
+  like the root (editions also return `viewport` and `widgetCount`; `overlays` has no effect there); `screen.create_world` gameMode is survival or
+  creative on 26.x (1.18.2 also adventure/hardcore, 1.21.1 also hardcore); the 1.21.1 and 26.x editions drive the real
+  Create World screen and answer the experimental-settings warning with Yes unless `confirmExperimental=false`
+  (the result reports `experimentalConfirmed`). Read `GET /v1/actions?index=true` on the
+  running client before planning.
+- Owner's test-instance standard (decision 2026-10-10): the `CMA <mc> - <Loader>` instances open maximized with music
+  off and GUI scale 3 (re-apply after a client closes, since the game rewrites options.txt), and every world
+  `cma-new-world.ps1` creates starts peaceful with daylight and weather cycles off, noon, clear weather and, on
+  26.2+, `/time pause` (`-NoWorldDefaults` skips it). Fabric instances also need Fabric API in `mods`.
+- In-game Dear ImGui UIs (Axiom editor) draw outside the main render target: capture them with
+  `observe.capture source=window` (the whole game window, nothing else of the desktop) and drive them with the
+  `window.*` actions (`window.pointer`, `window.button`, `window.click`, `window.scroll`, `window.key`,
+  `window.type`, `window.release`), which reach GLFW callbacks and, for Axiom, its GLFW polls. Never fall back to
+  a Windows screen capture for these.
 - Install a mod build with `cma-instance.ps1 install-mod -Instance '<A,B>' -Jar <jar> [-Match <glob>]`:
   it refuses running instances, backs the old jars up to `mods\.cma-backups\<UTC>`, verifies SHA-256,
   restores the backups on failure, and accepts dev builds. Do not hand-copy jars into `mods`.
+  It refuses a jar whose loader or Minecraft range does not fit the instance (`-Force` overrides);
+  `install-mod -Instance '<A,B>' -Auto` installs the package-manifest build that matches each instance.
   `-Instance` takes a Prism display name or a folder id (ambiguous or unknown names are refused with the
   candidates; `cma-instance.ps1 list` shows folder, display name and running state). Revert a test jar with
   `install-mod -Instance '<X>' -Restore <backup dir printed by install-mod>` (hash-verified, refuses while running).
+- **Worlds:** reusing an existing save is preferred (select it with `-WorldFolderId`). When a test needs a new
+  world, run `pwsh -NoProfile -File scripts/cma-new-world.ps1 '<world name>' [-Instance '<X>']` (creative, cheats
+  on, superflat; launches the instance if it is closed, refuses while a world is open) instead of copying a save
+  or clicking through the Create World screen. The instance defaults to
+  `$env:CMA_DEFAULT_INSTANCE`, then `CMA Remastered`. For other settings use `cma-fast-session.ps1 ready
+  -CreateWorldName <name> -CreateWorldOptionsJson '<json>'`.
 - Restart into a world with `cma-instance.ps1 restart -Instance '<X>' -World '<W>' [-Jar <jar>]`:
   quit, optional install, then fast-session ready; it stops at the first failed phase and names it.
 - For a long script, write it to a file and run
@@ -355,10 +377,10 @@ Lessons from long runtime sweeps; check these before scripting a test loop:
   `ModMismatchDisconnectedScreen`, `screen.enter_world`, `screen.join_server` or
   (for a local test server without a saved entry) `screen.connect` rejoin directly.
 - If `client.quit` logs a full shutdown but the process lingers (native exit
-  handlers such as WaterMedia/libvlc), use
-  `cma-instance.ps1 stop -ForceAfterShutdownSeconds 20`, which only kills after the
-  save and `Stopping!` markers appear. Rerunning it on an already shut-down client
-  skips `client.quit`.
+  handlers such as WaterMedia/libvlc), report the PID to the owner.
+  `cma-instance.ps1 stop -ForceAfterShutdownSeconds 20` (kills only after the save
+  and `Stopping!` markers appear) is owner-only: use it only when the owner has
+  explicitly told you to force-end that client.
 - Chat commands are limited to 256 characters: put long `give` NBT in a datapack
   function, and wait for an asynchronous `/reload` to finish before calling it.
 - `cma-instance.ps1 launch` returns once Prism accepted the launch, before the client's bridge listens; a bridge
@@ -371,10 +393,6 @@ Lessons from long runtime sweeps; check these before scripting a test loop:
 - After a client or server-side disconnect CMA disarms unless both
   `autoArmOnStart` and `allowMultiplayerControl` are enabled; relaunch with
   `prism-codex.ps1 launch -Server` rather than waiting on a disarmed bridge.
-- The Bash tool times out after 2 minutes. Run client launches, server restarts and
-  capture batches longer than that with `run_in_background` (or split them into
-  chunks under the limit) and wait for the completion notification; a blocking
-  `sleep` loop or an outer `timeout` that is too short leaves the run half done.
 - Screenshots of GUI work: use `PngShot 'name' [-Crop w,h]` from `CmaGuiHelpers.ps1`. It parks the
   pointer in a corner (skip with `-KeepPointer` when hover state is under test), sends F2 and keeps the new
   full-framebuffer PNG, cropped to a centered `w,h` or an exact `x,y,w,h`. For a recapture, crop at the
@@ -420,7 +438,7 @@ Lessons from long runtime sweeps; check these before scripting a test loop:
 - Never replace a JAR used by a running client. A disk update does not change the version already loaded in memory.
 - Keep CMA audits and runtime artifacts under `<shadow-workspace>/logs/client-runtime/`. Never stage, commit, package, publish, or submit private history or evidence.
 - Do not discard a dirty tree, local commits, user files, or unreviewed evidence.
-- **Claude Code:** work only on the `linux` branch in the Claude worktree;
+- **Claude Code:** work only on the `claude` branch in the Claude worktree;
   never modify the `main` checkout, Codex's configuration, or Codex's managed skill directly.
 
 ## Capability and update rule
@@ -447,20 +465,29 @@ All reports stay in the CMA shadow workspace, never Git. Public issue submission
 still needs explicit approval. If filing fails, disclose the reporting blocker;
 do not claim a report was filed or a gap-bearing task is fully complete.
 
-## Claude Code: upstream drift
+## Claude Code: cross-agent branch sync
 
-On the Masuary fork `linux` is the only line anyone develops; nobody works on `main`,
-so there is no cross-agent feature log to keep. The only other source of changes is
-HoY's repository (`upstream`). Right after startup, through the logged-command wrapper:
+Codex develops on `main`; Claude develops on `claude`. Both use one append-only
+log in the shared shadow workspace (`logs/branch-sync/feature-log.jsonl`) through
+`<shadow>/artifacts/branch-sync/branch_sync.py`; read its `README.md` once per session.
 
 ```powershell
-git fetch upstream
-git log --oneline linux..upstream/claude
+$bs = Join-Path (& { . .\scripts\agent\AgentLog.Common.ps1; Get-CmaShadowWorkspace }) 'artifacts\branch-sync\branch_sync.py'
+python $bs pending --agent claude
+python $bs drift --repo . --mine claude --theirs main
 ```
 
-Tell the user what upstream landed that `linux` lacks. Import it only when the current
-task covers it or the user asks, preferring `git merge upstream/claude` (with approval)
-over re-implementation. Mention new upstream commits in the final handoff.
+1. Right after startup, run `pending` and `drift` (through the logged-command
+   wrapper) and tell the user what Codex landed on `main` that `claude` lacks.
+   Import it only when the current task covers it or the user asks, preferring
+   `git merge main` (with approval) over re-implementation.
+2. After each commit on `claude` that adds or changes behaviour, scripts, skill
+   rules, documented contracts or packaging, `record` it (`--agent claude
+   --branch claude --commit <sha> --repo . --title --summary --path ...
+   --evidence-session <id>`). Use `--not-portable` for Claude-only adapter work.
+3. After importing a Codex feature, `port --feature <id>` with the new commit;
+   if it should not be imported, `decline` it with a reason.
+4. List pending and newly recorded items in the final handoff.
 
 ## Finish
 
@@ -471,10 +498,13 @@ Use proportionate verification. Runtime, Java, Gradle, resource, mixin, or packa
 waiting for input. On Linux skip `Test-MinecraftControlLive.ps1` and
 `Test-MinecraftControlMcp.ps1` (Windows-only companion tests; the live one also needs an
 instance). `Test-CmaPackage.ps1` and `Test-CmaSkillPackage.ps1` fail until `claudeSkill` in
-`updates/manifest.json` is rebound to the edited `.claude/skills/cma-work` (version in both
-`SKILL.md` and the manifest, fingerprint from `Get-CmaTreeFingerprint`). A merge or edit that
-touches `src/main/java` also needs `./gradlew clean buildAll` in `editions/minecraft-26.1`,
-which compiles shared protocol sources from the Forge tree.
+`updates/manifest.json` is rebound to the edited `.claude/skills/cma-work`. A change that
+touches `src/main/java` or `editions/` also needs `scripts/cma-edition-validate.ps1` (builds every
+edition profile; editions compile shared protocol sources from the Forge tree and 26.1 common sources);
+`scripts/cma-edition-parity.ps1 [-CommitRange '<base>..<head>']` reports per-edition action
+differences and which commits need a hand port. After rebuilding jars for a release, run
+`scripts/package/Publish-CmaEditionJars.ps1` (binds `mod.editions` in `updates/manifest.json`) and install
+with `cma-instance.ps1 install-mod -Instance '<A,B>' -Auto`, which picks each instance's version/loader build.
 
 Before finishing, review encountered gaps. `-GapReview no_gaps` explicitly attests
 that none occurred; use `-GapReview reported` when they did. The finish script
@@ -492,10 +522,11 @@ pwsh -NoProfile -File .\.claude\skills\cma-work\scripts\Finish-CmaWork.ps1 `
   -Outcome complete `
   -GapReview no_gaps `
   -ClientDisposition closed `
-  -Summary '<changes, tests, commit/push, JAR, deployment state, and upstream drift>'
+  -Summary '<changes, tests, commit/push, JAR, deployment state, and branch-sync records>'
 ```
 
-**Claude Code:** fingerprint rows use the agent name `Claude Code`.
+**Claude Code:** fingerprint rows use the agent name `Claude Code`. Before the
+finish script, complete the branch-sync step for every commit made in this session.
 
 **Claude Code: never leave a session half-closed.** Claude tools kill the logged-command wrapper when a
 call times out (2 min by default, 10 min at most), is interrupted, or is stopped with TaskStop. The

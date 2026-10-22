@@ -3,6 +3,7 @@ pluginManagement {
         gradlePluginPortal()
         maven { url = "https://maven.fabricmc.net/" }
         maven { url = "https://maven.neoforged.net/releases/" }
+        maven { url = "https://maven.minecraftforge.net/" }
     }
 }
 
@@ -12,4 +13,10 @@ plugins {
 
 rootProject.name = "CodexMinecraftAugment-26.1"
 
-include("fabric", "neoforge")
+def loaders = providers.gradleProperty("loaders").orElse("fabric,forge,neoforge")
+        .get().split(",").collect { it.trim() }
+if (loaders.isEmpty() || loaders.any { !(it in ["fabric", "neoforge", "forge"]) } ||
+        loaders.unique(false).size() != loaders.size()) {
+    throw new GradleException("loaders must be a comma-separated list of distinct supported loaders")
+}
+loaders.each { include(it) }

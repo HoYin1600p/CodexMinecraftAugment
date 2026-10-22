@@ -33,6 +33,15 @@ Track the repository package, user-installed skill, JAR on disk for each configu
    audit without deleting the original.
 9. Verify exactly one complete CMA JAR and retain the prior artifact backup.
 
+The JAR is chosen per instance from `updates/manifest.json` `mod.editions` (one hash-verified jar per Minecraft
+version and loader: Forge 1.18.2 plus the Fabric, Forge and NeoForge editions). `Install-CmaJar.ps1` reads the
+instance's `mmc-pack.json`, requires an exact Minecraft version and loader match, and replaces any CMA jar (any
+edition, any file name with mod id `cma`) after the usual backup. An instance with no matching build comes back as
+`result: skipped` with a `reason` listing the available builds; `Update-CmaPackage.ps1` reports each instance as
+`{instance, minecraftVersion, loader, jar, result}` and carries on. A Fabric instance without a fabric-api jar gets
+a warning (nothing is downloaded). Maintainers publish the edition jars with
+`scripts/package/Publish-CmaEditionJars.ps1 [-Build] [-DryRun]`.
+
 Install the skills manually with `scripts/package/Install-CmaSkill.ps1 -Agent all` (or `codex` / `claude`; the default is `codex`; add `-DryRun` to verify and report without writing). `Get-CmaPackageStatus.ps1` reports `installedSkillCurrent` (Codex) and `installedClaudeSkillCurrent` (Claude Code). Use `scripts/package/Set-CmaPackagePreference.ps1`, `Get-CmaPackageStatus.ps1`, `Update-CmaPackage.ps1`, `Install-CmaSkill.ps1`, and `Install-CmaJar.ps1`. The tracked `updates/manifest.json` and `updates/feed.jsonl` are authoritative for package compatibility and new agent-facing knowledge.
 
 `Install-CmaJar.ps1 -PrepareAutomation` is a separate, explicit opt-in for a

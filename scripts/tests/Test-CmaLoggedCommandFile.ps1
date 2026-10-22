@@ -77,6 +77,42 @@ exit $ExitWith
     $end = @(Read-CmaSessionEvents -Session $session | Where-Object { $_.type -eq 'command.end' })[-1]
     Assert-File ($end.data.exitCode -eq 7 -and -not $end.data.succeeded) 'command.end records the failing exit code'
 
+    # Argument styles from workflow-gap reports 303a7141 and ca6683a0: a PowerShell-style list given to `pwsh -File`
+    # arrives as one literal string (or space-split quoted fragments); the wrapper must hand the script real arguments.
+    $argsProbe = Join-Path $fixture 'args probe.ps1'
+    [IO.File]::WriteAllText($argsProbe, 'Write-Output ("args=" + (ConvertTo-Json -Compress -InputObject @($args)))', [Text.UTF8Encoding]::new($false))
+    function Get-ProbeArgs($run) {
+        if ($run.out -notmatch 'args=(\[.*\])') { throw "FAILED: probe printed no arguments (exit $($run.exit)): $($run.out) $($run.err)" }
+        return @(ConvertFrom-Json -InputObject $Matches[1] -NoEnumerate)
+    }
+    $expected = '-Instance|CMA 26 Fabric|-Loader|fabric'
+    $run = Invoke-Wrapper @('-File', $argsProbe, '-ArgumentList', "'-Instance','CMA 26 Fabric','-Loader','fabric'")
+    Assert-File ((Get-ProbeArgs $run) -join '|' -eq $expected) "single quoted list string becomes separate arguments (got $($run.out))"
+    $run = Invoke-Wrapper @('-File', $argsProbe, '-ArgumentList', "'-Instance','CMA", '26', "Fabric','-Loader','fabric'")
+    Assert-File ((Get-ProbeArgs $run) -join '|' -eq $expected) "space-split quoted fragments are rejoined (got $($run.out))"
+    $run = Invoke-Wrapper @('-File', $argsProbe, '-ArgumentList', 'a,b,c')
+    Assert-File ((Get-ProbeArgs $run) -join '|' -eq 'a|b|c') "comma-joined value is split (got $($run.out))"
+    $run = Invoke-Wrapper @('-File', $argsProbe, '-ArgumentList', "'a,b'")
+    Assert-File ((Get-ProbeArgs $run) -join '|' -eq 'a,b') "a quoted value keeps its comma (got $($run.out))"
+    $run = Invoke-Wrapper @('-File', $argsProbe, '-ArgumentList', 'one value with spaces')
+    Assert-File ((Get-ProbeArgs $run) -join '|' -eq 'one value with spaces') "a plain value with spaces stays one argument (got $($run.out))"
+    $run = Invoke-Wrapper @('-File', $argsProbe, '-ArgumentListJson', '["-Instance","CMA 26 Fabric","it''s"]', '-Loader', 'fabric')
+    Assert-File ((Get-ProbeArgs $run) -join '|' -eq "-Instance|CMA 26 Fabric|it's|-Loader|fabric") "-ArgumentListJson comes first and trailing arguments follow (got $($run.out))"
+    $run = Invoke-Wrapper @('-File', $argsProbe, '-ArgumentListJson', '{"a":1}')
+    Assert-File ($run.exit -ne 0) 'a non-array -ArgumentListJson is rejected'
+    # In-process call with a real array, as from a PowerShell prompt.
+    $info = New-Object System.Diagnostics.ProcessStartInfo
+    $info.FileName = $powerShell
+    foreach ($argument in @('-NoLogo', '-NoProfile', '-NonInteractive', '-Command',
+            "& '$($wrapper.Replace("'", "''"))' -File '$($argsProbe.Replace("'", "''"))' -ArgumentList '-Instance','CMA 26 Fabric','-Loader','fabric'")) { $info.ArgumentList.Add($argument) }
+    $info.WorkingDirectory = $repository; $info.UseShellExecute = $false; $info.CreateNoWindow = $true
+    $info.RedirectStandardOutput = $true; $info.RedirectStandardError = $true
+    $process = [Diagnostics.Process]::Start($info)
+    $out = $process.StandardOutput.ReadToEndAsync(); $err = $process.StandardError.ReadToEndAsync()
+    $process.WaitForExit()
+    $run = [pscustomobject]@{ exit = $process.ExitCode; out = $out.GetAwaiter().GetResult(); err = $err.GetAwaiter().GetResult() }
+    Assert-File ((Get-ProbeArgs $run) -join '|' -eq $expected) "a real PowerShell array reaches the script intact (got $($run.out) $($run.err))"
+
     # -Command still works unchanged, and the two modes are exclusive.
     $run = Invoke-Wrapper @('-Command', 'Write-Output command-mode')
     Assert-File ($run.exit -eq 0 -and $run.out -match 'command-mode') '-Command still works'

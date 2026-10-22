@@ -14,6 +14,10 @@ def sharedProtocolSources = [
         "com/hoyin1600p/cma/transport/BridgeEventLog.java",
         "com/hoyin1600p/cma/transport/BridgeSettings.java",
         "com/hoyin1600p/cma/transport/BridgeTokenStore.java",
+        "com/hoyin1600p/cma/observation/SoundRecorder.java",
+        "com/hoyin1600p/cma/observation/GuiProbe.java",
+        "com/hoyin1600p/cma/observation/ParticleCensus.java",
+        "com/hoyin1600p/cma/observation/RenderedTextLog.java",
 ]
 
 allprojects {
@@ -39,7 +43,27 @@ def verifySharedProtocolSources = tasks.register("verifySharedProtocolSources") 
 }
 
 def minecraftVersion = providers.gradleProperty("minecraft_version").get()
-def versionAdapterDirectory = minecraftVersion.startsWith("26.1") ? "mc26.1" : "mc26.2"
+def javaVersion = providers.gradleProperty("java_version").orElse("25").get().toInteger()
+def targetVersionParts = minecraftVersion.tokenize(".").take(2).collect { it.toInteger() }
+if (targetVersionParts.size() != 2) {
+    throw new GradleException("Expected a major.minor Minecraft version: ${minecraftVersion}")
+}
+def versionAdapter = file("common/src").listFiles().findAll {
+    it.isDirectory() && it.name ==~ /mc\d+\.\d+/ && new File(it, "java").isDirectory()
+}.findAll {
+    def parts = it.name.substring(2).tokenize(".").collect { part -> part.toInteger() }
+    parts[0] < targetVersionParts[0] ||
+            (parts[0] == targetVersionParts[0] && parts[1] <= targetVersionParts[1])
+}.max { left, right ->
+    def leftParts = left.name.substring(2).tokenize(".").collect { it.toInteger() }
+    def rightParts = right.name.substring(2).tokenize(".").collect { it.toInteger() }
+    // Numeric ordering avoids treating mc26.10 as older than mc26.2.
+    (leftParts[0] <=> rightParts[0]) ?: (leftParts[1] <=> rightParts[1])
+}
+if (versionAdapter == null) {
+    throw new GradleException("No client adapter supports Minecraft ${minecraftVersion}")
+}
+def versionAdapterDirectory = versionAdapter.name
 
 subprojects {
     plugins.withId("java") {
@@ -66,20 +90,22 @@ subprojects {
         }
 
         java {
-            toolchain.languageVersion = JavaLanguageVersion.of(25)
+            toolchain.languageVersion = JavaLanguageVersion.of(javaVersion)
         }
 
         tasks.withType(JavaCompile).configureEach {
             dependsOn(verifySharedProtocolSources)
             options.encoding = "UTF-8"
-            options.release = 25
-            options.compilerArgs.addAll("-Xlint:all", "-Werror")
+            options.release = javaVersion
+            // Every lint category stays on for our own code. The classfile category only inspects dependency class
+            // files, and JOML 1.10.9 (Minecraft 26.3) ships a version 46 class with type annotations that javac flags.
+            options.compilerArgs.addAll("-Xlint:all,-classfile", "-Werror")
         }
     }
 }
 
 tasks.register("buildAll") {
     group = "build"
-    description = "Builds and tests the Fabric and NeoForge 26.1 edition jars."
-    dependsOn(":fabric:build", ":neoforge:build")
+    description = "Builds and tests the loader jars selected by the Minecraft profile."
+    dependsOn(rootProject.subprojects.collect { "${it.path}:build" })
 }

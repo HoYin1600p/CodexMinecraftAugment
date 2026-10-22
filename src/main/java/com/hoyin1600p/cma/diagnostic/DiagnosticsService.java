@@ -135,7 +135,7 @@ public final class DiagnosticsService {
         if (frame.hitchCount() > observedHitchCount) {
             observedHitchCount = frame.hitchCount();
             recordHitchForAutomaticProfile();
-            LOGGER.warn("CMA hitch marker: {} ms at {}", frame.lastHitchMilliseconds(), frame.lastHitchAt());
+            LOGGER.debug("CMA hitch marker: {} ms at {}", frame.lastHitchMilliseconds(), frame.lastHitchAt());
             if (CmaConfig.DIAGNOSTICS_CAPTURE_ON_HITCH.get()) {
                 CodexMinecraftAugment.observations().requestCapture("hitch_" + Math.round(frame.lastHitchMilliseconds()) + "ms");
                 requestOpenGlCapture();

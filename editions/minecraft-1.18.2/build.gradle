@@ -1,0 +1,199 @@
+plugins {
+    id "base"
+}
+
+def forgeEditionSources = file("../../src/main/java")
+def modernEditionSources = file("../minecraft-26.1/common/src/main/java")
+def modernEditionTests = file("../minecraft-26.1/common/src/test/java")
+
+// Protocol v1 formats stay authoritative in the root Forge edition.
+def sharedProtocolSources = [
+        "com/hoyin1600p/cma/api/ActionOutcome.java",
+        "com/hoyin1600p/cma/api/ActionStatus.java",
+        "com/hoyin1600p/cma/api/ControlResult.java",
+        "com/hoyin1600p/cma/transport/BridgeArtifactStore.java",
+        "com/hoyin1600p/cma/transport/BridgeEventLog.java",
+        "com/hoyin1600p/cma/transport/BridgeSettings.java",
+        "com/hoyin1600p/cma/transport/BridgeTokenStore.java",
+        "com/hoyin1600p/cma/observation/SoundRecorder.java",
+        "com/hoyin1600p/cma/observation/GuiProbe.java",
+        "com/hoyin1600p/cma/observation/ParticleCensus.java",
+        "com/hoyin1600p/cma/observation/RenderedTextLog.java",
+]
+
+// Unchanged Java 17 sources, including classes whose Minecraft APIs are stable on 1.18.2.
+// Include original sources: fixes must reach both editions without duplicate copies.
+def sharedEditionSources = [
+        "com/hoyin1600p/cma/edition/mixin/observation/MouseObservationInputMixin.java",
+        "com/hoyin1600p/cma/edition/CmaClientCore.java",
+        "com/hoyin1600p/cma/edition/actions/ActionCatalog.java",
+        "com/hoyin1600p/cma/edition/actions/DiagnosticActions.java",
+        "com/hoyin1600p/cma/edition/actions/KeyActions.java",
+        "com/hoyin1600p/cma/edition/actions/NavigationActions.java",
+        "com/hoyin1600p/cma/edition/actions/ObservationActions.java",
+        "com/hoyin1600p/cma/edition/actions/ScreenTextInspect.java",
+        "com/hoyin1600p/cma/edition/actions/SimpleAction.java",
+        "com/hoyin1600p/cma/edition/bridge/BridgeController.java",
+        "com/hoyin1600p/cma/edition/bridge/GuardedAction.java",
+        "com/hoyin1600p/cma/edition/bridge/LoopbackBridge.java",
+        "com/hoyin1600p/cma/edition/bridge/ObservationRoutes.java",
+        "com/hoyin1600p/cma/edition/bridge/PlanRoutes.java",
+        "com/hoyin1600p/cma/edition/control/ActionContext.java",
+        "com/hoyin1600p/cma/edition/control/ActionQueue.java",
+        "com/hoyin1600p/cma/edition/control/ActionRun.java",
+        "com/hoyin1600p/cma/edition/control/AuditWriter.java",
+        "com/hoyin1600p/cma/edition/control/BridgeGateway.java",
+        "com/hoyin1600p/cma/edition/control/EditionAction.java",
+        "com/hoyin1600p/cma/edition/diagnostic/DiagnosticBundle.java",
+        "com/hoyin1600p/cma/edition/mixin/MinecraftHeldAttackMixin.java",
+        "com/hoyin1600p/cma/edition/mixin/client/MinecraftDiagnosticsMixin.java",
+        "com/hoyin1600p/cma/edition/mixin/client/package-info.java",
+        "com/hoyin1600p/cma/edition/mixin/input/KeyMappingClicks.java",
+        "com/hoyin1600p/cma/edition/mixin/input/package-info.java",
+        "com/hoyin1600p/cma/edition/mixin/observation/ActionQueueObservationMixin.java",
+        "com/hoyin1600p/cma/edition/mixin/observation/ContainerObservationAccessor.java",
+        "com/hoyin1600p/cma/edition/mixin/observation/MinecraftObservationMixin.java",
+        "com/hoyin1600p/cma/edition/mixin/observation/package-info.java",
+        "com/hoyin1600p/cma/edition/mixin/screens/package-info.java",
+        "com/hoyin1600p/cma/edition/mixin/world/package-info.java",
+        "com/hoyin1600p/cma/edition/screens/LanServerEntryBridge.java",
+        "com/hoyin1600p/cma/edition/screens/TextFieldPrivacy.java",
+        "com/hoyin1600p/cma/edition/screens/WorldCreationBridge.java",
+        "com/hoyin1600p/cma/edition/actions/ActionSchema.java",
+        "com/hoyin1600p/cma/edition/actions/ArgumentSchema.java",
+        "com/hoyin1600p/cma/edition/actions/Arguments.java",
+        "com/hoyin1600p/cma/edition/client/PauseOnLostFocusPolicy.java",
+        "com/hoyin1600p/cma/edition/config/EditionSettings.java",
+        "com/hoyin1600p/cma/edition/control/ChatFeed.java",
+        "com/hoyin1600p/cma/edition/control/DisplayedTextCapture.java",
+        "com/hoyin1600p/cma/edition/control/ShutdownScheduler.java",
+        "com/hoyin1600p/cma/edition/diagnostic/BoundedLogTail.java",
+        "com/hoyin1600p/cma/edition/diagnostic/FrameMetrics.java",
+        "com/hoyin1600p/cma/edition/input/InputRequests.java",
+        "com/hoyin1600p/cma/edition/input/RawKeyNames.java",
+        "com/hoyin1600p/cma/edition/observation/FrameHealth.java",
+        "com/hoyin1600p/cma/edition/observation/HoverTarget.java",
+        "com/hoyin1600p/cma/edition/observation/ObservationImageEncoder.java",
+        "com/hoyin1600p/cma/edition/observation/ObservationStore.java",
+        "com/hoyin1600p/cma/edition/observation/SecretFieldPolicy.java",
+        "com/hoyin1600p/cma/edition/observation/SyntheticModifiers.java",
+        "com/hoyin1600p/cma/edition/observation/WidgetIdentity.java",
+        "com/hoyin1600p/cma/edition/plan/PlanDefinition.java",
+        "com/hoyin1600p/cma/edition/plan/PlanEventLog.java",
+        "com/hoyin1600p/cma/edition/plan/PlanStatus.java",
+        "com/hoyin1600p/cma/edition/recipe/RecipePlanner.java",
+        "com/hoyin1600p/cma/edition/runtime/EditionRuntimePaths.java",
+        "com/hoyin1600p/cma/edition/screens/ConfigScreenProvider.java",
+        "com/hoyin1600p/cma/edition/screens/ConfigScreenTransition.java",
+        "com/hoyin1600p/cma/edition/screens/GesturePointer.java",
+        "com/hoyin1600p/cma/edition/screens/PrivateServerAddress.java",
+        "com/hoyin1600p/cma/edition/screens/ScreenEpochs.java",
+        "com/hoyin1600p/cma/edition/screens/ScreenEpochTracker.java",
+        "com/hoyin1600p/cma/edition/screens/ScreenModifiers.java",
+        "com/hoyin1600p/cma/edition/screens/TextReplacementOptions.java",
+        "com/hoyin1600p/cma/edition/task/TaskContract.java",
+        "com/hoyin1600p/cma/edition/task/TaskService.java",
+        "com/hoyin1600p/cma/edition/world/BoundedCluster.java",
+        "com/hoyin1600p/cma/edition/world/CheckpointStore.java",
+        "com/hoyin1600p/cma/edition/world/MovementMath.java",
+]
+
+def sharedEditionTests = [
+        "com/hoyin1600p/cma/edition/actions/ArgumentsTest.java",
+        "com/hoyin1600p/cma/edition/clientsettings/ClientSettingsSchemaTest.java",
+        "com/hoyin1600p/cma/edition/diagnostic/DiagnosticLogicTest.java",
+        "com/hoyin1600p/cma/edition/input/MenuSnapshotTest.java",
+        "com/hoyin1600p/cma/edition/input/WindowInputTest.java",
+        "com/hoyin1600p/cma/edition/observation/InventoryObservationTest.java",
+        "com/hoyin1600p/cma/edition/recipe/RecipeSchemaTest.java",
+        "com/hoyin1600p/cma/edition/config/EditionSettingsTest.java",
+        "com/hoyin1600p/cma/edition/diagnostic/BoundedLogTailTest.java",
+        "com/hoyin1600p/cma/edition/input/InputRequestsTest.java",
+        "com/hoyin1600p/cma/edition/input/RawKeyNamesTest.java",
+        "com/hoyin1600p/cma/edition/observation/FrameHealthTest.java",
+        "com/hoyin1600p/cma/edition/observation/HoverTargetTest.java",
+        "com/hoyin1600p/cma/edition/observation/ObservationImageEncoderTest.java",
+        "com/hoyin1600p/cma/edition/observation/ObservationStoreTest.java",
+        "com/hoyin1600p/cma/edition/observation/SecretFieldPolicyTest.java",
+        "com/hoyin1600p/cma/edition/observation/SyntheticModifiersTest.java",
+        "com/hoyin1600p/cma/edition/observation/WidgetIdentityTest.java",
+        "com/hoyin1600p/cma/edition/recipe/RecipePlannerTest.java",
+        "com/hoyin1600p/cma/edition/screens/ConfigScreenTransitionTest.java",
+        "com/hoyin1600p/cma/edition/task/TaskContractTest.java",
+        "com/hoyin1600p/cma/edition/task/TaskServiceTest.java",
+        "com/hoyin1600p/cma/edition/world/BoundedClusterTest.java",
+        "com/hoyin1600p/cma/edition/world/MovementMathTest.java",
+]
+
+allprojects {
+    group = providers.gradleProperty("mod_group_id").get()
+    version = providers.gradleProperty("mod_version").get()
+    repositories { mavenCentral() }
+}
+
+def verifySources = { String taskName, File directory, List<String> paths ->
+    tasks.register(taskName) {
+        group = "verification"
+        description = "Fails if an explicitly shared source moved or disappeared."
+        def required = paths.collect { new File(directory, it) }
+        inputs.files(required)
+        doLast {
+            def missing = required.findAll { !it.isFile() }
+            if (!missing.isEmpty()) {
+                throw new GradleException("${taskName}: shared sources are missing: ${missing}")
+            }
+        }
+    }
+}
+def verifyProtocol = verifySources("verifySharedProtocolSources", forgeEditionSources, sharedProtocolSources)
+def verifyEdition = verifySources("verifySharedEditionSources", modernEditionSources, sharedEditionSources)
+def verifyTests = verifySources("verifySharedEditionTests", modernEditionTests, sharedEditionTests)
+
+subprojects {
+    plugins.withId("java") {
+        // Separate, filtered directory sets prevent local package includes from pulling
+        // in Minecraft-specific 26.1 classes (including its own EditionPlatform).
+        def protocolJava = objects.sourceDirectorySet("sharedProtocol", "Forge protocol sources")
+        protocolJava.srcDir(forgeEditionSources)
+        sharedProtocolSources.each { protocolJava.include(it) }
+        def editionJava = objects.sourceDirectorySet("sharedEdition", "Java 17 edition sources")
+        editionJava.srcDir(modernEditionSources)
+        sharedEditionSources.each { editionJava.include(it) }
+        def editionTests = objects.sourceDirectorySet("sharedEditionTests", "Java 17 edition tests")
+        editionTests.srcDir(modernEditionTests)
+        sharedEditionTests.each { editionTests.include(it) }
+
+        sourceSets.main.java.srcDir(rootProject.file("common/src/main/java"))
+        sourceSets.main.java.source(protocolJava)
+        sourceSets.main.java.source(editionJava)
+        def adapterJava = objects.sourceDirectorySet("sharedAdapters", "Stable Minecraft adapter sources")
+        adapterJava.srcDir(rootProject.file("../minecraft-26.1/common/src/mc26.1/java"))
+        adapterJava.include("com/hoyin1600p/cma/edition/clientsettings/ClientSettingsCompat.java")
+        sourceSets.main.java.source(adapterJava)
+        sourceSets.main.resources.srcDir(rootProject.file("common/src/main/resources"))
+        sourceSets.test.java.srcDir(rootProject.file("common/src/test/java"))
+        sourceSets.test.java.source(editionTests)
+
+        java {
+            toolchain.languageVersion = JavaLanguageVersion.of(17)
+        }
+        tasks.withType(JavaCompile).configureEach {
+            dependsOn(verifyProtocol, verifyEdition)
+            options.encoding = "UTF-8"
+            options.release = 17
+            options.compilerArgs.addAll("-Xlint:all", "-Xlint:-processing", "-Werror")
+        }
+        tasks.named("compileTestJava") {
+            dependsOn(verifyTests)
+            // Loom's mixin processor does not claim JUnit annotations.
+            options.compilerArgs.add("-Xlint:-processing")
+        }
+        tasks.named("test") { dependsOn(verifyTests) }
+    }
+}
+
+tasks.register("buildAll") {
+    group = "build"
+    description = "Builds and tests the Fabric 1.18.2 edition jar."
+    dependsOn(":fabric:build")
+}

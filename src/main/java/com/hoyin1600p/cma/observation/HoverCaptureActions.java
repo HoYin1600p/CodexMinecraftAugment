@@ -31,6 +31,15 @@ public final class HoverCaptureActions {
     private HoverCaptureActions() { }
 
     public static ControlAction capture(Integer menuId, Integer slotIndex, Double x, Double y, int modifiers, int settleFrames) {
+        return capture(menuId, slotIndex, x, y, modifiers, settleFrames, false);
+    }
+
+    /**
+     * @param includeText also return the text, items and tooltip lines the screen drew while the hover was held
+     *                    ({@code data.text}), recorded by the same hooks as {@code screen.inspect includeText}
+     */
+    public static ControlAction capture(Integer menuId, Integer slotIndex, Double x, Double y, int modifiers,
+                                        int settleFrames, boolean includeText) {
         validate(menuId, slotIndex, x, y, modifiers, settleFrames);
         return new ControlAction() {
             public String type() { return "observe_hover_capture"; }
@@ -64,7 +73,7 @@ public final class HoverCaptureActions {
             }
 
             private Capture begin(ControlContext context) {
-                Capture capture = new Capture(context.minecraft(), menuId, slotIndex, x, y, modifiers, settleFrames);
+                Capture capture = new Capture(context.minecraft(), menuId, slotIndex, x, y, modifiers, settleFrames, includeText);
                 active = capture;
                 return capture;
             }
@@ -94,6 +103,7 @@ public final class HoverCaptureActions {
         private final Slot slot;
         private final ItemStack originalStack;
         private final int width, height, windowWidth, windowHeight, modifiers, settleFrames;
+        private final boolean includeText;
         private final double x, y;
         private final long started = System.nanoTime();
         private final Path root = CmaRuntimePaths.currentInstance();
@@ -106,8 +116,9 @@ public final class HoverCaptureActions {
         private boolean closed;
         private String failure;
 
-        Capture(Minecraft minecraft, Integer menuId, Integer slotIndex, Double requestedX, Double requestedY, int modifiers, int frames) {
-            this.minecraft = minecraft; this.screen = minecraft.screen;
+        Capture(Minecraft minecraft, Integer menuId, Integer slotIndex, Double requestedX, Double requestedY, int modifiers, int frames,
+                boolean includeText) {
+            this.minecraft = minecraft; this.screen = minecraft.screen; this.includeText = includeText;
             if (screen == null) throw new IllegalStateException("A screen must be open for hover capture");
             menu = screen instanceof AbstractContainerScreen<?> container ? container.getMenu() : null;
             synchronizedMenu = menuId != null;
@@ -132,6 +143,7 @@ public final class HoverCaptureActions {
                 throw new IllegalArgumentException("Hover point is outside the current GUI");
             }
             lease = RenderHoverLease.acquire(modifiers, x * windowWidth / width, y * windowHeight / height, this::targetValid);
+            if (includeText) RenderedTextRecorder.arm(Math.min(5, frames));
         }
 
         private boolean targetValid() {
@@ -166,19 +178,28 @@ public final class HoverCaptureActions {
             if (!targetValid() || !lease.valid()) { failure = "Hover context changed before framebuffer capture"; cleanup(); return; }
             if (++renderedFrames < settleFrames) return;
             captured = true;
+            Map<String, Object> textData = null;
+            if (includeText) {
+                boolean rendered = RenderedTextRecorder.complete();
+                textData = RenderedTextRecorder.data(RenderedTextRecorder.take(), rendered);
+            }
+            final Map<String, Object> text = textData;
             try {
                 NativeImage pixels = Screenshot.takeScreenshot(minecraft.getMainRenderTarget());
                 try { Util.ioPool().execute(() -> {
                     try (pixels) {
                     Path directory = root.resolve("screenshots");
                     Files.createDirectories(directory);
-                    pixels.writeToFile(directory.resolve(filename));
+                    Path imagePath = directory.resolve(filename);
+                    pixels.writeToFile(imagePath);
                     Map<String, Object> data = new LinkedHashMap<>();
+                    data.put("latestImagePath", imagePath.toAbsolutePath().toString());
                     data.put("filename", filename); data.put("artifactCategory", "screenshots");
                     data.put("screenClass", screen.getClass().getName()); data.put("menuId", menu == null ? -1 : menu.containerId);
                     data.put("slotIndex", slot == null ? -1 : slot.index); data.put("x", x); data.put("y", y);
                     data.put("modifiers", modifiers); data.put("renderedFrames", renderedFrames);
                     data.put("captured", true); data.put("tooltipContentVerified", false);
+                    if (text != null) data.putAll(text);
                     written.complete(ActionOutcome.success("Captured rendered hover; inspect image to verify tooltip content", data));
                     } catch (Exception exception) {
                         written.complete(ActionOutcome.failure("Screenshot write failed: " + exception.getClass().getSimpleName()));
@@ -199,7 +220,10 @@ public final class HoverCaptureActions {
             }
         }
 
-        private void cleanup() { closed = true; releaseOverride(); if (active == this) active = null; }
+        private void cleanup() {
+            closed = true; releaseOverride(); if (active == this) active = null;
+            if (includeText && !captured) RenderedTextRecorder.cancel();
+        }
         public void cancel(ControlContext context) { cleanup(); }
     }
 }

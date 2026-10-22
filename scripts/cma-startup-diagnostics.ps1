@@ -21,7 +21,10 @@ param(
     # bridge never came up, the client exited during startup, for example after a Mixin apply failure that writes
     # no crash report.
     [ValidateRange(0, [int]::MaxValue)]
-    [int]$ObservedGameProcessId = 0
+    [int]$ObservedGameProcessId = 0,
+    # Test seam: updater window content keyed by process id ({title, texts, buttons[{name, enabled}], hasProgressBar}),
+    # used instead of reading the live window with UI Automation.
+    [hashtable]$UpdaterWindowContent = $null
 )
 
 # Read-only startup diagnostics for one selected instance. This script never accepts, dismisses, focuses,
@@ -29,6 +32,7 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'cma-runtime-paths.ps1')
+. (Join-Path $PSScriptRoot 'cma-updater-window.ps1')
 
 $maxCrashReportBytes = 16384
 $maxLogTailBytes = 65536
@@ -208,6 +212,49 @@ function Get-WindowTitle {
     $process = Get-Process -Id $ProcessId -ErrorAction SilentlyContinue
     if ($null -eq $process) { return '' }
     return [string]$process.MainWindowTitle
+}
+
+# What the blocking updater window shows, read-only (cma-updater-window.ps1: UI Automation enumeration only, no
+# pattern invoked, no focus, no input). Anything unreadable, and every non-Windows host, is reported as unknown.
+function Get-PrelaunchUpdaterWindow {
+    param([int]$ProcessId)
+    $out = [ordered]@{
+        processId = $ProcessId; source = 'uia'; readable = $false; classification = 'unknown'
+        windowTitle = ''; text = ''; buttons = @(); hasProgressBar = $false; error = ''; readOnly = $true
+    }
+    $raw = $null
+    try {
+        if ($null -ne $UpdaterWindowContent) {
+            $out.source = 'test_snapshot'
+            if ($UpdaterWindowContent.ContainsKey($ProcessId)) { $raw = $UpdaterWindowContent[$ProcessId] }
+            else { $out.error = 'No window content for this process.' }
+        } elseif (-not [OperatingSystem]::IsWindows()) {
+            $out.source = 'skipped'
+            $out.error = 'UI Automation is Windows-only; the window was not read.'
+        } else {
+            $raw = Read-CmaWindowUiaContent -ProcessId $ProcessId
+        }
+    } catch {
+        $out.error = "Window could not be read ($($_.Exception.GetType().Name)): $(Protect-DiagnosticText $_.Exception.Message 160)"
+    }
+    if ($null -eq $raw) { return $out }
+    $texts = @(@(Get-PropertyValue $raw 'texts') | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) } | ForEach-Object { [string]$_ })
+    $buttons = @(@(Get-PropertyValue $raw 'buttons') | Where-Object { $null -ne $_ } | Select-Object -First 12 | ForEach-Object {
+        [ordered]@{ name = Protect-DiagnosticText ([string](Get-PropertyValue $_ 'name')) 60; enabled = [bool](Get-PropertyValue $_ 'enabled') }
+    })
+    $progress = Get-PropertyValue $raw 'hasProgressBar'
+    $out.readable = $true
+    $out.windowTitle = Protect-DiagnosticText ([string](Get-PropertyValue $raw 'title')) 120
+    $out.text = Protect-DiagnosticText ($texts -join ' | ') 1000
+    $out.buttons = $buttons
+    $out.hasProgressBar = ($null -ne $progress) -and [bool]$progress
+    $out.classification = Get-CmaUpdaterWindowClassification -Content ([pscustomobject]@{
+        title = [string](Get-PropertyValue $raw 'title'); texts = $texts
+        buttons = @(@(Get-PropertyValue $raw 'buttons') | Where-Object { $null -ne $_ } | ForEach-Object {
+            [pscustomobject]@{ name = [string](Get-PropertyValue $_ 'name'); enabled = [bool](Get-PropertyValue $_ 'enabled') } })
+        hasProgressBar = $out.hasProgressBar
+    })
+    return $out
 }
 
 function Get-PosixProcessSnapshot {
@@ -587,6 +634,10 @@ $processAssessment = Get-ProcessAssessment
 $crashAssessment = Get-CrashAssessment
 $logAssessment = Get-LogAssessment
 $bridgeSetup = Get-BridgeSetupAssessment
+$prelaunchUpdater = $null
+if ($processAssessment.state -eq 'prelaunch_updater_active') {
+    $prelaunchUpdater = Get-PrelaunchUpdaterWindow -ProcessId ([int]@($processAssessment.ownedProcesses | Where-Object { $_.blocksBridge })[0].processId)
+}
 
 $state = 'unknown'
 $needsUserAttention = $false
@@ -600,7 +651,14 @@ if ($processAssessment.state -eq 'prelaunch_updater_active') {
     $state = 'prelaunch_updater_active'
     $needsUserAttention = $true
     $stopWaiting = $true
-    $reason = "A prelaunch updater (unsup) window owned by this instance is holding startup before the CMA bridge can run (window title '$($blocking.windowTitle)'). Whether it is an update prompt is not confirmed."
+    $reason = "A prelaunch updater (unsup) window owned by this instance is holding startup before the CMA bridge can run (window title '$($blocking.windowTitle)')."
+    $reason += if ($prelaunchUpdater.readable) {
+        " Read-only view of the window: $($prelaunchUpdater.classification)" + $(if ($prelaunchUpdater.text) { " - '$($prelaunchUpdater.text)'" } else { '' }) +
+            $(if (@($prelaunchUpdater.buttons).Count -gt 0) { "; buttons: $((@($prelaunchUpdater.buttons) | ForEach-Object { if ($_.enabled) { $_.name } else { "$($_.name) (disabled)" } }) -join ', ')" } else { '' }) + '.' +
+            $(if ($prelaunchUpdater.classification -eq 'unknown') { ' Whether it is an update prompt is not confirmed.' } else { '' })
+    } else {
+        ' Whether it is an update prompt is not confirmed (the window content could not be read).'
+    }
     $source = "process:$($blocking.processId)"
     $nextStep = 'Ask the user to review the unsup window and decide. Agents must not accept, dismiss, focus-click or close it, or kill or relaunch the client. Re-run readiness after the user finishes.'
 } elseif ($crashAssessment.state -eq 'crashed') {
@@ -674,6 +732,7 @@ $diagnostics = [ordered]@{
     source = $source
     nextStep = $nextStep
     updater = $processAssessment
+    prelaunchUpdater = $prelaunchUpdater
     crash = $crashAssessment
     log = $logAssessment
     bridgeSetup = $bridgeSetup

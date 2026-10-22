@@ -68,6 +68,16 @@ try {
     Write-FixtureFile $repository 'editions/minecraft-26.1/build.gradle' "def sharedProtocolSources = [`n    `"com/hoyin1600p/cma/api/ActionStatus.java`",`n]"
     Write-FixtureFile $repository 'editions/minecraft-26.1/common/src/main/java/com/hoyin1600p/cma/edition/actions/StateActions.java' 'builder.add("state.chat", "state", true,'
     Write-FixtureFile $repository 'editions/minecraft-26.1/common/src/main/java/com/hoyin1600p/cma/edition/actions/ClientActions.java' 'builder.add("client.quit", "client", false,'
+    Write-FixtureFile $repository 'editions/minecraft-1.21.1/build.gradle' @'
+def sharedProtocolSources = ["com/hoyin1600p/cma/api/ActionStatus.java"]
+def sharedEditionSources = [
+    "com/hoyin1600p/cma/edition/actions/StateActions.java",
+    "com/hoyin1600p/cma/edition/actions/ClientActions.java",
+]
+'@
+    Write-FixtureFile $repository 'editions/minecraft-1.21.1/common/src/main/java/Extra.java' 'builder.add("wait.chunks", "wait", true,'
+    Write-FixtureFile $repository 'editions/minecraft-1.18.2/build.gradle' 'def sharedEditionSources = ["com/hoyin1600p/cma/edition/actions/**"]'
+    Write-FixtureFile $repository 'editions/minecraft-1.18.2/fabric/src/main/java/Loader.java' 'class Loader {}'
     Invoke-FixtureGit $repository @('add', '-A')
     Invoke-FixtureGit $repository @('commit', '-q', '-m', 'Baseline')
 
@@ -95,6 +105,29 @@ try {
     Assert-True (-not $report.Contains('commits') -or $report.commitRange -eq 'HEAD~4..HEAD') 'The commit range must be echoed.'
     Assert-True (-not (Get-CmaEditionParityReport -RepositoryRoot $repository).Contains('commits')) 'Without a range the report must not analyse commits.'
     Assert-Throws { Get-CmaEditionParityReport -RepositoryRoot $repository -CommitRange 'no-such-ref..HEAD' } 'An invalid commit range must fail.'
+
+    Assert-True ($report.editions.Count -eq 3) 'Every edition directory must have a parity result.'
+    $modern = @($report.editions | Where-Object { $_.edition -eq 'minecraft-1.21.1' })[0]
+    Assert-True ($modern.editionActionCount -eq 3) 'Edition actions must include locally declared and shared edition actions.'
+    Assert-True ((@($modern.missingActions) -join ',') -eq 'key.raw') 'Missing actions must be reported per edition.'
+    Assert-True ((@($modern.extraActions) -join ',') -eq 'wait.chunks') 'Extra actions must be reported per edition.'
+    $older = @($report.editions | Where-Object { $_.edition -eq 'minecraft-1.18.2' })[0]
+    Assert-True ($older.editionActionCount -eq 2) 'Ant glob includes must resolve shared actions.'
+
+    Write-FixtureFile $repository 'editions/minecraft-26.1/common/src/main/java/com/hoyin1600p/cma/edition/actions/StateActions.java' "builder.add(`"state.chat`", `"state`", true,`n// Changed shared implementation"
+    Invoke-FixtureGit $repository @('add', '-A')
+    Invoke-FixtureGit $repository @('commit', '-q', '-m', 'Fix shared state.chat')
+    Write-FixtureFile $repository 'editions/minecraft-1.21.1/common/src/main/java/Extra.java' "builder.add(`"wait.chunks`", `"wait`", true,`n// Changed edition implementation"
+    Invoke-FixtureGit $repository @('add', '-A')
+    Invoke-FixtureGit $repository @('commit', '-q', '-m', 'Fix wait.chunks')
+    $editionReport = Get-CmaEditionParityReport -RepositoryRoot $repository -CommitRange 'HEAD~2..HEAD'
+    foreach ($editionResult in $editionReport.editions) {
+        $sharedCommit = @($editionResult.commits | Where-Object { $_.subject -eq 'Fix shared state.chat' })
+        Assert-True ($sharedCommit.Count -eq 1 -and $sharedCommit[0].verdict -eq 'automatic') 'Shared 26.1 common fixes must reach every including edition automatically.'
+    }
+    Assert-True (@($editionReport.commits | Where-Object { $_.subject -eq 'Fix wait.chunks' }).Count -eq 1) 'Commit discovery must include other edition source changes.'
+    $modern = @($editionReport.editions | Where-Object { $_.edition -eq 'minecraft-1.21.1' })[0]
+    Assert-True (@($modern.commits | Where-Object { $_.subject -eq 'Fix wait.chunks' -and $_.verdict -eq 'automatic' }).Count -eq 1) 'An edition already contains its own source changes.'
 } finally {
     if (Test-Path -LiteralPath $repository) {
         Get-ChildItem -LiteralPath $repository -Recurse -Force -File | ForEach-Object { $_.Attributes = 'Normal' }

@@ -33,7 +33,13 @@
     "ScreenTooltipCaptureMixin",
     "BaritoneIdleBenchmarkMixin",
     "ParticleEngineBenchmarkMixin",
-    "ScreenMixin"
+    "ScreenMixin",
+    "CreativeTabInvoker",
+    "MinecraftPickBlockInvoker",
+    "ParticleEngineAccessor",
+    "ParticleAccessor",
+    "ParticleCreationMixin",
+    "SoundEngineRecordingMixin"
   ],
   "injectors": {
     "defaultRequire": 1

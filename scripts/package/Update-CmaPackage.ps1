@@ -63,9 +63,12 @@ if ($installJars) {
         try {
             $arguments = @{ InstanceName = [string]$instance.name; RepositoryRoot = $root }
             if (-not [string]::IsNullOrWhiteSpace([string]$instance.prismRoot)) { $arguments.PrismRoot = [string]$instance.prismRoot }
+            # Install-CmaJar.ps1 picks the manifest edition that matches the instance's Minecraft version and loader and
+            # reports {instance, minecraftVersion, loader, jar, result}. An instance with no matching build comes back as
+            # result 'skipped' with a reason; it neither fails the update nor stays pending.
             $jarResults += ((& (Join-Path $PSScriptRoot 'Install-CmaJar.ps1') @arguments) | ConvertFrom-Json)
         } catch {
-            $jarResults += [pscustomobject]@{ installed = $false; current = $false; instance = [string]$instance.name; pending = $true; reason = $_.Exception.Message }
+            $jarResults += [pscustomobject]@{ installed = $false; current = $false; result = 'failed'; instance = [string]$instance.name; pending = $true; reason = $_.Exception.Message }
         }
     }
 }

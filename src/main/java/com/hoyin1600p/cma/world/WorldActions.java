@@ -7,6 +7,7 @@ import com.hoyin1600p.cma.baritone.BaritoneActions;
 import com.hoyin1600p.cma.baritone.BaritoneIntegration;
 import com.hoyin1600p.cma.config.CmaConfig;
 import com.hoyin1600p.cma.control.ControlContext;
+import com.hoyin1600p.cma.observation.GuiProbe;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -147,6 +148,41 @@ public final class WorldActions {
                 String.format(Locale.ROOT, "Look at %.3f %.3f %.3f", x, y, z),
                 context -> aimAt(context.minecraft(), target, "Aimed at world position")
         );
+    }
+
+    /**
+     * Aims at an exact point, lets the view settle for two ticks and reports what the crosshair really hits.
+     * It never fails on a different hit; callers compare {@code hitResult} with their intent before using anything.
+     */
+    public static ControlAction aimAtPoint(double x, double y, double z) {
+        Vec3 target = new Vec3(x, y, z);
+        return new DescribedAction("world.aim_point",
+                String.format(Locale.ROOT, "Aim at %.3f %.3f %.3f and report the crosshair hit", x, y, z), context -> {
+            requireLevel(context.minecraft());
+            aimAt(context.minecraft(), target, "Aimed at world position");
+            return new ActionExecution() {
+                private int elapsedTicks;
+
+                @Override
+                public ActionOutcome tick(ControlContext tickContext) {
+                    elapsedTicks++;
+                    if (elapsedTicks < 2) {
+                        return null;
+                    }
+                    Minecraft current = tickContext.minecraft();
+                    Map<String, Object> hit = WorldInspector.crosshair(current, true);
+                    Map<String, Object> data = new LinkedHashMap<>();
+                    data.put("target", Map.of("x", x, "y", y, "z", z));
+                    data.put("hitResult", hit);
+                    data.put("hitType", hit.get("type"));
+                    data.put("elapsedTicks", elapsedTicks);
+                    LocalPlayer player = requirePlayer(current);
+                    data.put("yaw", player.getYRot());
+                    data.put("pitch", player.getXRot());
+                    return ActionOutcome.success("Aimed at point; inspect hitResult before using", data);
+                }
+            };
+        });
     }
 
     public static ControlAction aimAtBlock(BlockPos pos) {
@@ -407,6 +443,159 @@ public final class WorldActions {
                 "Inspected crosshair target",
                 WorldInspector.crosshair(context.minecraft(), true)
         ));
+    }
+
+    /** Reads the block state, its properties and block-entity data (as SNBT) at one exact loaded position. */
+    public static ControlAction inspectBlock(BlockPos pos) {
+        return immediate("world.inspect.block", "Inspect block " + pos.toShortString(), context -> {
+            ClientLevel level = context.minecraft().level;
+            if (context.minecraft().player == null || level == null) {
+                return ActionOutcome.failure("No playable client world is loaded");
+            }
+            if (!level.isLoaded(pos)) {
+                return ActionOutcome.success("Block position is not loaded", GuiProbe.blockData(
+                        pos.getX(), pos.getY(), pos.getZ(), false, null, Map.of(), null, null));
+            }
+            BlockState state = level.getBlockState(pos);
+            ResourceLocation id = ForgeRegistries.BLOCKS.getKey(state.getBlock());
+            net.minecraft.world.level.block.entity.BlockEntity blockEntity = level.getBlockEntity(pos);
+            String entityType = null;
+            String snbt = null;
+            if (blockEntity != null) {
+                ResourceLocation typeId = ForgeRegistries.BLOCK_ENTITIES.getKey(blockEntity.getType());
+                entityType = typeId == null ? "unknown" : typeId.toString();
+                snbt = blockEntity.saveWithFullMetadata().toString();
+            }
+            return ActionOutcome.success("Block read", GuiProbe.blockData(pos.getX(), pos.getY(), pos.getZ(), true,
+                    id == null ? "unknown" : id.toString(), WorldInspector.stateProperties(state), entityType, snbt));
+        });
+    }
+
+    /**
+     * Middle-click pick-block on the current crosshair target, through the game's own code. {@code sneak} holds the
+     * sneak key until the player really sneaks (some blocks read it); {@code control} makes Screen.hasControlDown
+     * true for the pick, which copies the block entity's data in creative mode.
+     */
+    public static ControlAction pickBlock(boolean sneak, boolean control) {
+        return new DescribedAction("world.pick_block", "Pick block under the crosshair", context -> {
+            Minecraft minecraft = context.minecraft();
+            requirePlayer(minecraft);
+            requireLevel(minecraft);
+            KeyMapping sneakKey = null;
+            if (sneak) {
+                sneakKey = context.inputs().find(minecraft.options.keyShift.getName())
+                        .orElseThrow(() -> new IllegalStateException("The sneak key mapping was not found"));
+                context.inputs().set(sneakKey, true);
+            }
+            final KeyMapping held = sneakKey;
+            return new ActionExecution() {
+                private int elapsedTicks;
+
+                @Override
+                public ActionOutcome tick(ControlContext tickContext) {
+                    Minecraft current = tickContext.minecraft();
+                    LocalPlayer player = requirePlayer(current);
+                    if (sneak && (++elapsedTicks < 3 || !player.isShiftKeyDown())) {
+                        if (elapsedTicks < 10) {
+                            return null;
+                        }
+                        release(tickContext);
+                        return ActionOutcome.failure("The player did not start sneaking");
+                    }
+                    try {
+                        current.gameRenderer.pick(1.0F);
+                        HitResult hit = current.hitResult;
+                        String hitType = GuiProbe.hitTypeName(hit == null ? null : hit.getType().name());
+                        if (hit == null || hit.getType() == HitResult.Type.MISS) {
+                            return new ActionOutcome(false, "Nothing is under the crosshair to pick",
+                                    GuiProbe.pickData(hitType, null, player.isShiftKeyDown(), control, "minecraft:air", 0, "",
+                                            player.getInventory().selected));
+                        }
+                        String target = null;
+                        if (hit instanceof BlockHitResult blockHit) {
+                            ResourceLocation id = ForgeRegistries.BLOCKS.getKey(
+                                    requireLevel(current).getBlockState(blockHit.getBlockPos()).getBlock());
+                            target = id == null ? "unknown" : id.toString();
+                        } else if (hit instanceof EntityHitResult entityHit) {
+                            ResourceLocation id = ForgeRegistries.ENTITIES.getKey(entityHit.getEntity().getType());
+                            target = id == null ? "unknown" : id.toString();
+                        }
+                        boolean sneaking = player.isShiftKeyDown();
+                        com.hoyin1600p.cma.control.SyntheticScreenModifiers.withModifiers(
+                                control ? com.hoyin1600p.cma.control.SyntheticScreenModifiers.CONTROL : 0, () -> {
+                                    ((com.hoyin1600p.cma.mixin.MinecraftPickBlockInvoker) current).cma$pickBlock();
+                                    return null;
+                                });
+                        ItemStack stack = player.getInventory().getSelected();
+                        ResourceLocation item = ForgeRegistries.ITEMS.getKey(stack.getItem());
+                        return ActionOutcome.success("Picked block", GuiProbe.pickData(hitType, target, sneaking, control,
+                                item == null ? "unknown" : item.toString(), stack.getCount(),
+                                stack.hasTag() ? stack.getTag().toString() : "", player.getInventory().selected));
+                    } finally {
+                        release(tickContext);
+                    }
+                }
+
+                @Override
+                public void cancel(ControlContext cancelContext) {
+                    release(cancelContext);
+                }
+
+                private void release(ControlContext releaseContext) {
+                    if (held != null) {
+                        releaseContext.inputs().set(held, false);
+                    }
+                }
+            };
+        });
+    }
+
+    /**
+     * Whether the integrated server has a block tick and a fluid tick queued at one exact position, plus the sizes of
+     * the level's queues. Needs a singleplayer world: a dedicated server's queues are not visible to the client.
+     */
+    public static ControlAction inspectTicks(BlockPos pos, String blockId, String fluidId) {
+        ResourceLocation blockKey = blockId == null ? null : ResourceLocation.tryParse(blockId);
+        ResourceLocation fluidKey = fluidId == null ? null : ResourceLocation.tryParse(fluidId);
+        if (blockId != null && (blockKey == null || !ForgeRegistries.BLOCKS.containsKey(blockKey))
+                || fluidId != null && (fluidKey == null || !ForgeRegistries.FLUIDS.containsKey(fluidKey))) {
+            throw new IllegalArgumentException("Unknown block or fluid id: " + (blockId != null ? blockId : "") + " " + (fluidId != null ? fluidId : ""));
+        }
+        return new DescribedAction("world.inspect.ticks", "Inspect scheduled ticks at " + pos.toShortString(), context -> {
+            Minecraft minecraft = context.minecraft();
+            ClientLevel level = requireLevel(minecraft);
+            net.minecraft.client.server.IntegratedServer server = minecraft.getSingleplayerServer();
+            if (server == null) {
+                throw new IllegalStateException(GuiProbe.NO_INTEGRATED_SERVER);
+            }
+            ResourceKey<Level> dimension = level.dimension();
+            java.util.concurrent.CompletableFuture<ActionOutcome> future = server.submit(() -> {
+                net.minecraft.server.level.ServerLevel serverLevel = server.getLevel(dimension);
+                if (serverLevel == null || !serverLevel.isLoaded(pos)) {
+                    return ActionOutcome.failure("The position is not loaded on the integrated server: " + pos.toShortString());
+                }
+                Block block = blockKey == null ? serverLevel.getBlockState(pos).getBlock() : ForgeRegistries.BLOCKS.getValue(blockKey);
+                net.minecraft.world.level.material.Fluid fluid = fluidKey == null
+                        ? serverLevel.getFluidState(pos).getType() : ForgeRegistries.FLUIDS.getValue(fluidKey);
+                ResourceLocation blockName = ForgeRegistries.BLOCKS.getKey(block);
+                ResourceLocation fluidName = ForgeRegistries.FLUIDS.getKey(fluid);
+                return ActionOutcome.success("Scheduled ticks read", GuiProbe.tickData(pos.getX(), pos.getY(), pos.getZ(),
+                        blockName == null ? "unknown" : blockName.toString(), fluidName == null ? "unknown" : fluidName.toString(),
+                        serverLevel.getBlockTicks().hasScheduledTick(pos, block),
+                        serverLevel.getFluidTicks().hasScheduledTick(pos, fluid),
+                        serverLevel.getBlockTicks().count(), serverLevel.getFluidTicks().count()));
+            });
+            return tickContext -> {
+                if (!future.isDone()) {
+                    return null;
+                }
+                try {
+                    return future.join();
+                } catch (RuntimeException exception) {
+                    return ActionOutcome.failure("Reading the scheduled ticks failed: " + exception.getMessage());
+                }
+            };
+        });
     }
 
     public static ControlAction inspectEntities(String selector, double radius, int limit) {

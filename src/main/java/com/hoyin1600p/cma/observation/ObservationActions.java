@@ -202,6 +202,49 @@ public final class ObservationActions {
         return data;
     }
 
+    /** Sound recorder control: {@code start} clears and records, {@code read} returns the buffer, {@code stop} ends recording. */
+    public static ControlAction sounds(String mode, Long since, String contains) {
+        if (!mode.equals("start") && !mode.equals("read") && !mode.equals("stop")) {
+            throw new IllegalArgumentException("mode must be start, read or stop");
+        }
+        return immediate("observe_sounds", "Sound recorder " + mode, context -> {
+            SoundRecorder recorder = SoundRecorder.get();
+            return switch (mode) {
+                case "start" -> ActionOutcome.success("Sound recording started", recorder.start());
+                case "stop" -> ActionOutcome.success("Sound recording stopped", recorder.stop());
+                default -> ActionOutcome.success("Read recorded sounds", recorder.read(since, contains));
+            };
+        });
+    }
+
+    /**
+     * Read-only census of the live client particles (see {@link ParticleCensus}). Runs on the client thread, which is
+     * also the render thread, so the particle queues are never read while they are being drawn.
+     */
+    public static ControlAction particles(String type, Double centerX, Double centerY, Double centerZ, Double radius,
+                                          Integer limit) {
+        ParticleCensus.Query query = ParticleCensus.query(type, centerX, centerY, centerZ, radius, limit);
+        return immediate("observe_particles", "Census of live particles", context -> {
+            net.minecraft.client.Minecraft minecraft = context.minecraft();
+            if (minecraft.level == null || minecraft.player == null) {
+                return ActionOutcome.failure("No playable client world is loaded");
+            }
+            var queues = ((com.hoyin1600p.cma.mixin.ParticleEngineAccessor) minecraft.particleEngine).cma$particles();
+            java.util.List<ParticleCensus.Sample> samples = new java.util.ArrayList<>();
+            for (var queue : queues.values()) {
+                for (net.minecraft.client.particle.Particle particle : queue) {
+                    var fields = (com.hoyin1600p.cma.mixin.ParticleAccessor) particle;
+                    samples.add(new ParticleCensus.Sample(
+                            ParticleCensus.typeOf(particle, particle.getClass().getSimpleName()),
+                            fields.cma$x(), fields.cma$y(), fields.cma$z(),
+                            fields.cma$red(), fields.cma$green(), fields.cma$blue(), fields.cma$age()));
+                }
+            }
+            return ActionOutcome.success("Counted " + samples.size() + " live particle(s)", ParticleCensus.census(
+                    query, samples, minecraft.player.getX(), minecraft.player.getY(), minecraft.player.getZ()));
+        });
+    }
+
     private static ControlAction immediate(String type, String description, ImmediateOperation operation) {
         return new DescribedAction(type, description) {
             @Override

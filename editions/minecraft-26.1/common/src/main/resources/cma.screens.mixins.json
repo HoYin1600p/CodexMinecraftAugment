@@ -1,0 +1,15 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.hoyin1600p.cma.edition.mixin.screens",
+  "client": [
+    "CreateWorldScreenMixin",
+    "LanServerEntryMixin",
+    "InputConstantsModifiersMixin",
+    "GesturePointerMixin",
+    "EditBoxAccessor"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

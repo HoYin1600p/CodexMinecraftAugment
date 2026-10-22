@@ -162,11 +162,30 @@ try {
     [System.IO.File]::WriteAllText((Join-Path $instanceRoot 'instance.cfg'), "[General]`nname=CMA Package Test`n")
     [System.IO.File]::WriteAllText(
         (Join-Path $instanceRoot 'mmc-pack.json'),
-        (@{ components = @(@{ uid = 'net.minecraft'; version = '1.18.2' }) } | ConvertTo-Json -Depth 5)
+        (@{ components = @(@{ uid = 'net.minecraft'; version = '1.18.2' }, @{ uid = 'net.minecraftforge'; version = '40.2.0' }) } | ConvertTo-Json -Depth 5)
     )
     $jarDryRun = (& (Join-Path $root 'scripts\package\Install-CmaJar.ps1') `
         -InstanceName 'CMA Package Test' -RepositoryRoot $root -PrismRoot $prismRoot -DryRun) | ConvertFrom-Json
     Assert-CmaTest $jarDryRun.dryRun 'The isolated JAR installer did not report a dry run.'
+    # The jar is chosen from the manifest by the instance's Minecraft version and loader (a manifest without
+    # mod.editions still describes the Forge 1.18.2 jar, so both manifest shapes select it).
+    Assert-CmaTest ($jarDryRun.result -eq 'dry-run' -and $jarDryRun.minecraftVersion -eq '1.18.2' -and $jarDryRun.loader -eq 'forge') `
+        'The JAR installer did not report the instance version and loader.'
+    Assert-CmaTest ([System.IO.Path]::GetFileName([string]$jarDryRun.source) -eq [System.IO.Path]::GetFileName([string]$manifest.mod.jarPath)) `
+        'The Forge 1.18.2 instance did not get the Forge 1.18.2 manifest jar.'
+    # An instance without a matching build is skipped with a reason; it does not fail the update.
+    $unsupported = Join-Path $prismRoot 'instances\cma-package-unsupported'
+    New-Item -ItemType Directory -Path (Join-Path $unsupported '.minecraft') -Force | Out-Null
+    [System.IO.File]::WriteAllText((Join-Path $unsupported 'instance.cfg'), "[General]`nname=CMA Package Unsupported`n")
+    [System.IO.File]::WriteAllText(
+        (Join-Path $unsupported 'mmc-pack.json'),
+        (@{ components = @(@{ uid = 'net.minecraft'; version = '1.7.10' }, @{ uid = 'net.minecraftforge'; version = '10.13.4' }) } | ConvertTo-Json -Depth 5)
+    )
+    $jarSkipped = (& (Join-Path $root 'scripts\package\Install-CmaJar.ps1') `
+        -InstanceName 'CMA Package Unsupported' -RepositoryRoot $root -PrismRoot $prismRoot) | ConvertFrom-Json
+    Assert-CmaTest ($jarSkipped.skipped -and $jarSkipped.result -eq 'skipped' -and -not $jarSkipped.installed -and [string]$jarSkipped.reason -match 'Available builds:') `
+        'An instance without a matching CMA build was not skipped with a reason.'
+    Assert-CmaTest (-not (Test-Path -LiteralPath (Join-Path $unsupported '.minecraft\mods'))) 'A skipped instance was modified.'
     Assert-CmaTest (-not (Test-Path -LiteralPath (Join-Path $instanceRoot '.minecraft\mods'))) `
         'The JAR installer dry run created the mods directory.'
     Assert-CmaTest $jarDryRun.history.dryRun 'The JAR installer did not dry-run local-history registration.'

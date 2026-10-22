@@ -139,7 +139,7 @@ public final class ActionCatalog {
                     decimal(values, "x"), decimal(values, "y"), integer(values, "button", 0),
                     integer(values, "modifiers", 0));
             case "ui.scroll" -> MinecraftActions.scrollScreen(
-                    decimal(values, "x"), decimal(values, "y"), decimal(values, "amount"));
+                    decimal(values, "x"), decimal(values, "y"), decimal(values, "amount"), integer(values, "modifiers", 0));
             case "ui.key" -> MinecraftActions.pressScreenKey(
                     integer(values, "keyCode"), integer(values, "scanCode", 0), integer(values, "modifiers", 0));
             case "ui.type" -> MinecraftActions.typeScreenText(string(values, "text"));
@@ -149,7 +149,10 @@ public final class ActionCatalog {
             case "observe.hover_capture" -> com.hoyin1600p.cma.observation.HoverCaptureActions.capture(
                     optionalInteger(values, "menuId"), optionalInteger(values, "slotIndex"),
                     values.has("x") ? decimal(values, "x") : null, values.has("y") ? decimal(values, "y") : null,
-                    integer(values, "modifiers", 1), integer(values, "settleFrames", 2));
+                    integer(values, "modifiers", 1), integer(values, "settleFrames", 2), bool(values, "includeText", false));
+            case "observe.particles" -> ObservationActions.particles(optionalString(values, "type", null),
+                    optionalDecimal(values, "centerX"), optionalDecimal(values, "centerY"), optionalDecimal(values, "centerZ"),
+                    optionalDecimal(values, "radius"), optionalInteger(values, "limit"));
             case "observe.click" -> ObservationActions.clickElement(
                     longInteger(values, "frameId"), string(values, "elementId"), integer(values, "button", 0),
                     integer(values, "modifiers", 0));
@@ -157,9 +160,16 @@ public final class ActionCatalog {
                     string(values, "elementId"), integer(values, "button", 0), integer(values, "modifiers", 0));
             case "observe.status" -> ObservationActions.status();
             case "observe.heartbeat" -> ObservationActions.heartbeat(optionalInteger(values, "intervalTicks"));
+            case "observe.sounds" -> ObservationActions.sounds(optionalString(values, "mode", "read"),
+                    values.has("since") && !values.get("since").isJsonNull() ? Long.valueOf(longInteger(values, "since")) : null,
+                    optionalString(values, "contains", null));
             case "screen.inspect" -> ObservationActions.screenInspect(bool(values, "actionableOnly", false),
                     bool(values, "includeText", false), integer(values, "frames", 1), bool(values, "overlays", false));
             case "inventory.inspect" -> InventoryActions.inspect(bool(values, "compact", false));
+            case "inventory.tooltip" -> InventoryActions.tooltip(optionalInteger(values, "slot"),
+                    optionalInteger(values, "menuSlot"), optionalBoolean(values, "held"),
+                    optionalString(values, "item", null), bool(values, "advanced", false),
+                    optionalInteger(values, "modifiers"));
             case "inventory.select" -> InventoryActions.select(
                     string(values, "item"), integer(values, "preferredHotbarSlot", 0));
             case "inventory.click" -> InventoryActions.click(
@@ -195,14 +205,21 @@ public final class ActionCatalog {
             case "input.conflicts" -> DiagnosticActions.inputConflicts();
             case "input.catalog" -> DiagnosticActions.inputCatalog();
             case "screen.close" -> ScreenActions.close();
+            case "screen.creative_tab" -> ScreenActions.creativeTab(string(values, "tab"), integer(values, "limit", 256));
             case "screen.respawn" -> ScreenActions.respawn();
             case "screen.open_pause_menu" -> com.hoyin1600p.cma.screen.MenuActions.pauseMenu();
             case "screen.open_mod_config" -> com.hoyin1600p.cma.screen.MenuActions.modConfig(string(values, "modId"));
             case "screen.worlds" -> ScreenActions.worlds();
             case "screen.open_world" -> ScreenActions.openWorld(
-                    optionalString(values, "name", ""), optionalInteger(values, "index"),optionalString(values,"folderId",null));
+                    optionalString(values, "name", ""), optionalInteger(values, "index"),optionalString(values,"folderId",null),
+                    !Boolean.FALSE.equals(optionalBoolean(values, "confirmExperimental")));
             case "screen.enter_world" -> ScreenActions.enterWorld(
-                    optionalString(values, "name", ""), optionalInteger(values, "index"),optionalString(values,"folderId",null));
+                    optionalString(values, "name", ""), optionalInteger(values, "index"),optionalString(values,"folderId",null),
+                    !Boolean.FALSE.equals(optionalBoolean(values, "confirmExperimental")));
+            case "screen.create_world" -> ScreenActions.createWorld(com.hoyin1600p.cma.screen.WorldCreationOptions.parse(
+                    string(values, "name"), optionalString(values, "gameMode", null),
+                    optionalBoolean(values, "cheats"), optionalString(values, "worldType", null),
+                    optionalString(values, "seed", null), optionalBoolean(values, "generateStructures")));
             case "screen.servers" -> ScreenActions.servers();
             case "screen.join_server" -> ScreenActions.joinServer(
                     optionalString(values, "name", ""), optionalString(values, "address", ""),
@@ -247,6 +264,8 @@ public final class ActionCatalog {
                     floating(values, "yawDelta"), floating(values, "pitchDelta", 0.0F));
             case "world.look" -> WorldActions.lookAt(
                     decimal(values, "x"), decimal(values, "y"), decimal(values, "z"));
+            case "world.aim.point" -> WorldActions.aimAtPoint(
+                    decimal(values, "x"), decimal(values, "y"), decimal(values, "z"));
             case "world.aim.block" -> WorldActions.aimAtBlock(blockPos(values));
             case "world.aim.entity" -> WorldActions.aimAtEntity(uuid(values, "uuid"));
             case "world.mine.block" -> WorldActions.mineBlock(
@@ -256,6 +275,10 @@ public final class ActionCatalog {
             case "world.walk.cardinal" -> WorldActions.walkCardinal(
                     decimal(values, "distance"),
                     WorldActions.CardinalDirection.valueOf(string(values, "direction").toUpperCase(Locale.ROOT)));
+            case "world.inspect.block" -> WorldActions.inspectBlock(blockPos(values));
+            case "world.inspect.ticks" -> WorldActions.inspectTicks(blockPos(values),
+                    optionalString(values, "block", null), optionalString(values, "fluid", null));
+            case "world.pick_block" -> WorldActions.pickBlock(bool(values, "sneak", false), bool(values, "control", false));
             case "world.inspect.crosshair" -> WorldActions.inspectCrosshair();
             case "world.inspect.blocks" -> WorldActions.inspectBlocks(
                     optionalString(values, "selector", "*"), integer(values, "radius"), integer(values, "limit", 256));
@@ -535,6 +558,10 @@ public final class ActionCatalog {
 
     private static double decimal(JsonObject args, String key, double fallback) {
         return args.has(key) ? args.get(key).getAsDouble() : fallback;
+    }
+
+    private static Boolean optionalBoolean(JsonObject args, String key) {
+        return args.has(key) && !args.get(key).isJsonNull() ? args.get(key).getAsBoolean() : null;
     }
 
     private static boolean bool(JsonObject args, String key) {

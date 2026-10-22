@@ -4,7 +4,30 @@ import com.hoyin1600p.cma.api.ActionExecution;
 import com.hoyin1600p.cma.api.ActionOutcome;
 import com.hoyin1600p.cma.api.ControlAction;
 import com.hoyin1600p.cma.control.ControlContext;
+import com.hoyin1600p.cma.mixin.CreativeTabInvoker;
+import com.hoyin1600p.cma.observation.GuiProbe;
+import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.CreativeModeTab;
+import net.minecraft.world.item.ItemStack;
+import net.minecraftforge.registries.ForgeRegistries;
+import net.minecraft.FileUtil;
 import net.minecraft.client.Minecraft;
+import net.minecraft.core.Registry;
+import net.minecraft.core.RegistryAccess;
+import net.minecraft.world.Difficulty;
+import net.minecraft.world.level.DataPackConfig;
+import net.minecraft.world.level.GameRules;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.LevelSettings;
+import net.minecraft.world.level.chunk.ChunkGenerator;
+import net.minecraft.world.level.dimension.DimensionType;
+import net.minecraft.world.level.levelgen.DebugLevelSource;
+import net.minecraft.world.level.levelgen.FlatLevelSource;
+import net.minecraft.world.level.levelgen.NoiseGeneratorSettings;
+import net.minecraft.world.level.levelgen.WorldGenSettings;
+import net.minecraft.world.level.levelgen.flat.FlatLevelGeneratorSettings;
+import net.minecraft.world.level.levelgen.structure.StructureSet;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.ConnectScreen;
@@ -35,8 +58,7 @@ public final class ScreenActions {
     }
 
     public static ControlAction worlds() {
-        return immediate("screen_worlds", "Inspect singleplayer world entries", context -> {
-            SelectWorldScreen screen = requireScreen(context, SelectWorldScreen.class);
+        return onWorldList("screen_worlds", "Inspect singleplayer world entries", screen -> {
             WorldSelectionList list = findChild(screen, WorldSelectionList.class);
             List<Map<String, Object>> entries = new ArrayList<>();
             for (int index = 0; index < list.children().size(); index++) {
@@ -59,8 +81,10 @@ public final class ScreenActions {
         return openWorld(name,requestedIndex,null);
     }
     public static ControlAction openWorld(String name, Integer requestedIndex, String folderId) {
-        return immediate("screen_open_world", "Open an exact singleplayer world", context -> {
-            SelectWorldScreen screen = requireScreen(context, SelectWorldScreen.class);
+        return openWorld(name, requestedIndex, folderId, true);
+    }
+    public static ControlAction openWorld(String name, Integer requestedIndex, String folderId, boolean confirmExperimental) {
+        return withExperimentalLoadWarning(onWorldList("screen_open_world", "Open an exact singleplayer world", screen -> {
             WorldSelectionList list = findChild(screen, WorldSelectionList.class);
             WorldSelectionList.WorldListEntry selected = folderId==null ? selectWorld(list,name,requestedIndex) : selectFolder(list,name,requestedIndex,folderId);
             Map<String, Object> data = new LinkedHashMap<>();
@@ -69,14 +93,17 @@ public final class ScreenActions {
             data.put("folderId",folderId(selected));
             selected.joinWorld();
             return ActionOutcome.success("Requested exact singleplayer world", data);
-        });
+        }), confirmExperimental);
     }
 
     public static ControlAction enterWorld(String name, Integer requestedIndex) {
         return enterWorld(name,requestedIndex,null);
     }
     public static ControlAction enterWorld(String name, Integer requestedIndex, String folderId) {
-        return new ControlAction() {
+        return enterWorld(name, requestedIndex, folderId, true);
+    }
+    public static ControlAction enterWorld(String name, Integer requestedIndex, String folderId, boolean confirmExperimental) {
+        return withExperimentalLoadWarning(new ControlAction() {
             @Override
             public String type() {
                 return "screen_enter_world";
@@ -122,6 +149,12 @@ public final class ScreenActions {
 
                         if (!requestedWorldList) {
                             Button singleplayer = findActiveButton(current, "menu.singleplayer");
+                            if (singleplayer == null && canOpenWorldList(tickContext.minecraft(), current)) {
+                                // Modded title screens (for example a pack menu) have no vanilla Singleplayer button.
+                                tickContext.minecraft().setScreen(new SelectWorldScreen(current));
+                                requestedWorldList = true;
+                                return null;
+                            }
                             if (singleplayer == null) {
                                 return ActionOutcome.failure("Singleplayer is not available on the current screen: "
                                         + (current == null ? "none" : current.getClass().getName()));
@@ -138,7 +171,127 @@ public final class ScreenActions {
                     }
                 };
             }
+        }, confirmExperimental);
+    }
+
+    private static final int EXPERIMENTAL_LOAD_WAIT_TICKS = 100;
+    private static final String EXPERIMENTAL_LOAD_TITLE_KEY = "selectWorld.backupQuestion.experimental";
+
+    /** True once the integrated server is starting or the level screen shows: the warning, if any, has already been answered or never came. */
+    private static boolean levelLoadStarted(Minecraft minecraft, Screen screen) {
+        if (minecraft.level != null || minecraft.player != null || minecraft.hasSingleplayerServer()) return true;
+        if (screen == null) return false;
+        String name = screen.getClass().getSimpleName().toLowerCase(java.util.Locale.ROOT);
+        return name.contains("levelloading") || name.contains("receiving");
+    }
+
+    /** True for the load-time experimental-settings warning (Forge ConfirmScreen or vanilla BackupConfirmScreen) and only that one. */
+    private static boolean isExperimentalLoadWarning(Screen screen) {
+        return screen != null && screen.getTitle() instanceof TranslatableComponent title
+                && title.getKey().equals(EXPERIMENTAL_LOAD_TITLE_KEY);
+    }
+
+    /**
+     * Opening an existing world whose worldgen has an experimental lifecycle raises a warning screen. After the join is
+     * requested, press its proceed button (no backup) and report experimentalConfirmed; confirm=false leaves it open.
+     */
+    private static ControlAction withExperimentalLoadWarning(ControlAction inner, boolean confirm) {
+        return new ControlAction() {
+            @Override public String type() { return inner.type(); }
+            @Override public String describe() { return inner.describe(); }
+            @Override public ActionExecution start(ControlContext context) throws Exception {
+                ActionExecution join = inner.start(context);
+                return new ActionExecution() {
+                    private ActionOutcome joined;
+                    private Map<String, Object> result;
+                    private int ticks;
+                    @Override public ActionOutcome tick(ControlContext tickContext) throws Exception {
+                        if (joined == null) {
+                            ActionOutcome outcome = join.tick(tickContext);
+                            if (outcome == null || !outcome.success()) return outcome;
+                            if (outcome.data().containsKey("alreadyLoaded")) return outcome;
+                            joined = outcome;
+                            result = new LinkedHashMap<>(outcome.data());
+                        }
+                        Screen screen = tickContext.minecraft().screen;
+                        ticks++;
+                        if (isExperimentalLoadWarning(screen)) {
+                            if (!confirm) {
+                                result.put("experimentalConfirmed", false);
+                                result.put("experimentalDialogOpen", true);
+                                return ActionOutcome.success("Requested exact singleplayer world; the experimental-settings warning awaits an answer", result);
+                            }
+                            Button proceed = findActiveButton(screen, "selectWorld.backupJoinSkipButton");
+                            if (proceed == null) proceed = findActiveButton(screen, "gui.proceed");
+                            if (proceed == null) return ticks < EXPERIMENTAL_LOAD_WAIT_TICKS ? null
+                                    : ActionOutcome.failure("The experimental-settings load warning has no active proceed button");
+                            proceed.onPress();
+                            result.put("experimentalConfirmed", true);
+                            return ActionOutcome.success("Requested exact singleplayer world; confirmed the experimental-settings warning", result);
+                        }
+                        if (ticks < EXPERIMENTAL_LOAD_WAIT_TICKS && !levelLoadStarted(tickContext.minecraft(), screen)) return null;
+                        result.put("experimentalConfirmed", false);
+                        return ActionOutcome.success(joined.message(), result);
+                    }
+                    @Override public void cancel(ControlContext c) { join.cancel(c); }
+                    @Override public ActionOutcome cancellationTick(ControlContext c) throws Exception { return join.cancellationTick(c); }
+                };
+            }
         };
+    }
+
+    /**
+     * Requests a new singleplayer world through the vanilla {@code Minecraft#createLevel} path (the one the Create World
+     * screen uses). Only valid while no level is loaded. Like {@code screen.enter_world}, the action completes once the
+     * creation is requested: loading a level resets CMA's controller (client logout), which would cancel an action
+     * that waited across it. Wait for the world afterwards with {@code wait.world}.
+     */
+    public static ControlAction createWorld(WorldCreationOptions options) {
+        return immediate("screen_create_world", "Create and enter singleplayer world '" + options.name() + "'", context -> {
+            Minecraft minecraft = context.minecraft();
+            if (minecraft.level != null || minecraft.player != null || minecraft.hasSingleplayerServer()) {
+                throw new IllegalStateException("screen.create_world is only available while no world is loaded");
+            }
+            String folderId;
+            try {
+                folderId = FileUtil.findAvailableName(minecraft.getLevelSource().getBaseDir(), options.name(), "");
+            } catch (java.io.IOException exception) {
+                throw new IllegalStateException("Could not pick a save folder: " + exception.getMessage(), exception);
+            }
+            RegistryAccess.Frozen registries = RegistryAccess.BUILTIN.get();
+            long seed = WorldGenSettings.parseSeed(options.seed()).orElseGet(() -> new java.util.Random().nextLong());
+            WorldGenSettings generation = worldGenSettings(registries, options, seed);
+            GameType gameType = GameType.byName(options.gameMode());
+            LevelSettings settings = new LevelSettings(options.name(), gameType, false, Difficulty.NORMAL,
+                    options.cheats(), new GameRules(), DataPackConfig.DEFAULT);
+            // Runs on the client thread after this action has completed, outside the controller tick.
+            minecraft.tell(() -> minecraft.createLevel(folderId, settings, registries, generation));
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("name", options.name());
+            data.put("folderId", folderId);
+            data.put("worldType", options.worldType());
+            data.put("gameMode", options.gameMode());
+            data.put("cheats", options.cheats());
+            data.put("generateStructures", options.generateStructures());
+            data.put("seed", seed);
+            data.put("nextStep", "wait.world");
+            return ActionOutcome.success("Requested singleplayer world creation", data);
+        });
+    }
+
+    private static WorldGenSettings worldGenSettings(RegistryAccess registries, WorldCreationOptions options, long seed) {
+        Registry<net.minecraft.world.level.biome.Biome> biomes = registries.registryOrThrow(Registry.BIOME_REGISTRY);
+        Registry<StructureSet> structureSets = registries.registryOrThrow(Registry.STRUCTURE_SET_REGISTRY);
+        ChunkGenerator generator = switch (options.worldType()) {
+            case "flat" -> new FlatLevelSource(structureSets, FlatLevelGeneratorSettings.getDefault(biomes, structureSets));
+            case "debug" -> new DebugLevelSource(structureSets, biomes);
+            case "large_biomes" -> WorldGenSettings.makeOverworld(registries, seed, NoiseGeneratorSettings.LARGE_BIOMES);
+            case "amplified" -> WorldGenSettings.makeOverworld(registries, seed, NoiseGeneratorSettings.AMPLIFIED);
+            default -> WorldGenSettings.makeDefaultOverworld(registries, seed);
+        };
+        return new WorldGenSettings(seed, options.generateStructures(), false, WorldGenSettings.withOverworld(
+                registries.registryOrThrow(Registry.DIMENSION_TYPE_REGISTRY),
+                DimensionType.defaultDimensions(registries, seed), generator));
     }
 
     public static ControlAction servers() {
@@ -266,6 +419,40 @@ public final class ScreenActions {
                 };
             }
         };
+    }
+
+    /** Selects a creative tab by id while the creative inventory is open and lists the items it shows. */
+    public static ControlAction creativeTab(String tabId, int limit) {
+        return immediate("screen_creative_tab", "Select creative tab " + tabId, context -> {
+            Screen current = context.minecraft().screen;
+            if (!(current instanceof CreativeModeInventoryScreen screen)) {
+                return ActionOutcome.failure("The creative inventory is not open; press the inventory key in creative mode first");
+            }
+            CreativeModeTab tab = null;
+            for (CreativeModeTab candidate : CreativeModeTab.TABS) {
+                if (GuiProbe.legacyTabMatches(tabId, candidate.getRecipeFolderName())) {
+                    tab = candidate;
+                    break;
+                }
+            }
+            if (tab == null) {
+                return ActionOutcome.failure("Unknown creative tab: " + tabId);
+            }
+            ((CreativeTabInvoker) screen).cma$selectTab(tab);
+            if (CreativeTabInvoker.cma$selectedTab() != tab.getId()) {
+                return ActionOutcome.failure("The creative inventory did not select " + tabId);
+            }
+            List<GuiProbe.TabItem> items = new ArrayList<>();
+            for (ItemStack stack : screen.getMenu().items) {
+                if (!stack.isEmpty()) {
+                    ResourceLocation id = ForgeRegistries.ITEMS.getKey(stack.getItem());
+                    items.add(new GuiProbe.TabItem(id == null ? "unknown" : id.toString(),
+                            stack.getHoverName().getString(), stack.getCount()));
+                }
+            }
+            return ActionOutcome.success("Creative tab selected", GuiProbe.creativeTabData(
+                    tabId, tab.getDisplayName().getString(), 0, items, limit));
+        });
     }
 
     public static ControlAction close() {
@@ -485,6 +672,72 @@ public final class ScreenActions {
                 .map(type::cast)
                 .findFirst()
                 .orElseThrow(() -> new IllegalStateException("Unable to find " + type.getSimpleName()));
+    }
+
+    /**
+     * The world list may replace a menu screen (vanilla or modded title screen), never a loading, connecting or
+     * resource-reload screen that is part of entering or leaving a world.
+     */
+    private static boolean canOpenWorldList(Minecraft minecraft, Screen current) {
+        return minecraft.level == null && minecraft.getOverlay() == null
+                && !(current instanceof ConnectScreen)
+                && !(current instanceof net.minecraft.client.gui.screens.ProgressScreen)
+                && !(current instanceof net.minecraft.client.gui.screens.GenericDirtMessageScreen)
+                && !(current instanceof net.minecraft.client.gui.screens.LevelLoadingScreen)
+                && !(current instanceof net.minecraft.client.gui.screens.ReceivingLevelScreen);
+    }
+
+    @FunctionalInterface
+    private interface WorldListOperation {
+        ActionOutcome run(SelectWorldScreen screen);
+    }
+
+    /**
+     * Runs an operation on the singleplayer world list. With no level loaded and another screen open (for example a
+     * modded title screen), the vanilla list is opened first and the operation runs once it has been created.
+     */
+    private static ControlAction onWorldList(String type, String description, WorldListOperation operation) {
+        return new ControlAction() {
+            @Override
+            public String type() {
+                return type;
+            }
+
+            @Override
+            public String describe() {
+                return description;
+            }
+
+            @Override
+            public ActionExecution start(ControlContext context) {
+                return new ActionExecution() {
+                    private int elapsedTicks;
+                    private boolean opened;
+
+                    @Override
+                    public ActionOutcome tick(ControlContext tickContext) {
+                        elapsedTicks++;
+                        Screen current = leaveDisconnectedScreen(tickContext);
+                        if (current instanceof SelectWorldScreen screen) {
+                            WorldSelectionList list = findChild(screen, WorldSelectionList.class);
+                            if (opened && list.children().isEmpty() && elapsedTicks < 100) {
+                                return null;
+                            }
+                            return operation.run(screen);
+                        }
+                        if (!opened && canOpenWorldList(tickContext.minecraft(), current)) {
+                            tickContext.minecraft().setScreen(new SelectWorldScreen(current));
+                            opened = true;
+                            return null;
+                        }
+                        if (opened && elapsedTicks < 100) {
+                            return null;
+                        }
+                        return operation.run(requireScreen(tickContext, SelectWorldScreen.class));
+                    }
+                };
+            }
+        };
     }
 
     private static ControlAction immediate(String type, String description, Operation operation) {

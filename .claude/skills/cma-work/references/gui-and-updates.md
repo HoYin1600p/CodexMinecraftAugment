@@ -58,7 +58,8 @@ screens and quit the client when done (`cma-instance.ps1 quit`).
 
 ```powershell
 pwsh -NoProfile -File .\scripts\cma-instance.ps1 list
-pwsh -NoProfile -File .\scripts\cma-instance.ps1 install-mod -Instance '<name or folder>[,<name>...]' -Jar <jar> [-Match <glob>]
+pwsh -NoProfile -File .\scripts\cma-instance.ps1 install-mod -Instance '<name or folder>[,<name>...]' -Jar <jar> [-Match <glob>] [-Force]
+pwsh -NoProfile -File .\scripts\cma-instance.ps1 install-mod -Instance '<name or folder>[,<name>...]' -Auto
 pwsh -NoProfile -File .\scripts\cma-instance.ps1 install-mod -Instance '<name or folder>' -Restore <backup dir>
 ```
 
@@ -67,6 +68,10 @@ pwsh -NoProfile -File .\scripts\cma-instance.ps1 install-mod -Instance '<name or
   instead of guessing.
 - `-Instance` takes a folder id or a display name (folder id wins when both match). An ambiguous display name
   or an unknown name is refused, and the error names the candidates or close matches.
+- `install-mod` reads the jar's own metadata (loader file, Minecraft range) and refuses a jar whose loader or Minecraft
+  version does not fit the instance (`-Force` overrides). `-Auto` takes no `-Jar`: it installs the CMA build from the
+  package manifest that matches each named instance's Minecraft version and loader (`deploy` likewise builds the
+  matching edition instead of always the root Forge 1.18.2 jar).
 - `install-mod` backs the replaced jars up to `<instance>\mods\.cma-backups\<UTC>` and writes `restore.json`
   there. The result's `backup` field is the directory to pass to `-Restore`.
 - `-Restore <backup dir>` takes exactly one `-Instance` and no `-Jar`. It refuses a running instance, a backup

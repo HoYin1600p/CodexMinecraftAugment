@@ -25,6 +25,7 @@ $bridge = Resolve-CmaInstanceBridge -InstanceName $InstanceName -PrismRoot $Pris
 $tokenFile = $bridge.TokenFile
 $baseUrl = $bridge.BaseUrl
 
+try {
 switch ($Operation) {
     'context' {
         & $cli invoke -BaseUrl $baseUrl -TokenFile $tokenFile -Action 'agent.context' `
@@ -80,4 +81,9 @@ switch ($Operation) {
             actions = @($schemas | Sort-Object category, name | Select-Object name, category, readOnly, summary, focusRequirement, arguments)
         } | ConvertTo-Json -Depth 20
     }
+}
+} catch {
+    # A bridge that cannot be reached may be held by a pack pre-launch updater window: report that reason (read-only probe).
+    if ($_.Exception.Message -match 'CMA bridge request failed') { Assert-CmaNoPrelaunchUpdater -GameRoot $bridge.GameRoot }
+    throw
 }

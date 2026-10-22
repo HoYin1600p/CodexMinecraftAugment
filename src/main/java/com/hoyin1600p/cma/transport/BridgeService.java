@@ -223,7 +223,7 @@ public final class BridgeService implements AutoCloseable {
             LoopbackHttpTransport current = transport;
             cancelled = current == null ? 0 : current.cancelOutstanding();
             String reason = wasMultiplayer ? "multiplayer logout with multiplayer control allowed" : "singleplayer logout";
-            LOGGER.warn("CMA bridge preserved its explicit auto-arm after a {}", reason);
+            LOGGER.debug("CMA bridge preserved its explicit auto-arm after a {}", reason);
             events.publish("bridge.arm_preserved", Map.of(
                     "reason", reason,
                     "cancelled", cancelled
@@ -375,7 +375,7 @@ public final class BridgeService implements AutoCloseable {
             LOGGER.warn("CMA bridge autoArmOnStart was blocked by the multiplayer control gate");
             return;
         }
-        LOGGER.warn("CMA bridge autoArmOnStart armed this client after {}", reason);
+        LOGGER.info("CMA bridge autoArmOnStart armed this client after {}", reason);
         arm();
     }
 

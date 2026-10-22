@@ -55,6 +55,31 @@ confirmed. Force full-session focus for controlled visual benchmarks with:
 -KeepForeground $true
 ```
 
+### Creating a new world
+
+Reusing an existing save is preferred. Agents that need a new test world run `scripts/cma-new-world.ps1 '<world name>' [-Instance '<name>']`: it calls
+`ready -CreateWorldName` with creative, cheats on and superflat (the instance defaults to `$env:CMA_DEFAULT_INSTANCE`,
+then `CMA Remastered`). Use `ready` directly only for other settings.
+
+`ready -CreateWorldName '<name>'` creates a world from the title screen with the bridge action
+`screen.create_world` instead of entering a saved one, and reports `createdWorld`
+(`name`, `folderId`, `worldType`, `gameMode`, `cheats`). `-CreateWorldOptionsJson` takes a JSON object with
+`gameMode` (`survival|creative|adventure|spectator`), `cheats` (bool), `worldType`
+(`default|flat|large_biomes|amplified|debug`), `seed` (string or integer) and `generateStructures` (bool):
+
+```powershell
+.\scripts\cma-fast-session.ps1 ready -InstanceName 'X' -CreateWorldName 'Test 1' `
+  -CreateWorldOptionsJson '{"gameMode":"creative","cheats":true,"worldType":"flat"}'
+```
+
+It cannot be combined with `-WorldName`, `-WorldFolderId`, `-WorldIndex`, `-MenuOnly` or `-EnterOnlyWorld false`, and it
+is refused when a world is already open. Option values are validated before any bridge call.
+
+`-EnterOnlyWorld` and `-KeepForeground` take `true`, `false`, `1`, `0`, `$true` or `$false`
+(any case). They also bind when the script is started as `pwsh -File`, where every value arrives
+as a string: `pwsh -NoProfile -File .\scripts\cma-fast-session.ps1 ready -InstanceName X -KeepForeground true`.
+Any other value is refused with an explicit message.
+
 ## Sequence Command
 
 ```powershell

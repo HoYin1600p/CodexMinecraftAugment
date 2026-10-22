@@ -31,6 +31,43 @@ class ArgumentsTest {
         assertFalse(arguments.has("face"));
     }
 
+    private static final ActionSchema STRUCTURED = new ActionSchema("test.structured", "test", false, "Test", List.of(
+            ArgumentSchema.optional("items", "object", null, "Items"),
+            ArgumentSchema.optional("steps", "array", null, "Steps")
+    ), false, "none");
+
+    @Test
+    void acceptsBoundedObjectAndArrayArguments() {
+        Arguments arguments = Arguments.validate(STRUCTURED, json("{\"items\": {\"minecraft:stone\": 4}, \"steps\": [1, 2]}"));
+
+        assertEquals(4, arguments.object("items").get("minecraft:stone").getAsInt());
+        assertEquals(2, arguments.array("steps").size());
+        arguments.object("items").addProperty("minecraft:dirt", 1);
+        assertFalse(arguments.object("items").has("minecraft:dirt"), "callers get a copy");
+        assertNull(Arguments.validate(STRUCTURED, json("{}")).object("items"));
+    }
+
+    @Test
+    void rejectsWrongShapeDeepNestingAndOversizedStructuredArguments() {
+        assertThrows(IllegalArgumentException.class, () -> Arguments.validate(STRUCTURED, json("{\"items\": [1]}")));
+        assertThrows(IllegalArgumentException.class, () -> Arguments.validate(STRUCTURED, json("{\"steps\": {\"a\": 1}}")));
+        String deep = "[".repeat(Arguments.MAX_STRUCTURED_DEPTH + 1) + "]".repeat(Arguments.MAX_STRUCTURED_DEPTH + 1);
+        assertThrows(IllegalArgumentException.class, () -> Arguments.validate(STRUCTURED, json("{\"steps\": " + deep + "}")));
+        String big = "{\"items\": {\"k\": \"" + "x".repeat(Arguments.MAX_STRUCTURED_BYTES) + "\"}}";
+        assertThrows(IllegalArgumentException.class, () -> Arguments.validate(STRUCTURED, json(big)));
+    }
+
+    @Test
+    void readsUuidArgumentsAndRejectsMalformedOnes() {
+        ActionSchema schema = new ActionSchema("test.uuid", "test", true, "Test", List.of(
+                ArgumentSchema.optional("uuid", "uuid", null, "Entity")), false, "none");
+        String id = "123e4567-e89b-12d3-a456-426614174000";
+        assertEquals(id, Arguments.validate(schema, json("{\"uuid\": \"" + id + "\"}")).uuid("uuid").toString());
+        assertNull(Arguments.validate(schema, json("{}")).uuid("uuid"));
+        assertThrows(IllegalArgumentException.class, () -> Arguments.validate(schema, json("{\"uuid\": \"1-2-3-4-5\"}")));
+        assertThrows(IllegalArgumentException.class, () -> Arguments.validate(schema, json("{\"uuid\": 7}")));
+    }
+
     @Test
     void rejectsUnknownArguments() {
         IllegalArgumentException failure = assertThrows(IllegalArgumentException.class,

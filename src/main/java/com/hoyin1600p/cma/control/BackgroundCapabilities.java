@@ -12,7 +12,7 @@ public final class BackgroundCapabilities {
             "observe.click", "observe.click_current", "screenshot", "inventory.select", "inventory.click",
             "client.hud", "client.disconnect", "client.quit", "screen.open_pause_menu", "screen.open_mod_config",
             "screen.close", "screen.respawn", "screen.open_world", "screen.enter_world", "screen.join_server", "screen.connect",
-            "jei.filter", "jei.show", "recipe.craft", "world.turn", "world.look", "world.aim.block", "world.aim.entity",
+            "jei.filter", "jei.show", "recipe.craft", "world.turn", "world.look", "world.aim.block", "world.aim.point", "world.aim.entity",
             "world.use.block", "world.use.entity", "world.attack.entity", "wait.world", "wait.screen", "wait.stable_frames",
             "assert.mod", "assert.shader", "assert.dh", "assert.dimension", "assert.screen", "assert.not_frozen");
     public static boolean allows(String action) { return SAFE.contains(action); }

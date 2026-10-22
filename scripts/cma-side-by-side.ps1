@@ -9,6 +9,9 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'CmaSideBySide.Common.ps1')
+. (Join-Path $PSScriptRoot 'cma-parameters.ps1')
+# Under pwsh -File "a|tokenA|urlA,b|tokenB|urlB" arrives as one string.
+$Client = @(Split-CmaListParameter $Client)
 
 $cli = Join-Path $PSScriptRoot 'cma-cli.ps1'
 $clients = @($Client | ForEach-Object { ConvertFrom-CmaSideBySideClient -Specification $_ })

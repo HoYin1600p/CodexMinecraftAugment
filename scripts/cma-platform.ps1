@@ -71,10 +71,19 @@ function Get-CmaPrismLauncherCandidates {
 function Get-CmaJavaProcesses {
     $processes = if (Test-CmaWindowsPlatform) {
         @(Get-CimInstance Win32_Process -Filter "Name='javaw.exe' OR Name='java.exe'" -ErrorAction SilentlyContinue |
-            ForEach-Object { [pscustomobject]@{ ProcessId = [int]$_.ProcessId; CommandLine = [string]$_.CommandLine } })
+            ForEach-Object {
+                [pscustomobject]@{
+                    ProcessId = [int]$_.ProcessId; CommandLine = [string]$_.CommandLine
+                    Name = ([string]$_.Name -replace '\.exe$', ''); StartTimeUtc = $_.CreationDate
+                }
+            })
     } else {
         @(Get-Process -Name 'java' -ErrorAction SilentlyContinue |
-            ForEach-Object { [pscustomobject]@{ ProcessId = [int]$_.Id; CommandLine = [string]$_.CommandLine } })
+            ForEach-Object {
+                $started = $null
+                try { $started = $_.StartTime.ToUniversalTime() } catch { }
+                [pscustomobject]@{ ProcessId = [int]$_.Id; CommandLine = [string]$_.CommandLine; Name = [string]$_.ProcessName; StartTimeUtc = $started }
+            })
     }
     return @($processes | Where-Object { -not [string]::IsNullOrWhiteSpace($_.CommandLine) })
 }
