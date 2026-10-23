@@ -209,7 +209,9 @@ excuse filing. Reports remain in shadow `logs/workflow-gaps/<session>/<id>.json`
 Finish requires `-GapReview no_gaps` or `reported` and verifies current-session
 records. Since skill 1.5.5 it also requires `-ClientDisposition` (`none`, `closed`,
 `kept-open-owner-request` or `kept-open-owner-playing` with `-ClientNote`) and refuses
-while a client of an instance the session used is still running. Public submissions and latest-stable classification remain separate.
+while a client of an instance the session used is still running. `lingering-after-shutdown` covers a
+client whose own `latest.log` shows the full shutdown (`Stopping!`) while its process stays alive (native
+exit handlers such as WaterMedia/libvlc); its `-ClientNote` must name every lingering PID for the owner. Public submissions and latest-stable classification remain separate.
 See `docs/AGENT_SKILL_AND_UPDATES.md` for the reporting contract.
 
 ## Unreleased 0.17.4 held-hover capture

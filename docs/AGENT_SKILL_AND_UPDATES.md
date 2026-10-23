@@ -101,7 +101,9 @@ launched or used with `client.quit` and verify the process exited before finishi
 `scripts/agent/CmaClientDisposition.Common.ps1` collects the Prism instances named in
 the session's logged commands and refuses `none`/`closed` while a game process for one of
 them still runs. `kept-open-owner-request` and `kept-open-owner-playing` need a
-`-ClientNote` and are recorded in the session evidence.
+`-ClientNote` and are recorded in the session evidence. `lingering-after-shutdown` is accepted only
+when every still-running client logged `Stopping!` in its own `latest.log` and the `-ClientNote` names
+each of their PIDs; ending such a process stays the owner's call.
 Do not bypass the review using the lower-level evidence-archive script.
 
 ## Sanitized Windows-control gaps
