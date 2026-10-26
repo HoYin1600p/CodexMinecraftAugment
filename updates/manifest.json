@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "sequence": 25,
-  "packageVersion": "0.18.2-dev+skill.25",
-  "publishedAt": "2026-10-10T22:49:33Z",
+  "sequence": 27,
+  "packageVersion": "0.18.3-dev+skill.27",
+  "publishedAt": "2026-10-18T21:57:29Z",
   "officialRemotes": [
     "https://github.com/HoYin1600p/CodexMinecraftAugment.git",
     "git@github.com:HoYin1600p/CodexMinecraftAugment.git"
@@ -11,16 +11,16 @@
   "releaseManifestAsset": "cma-package-manifest.json",
   "feedPath": "updates/feed.jsonl",
   "mod": {
-    "version": "0.18.2-dev",
-    "jarPath": "libs/CodexMinecraftAugment-0.18.2-dev.jar",
-    "sha256": "71895e56063891d911bdf325c0f9e64af5e954be8fcdde6dd43cabb1107d8d1e",
+    "version": "0.18.3-dev",
+    "jarPath": "libs/CodexMinecraftAugment-0.18.3-dev.jar",
+    "sha256": "6599e0e965ce8540f5ec67a4f470b1bd62b430f026715689f81a38d098ecacb8",
     "editions": [
       {
         "minecraftVersion": "1.18.2",
         "loader": "forge",
-        "modVersion": "0.18.2-dev",
-        "jarPath": "libs/CodexMinecraftAugment-0.18.2-dev.jar",
-        "sha256": "71895e56063891d911bdf325c0f9e64af5e954be8fcdde6dd43cabb1107d8d1e",
+        "modVersion": "0.18.3-dev",
+        "jarPath": "libs/CodexMinecraftAugment-0.18.3-dev.jar",
+        "sha256": "6599e0e965ce8540f5ec67a4f470b1bd62b430f026715689f81a38d098ecacb8",
         "requires": []
       },
       {
@@ -66,9 +66,9 @@
       {
         "minecraftVersion": "26.1.2",
         "loader": "fabric",
-        "modVersion": "0.2.4+26.1.2",
-        "jarPath": "libs/editions/26.1.2/fabric/CodexMinecraftAugment-fabric-26.1.2-0.2.4+26.1.2.jar",
-        "sha256": "2eff81cb2923748a9f768e5f3446b61cab648b82d98132fa85a4c478dfd9ee34",
+        "modVersion": "0.2.5+26.1.2",
+        "jarPath": "libs/editions/26.1.2/fabric/CodexMinecraftAugment-fabric-26.1.2-0.2.5+26.1.2.jar",
+        "sha256": "426eb421cef428d415fad0d210052e24b993e4fc302e20430dc7b5325ef5584f",
         "requires": [
           {
             "modId": "fabric-api"
@@ -78,25 +78,25 @@
       {
         "minecraftVersion": "26.1.2",
         "loader": "forge",
-        "modVersion": "0.2.4+26.1.2",
-        "jarPath": "libs/editions/26.1.2/forge/CodexMinecraftAugment-forge-26.1.2-0.2.4+26.1.2.jar",
-        "sha256": "2e2de58199b2cde9f5bac06872815e5524c60839a618fbc38b3c58a751fe1e5a",
+        "modVersion": "0.2.5+26.1.2",
+        "jarPath": "libs/editions/26.1.2/forge/CodexMinecraftAugment-forge-26.1.2-0.2.5+26.1.2.jar",
+        "sha256": "b3296a1e638b44973d3b3b28bfda73c7ee7fe361760a83e228abbd6e27a92228",
         "requires": []
       },
       {
         "minecraftVersion": "26.1.2",
         "loader": "neoforge",
-        "modVersion": "0.2.4+26.1.2",
-        "jarPath": "libs/editions/26.1.2/neoforge/CodexMinecraftAugment-neoforge-26.1.2-0.2.4+26.1.2.jar",
-        "sha256": "1ee12bcb119e6007bff7d3ab4f2a65273672bb787289d25b33c38007f45cffc5",
+        "modVersion": "0.2.5+26.1.2",
+        "jarPath": "libs/editions/26.1.2/neoforge/CodexMinecraftAugment-neoforge-26.1.2-0.2.5+26.1.2.jar",
+        "sha256": "c96a85b073b420f1ae7aa338468750742caf30e74c4c667568281b34d46e1fa6",
         "requires": []
       },
       {
         "minecraftVersion": "26.2",
         "loader": "fabric",
-        "modVersion": "0.2.4+26.2",
-        "jarPath": "libs/editions/26.2/fabric/CodexMinecraftAugment-fabric-26.2-0.2.4+26.2.jar",
-        "sha256": "10215728a05ee52bec17acb9a7071018f2fbd8d3ff96791e5ac48c13db39ce85",
+        "modVersion": "0.2.5+26.2",
+        "jarPath": "libs/editions/26.2/fabric/CodexMinecraftAugment-fabric-26.2-0.2.5+26.2.jar",
+        "sha256": "241a9d36479ac5f316f5ce57fa7337933c01b1dffa01f3848db88f6c1bd90fb7",
         "requires": [
           {
             "modId": "fabric-api"
@@ -106,25 +106,25 @@
       {
         "minecraftVersion": "26.2",
         "loader": "forge",
-        "modVersion": "0.2.4+26.2",
-        "jarPath": "libs/editions/26.2/forge/CodexMinecraftAugment-forge-26.2-0.2.4+26.2.jar",
-        "sha256": "f702b356814b9c3ff2c92073cd9d4c57fa005944b78df8637f7188f6740f4ef2",
+        "modVersion": "0.2.5+26.2",
+        "jarPath": "libs/editions/26.2/forge/CodexMinecraftAugment-forge-26.2-0.2.5+26.2.jar",
+        "sha256": "23545ecb6d149a22da7a7d6d070fc56a7915ab4d502217a24cc40e06f82b401d",
         "requires": []
       },
       {
         "minecraftVersion": "26.2",
         "loader": "neoforge",
-        "modVersion": "0.2.4+26.2",
-        "jarPath": "libs/editions/26.2/neoforge/CodexMinecraftAugment-neoforge-26.2-0.2.4+26.2.jar",
-        "sha256": "e2659a7b4de9de761bea93245ad5f23a9135c9c6d5d1712fca1cf15061a44978",
+        "modVersion": "0.2.5+26.2",
+        "jarPath": "libs/editions/26.2/neoforge/CodexMinecraftAugment-neoforge-26.2-0.2.5+26.2.jar",
+        "sha256": "65fabb0e793986d2dfd8fc52c47d891d6461a497bc7f30961a01e5e79accc4a2",
         "requires": []
       },
       {
         "minecraftVersion": "26.3",
         "loader": "fabric",
-        "modVersion": "0.2.4+26.3",
-        "jarPath": "libs/editions/26.3/fabric/CodexMinecraftAugment-fabric-26.3-0.2.4+26.3.jar",
-        "sha256": "2fb8593da20a405cc4fecf209a4acfd5582f5bb77c1258ea5b0528d515b1a392",
+        "modVersion": "0.2.5+26.3",
+        "jarPath": "libs/editions/26.3/fabric/CodexMinecraftAugment-fabric-26.3-0.2.5+26.3.jar",
+        "sha256": "ac598fb6778fa2088034ddbee45cd00f0bfafa86070a5752ada0b9b605d64b3d",
         "requires": [
           {
             "modId": "fabric-api"
@@ -134,32 +134,32 @@
       {
         "minecraftVersion": "26.3",
         "loader": "forge",
-        "modVersion": "0.2.4+26.3",
-        "jarPath": "libs/editions/26.3/forge/CodexMinecraftAugment-forge-26.3-0.2.4+26.3.jar",
-        "sha256": "9cbc96b28572b5b36627615cfaffda9e06f0a08fed6e82184b8233f3e741a8cc",
+        "modVersion": "0.2.5+26.3",
+        "jarPath": "libs/editions/26.3/forge/CodexMinecraftAugment-forge-26.3-0.2.5+26.3.jar",
+        "sha256": "24506f5a733fbb9b3f4848224e379e0caa6e84e4de742a928503312c565a8d6a",
         "requires": []
       },
       {
         "minecraftVersion": "26.3",
         "loader": "neoforge",
-        "modVersion": "0.2.4+26.3",
-        "jarPath": "libs/editions/26.3/neoforge/CodexMinecraftAugment-neoforge-26.3-0.2.4+26.3.jar",
-        "sha256": "58adae157c61cf4f6cba2fee6a206abd56c141e7dff87a8dc3b2386feb532851",
+        "modVersion": "0.2.5+26.3",
+        "jarPath": "libs/editions/26.3/neoforge/CodexMinecraftAugment-neoforge-26.3-0.2.5+26.3.jar",
+        "sha256": "2f336fa12fe56411ccae0b987c6a6fa607297d42e3eeb3fe33f0b7b4681b4744",
         "requires": []
       }
     ]
   },
   "skill": {
     "name": "cma-work",
-    "version": "1.5.6",
+    "version": "1.6.1",
     "path": ".agents/skills/cma-work",
-    "sha256": "8233a5e48c5bbfa68169330ef2774409de0b418ca39c2802ddc12a6c04b15501"
+    "sha256": "82b720bfd8af6fd90e0a2b8fc7f3347422d197b6ebb199cb0d32e01416f19063"
   },
   "claudeSkill": {
     "name": "cma-work",
-    "version": "1.5.6-claude.11",
+    "version": "1.5.6-claude.12",
     "path": ".claude/skills/cma-work",
-    "sha256": "5bc7614b5140db9d25bc8fe912905323f9157ea89147fffcade05f9b125ac0f1"
+    "sha256": "5cf64de44e236d3179371ff8e8e0ddf9adea9c776bc0490d097be06c751d6a61"
   },
   "companion": {
     "version": "0.1.2",

@@ -23,14 +23,38 @@ $tokenPath = Join-Path $gameRoot 'config/cma/bridge-token.txt'
 $stopPath = Join-Path $workspace 'stop-server'
 $sequencePath = Join-Path $workspace 'sequence.json'
 $runtimePath = Join-Path $workspace 'runtime'
-$port = Get-Random -Minimum 49152 -Maximum 60000
+$portReservations = @()
 $server = $null
 $titleServer = $null
 $titleStopPath = Join-Path $workspace 'stop-title-server'
-$titlePort = $port + 2
 $actionLog = Join-Path $workspace 'title-actions.jsonl'
 
+function Wait-CmaMockBridge {
+    param([Diagnostics.Process]$Process, [int]$Port, [string]$ErrorLog, [string]$OutputLog)
+    $deadline = [DateTime]::UtcNow.AddSeconds(20)
+    while ([DateTime]::UtcNow -lt $deadline) {
+        if ($Process.HasExited) { break }
+        try {
+            $health = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/v1/health" -Headers @{ Authorization = "Bearer $token" } -TimeoutSec 1 -NoProxy
+            if ($health.status -eq 'ok') { return }
+        } catch { }
+        Start-Sleep -Milliseconds 100
+    }
+    $details = @($ErrorLog, $OutputLog) | ForEach-Object { Get-Content -LiteralPath $_ -Raw -ErrorAction SilentlyContinue }
+    throw "Mock CMA bridge on port $Port did not become ready. Child exited=$($Process.HasExited). $($details -join [Environment]::NewLine)"
+}
+
 try {
+    # Let the OS choose usable, distinct ports; reserve all three until their scenario starts.
+    # Random ports and arithmetic neighbours can be busy or in Windows' excluded ranges.
+    for ($index = 0; $index -lt 3; $index++) {
+        $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+        $listener.Start()
+        $portReservations += $listener
+    }
+    $port = $portReservations[0].LocalEndpoint.Port
+    $titlePort = $portReservations[1].LocalEndpoint.Port
+    $deadPort = $portReservations[2].LocalEndpoint.Port
     New-Item -ItemType Directory -Path (Split-Path -Parent $tokenPath) -Force | Out-Null
     [System.IO.File]::WriteAllText($tokenPath, $token, [System.Text.UTF8Encoding]::new($false))
     [System.IO.File]::WriteAllText(
@@ -53,24 +77,11 @@ try {
         '-Port', $port, '-Token', $token, '-StopPath', "`"$stopPath`""
     ) -join ' '
     $hidden = Get-CmaHiddenWindowParameters
-    $server = Start-Process -FilePath $hostExecutable -ArgumentList $serverArguments -PassThru @hidden
-
-    $headers = @{ Authorization = "Bearer $token" }
-    $ready = $false
-    for ($attempt = 1; $attempt -le 50; $attempt++) {
-        try {
-            $health = Invoke-RestMethod -Uri "http://127.0.0.1:$port/v1/health" -Headers $headers
-            if ($health.status -eq 'ok') {
-                $ready = $true
-                break
-            }
-        } catch {
-            Start-Sleep -Milliseconds 100
-        }
-    }
-    if (-not $ready) {
-        throw 'Mock CMA bridge did not become ready.'
-    }
+    $serverOutput = Join-Path $workspace 'bridge.stdout.log'
+    $serverError = Join-Path $workspace 'bridge.stderr.log'
+    $portReservations[0].Stop()
+    $server = Start-Process -FilePath $hostExecutable -ArgumentList $serverArguments -PassThru -RedirectStandardOutput $serverOutput -RedirectStandardError $serverError @hidden
+    Wait-CmaMockBridge -Process $server -Port $port -ErrorLog $serverError -OutputLog $serverOutput
 
     $output = & $fastScript run `
         -InstanceName 'Mock CMA' `
@@ -131,12 +142,11 @@ try {
         '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$serverScript`"",
         '-Port', $titlePort, '-Token', $token, '-StopPath', "`"$titleStopPath`"", '-ActionLogPath', "`"$actionLog`"", '-StartAtTitle'
     ) -join ' '
-    $titleServer = Start-Process -FilePath $hostExecutable -ArgumentList $titleArguments -PassThru @hidden
-    $titleReady = $false
-    for ($attempt = 1; $attempt -le 50 -and -not $titleReady; $attempt++) {
-        try { $titleReady = (Invoke-RestMethod -Uri "http://127.0.0.1:$titlePort/v1/health" -Headers $headers).status -eq 'ok' } catch { Start-Sleep -Milliseconds 100 }
-    }
-    if (-not $titleReady) { throw 'Mock CMA bridge (title screen) did not become ready.' }
+    $titleOutput = Join-Path $workspace 'title-bridge.stdout.log'
+    $titleError = Join-Path $workspace 'title-bridge.stderr.log'
+    $portReservations[1].Stop()
+    $titleServer = Start-Process -FilePath $hostExecutable -ArgumentList $titleArguments -PassThru -RedirectStandardOutput $titleOutput -RedirectStandardError $titleError @hidden
+    Wait-CmaMockBridge -Process $titleServer -Port $titlePort -ErrorLog $titleError -OutputLog $titleOutput
     $created = (& $fastScript ready -InstanceName 'Mock CMA' -GameRoot $gameRoot -Port $titlePort -RuntimeDirectory $runtimePath `
         -CreateWorldName 'Test World 1' `
         -CreateWorldOptionsJson '{"gameMode":"Creative","cheats":true,"worldType":"flat","seed":123,"generateStructures":false}') | ConvertFrom-Json
@@ -198,7 +208,7 @@ Add-Content -LiteralPath $env:CMA_TEST_PROBELOG -Value 'probe'
     updater = [ordered]@{ gameProcess = [ordered]@{ state = 'not_identified'; processId = 0 } }
 }
 '@
-    $deadPort = $port + 1
+    $portReservations[2].Stop()
     $env:CMA_STARTUP_DIAGNOSTICS_SCRIPT = $stubDiagnostics
     $env:CMA_TEST_PROBELOG = Join-Path $workspace 'probe.txt'
     $env:CMA_TEST_PROBE_STATE = 'prelaunch_updater_active'
@@ -228,6 +238,7 @@ Add-Content -LiteralPath $env:CMA_TEST_PROBELOG -Value 'probe'
     }
     Write-Output "CMA fast-session mock test passed: $($report.sessionId)"
 } finally {
+    foreach ($listener in $portReservations) { $listener.Stop() }
     New-Item -ItemType File -Path $stopPath -Force -ErrorAction SilentlyContinue | Out-Null
     New-Item -ItemType File -Path $titleStopPath -Force -ErrorAction SilentlyContinue | Out-Null
     if ($null -ne $titleServer) {

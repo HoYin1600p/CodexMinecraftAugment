@@ -2,120 +2,168 @@
 name: cma-work
 description: Develop or release CMA itself, install or update it, launch or ready a CMA client, or use CMA for in-game control, observation, diagnostics, and benchmarking. Do not invoke merely because a Minecraft or Vault Hunters instance contains CMA; exclude unrelated mod coding, mixin merging, assets, particles, models, and offline JAR or source inspection.
 metadata:
-  skill-version: "1.5.6"
-  package-sequence: "17"
+  skill-version: "1.6.1"
+  package-sequence: "27"
 ---
 
 # CMA work
 
-Use the repository and the running client's live schema as authority. Keep work reconstructable without loading the entire handbook for ordinary tasks.
+Use repository scripts and the running client's live schema as authority. CMA supports the root Forge
+1.18.2 integration and separate Fabric, Forge and NeoForge editions; their capabilities differ.
 
-## Scope gate
+## Scope
 
-Invoke this skill only when at least one of these is the requested task:
+Use this skill to develop, test, package, install or diagnose CMA itself, or to launch, ready, control,
+observe or benchmark a Minecraft client through CMA.
 
-- change, test, package, install, update, release, or diagnose CMA itself;
-- launch, stop, ready, or inspect a Minecraft client through CMA's operating workflow;
-- use CMA to control or observe the game, run a benchmark, or perform a requested in-game task.
-
-CMA being installed in an instance is incidental, not a trigger. Vault Hunters work is not automatically CMA work. Ordinary development in another mod—including mixin merging, particles, textures, models, source or JAR inspection, build fixes, and offline data analysis—does not use this skill unless the user also asks to launch or control the client through CMA. Do not start an evidence session, update check, local-history sync, or CMA reference load for an out-of-scope task. If CMA becomes necessary later, invoke the skill at that point.
+Vault Hunters work is not automatically CMA work. Unrelated mod development—including
+mixin merging, particles, textures, models, and offline source/JAR analysis—does not start a CMA
+session unless client work becomes necessary.
 
 ## Start first
 
-Evidence is scoped to the checkout and agent context. Codex uses `CODEX_THREAD_ID`
-automatically. Other agents sharing one checkout must set a unique, stable
-`CMA_SESSION_CONTEXT` for the task and pass it to every command process. Do not use
-another agent's selector. For legacy-session recovery or concurrency details, read
-[`docs/agent/EVIDENCE_CONCURRENCY.md`](../../../docs/agent/EVIDENCE_CONCURRENCY.md)
-in the resolved repository; an installed skill copy must use that repository path.
-
-Before inspecting or changing anything except this file and the repository root `AGENTS.md`, run:
+Before other inspection except this skill and the root `AGENTS.md`, run from the resolved checkout:
 
 ```powershell
-.\.agents\skills\cma-work\scripts\Start-CmaWork.ps1 `
-  -Agent '<agent identity>' `
-  -Purpose '<specific task>'
+.\.agents\skills\cma-work\scripts\Start-CmaWork.ps1 -Agent 'OpenAI Codex' -Purpose '<specific task>'
 ```
 
-This starts or reuses the mandatory evidence session, checks the verified package/update feed once, synchronizes legacy CMA action audits into this clone's shadow workspace, and records the result. Pass `-SkipUpdateCheck` only when the user explicitly asks to skip the CMA update check for the current task. Never infer a skip; skipping the update check does not skip private-history retention.
+The managed copy under `~/.agents/skills/cma-work` also works outside the repository. Its helpers resolve
+an explicit root, `CMA_ROOT`, the current checkout, the bundled checkout, then saved package state.
+A saved worktree resolves to the main checkout. Do not edit the managed copy: edit the repository
+source and install it with `scripts/package/Install-CmaSkill.ps1 -Agent codex`.
 
-If startup returns a non-empty `onboardingQuestion`, ask it before any JAR deployment
-and save the answer with `scripts/package/Set-CmaPackagePreference.ps1`. Do not choose
-an installation policy for the user.
+Startup starts/reuses conversation-scoped evidence, checks the package/feed, refreshes the Codex
+skill and retains audit history. Use `-SkipUpdateCheck` only when the user explicitly requests it for
+this task. If `onboardingQuestion` is nonempty, ask before deploying a JAR and save the answer through
+`Set-CmaPackagePreference.ps1`; never infer an installation policy.
 
-After startup, run every terminal command through `scripts/agent/Invoke-CmaLoggedCommand.ps1`. Record non-command sources, decisions, edits, and tests with `Write-CmaAgentEvent.ps1`. Retain material evidence with `Add-CmaAgentArtifact.ps1`.
+Read every unread feed entry before client work:
 
-All generated CMA support/runtime data uses the verified external Codex shadow
-workspace, including action audits, screenshots, benchmarks, agent evidence and
-archives. Nothing private is retained inside the source repository.
+```powershell
+.\.agents\skills\cma-work\scripts\Get-CmaUpdates.ps1
+# After reading and acting on the entries:
+.\.agents\skills\cma-work\scripts\Get-CmaUpdates.ps1 -Acknowledge
+```
 
-## Route the task
+This reader keeps `logs/codex-feed-seen.txt` in the shadow workspace, independently of the other skill.
+Package policy remains machine-wide. A new disk JAR does not update a running client.
 
-- For repository edits, builds, tests, commits, or releases, read [repository-work.md](references/repository-work.md).
-- For Minecraft control, diagnostics, observations, plans, or Prism work, read [client-control.md](references/client-control.md).
-- Only when normal CMA cannot perform or verify the required operation, read [minecraft-control.md](references/minecraft-control.md) before using the fallback companion tools.
-- For installation, update policy, compatibility, or package synchronization, read [updates-and-installation.md](references/updates-and-installation.md).
-- On any encountered CMA workflow gap, failed capability, missing verification, or Windows fallback, read [windows-control.md](references/windows-control.md).
+## Codex execution and evidence
 
-Do not read every reference by default. Read the full `CMA_AGENT_HANDBOOK.md` only for an exhaustive documentation audit or when a selected reference points to a specific handbook section that the task changes.
+- Work on `main` in its checkout. Preserve the other branch/worktree unless the user expressly
+  authorizes changing it. A task to import its changes does not require editing its checkout.
+- For client control, run on the host that owns Minecraft; another host's loopback is unrelated.
+  Use native PowerShell on Windows and `pwsh` on Linux.
+- `CODEX_THREAD_ID` scopes evidence automatically. Do not set a legacy selector or reuse another
+  chat's session. Other callers need a unique stable `CMA_SESSION_CONTEXT`.
+- After startup, run shell work through `scripts/agent/Invoke-CmaLoggedCommand.ps1`.
+  For multiline commands use a literal PowerShell here-string; for long scripts use `-File`
+  and `-ArgumentListJson`. Read [script-parameters.md](references/script-parameters.md) for binding details.
+- A long Codex terminal call may return a running session ID. Retain that ID and poll it until exit;
+  do not restart the command or kill it merely because the initial call yielded. Keep the wrapper alive
+  so it records `command.end`.
+- Record file-tool reads that inform decisions with `Write-CmaAgentEvent.ps1 -Type source`;
+  edits with `-Type change`, test conclusions with `-Type test`, and decisions/handoffs similarly.
+  Retain material evidence with `Add-CmaAgentArtifact.ps1`.
+- Store support files only in the verified shadow workspace. On this Windows host, use the supplied
+  `REPOS` and `WORKSPACES` environment variables with double-quoted paths.
+- Startup can warn about stale sessions. Report the warning; leave another session intact.
 
-## Non-negotiable boundaries
+## Read only the relevant references
 
-- Do not modify, launch, stop, or update a Prism instance unless the user authorized that instance work.
-- Use normal CMA first: authenticated semantic actions, native plans, repository/Prism scripts and live schemas. Minecraft Control is a gap-filling fallback, not an alternative default or convenience wrapper. File the demonstrated normal-CMA gap before using it when safe; record successful workarounds too. Only consider scoped Windows control when neither normal CMA nor the compatible companion can do the job. Return to normal CMA after verified companion cleanup.
-- Treat client actions as server-visible player actions; respect permissions and the multiplayer mutation gate.
-- Preserve the conservative Baritone defaults. Destructive behavior must be explicit, narrow, verified, and cleaned up.
-- Never expose the bridge token or add arbitrary shell, filesystem, or reflection access to the bridge/action catalog.
-- Release owned input, stop navigation, and run declared cleanup on every exit path.
-- Close every Minecraft client this task launched or used when the work with it ends, before the handoff and before stopping for any reason (done, blocked, waiting on the owner). Use standalone `client.quit`, then verify the exact game process exited; retry once, then report a client that will not close instead of force-killing it. Keep a client open only when the owner asked for that or is playing on it, and say so in the handoff.
-- Install only the complete CMA JAR, never the `-slim` JAR or a second Baritone JAR.
-- Never replace a JAR used by a running client. A disk update does not change the version already loaded in memory.
-- Keep CMA audits and runtime artifacts under `<shadow-workspace>/logs/client-runtime/`. Never stage, commit, package, publish, or submit private history or evidence.
-- Do not discard a dirty tree, local commits, user files, or unreviewed evidence.
+- Repository edits, builds, commits and releases: [repository-work.md](references/repository-work.md).
+- Client readiness, semantic actions, observations and plans: [client-control.md](references/client-control.md).
+- Current instance, edition, Vault and window-input workflows:
+  [runtime-workflows.md](references/runtime-workflows.md). Read the live action index before planning.
+- Exact script parameters, arrays, exit codes and logged `-File` calls:
+  [script-parameters.md](references/script-parameters.md).
+- Update-feed reader and GUI verification helpers:
+  [gui-and-updates.md](references/gui-and-updates.md).
+- Installation, compatibility and package synchronization:
+  [updates-and-installation.md](references/updates-and-installation.md).
+- Only after a demonstrated normal-CMA execution/verification gap:
+  [minecraft-control.md](references/minecraft-control.md), then [windows-control.md](references/windows-control.md)
+  if scoped desktop control is still necessary.
 
-## Capability and update rule
+For any in-game test list or test plan, read `docs/agent/SCRIPTED_TESTING.md` in the resolved repository
+and run `mc-check` specs through `"$env:REPOS/claude-skills/tools/mc-check/Invoke-McCheck.ps1"`.
+Write a missing spec first. Investigate unexpected failures or judge images interactively where needed;
+do not execute an entire test list one action per model turn. Before visual or multi-instance work read
+`docs/agent/KNOWN_PITFALLS.md`. The full handbook is for exhaustive audits or a routed section.
 
-At the first use in each evidence session, inspect the compact package manifest and new update-feed entries unless the user explicitly skipped the check. Apply verified updates according to local policy. The running bridge schema is authoritative while Minecraft is open; otherwise use the installed JAR hash and package manifest. Use only the intersection of skill knowledge and installed/running CMA capabilities.
+## Boundaries
 
-Before classifying a Windows-control event as a confirmed upstream gap, prove that the latest checked stable CMA still lacks the capability. This classification gate never blocks the mandatory private report below.
+- Do not launch, stop, configure, update or modify a Prism instance without authorization for that work.
+  Automatic update policy applies only to its configured scope.
+- Use normal CMA actions/scripts/native plans first. Minecraft Control is a gap-filling fallback;
+  file the demonstrated gap before fallback when safe. Its registered MCP tools may require discovery.
+  Do not attach merely because tools are available. Return to normal CMA after verified cleanup.
+- Never infer action arguments from another edition. Fetch `GET /v1/actions?index=true`, then only the
+  action schemas needed. Compact inventory arguments supported by root Forge are rejected by editions.
+- Client actions are server-visible player actions. Respect multiplayer authorization and permissions;
+  keep conservative Baritone defaults. Breaking, placing and other destructive activity needs explicit scope.
+- Never expose bridge tokens or add arbitrary reflection, shell or filesystem access to control actions.
+- Use fresh screen/frame/epoch guards and semantic widget/slot IDs. Never copy fixed coordinates from a
+  different instance. Inspect screenshots when appearance is the requested evidence.
+- Release owned input, stop navigation and run declared cleanup on every exit.
+- Quit each client this task launched or used when its work ends:
+  `scripts/cma-instance.ps1 quit -Instance '<name>'` sends standalone `client.quit`, waits for the exact
+  process, and retries once. Verify `exited`; report a lingering PID instead of force-killing it.
+  Keep a client open only at the owner's request or while they are playing.
+- Install only the complete matching CMA JAR, never the root `-slim` JAR or a second Baritone JAR.
+  Use `cma-instance.ps1 install-mod` for backups, metadata/hash checks and rollback. Never replace a
+  running client's JAR or equate a disk update with loaded code.
+- Preserve dirty files, local commits and existing evidence. Never publish private runtime history,
+  captures or support files.
 
-## Mandatory gap reporting
+## Branch synchronization
 
-If a CMA task encounters an unavailable/broken capability, workflow blockage,
-unverifiable required result, or necessary Windows fallback, file a private report
-with `scripts/limitations/Report-CmaWorkflowGap.ps1` as soon as identified, after
-urgent input cleanup if needed. Do not wait for the user to ask. Telling the user,
-writing only an evidence note, or finding a workaround does not count as filing.
-Report even if Windows control was not used, failed, or was a known exemption;
-even if the issue is fixed during the task; and even if updates were skipped,
-unavailable, deferred, or no stable release exists. Record that uncertainty honestly.
-Do not manufacture gaps for hypothetical features, unrelated mod bugs, or corrected
-agent typos. Link repeat findings to an existing report rather than re-investigating.
+Right after startup, read the shared branch-sync README once per session and run through the wrapper:
 
-Verify the reporter returns `filed=true` and retain its ID/path for the final handoff.
-All reports stay in the CMA shadow workspace, never Git. Public issue submission
-still needs explicit approval. If filing fails, disclose the reporting blocker;
-do not claim a report was filed or a gap-bearing task is fully complete.
+```powershell
+python "$env:WORKSPACES/CodexMinecraftAugment/artifacts/branch-sync/branch_sync.py" pending --agent codex
+python "$env:WORKSPACES/CodexMinecraftAugment/artifacts/branch-sync/branch_sync.py" drift --repo . --mine main --theirs claude
+```
 
-## Finish
+Tell the user what landed on the other branch that main lacks. Import only within current authorization;
+record imports with `port`, or `decline` with a reason. Record each behavioral/script/skill/contract/package
+commit on main through the tool; use `--not-portable` for the Codex adapter. Mention pending and newly
+recorded items in the handoff. This private feature log is append-only and is never hand-edited.
 
-Use proportionate verification. Runtime, Java, Gradle, resource, mixin, or packaging changes require `gradlew.bat clean build`; skill/docs/log-only changes require the skill/package validators and focused script tests. Update the handbook only where behavior or operating contracts changed, append the change fingerprint, and state what was not tested in-game.
+## Gaps and updates
 
-Before finishing, review encountered gaps. `-GapReview no_gaps` explicitly attests
-that none occurred; use `-GapReview reported` when they did. The finish script
-rejects missing review, missing current-session reports, contradictory no-gap
-claims, and malformed reports. Do not bypass it with the lower-level close script.
-Finish also requires `-ClientDisposition`: `none` (no client used), `closed` (every client
-used was quit and its process exited), or `kept-open-owner-request` / `kept-open-owner-playing`
-with `-ClientNote` naming the instance and the owner's instruction. It refuses to finish while a
-game process still runs for any Prism instance this session's commands named, unless kept open
-at the owner's request. A client left idle for hours is a defect, not a convenience.
-It then performs one last lightweight audit-history sync and closes the session:
+Use the package manifest and installed hash when stopped, and the live schema when running.
+A failed/unavailable stable check does not establish newest-stable capability.
+
+File an encountered CMA capability failure, workflow blockage, required unverifiable result or necessary
+fallback promptly with `scripts/limitations/Report-CmaWorkflowGap.ps1`, after urgent input cleanup.
+Report even when fixed in-task or a workaround succeeds, and even without Windows control or a stable
+release. Link repeated findings. Corrected command typos, hypothetical features and unrelated pack bugs
+are not CMA gaps. Verify `filed=true` and retain the ID/path. Reports remain private; public submission
+needs separate authorization. A failed reporter must be disclosed.
+
+## Verify and finish
+
+Run a full root `clean build` for imported or changed runtime, Java, Gradle, mixin, resource or packaging
+code; run focused script/package checks for adapter changes. Source changes under `src/main/java`
+or `editions` also require `scripts/cma-edition-validate.ps1`; edition parity is reported by
+`scripts/cma-edition-parity.ps1`. Use local verification, parallel workers within the owner's load limits,
+and only one heavy validation run at a time. On this host games or other heavy jobs require throttled
+builds. Run PowerShell fixtures with `pwsh -NoProfile -NonInteractive -File`; omit the live companion
+fixture without an authorized client.
+
+Add a contract fingerprint without publishing private evidence or attribution. Bind the edited skill's
+version/hash and append the package feed entry; leave an untouched counterpart skill unchanged.
+Before finishing inspect `Get-CmaAgentSession.ps1` for unfinished commands, review encountered gaps,
+then close through the skill wrapper:
 
 ```powershell
 .\.agents\skills\cma-work\scripts\Finish-CmaWork.ps1 `
-  -Outcome complete `
-  -GapReview no_gaps `
-  -ClientDisposition closed `
-  -Summary '<changes, tests, commit/push, JAR, deployment and client state>'
+  -Outcome complete -GapReview no_gaps -ClientDisposition none `
+  -Summary '<changes, local verification, commit/push state, package and client state>'
 ```
+
+Use `-GapReview reported` for current-session filed gaps; use a truthful partial/blocked outcome if needed.
+`-ClientDisposition` is `none`, `closed`, or `kept-open-owner-request|kept-open-owner-playing`
+with `-ClientNote`. Finish retains the final audit sync and archives evidence. Never bypass its checks.

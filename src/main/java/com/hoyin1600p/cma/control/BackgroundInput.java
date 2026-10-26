@@ -19,6 +19,12 @@ public final class BackgroundInput {
     public static void install(ControlService control) { service = control; }
     public static boolean isolated() { ControlService value=service; return value!=null && value.ownership().occupied(); }
     public static boolean active() { ControlService value=service; return value!=null && value.ownership().active(); }
+    public static boolean holdsAttack() {
+        ControlService value = service;
+        Minecraft minecraft = Minecraft.getInstance();
+        return value != null && minecraft != null && minecraft.isSameThread()
+                && minecraft.options != null && value.inputs().holds(minecraft.options.keyAttack);
+    }
     public static boolean onGameThread() { return service!=null && Minecraft.getInstance().isSameThread(); }
     public static boolean suppressPhysical() { return isolated() && !dispatchingSynthetic(); }
     static boolean dispatchingSynthetic() { return synthetic.get()>0; }

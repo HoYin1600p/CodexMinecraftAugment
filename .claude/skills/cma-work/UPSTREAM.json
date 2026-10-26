@@ -1,20 +1,26 @@
 {
   "schemaVersion": 1,
   "upstreamSkillPath": ".agents/skills/cma-work",
-  "skillVersion": "1.5.6",
-  "packageSequence": 20,
-  "skillSha256": "8233a5e48c5bbfa68169330ef2774409de0b418ca39c2802ddc12a6c04b15501",
+  "skillVersion": "1.6.1",
+  "packageSequence": 27,
+  "skillSha256": "82b720bfd8af6fd90e0a2b8fc7f3347422d197b6ebb199cb0d32e01416f19063",
   "verbatimCopies": [
-    "references/client-control.md",
     "references/minecraft-control.md",
-    "references/repository-work.md",
     "references/windows-control.md",
-    "scripts/Start-CmaWork.ps1",
     "scripts/Finish-CmaWork.ps1"
   ],
   "adaptedFiles": [
     "SKILL.md",
-    "references/updates-and-installation.md"
+    "references/client-control.md",
+    "references/gui-and-updates.md",
+    "references/repository-work.md",
+    "references/script-parameters.md",
+    "references/updates-and-installation.md",
+    "scripts/CmaGuiHelpers.ps1",
+    "scripts/CmaSkillCommon.ps1",
+    "scripts/Get-CmaUpdates.ps1",
+    "scripts/Remove-SecretFromLogs.ps1",
+    "scripts/Start-CmaWork.ps1"
   ],
-  "notes": "skillSha256 is updates/manifest.json skill.sha256 of the Codex skill this copy was derived from. When it changes, re-copy verbatimCopies byte-for-byte and carry every new or changed rule into SKILL.md, keeping the Claude Code sections."
+  "notes": "Records the reviewed shared skill version and fingerprint. Review shared contract changes when it changes; preserve each adapter identity, branch, evidence context, managed destination and feed state. File lists describe this snapshot, not permission to overwrite adapter scripts."
 }

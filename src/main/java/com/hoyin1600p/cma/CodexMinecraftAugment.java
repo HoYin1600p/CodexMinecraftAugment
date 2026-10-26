@@ -15,6 +15,8 @@ import com.hoyin1600p.cma.control.SparkMonitor;
 import com.hoyin1600p.cma.diagnostic.DiagnosticsService;
 import com.hoyin1600p.cma.defense.DefenseService;
 import com.hoyin1600p.cma.observation.ObservationService;
+import com.hoyin1600p.cma.replay.ReplayModAdapter;
+import com.hoyin1600p.cma.replay.StalledTickPump;
 import com.hoyin1600p.cma.scenario.ScenarioService;
 import com.hoyin1600p.cma.state.ClientStateService;
 import com.hoyin1600p.cma.transport.BridgeService;
@@ -55,6 +57,7 @@ public final class CodexMinecraftAugment {
     private static final DefenseService DEFENSE = new DefenseService();
     private static final ClientStateService CLIENT_STATE = new ClientStateService();
     private static final ControlHud CONTROL_HUD = new ControlHud();
+    private static final StalledTickPump REPLAY_TICK_PUMP = new StalledTickPump();
 
     public CodexMinecraftAugment() {
         ModLoadingContext.get().registerConfig(ModConfig.Type.CLIENT, CmaConfig.SPEC, "cma/cma-client.toml");
@@ -77,6 +80,10 @@ public final class CodexMinecraftAugment {
 
     public static ControlGateway gateway() {
         return CONTROL;
+    }
+
+    public static StalledTickPump replayTickPump() {
+        return REPLAY_TICK_PUMP;
     }
 
     public static ControlService control() {
@@ -156,6 +163,12 @@ public final class CodexMinecraftAugment {
         if (event.phase != TickEvent.Phase.END) {
             return;
         }
+        REPLAY_TICK_PUMP.clientTicked(System.nanoTime());
+        ClientFocus.tick(Minecraft.getInstance());
+        runClientTickWork();
+    }
+
+    private void runClientTickWork() {
         while (CmaKeys.EMERGENCY_RESET.consumeClick()) {
             int affected = CONTROL.emergencyReset();
             Minecraft minecraft = Minecraft.getInstance();
@@ -163,7 +176,6 @@ public final class CodexMinecraftAugment {
                 minecraft.player.displayClientMessage(new TextComponent("CMA: emergency reset affected " + affected + " item(s)"), false);
             }
         }
-        ClientFocus.tick(Minecraft.getInstance());
         CONTROL.clientTick();
         BENCHMARK.clientTick();
         if (!com.hoyin1600p.cma.benchmark.BenchmarkIsolation.owned() && !com.hoyin1600p.cma.control.BackgroundInput.isolated()) {
@@ -208,6 +220,17 @@ public final class CodexMinecraftAugment {
             FRAME_MONITOR.frameRendered();
             DIAGNOSTICS.renderTickEnd();
             OBSERVATIONS.renderTickEnd(Minecraft.getInstance());
+            pumpStalledReplayTick();
+        }
+    }
+
+    private void pumpStalledReplayTick() {
+        long now = System.nanoTime();
+        if (!REPLAY_TICK_PUMP.stalled(now) && !REPLAY_TICK_PUMP.pumping()) {
+            return;
+        }
+        if (REPLAY_TICK_PUMP.shouldPump(now, ReplayModAdapter.get().replayActive())) {
+            runClientTickWork();
         }
     }
 
@@ -262,6 +285,11 @@ public final class CodexMinecraftAugment {
     @SubscribeEvent
     public void onLogout(ClientPlayerNetworkEvent.LoggedOutEvent event) {
         com.hoyin1600p.cma.observation.HoverCaptureActions.reset();
+        if (ReplayModAdapter.get().replayActive()) {
+            // ReplayMod unloads its replay world itself when it restarts for a backward jump or closes; the replay
+            // action that caused it waits for that, so this is not a player leaving a server.
+            return;
+        }
         CONTROL.emergencyReset();
         CLIENT_STATE.clearChat();
         OBSERVATIONS.overrideHeartbeat(null);
@@ -281,6 +309,6 @@ public final class CodexMinecraftAugment {
     @SubscribeEvent
     public void onLogin(ClientPlayerNetworkEvent.LoggedInEvent event) {
         Minecraft minecraft = Minecraft.getInstance();
-        BRIDGE.setMultiplayerConnected(!minecraft.hasSingleplayerServer());
+        BRIDGE.setMultiplayerConnected(!minecraft.hasSingleplayerServer() && !ReplayModAdapter.get().replayActive());
     }
 }

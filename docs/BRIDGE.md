@@ -68,6 +68,15 @@ to the arming and multiplayer gates, and additionally fail without an integrated
 server. `vault.portal.enter` is a mutation under the same gates that also works in
 multiplayer, where it needs operator permission to build the frame. See [VAULT.md](VAULT.md) for arguments and results.
 
+## ReplayMod actions (category `replay`)
+
+The optional `replay.*` actions drive ReplayMod. `replay.status` and `replay.list`
+are read-only. `replay.open`, `replay.play`, `replay.pause`, `replay.speed`,
+`replay.jump` and `replay.exit` are mutations subject to the arming gate. A replay
+login counts as local for the multiplayer gate because the replay connection drops
+every outbound packet. While a paused replay has stopped client ticks, queued
+actions are advanced from the render loop. See [REPLAYMOD.md](REPLAYMOD.md).
+
 ## Status
 
 CMA implements protocol version 1 over authenticated HTTP/1.1 on IPv4

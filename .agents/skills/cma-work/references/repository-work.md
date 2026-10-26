@@ -30,3 +30,16 @@ For a release, preserve the complete non-slim artifact, verify SHA-256, run the 
 - Runtime control: `docs/AGENT_LIGHTWEIGHT_CONTROL.md`
 - Prism: `docs/PRISM_CONTROL.md`
 - Full operator reference: `CMA_AGENT_HANDBOOK.md`
+
+## Multi-edition validation and local load
+
+Source changes under `src/main/java` or `editions` also require
+`scripts/cma-edition-validate.ps1` and a review of `cma-edition-parity.ps1 -CommitRange '<base>..<head>'`.
+Use the owner’s local worker/load policy; do not run a second heavy build concurrently. With a game
+running use the shared throttled Gradle helper or a small worker count. Fixture tests must run with
+`pwsh -NoProfile -NonInteractive -File`; the live companion fixture requires an authorized instance.
+
+For the Codex skill, install only `Install-CmaSkill.ps1 -Agent codex`. A source adapter change needs a
+new `skill.version`, fingerprint, package sequence and feed entry; retain the untouched counterpart's
+binding and packaged mod artifacts. A skill-only package does not certify that older distributed JARs
+include all current source commits. Builds verify the source; publishing rebuilt JARs is separate work.

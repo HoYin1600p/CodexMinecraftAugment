@@ -98,6 +98,11 @@ public final class InputController {
         return Collections.unmodifiableSet(keys);
     }
 
+    /** True only for a mapping this controller still holds, never for a stale physical press. */
+    public boolean holds(KeyMapping mapping) {
+        return controlled.contains(mapping) && mapping.isDown();
+    }
+
     /** Raw keys held by key.raw, so vanilla InputConstants.isKeyDown sees e.g. F3 held during an F3 combo. */
     public void setRawKey(int code, boolean down) {
         if (down) rawKeys.add(code); else rawKeys.remove(code);

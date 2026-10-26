@@ -18,6 +18,7 @@
     "MouseHandlerHoverMixin",
     "BackgroundKeyboardMixin",
     "BackgroundMouseMixin",
+    "BackgroundAttackMixin",
     "BackgroundInputConstantsMixin",
     "BackgroundFocusMixin",
     "BackgroundClipboardMixin",

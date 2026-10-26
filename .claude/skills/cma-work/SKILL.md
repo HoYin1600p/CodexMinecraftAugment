@@ -2,8 +2,8 @@
 name: cma-work
 description: Develop or release CMA itself, install or update it, launch or ready a CMA client, or use CMA for in-game control, observation, diagnostics, and benchmarking. Do not invoke merely because a Minecraft or Vault Hunters instance contains CMA; exclude unrelated mod coding, mixin merging, assets, particles, models, and offline JAR or source inspection.
 metadata:
-  skill-version: "1.5.6-claude.11"
-  package-sequence: "23"
+  skill-version: "1.5.6-claude.12"
+  package-sequence: "27"
   agent: "claude-code"
   derived-from: ".agents/skills/cma-work (see UPSTREAM.json)"
 ---
@@ -60,8 +60,9 @@ Before the startup command, and without other inspection:
    `main` into `claude` first.
 3. Read `.claude/skills/cma-work/UPSTREAM.json`. If its `skillSha256` differs from
    `skill.sha256` in `updates/manifest.json`, the Codex skill changed: after
-   startup, update this Claude copy (verbatim references/scripts plus any new
-   rules in this file) before other work, and record it as a `change` event.
+   startup, review and port shared contracts into this adapter before other work,
+   preserving its conversation IDs, branch, managed-copy destination and feed acknowledgement.
+   Do not copy the other adapter's startup scripts wholesale. Record the update as a `change` event.
 4. Evidence sessions are scoped per checkout and conversation
    (`docs/agent/EVIDENCE_CONCURRENCY.md`): Claude Code sets
    `CLAUDE_CODE_SESSION_ID`, so each conversation gets its own context even in a
@@ -210,8 +211,8 @@ not add a `.claude/` settings file, local memory or transcript to Git
 
 Do not read every reference by default. Read the full `CMA_AGENT_HANDBOOK.md` only for an exhaustive documentation audit or when a selected reference points to a specific handbook section that the task changes.
 
-The reference files are verbatim copies of the Codex skill's references. Read
-"Codex" in them as "the active agent", and apply these **Claude Code** notes:
+The references derive from the shared operating contract and retain adapter-specific
+execution details. Review upstream changes using `UPSTREAM.json`; apply these **Claude Code** notes:
 
 - Minecraft Control tools appear in Claude Code as
   `mcp__minecraft-control__minecraft_*` only if the user has registered the
@@ -328,6 +329,16 @@ The reference files are verbatim copies of the Codex skill's references. Read
 
 ## Claude Code: test scripting pitfalls
 
+Read `docs/agent/KNOWN_PITFALLS.md` for bridge startup/registration, request pacing, Linux window sizing,
+command feedback, scaled summary buttons, synced vault state and champion-death caveats.
+`world.inspect.box` reads an inclusive absolute box with a configured volume cap (root Forge).
+`vault.objective.complete` also settles bingo boards and scavenger tiles, bypassing line rewards;
+the client board can lag server state. Check headroom and floor before a vault teleport.
+26.x `ui.hover` holds a GUI pointer until screen/epoch change, reset, cancel, release-all or `clear=true`.
+Root Forge uses `observe.hover_capture`; optional `replay.*` core playback is documented in
+`docs/REPLAYMOD.md`. Camera paths, rendering and recording controls there remain planned.
+Never use broad process-name matching to terminate clients; preserve the owner-authorized quit workflow.
+
 Lessons from long runtime sweeps; check these before scripting a test loop:
 
 - `pwsh -Command "... ~ ..."` expands a bare `~` to the home directory and drops a
@@ -367,8 +378,8 @@ Lessons from long runtime sweeps; check these before scripting a test loop:
 - Vault Hunters queues one summary screen per finished run when a server ends it while the
   player is away from the screen (for example `/the_vault vault kick`). They stay open over the
   next scene, and `vault.portal.enter` then silently enters nothing. Before each new vault, check
-  `status` for a screen and click its Claim button (GUI 362,219 in VH3 Remastered; the screen
-  ignores Escape) until none is left.
+  `status` for a screen and inspect its current Claim button until none is left (the screen
+  ignores Escape). GUI scale can change across launches, so use fresh widget bounds or pixels.
 
 ## Non-negotiable boundaries
 

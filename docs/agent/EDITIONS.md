@@ -7,15 +7,15 @@ The edition directory name need not match a profile's Minecraft version:
 
 | Target | Where | Loaders | Java | Mod version | Actions |
 | --- | --- | --- | --- | --- | --- |
-| Minecraft 1.18.2 | repository root (Forge `40.3.11+`) | Forge | 17 | `0.18.2-dev` | 159 (full catalog: Baritone, JEI, shaders, Distant Horizons, Spark, benchmarks, defense, `vault.*`) |
+| Minecraft 1.18.2 | repository root (Forge `40.3.11+`) | Forge | 17 | `0.18.3-dev` | 168 (full catalog, including optional ReplayMod playback and `world.inspect.box`) |
 | Minecraft 1.18.2 | `editions/minecraft-1.18.2` | Fabric | 17 | `0.2.4+1.18.2` | 114 |
 | Minecraft 1.21.1 | `editions/minecraft-1.21.1` | Fabric, NeoForge, Forge | 21 | `0.2.4+1.21.1` | 114 |
-| Minecraft 26.1.2, 26.2, 26.3 | `editions/minecraft-26.1` | Fabric, NeoForge, Forge | 25 | `0.2.4+<version>` | 114 |
+| Minecraft 26.1.2, 26.2, 26.3 | `editions/minecraft-26.1` | Fabric, NeoForge, Forge | 25 | `0.2.5+<version>` | 115 |
 
 The 114 edition actions are the 113 root actions that `cma-edition-parity.ps1` reports as `shared` plus the
-edition-only `wait.chunks`. The 46 root-only actions are `baritone.*`, `world.checkpoint.return`,
+edition-only `wait.chunks`; 26.x additionally exposes `ui.hover`. The 55 root-only actions are `baritone.*`, `world.checkpoint.return`,
 `world.harvest.tree`, `jei.*`, `shader.*`, `dh.*`, `assert.shader`, `assert.dh`, `profile.*`, `benchmark.*`,
-`defense.*` and `vault.*`. Editions have no background control leases (`/v1/control` returns HTTP 503).
+`defense.*`, `vault.*`, `replay.*` and `world.inspect.box`. Editions have no background control leases (`/v1/control` returns HTTP 503).
 `screen.create_world` exists on all of them: the root and the 1.18.2 edition call `createLevel` directly; the
 1.21.1 and 26.x editions drive the real Create World screen and take `confirmExperimental` (default true), which
 presses Yes on the experimental-settings warning that mod worldgen can raise and is reported as

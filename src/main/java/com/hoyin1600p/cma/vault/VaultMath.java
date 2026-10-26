@@ -172,6 +172,8 @@ public final class VaultMath {
         COMPLETED_PLAYERS("add every runner to COMPLETED_PLAYERS"),
         BOSS_DEAD("set BOSS_DEAD"),
         GOALS("set every goal CURRENT to its TOTAL/TARGET"),
+        TILES("set every scavenger bingo tile CURRENT to its TOTAL"),
+        BINGO_BOARD("settle every square and line of the bingo board"),
         UNSUPPORTED("unsupported");
 
         private final String description;
@@ -201,6 +203,12 @@ public final class VaultMath {
         }
         if (declaredKeys.contains("GOALS") && (type.equals("the_vault:scavenger") || type.equals("the_vault:elixir"))) {
             return CompletionRule.GOALS;
+        }
+        if (declaredKeys.contains("TILES") && type.equals("the_vault:scavenger_bingo")) {
+            return CompletionRule.TILES;
+        }
+        if (declaredKeys.contains("TASK") && type.equals("the_vault:bingo")) {
+            return CompletionRule.BINGO_BOARD;
         }
         return CompletionRule.UNSUPPORTED;
     }

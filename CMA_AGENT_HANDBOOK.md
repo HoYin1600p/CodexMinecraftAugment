@@ -20,14 +20,15 @@ wraps the evidence workflow: `run` (logged command from stdin), `event`, `artifa
 
 ## Editions (Fabric, NeoForge and Forge on 1.18.2, 1.21.1 and 26.x)
 
-Besides the Forge 1.18.2 root build (159 actions), `editions/` holds standalone client builds that keep the
+Besides the Forge 1.18.2 root build, `editions/` holds standalone client builds that keep the
 protocol v1 loopback bridge, token, event, artifact and result formats, so every repository script works
 unchanged against them. `editions/minecraft-1.18.2` is Fabric 1.18.2 (Java 17); `editions/minecraft-1.21.1`
 is Fabric, NeoForge and Forge 1.21.1 (Java 21; Forge is a nested Gradle build started by `buildAll`);
 `editions/minecraft-26.1` is Fabric, NeoForge and Forge for 26.1.2, 26.2 and 26.3 (Java 25). Every edition
-carries the same 114-action base harness (the 113 root actions listed by `scripts/cma-edition-parity.ps1`
+carries a 114-action base harness (the 113 root actions listed by `scripts/cma-edition-parity.ps1`
 as `shared`, plus the edition-only `wait.chunks`), native plans, observations, window input, world and
-screen actions including `screen.create_world`, recipes, tasks and diagnostics. Baritone, JEI, shaders,
+screen actions including `screen.create_world`, recipes, tasks and diagnostics; 26.x also has `ui.hover`.
+Baritone, JEI, shaders,
 Distant Horizons, Spark, benchmarks, `defense.*` and `vault.*` exist only in the root build; background control
 leases (`/v1/control`) return HTTP 503 on editions. Selection, building and installing per instance:
 [`docs/agent/EDITIONS.md`](docs/agent/EDITIONS.md); per-edition tables and behaviour notes:
@@ -44,6 +45,26 @@ feedback, mods writing to the chat directly) and keeps 1024 messages; `display` 
 acknowledgement. Every CMA client (Forge line from package 22, 26.1 edition from 0.2.4) keeps Minecraft's
 Pause on Lost Focus off: each client tick switches it off and saves `options.txt` if it was on (also after
 F3+P), so a controlled client keeps running while another window, such as a second test client, has focus.
+
+26.x `ui.hover` holds a GUI-scaled virtual pointer for screenshots without moving the OS cursor.
+It ends on screen/epoch change, reset, cancel, `key.release_all` or `clear=true`; bounded gestures take priority.
+Root Forge provides bounded hover evidence with `observe.hover_capture` and continues background mining
+only while CMA owns the attack mapping.
+
+## Absolute box scans and optional replay playback
+
+Root Forge `world.inspect.box` accepts inclusive absolute corners `x1,y1,z1` and `x2,y2,z2` in any order,
+plus optional `selector` and `limit` (1..4096, default 256). It uses the same loaded-only scan and per-tick
+budget as `world.inspect.blocks`. Volume is capped at `(2 * maxBlockScanRadius + 1)^3`; results report
+`min`/`max` instead of `radius`. The separate editions retain their existing scan catalog.
+
+Optional ReplayMod integration on root Forge exposes `replay.status`, `replay.list`, `replay.open`,
+`replay.play`, `replay.pause`, `replay.speed`, `replay.jump` and `replay.exit`. Playback can dispatch
+while replay ticks are paused; nested ticks cannot re-enter the CMA action queue. Reads report adapter
+availability and playback state. Files are selected by replay name, never arbitrary paths; reflection uses
+a fixed API allowlist. Open/jump/exit run through Minecraft's task queue. Cancellation withdraws queued
+calls but cannot safely interrupt a ReplayMod operation that already started. See [REPLAYMOD.md](docs/REPLAYMOD.md)
+for arguments, compatibility and the clearly marked roadmap for unimplemented camera/render/recording controls.
 
 ## Unreleased (branch `linux`) upstream 0.18.2-dev merge on Linux
 
@@ -1852,6 +1873,7 @@ The following names and argument keys are exact.
 | `world.pick_block` | optional `sneak`, `control` | Middle-click pick-block on the crosshair target through the game's own `Minecraft.pickBlock()` (aim first with `world.aim.block`). `data.hitType` (block/entity/miss), `target`, `item`, `count`, `nbt` (SNBT, empty when none), `hasNbt`, `selectedSlot`. `sneak` holds the sneak key until the player sneaks; `control` makes Control read as held (creative: copies block entity data). Same shape in every edition. |
 | `world.inspect.crosshair` | none | Inspect current hit. |
 | `world.inspect.blocks` | optional `selector`, `radius`, optional `limit` | Bounded loaded-block scan by registry ID, `#block-tag`, or `*`; selector defaults to `*`. |
+| `world.inspect.box` | `x1`, `y1`, `z1`, `x2`, `y2`, `z2`, optional `selector`, optional `limit` | Root Forge absolute inclusive box scan, capped by configured scan volume. |
 | `world.inspect.entities` | optional `selector`, `radius`, optional `limit` | Bounded loaded-entity scan. |
 | `world.find.nearest` | optional `selector`, `radius` | Find nearest loaded block by ID/tag. |
 | `world.find.connected` | `x`, `y`, `z`, optional `selector` (block ID or `#tag`, default `#minecraft:logs`), `maximumBlocks` (1-4096, 256), `maximumDistance` (1-128, 16) | Find a bounded connected block cluster. |

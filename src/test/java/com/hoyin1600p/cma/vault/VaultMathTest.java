@@ -118,6 +118,13 @@ class VaultMathTest {
                 VaultMath.completionRule("the_vault:obelisk", Set.of(), false));
         assertEquals(VaultMath.CompletionRule.UNSUPPORTED,
                 VaultMath.completionRule("the_vault:bingo", Set.of("GOALS"), false));
+        assertEquals(VaultMath.CompletionRule.BINGO_BOARD,
+                VaultMath.completionRule("the_vault:bingo", Set.of("TASK"), false));
+        assertEquals(VaultMath.CompletionRule.TILES,
+                VaultMath.completionRule("the_vault:scavenger_bingo", Set.of("TILES"), false));
+        assertEquals(VaultMath.CompletionRule.UNSUPPORTED,
+                VaultMath.completionRule("woldsvaults:scaling_scavenger_bingo", Set.of("TILES"), false),
+                "only Vault Hunters' own boards");
     }
 
     @Test

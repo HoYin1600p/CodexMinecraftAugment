@@ -45,8 +45,9 @@ The local preference file chooses `automatic` or `ask` for JAR installation and 
 `stable` or `development` update channel. The updater accepts only the official CMA
 remote from the manifest, fast-forward updates, matching skill tree fingerprints,
 and the expected complete-JAR SHA-256. Skill replacement is automatic after these
-checks and covers both user copies: `Update-CmaPackage.ps1` (run by `Start-CmaWork`)
-installs with `-Agent all`, so a changed `skill.sha256` or `claudeSkill.sha256` refreshes
+checks. `Update-CmaPackage.ps1` defaults to both copies; Codex's `Start-CmaWork` passes
+`-SkillAgent codex`, while a general update with `-SkillAgent all` refreshes both. A changed
+`skill.sha256` or `claudeSkill.sha256` refreshes
 the matching copy, and a first run creates a missing Claude copy. `-SkillAgent` restricts
 this. `Get-CmaPackageStatus.ps1` reports both (`installedSkillCurrent`,
 `installedClaudeSkillCurrent`). JAR replacement honors the preference, refuses a running client, makes a
@@ -154,3 +155,16 @@ superseded. The installing clone's shadow `logs/client-runtime/instances/<hash>/
 contains all CMA runtime outputs; Minecraft config/token pointers remain in the
 instance because they are required inputs. Older JARs require a separately authorized
 update before they understand the new runtime pointer.
+
+## Codex workflow adapter
+
+The Codex skill includes the GUI helpers, script parameter reference and update-feed reader alongside
+its own execution/session guidance. Its feed acknowledgement is `logs/codex-feed-seen.txt` in the shadow
+workspace; it does not consume another adapter's acknowledgements. When the shared installer remembers
+a worktree, the installed Codex helpers resolve that saved path to the main checkout. Explicit roots stay
+explicit. Native terminal calls that yield must be resumed using their returned session ID until exit.
+All test lists use the shared mc-check specification format in `docs/agent/SCRIPTED_TESTING.md`.
+
+`Add-CmaChangeFingerprint.ps1` defaults to the public contributor label `HoY`, refuses tool attribution
+in that label, and keeps the actual session identifier in its private output. The tracked table contains
+only a generic private-verification reference; its default commit cell does not expose branch names.
