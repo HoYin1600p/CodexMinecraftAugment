@@ -3,6 +3,7 @@ package com.hoyin1600p.cma.scenario;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.hoyin1600p.cma.CodexMinecraftAugment;
+import com.hoyin1600p.cma.actor.ActorActions;
 import com.hoyin1600p.cma.agent.AgentActions;
 import com.hoyin1600p.cma.api.ControlAction;
 import com.hoyin1600p.cma.baritone.BaritoneActions;
@@ -336,6 +337,38 @@ public final class ActionCatalog {
             case "replay.jump" -> ReplayActions.jump(
                     integer(values, "timeMs"), bool(values, "retainCamera", true), integer(values, "timeoutSeconds", 300));
             case "replay.exit" -> ReplayActions.exit(integer(values, "timeoutSeconds", 120));
+            case "replay.camera.get" -> ReplayActions.camera();
+            case "replay.camera.set" -> ReplayActions.cameraSet(decimal(values, "x"), decimal(values, "y"),
+                    decimal(values, "z"), optionalDecimal(values, "yaw"), optionalDecimal(values, "pitch"),
+                    optionalDecimal(values, "roll"));
+            case "replay.skins.list" -> ReplayActions.skins();
+            case "replay.cast.get" -> ReplayActions.castGet();
+            case "replay.cast.set" -> ReplayActions.castSet(uuid(values, "uuid"), string(values, "name"),
+                    optionalString(values, "skin", null), bool(values, "nameTag", true));
+            case "replay.cast.remove" -> ReplayActions.castRemove(uuid(values, "uuid"));
+            case "actor.list" -> ActorActions.list();
+            case "actor.spawn" -> ActorActions.spawn(string(values, "name"), optionalDecimal(values, "x"),
+                    optionalDecimal(values, "y"), optionalDecimal(values, "z"), optionalDecimal(values, "yaw"),
+                    optionalDecimal(values, "pitch"), optionalString(values, "gameMode", "survival"));
+            case "actor.remove" -> ActorActions.remove(optionalString(values, "name", null), bool(values, "all", false));
+            case "actor.move" -> ActorActions.move(string(values, "name"), string(values, "path"),
+                    optionalString(values, "gait", "walk"), bool(values, "wait", false),
+                    integer(values, "timeoutSeconds", 120));
+            case "actor.stop" -> ActorActions.stop(string(values, "name"));
+            case "actor.look" -> ActorActions.look(string(values, "name"), optionalDecimal(values, "yaw"),
+                    optionalDecimal(values, "pitch"), optionalDecimal(values, "x"), optionalDecimal(values, "y"),
+                    optionalDecimal(values, "z"), optionalUuid(values, "uuid"), bool(values, "clear", false),
+                    decimal(values, "turnDegreesPerTick", 15));
+            case "actor.equip" -> ActorActions.equip(string(values, "name"), string(values, "slot"),
+                    string(values, "item"), integer(values, "count", 1));
+            case "actor.swing" -> ActorActions.swing(string(values, "name"), optionalString(values, "hand", "main"));
+            case "actor.use" -> ActorActions.use(string(values, "name"), optionalString(values, "hand", "main"),
+                    optionalInteger(values, "x"), optionalInteger(values, "y"), optionalInteger(values, "z"),
+                    optionalString(values, "face", "up"));
+            case "actor.attack" -> ActorActions.attack(string(values, "name"), uuid(values, "uuid"));
+            case "actor.pose" -> ActorActions.pose(string(values, "name"), optionalBoolean(values, "sneak"),
+                    optionalUuid(values, "ride"), bool(values, "dismount", false));
+            case "actor.chat" -> ActorActions.chat(string(values, "name"), string(values, "message"));
             case "vault.portal.enter" -> VaultPortalEntry.enter(
                     bool(values, "build", true), bool(values, "giveCrystal", true), integer(values, "timeoutTicks", 300));
             case "wait.world" -> ScenarioActions.waitForWorld(integer(values, "timeoutTicks", 1200));

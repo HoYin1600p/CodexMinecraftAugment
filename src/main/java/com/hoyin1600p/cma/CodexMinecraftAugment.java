@@ -1,5 +1,6 @@
 package com.hoyin1600p.cma;
 
+import com.hoyin1600p.cma.actor.ActorActions;
 import com.hoyin1600p.cma.api.ControlGateway;
 import com.hoyin1600p.cma.baritone.BaritoneIntegration;
 import com.hoyin1600p.cma.benchmark.NativeBenchmarkService;
@@ -31,6 +32,7 @@ import net.minecraftforge.client.event.InputEvent;
 import net.minecraftforge.client.event.RenderGameOverlayEvent;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.event.server.ServerStoppingEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.fml.ModLoadingContext;
@@ -151,6 +153,11 @@ public final class CodexMinecraftAugment {
                     Minecraft.getInstance().gameDirectory.toPath()
             );
         });
+    }
+
+    @SubscribeEvent
+    public void onServerStopping(ServerStoppingEvent event) {
+        ActorActions.serverStopping(event.getServer());
     }
 
     @SubscribeEvent

@@ -633,6 +633,90 @@ public final class BridgeActionSchemas {
                 range(opt("timeoutSeconds", "integer", 300, "Wall-clock limit for the jump."), 1, 1800));
         add(values, "replay.exit", "replay", false, "Leave the open replay and wait until its world has unloaded.",
                 range(opt("timeoutSeconds", "integer", 120, "Wall-clock limit for closing the replay."), 1, 1800));
+        add(values, "replay.camera.get", "replay", true,
+                "Read the open replay's free-camera pose: x, y, z, yaw, pitch and roll.");
+        add(values, "replay.camera.set", "replay", false,
+                "Move the open replay's free camera; yaw, pitch and roll keep their current values when omitted.",
+                req("x", "number", "Camera X."),
+                req("y", "number", "Camera Y."),
+                req("z", "number", "Camera Z."),
+                range(opt("yaw", "number", null, "Yaw in degrees."), -360, 360),
+                range(opt("pitch", "number", null, "Pitch in degrees."), -90, 90),
+                range(opt("roll", "number", null, "Roll in degrees."), -180, 180));
+        add(values, "replay.skins.list", "replay", true,
+                "List the ReplayMod skin library (<name>.png wide, <name>.slim.png slim, 64x64) with its folder; a player whose cast skin or name matches is drawn with that skin, in replays and the live world.");
+        add(values, "replay.cast.get", "replay", true,
+                "Read the open replay's cast and the players in its tab list (UUID, recorded name, whether cast).");
+        add(values, "replay.cast.set", "replay", false,
+                "Show a recorded player under another name and skin, with or without a name tag; saved in the replay file. Skins and name tags apply at once, names after a backward jump.",
+                req("uuid", "uuid", "Recorded player UUID from replay.cast.get."),
+                req("name", "string", "Display name: 1 to 16 letters, digits or underscores."),
+                opt("skin", "string", null, "Skin library name; defaults to the display name."),
+                opt("nameTag", "boolean", true, "Show the name tag."));
+        add(values, "replay.cast.remove", "replay", false, "Remove a player from the open replay's cast.",
+                req("uuid", "uuid", "Recorded player UUID."));
+
+        add(values, "actor.list", "actor", true,
+                "List the scripted actor players of the integrated server with position, health, game mode, task and gaze.");
+        add(values, "actor.spawn", "actor", false,
+                "Add a scripted actor player to the singleplayer or LAN world this client hosts; every client and ReplayMod recording sees it as a player.",
+                req("name", "string", "Player name: 3 to 16 letters, digits or underscores; not already in the world."),
+                opt("x", "number", null, "Spawn X; x, y and z default to the local player's position."),
+                opt("y", "number", null, "Spawn Y."),
+                opt("z", "number", null, "Spawn Z."),
+                range(opt("yaw", "number", null, "Spawn yaw; defaults to the local player's yaw."), -360, 360),
+                range(opt("pitch", "number", null, "Spawn pitch."), -90, 90),
+                enumeration(opt("gameMode", "string", "survival", "Game mode."), "survival", "creative", "adventure", "spectator"));
+        add(values, "actor.remove", "actor", false, "Log an actor out of the world, or every actor with all=true.",
+                opt("name", "string", null, "Actor name."),
+                opt("all", "boolean", false, "Remove every actor."));
+        add(values, "actor.move", "actor", false,
+                "Walk an actor through waypoints with step-up and jumping; returns at once unless wait=true, so several actors can move together.",
+                req("name", "string", "Actor name."),
+                req("path", "string", "Waypoints as \"x y z; x y z\" (up to 64)."),
+                enumeration(opt("gait", "string", "walk", "Movement speed."), "walk", "sprint", "sneak"),
+                opt("wait", "boolean", false, "Wait until the actor arrives, gets stuck or is given another move."),
+                range(opt("timeoutSeconds", "integer", 120, "Wall-clock limit when waiting."), 1, 600));
+        add(values, "actor.stop", "actor", false, "Stop an actor's current move.",
+                req("name", "string", "Actor name."));
+        add(values, "actor.look", "actor", false,
+                "Point an actor's gaze at a fixed yaw/pitch, a position or an entity, or back along its travel direction with clear=true; the head turns at a limited rate.",
+                req("name", "string", "Actor name."),
+                range(opt("yaw", "number", null, "Fixed yaw."), -360, 360),
+                range(opt("pitch", "number", null, "Fixed pitch (with yaw)."), -90, 90),
+                opt("x", "number", null, "Position to look at (with y and z)."),
+                opt("y", "number", null, "Position Y."),
+                opt("z", "number", null, "Position Z."),
+                opt("uuid", "uuid", null, "Entity to keep looking at."),
+                opt("clear", "boolean", false, "Look along the travel direction again."),
+                range(opt("turnDegreesPerTick", "number", 15, "Largest head turn per tick."), 0.1, 180));
+        add(values, "actor.equip", "actor", false, "Put an item in an actor's hand or armour slot.",
+                req("name", "string", "Actor name."),
+                enumeration(req("slot", "string", "Equipment slot."), "mainhand", "offhand", "head", "chest", "legs", "feet"),
+                req("item", "string", "Item ID, or air to clear the slot."),
+                range(opt("count", "integer", 1, "Stack size."), 1, 64));
+        add(values, "actor.swing", "actor", false, "Swing an actor's arm.",
+                req("name", "string", "Actor name."),
+                enumeration(opt("hand", "string", "main", "Hand."), "main", "off"));
+        add(values, "actor.use", "actor", false,
+                "Use the item in an actor's hand, or use it on a block face like a right click.",
+                req("name", "string", "Actor name."),
+                enumeration(opt("hand", "string", "main", "Hand."), "main", "off"),
+                opt("x", "integer", null, "Block X (with y and z) to use the item on."),
+                opt("y", "integer", null, "Block Y."),
+                opt("z", "integer", null, "Block Z."),
+                enumeration(opt("face", "string", "up", "Clicked block face."), "down", "up", "north", "south", "west", "east"));
+        add(values, "actor.attack", "actor", false, "Attack an entity as an actor (one hit with the held item).",
+                req("name", "string", "Actor name."),
+                req("uuid", "uuid", "Target entity in the actor's dimension."));
+        add(values, "actor.pose", "actor", false, "Make an actor crouch or stand, ride an entity or dismount.",
+                req("name", "string", "Actor name."),
+                opt("sneak", "boolean", null, "Crouch (true) or stand (false)."),
+                opt("ride", "uuid", null, "Entity to ride."),
+                opt("dismount", "boolean", false, "Get off the current vehicle."));
+        add(values, "actor.chat", "actor", false, "Send a chat message as an actor.",
+                req("name", "string", "Actor name."),
+                req("message", "string", "Message, up to 256 characters."));
 
         add(values, "vault.status", "vault", true,
                 "Report whether the optional Vault Hunters adapter is available, its version and capabilities, and the active vault ID. Always succeeds.");

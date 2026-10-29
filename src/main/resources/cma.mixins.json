@@ -39,7 +39,8 @@
     "ParticleEngineAccessor",
     "ParticleAccessor",
     "ParticleCreationMixin",
-    "SoundEngineRecordingMixin"
+    "SoundEngineRecordingMixin",
+    "PlayerListActorMixin"
   ],
   "injectors": {
     "defaultRequire": 1

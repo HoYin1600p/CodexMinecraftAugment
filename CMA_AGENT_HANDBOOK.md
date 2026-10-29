@@ -198,6 +198,53 @@ generic reflection and no compile dependency. Replays are addressed by name from
   re-entrant, so an action whose tick runs nested Minecraft ticks cannot re-enter it.
 - The replay overlay takes mouse input only after the chat key makes the cursor
   visible: `key.tap key.chat`, then `ui.click`/`ui.gesture` on the overlay screen.
+- `replay.camera.get` (read-only) and `replay.camera.set` (`x`, `y`, `z`; optional
+  `yaw`, `pitch`, `roll`, kept when omitted) read and move the open replay's free
+  camera (Phase 3 of `docs/REPLAYMOD.md`, brought forward for actor QA).
+- Cast and skins need the Masuary ReplayMod fork (`ReplayCast`, `SkinLibrary`); other
+  builds fail these actions with `this ReplayMod build has no cast and skin support`.
+  `replay.skins.list` (read-only) lists the skin library folder (`<name>.png` wide,
+  `<name>.slim.png` slim, 64x64) and each skin's model or error. A player whose cast
+  skin or profile name matches a skin is drawn with it, in replays and the live world.
+  `replay.cast.get` (read-only) returns the open replay's cast and its tab-list players
+  (UUID, recorded name); `replay.cast.set` (`uuid`, `name`, optional `skin`, `nameTag`
+  true) and `replay.cast.remove` (`uuid`) edit the cast stored as `cast.json` in the
+  replay. Skins and name tags apply at once, a new name after a backward `replay.jump`.
+
+## Actors
+
+Optional `actor.*` actions stage scenes with scripted players; the contract is in
+[docs/REPLAYMOD.md](docs/REPLAYMOD.md) (Phase 2). Actors are real `ServerPlayer`s on the
+integrated server of a singleplayer or LAN world hosted by this client, so every client
+and a ReplayMod recording sees them as players. Without an integrated server every
+actor action fails with `actors require a singleplayer or LAN world hosted by this
+client`. They are bridge mutations (arming and the multiplayer gate apply), except
+`actor.list`. Vanilla player data is never saved for an actor; Vault Hunters creates
+its per-player saved data for them, so film on a disposable world copy.
+
+- `actor.list` (read-only): name, UUID, dimension, position, rotation, health, game
+  mode, vehicle, task (`idle`, `moving`, `arrived`, `stuck`, `stopped`), waypoints left,
+  gait, crouching and gaze.
+- `actor.spawn` (`name` 3-16 letters, digits or `_`, unique; optional `x`/`y`/`z`,
+  `yaw`, `pitch`, default the local player's pose; `gameMode`): the UUID is the
+  offline UUID of the name. At most 64 actors.
+- `actor.remove` (`name` or `all=true`): logs actors out like a disconnect.
+- `actor.move` (`name`, `path` `"x y z; x y z"` up to 64 waypoints, `gait`
+  walk/sprint/sneak, `wait`, `timeoutSeconds`): walks with step-up and jumps over
+  one-block steps; returns at once unless `wait=true`, which ends on arrival, `stuck`
+  (no progress for 100 ticks), `actor.stop` or a newer move (`superseded`).
+  `actor.stop` (`name`) ends the current move.
+- `actor.look` (`name` plus exactly one of `yaw` with optional `pitch`, `x`/`y`/`z`,
+  `uuid`, `clear=true`; `turnDegreesPerTick` default 15): the gaze holds while the actor
+  walks (it strafes as needed); `clear` returns it to the travel direction.
+- `actor.equip` (`name`, `slot` mainhand/offhand/head/chest/legs/feet, `item` ID or
+  `air`, `count`), `actor.swing` (`name`, `hand` main/off), `actor.use` (`name`,
+  `hand`, optional block `x`/`y`/`z` and `face`: right click with the held item),
+  `actor.attack` (`name`, target `uuid`: one hit plus a swing), `actor.pose` (`name`,
+  `sneak`, `ride` UUID or `dismount=true`) and `actor.chat` (`name`, `message` up to
+  256 characters, sent as player chat).
+- Choreograph scenes as scenarios (`docs/SCENARIOS.md`): moves return immediately, so
+  one scenario can start many actors walking at once and a retake is one command.
 
 ## Skill 1.4.5 mandatory limitation filing
 
@@ -2174,7 +2221,8 @@ blast radius of automation. Increase them only for a measured reason.
 | `baritone` | Embedded engine adapter and policy-bound actions. |
 | `diagnostic` | Telemetry, bundles, input tracing, Oculus/DH reflection adapters. |
 | `vault` | Optional Vault Hunters adapter (fixed allowlisted reflection), client-synced vault reads and singleplayer test operations; see `docs/VAULT.md`. |
-| `replay` | Optional ReplayMod adapter (fixed allowlisted reflection), replay listing and playback control, stalled-tick dispatch during paused replays; see `docs/REPLAYMOD.md`. |
+| `replay` | Optional ReplayMod adapter (fixed allowlisted reflection), replay listing and playback control, stalled-tick dispatch during paused replays, cast and skin library; see `docs/REPLAYMOD.md`. |
+| `actor` | Scripted actor players (`ServerPlayer`s with a packet-dropping embedded connection) on the integrated server, their movement and gaze controller, and the server-thread operations behind `actor.*`; see `docs/REPLAYMOD.md`. |
 | `scenario` | Strict JSON model, action catalog, validation, execution, restore. |
 | `transport` | Authenticated loopback HTTP, token lifecycle, schemas, events, approved transfers, protocol bounds, and timeout wrapper. |
 

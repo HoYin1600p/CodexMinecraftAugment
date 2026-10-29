@@ -10,8 +10,11 @@ import net.minecraft.client.player.LocalPlayer;
 
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 
 /**
  * Factories for the {@code replay.*} actions. Reads run on the client thread inside the action tick. ReplayMod calls
@@ -22,6 +25,8 @@ public final class ReplayActions {
     public static final int MAX_LIST_LIMIT = 256;
     public static final int MAX_TIMEOUT_SECONDS = 1800;
 
+    private static final Pattern CAST_NAME = Pattern.compile("[A-Za-z0-9_]{1,16}");
+    static final double MAX_CAMERA_COORDINATE = 30_000_000;
     private static volatile String openedName;
 
     private ReplayActions() {
@@ -200,6 +205,99 @@ public final class ReplayActions {
                 return ActionOutcome.success("Left the replay", data);
             }
         });
+    }
+
+    public static ControlAction camera() {
+        return immediate("replay.camera.get", "Read the replay camera pose", context ->
+                ActionOutcome.success("Read the replay camera", pose(requireOpenReplay().camera())));
+    }
+
+    public static ControlAction cameraSet(double x, double y, double z, Double yaw, Double pitch, Double roll) {
+        for (double value : new double[]{x, y, z}) {
+            if (!Double.isFinite(value) || Math.abs(value) > MAX_CAMERA_COORDINATE) {
+                throw new IllegalArgumentException("x, y and z must be finite and within " + (long) MAX_CAMERA_COORDINATE);
+            }
+        }
+        requireAngle(yaw, 360, "yaw");
+        requireAngle(pitch, 90, "pitch");
+        requireAngle(roll, 180, "roll");
+        return immediate("replay.camera.set", "Move the replay camera", context -> {
+            ReplayModAdapter adapter = requireOpenReplay();
+            ReplayModAdapter.CameraPose current = adapter.camera();
+            adapter.setCamera(new ReplayModAdapter.CameraPose(x, y, z,
+                    yaw == null ? current.yaw() : yaw.floatValue(),
+                    pitch == null ? current.pitch() : pitch.floatValue(),
+                    roll == null ? current.roll() : roll.floatValue()));
+            return ActionOutcome.success("Moved the replay camera", pose(adapter.camera()));
+        });
+    }
+
+    private static void requireAngle(Double degrees, double limit, String field) {
+        if (degrees != null && (!Double.isFinite(degrees) || Math.abs(degrees) > limit)) {
+            throw new IllegalArgumentException(field + " must be between -" + (int) limit + " and " + (int) limit);
+        }
+    }
+
+    private static Map<String, Object> pose(ReplayModAdapter.CameraPose pose) {
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("x", pose.x());
+        data.put("y", pose.y());
+        data.put("z", pose.z());
+        data.put("yaw", pose.yaw());
+        data.put("pitch", pose.pitch());
+        data.put("roll", pose.roll());
+        return data;
+    }
+
+    private static ReplayModAdapter requireOpenReplay() {
+        ReplayModAdapter adapter = requireAvailable();
+        if (!adapter.replayActive()) {
+            throw new IllegalStateException("no replay is open");
+        }
+        return adapter;
+    }
+
+    public static ControlAction skins() {
+        return immediate("replay.skins.list", "List the ReplayMod skin library", context -> {
+            ReplayModAdapter adapter = requireAvailable();
+            List<Map<String, Object>> skins = adapter.skins();
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("folder", adapter.skinFolder().toString());
+            data.put("skins", skins);
+            return ActionOutcome.success("Listed " + skins.size() + " skins", data);
+        });
+    }
+
+    public static ControlAction castGet() {
+        return immediate("replay.cast.get", "Read the open replay's cast", context ->
+                ActionOutcome.success("Read the replay cast", requireAvailable().castDescribe()));
+    }
+
+    public static ControlAction castSet(UUID uuid, String name, String skin, boolean nameTag) {
+        requireCastName("name", name);
+        if (skin != null) {
+            requireCastName("skin", skin);
+        }
+        return immediate("replay.cast.set", "Cast " + uuid + " as " + name, context -> {
+            Map<String, Object> member = requireAvailable().castSet(uuid, name, skin, nameTag);
+            return ActionOutcome.success("Cast " + uuid + " as " + name
+                    + (Boolean.TRUE.equals(member.get("nameChanged"))
+                    ? "; the new name shows after a backward replay.jump or reopening the replay" : ""), member);
+        });
+    }
+
+    public static ControlAction castRemove(UUID uuid) {
+        return immediate("replay.cast.remove", "Remove " + uuid + " from the cast", context -> {
+            boolean removed = requireAvailable().castRemove(uuid);
+            return removed ? ActionOutcome.success("Removed " + uuid + " from the cast", Map.of("uuid", uuid.toString()))
+                    : ActionOutcome.failure(uuid + " is not in the cast");
+        });
+    }
+
+    private static void requireCastName(String field, String value) {
+        if (value == null || !CAST_NAME.matcher(value).matches()) {
+            throw new IllegalArgumentException(field + " must be 1 to 16 letters, digits or underscores");
+        }
     }
 
     static Map<String, Object> statusSnapshot(ReplayModAdapter adapter, Minecraft minecraft, StalledTickPump pump) {
