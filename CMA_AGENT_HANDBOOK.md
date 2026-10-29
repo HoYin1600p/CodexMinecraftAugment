@@ -204,7 +204,7 @@ generic reflection and no compile dependency. Replays are addressed by name from
 - Cast and skins need the Masuary ReplayMod fork (`ReplayCast`, `SkinLibrary`); other
   builds fail these actions with `this ReplayMod build has no cast and skin support`.
   `replay.skins.list` (read-only) lists the skin library folder (`<name>.png` wide,
-  `<name>.slim.png` slim, 64x64) and each skin's model or error. A player whose cast
+  `<name>.slim.png` slim, 64x64 or legacy 64x32) and each skin's model or error. A player whose cast
   skin or profile name matches a skin is drawn with it, in replays and the live world.
   `replay.cast.get` (read-only) returns the open replay's cast and its tab-list players
   (UUID, recorded name); `replay.cast.set` (`uuid`, `name`, optional `skin`, `nameTag`

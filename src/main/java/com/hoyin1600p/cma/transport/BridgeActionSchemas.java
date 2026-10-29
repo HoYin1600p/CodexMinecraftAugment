@@ -644,7 +644,7 @@ public final class BridgeActionSchemas {
                 range(opt("pitch", "number", null, "Pitch in degrees."), -90, 90),
                 range(opt("roll", "number", null, "Roll in degrees."), -180, 180));
         add(values, "replay.skins.list", "replay", true,
-                "List the ReplayMod skin library (<name>.png wide, <name>.slim.png slim, 64x64) with its folder; a player whose cast skin or name matches is drawn with that skin, in replays and the live world.");
+                "List the ReplayMod skin library (<name>.png wide, <name>.slim.png slim, 64x64 or legacy 64x32) with its folder; a player whose cast skin or name matches is drawn with that skin, in replays and the live world.");
         add(values, "replay.cast.get", "replay", true,
                 "Read the open replay's cast and the players in its tab list (UUID, recorded name, whether cast).");
         add(values, "replay.cast.set", "replay", false,

@@ -198,7 +198,7 @@ CMA side, `actor.*`:
 ReplayMod side, cast and skins:
 
 - A skin library (`SkinLibrary`) in the `skins` folder of the replay folder:
-  `<name>.png` (wide arms) or `<name>.slim.png` (slim arms), 64x64. A player whose
+  `<name>.png` (wide arms) or `<name>.slim.png` (slim arms), 64x64 or legacy 64x32 (converted like vanilla). A player whose
   cast skin or profile name matches a file is drawn with that skin.
   - The folder is rescanned at most every 2 s.
   - A changed file is uploaded again.
