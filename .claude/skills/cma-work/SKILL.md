@@ -2,7 +2,7 @@
 name: cma-work
 description: Develop or release CMA itself, install or update it, launch or ready a CMA client, or use CMA for in-game control, observation, diagnostics, and benchmarking. Do not invoke merely because a Minecraft or Vault Hunters instance contains CMA; exclude unrelated mod coding, mixin merging, assets, particles, models, and offline JAR or source inspection.
 metadata:
-  skill-version: "1.5.6-claude.11-linux.2"
+  skill-version: "1.5.6-claude.11-linux.3"
   package-sequence: "23"
   agent: "claude-code"
   derived-from: ".agents/skills/cma-work (see UPSTREAM.json)"
@@ -244,6 +244,24 @@ The reference files are verbatim copies of the Codex skill's references. Read
   cannot pick another build, waits for the bridge), `create-world` (creative superflat through the real Create World
   screen), `invoke -Action <name> -ArgumentsJson '<json>'`, `screenshot -Name <n> -OutputPath <png>` (downloads and
   hash-checks) and `quit` (waits for the exact game process). Give side-by-side dev runs different ports.
+- Two-client multiplayer on a Fabric dev run (cma-devrun allows one client per loader, gap eeb2d5ba): add Loom runs from
+  a Gradle init script kept outside the project (`./gradlew -I <file> :fabric:runMpServer`), so the customer build stays
+  untouched. Wrap the `loom { runs { ... } }` block in `afterEvaluate` (configuring it from `plugins.withId` fails with
+  "Configuration 'mappings' has no dependencies"); give each run `runDir 'run-mp<name>'` (Overgrown-style `.gitignore`
+  already ignores `fabric/run-*/`) and each client `programArgs '--username', '<name>'`. Prepare the folders first: server
+  `eula.txt`, `server.properties` with `online-mode=false`, `spawn-protection=0`, flat world, own port, local RCON for
+  setup and server-side checks; each client `mods/` with the complete CMA jar, a copied `options.txt`
+  (`pauseOnLostFocus:false`, `skipMultiplayerWarning:true`) and `config/cma/cma-client.toml` with its own port,
+  `autoArmOnStart = true`, `allowMultiplayerControl = true` (disposable clients on that local server only). Drive them
+  with `cma-cli.ps1 -BaseUrl http://127.0.0.1:<port> -TokenFile <runDir>/config/cma/bridge-token.txt`. The 26.1 edition
+  has no `screen.connect` (gap f031a92b): click Multiplayer, Direct Connection, the EditBox, `ui.type` the address,
+  Join Server, then `wait.world`. `state.full` has no vehicle (gap 8e7039dc): check riding over RCON with
+  `execute as <name> on vehicle if entity @s[type=<seat>]`. `world.aim.block` reports "No visible face" when the other
+  player stands in the ray, so park players apart before aiming. Close with `client.quit` on each client and RCON `stop`.
+  Worked example: Overgrown Update 2 (`/mnt/data/AI/work/overgrown-update2-release-2026-11-03/mp-qa/`).
+- Gradle from the logged-command wrapper (pwsh) can start on the system Java 21, and Loom then refuses Minecraft 26.x
+  ("requires Java 25 but Gradle is using 21") as soon as the configuration cache misses, for example with an init script.
+  Set `$env:JAVA_HOME = "$HOME/.gradle/jdks/eclipse_adoptium-25-amd64-linux.2"` (or another Java 25) in the command.
 - Supported targets (docs/agent/EDITIONS.md): Forge 1.18.2 is the repository root (full 159-action catalog incl.
   Baritone, JEI, shaders, DH, Spark, vault). Three editions carry the same 114-action base harness:
   `editions/minecraft-1.18.2` (Fabric, Java 17), `editions/minecraft-1.21.1` (Fabric, NeoForge, Forge; Java 21;
