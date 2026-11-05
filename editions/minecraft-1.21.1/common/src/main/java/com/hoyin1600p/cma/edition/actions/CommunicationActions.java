@@ -56,7 +56,7 @@ final class CommunicationActions {
                         "Treat a dispatch with no acknowledgement as successful but explicitly unverified."));
     }
 
-    private static SimpleAction command(String rawCommand, int feedbackTicks, boolean allowUnverified) {
+    static SimpleAction command(String rawCommand, int feedbackTicks, boolean allowUnverified) {
         String command = rawCommand.startsWith("/") ? rawCommand.substring(1) : rawCommand;
         if (command.isBlank() || command.length() > MAX_COMMAND_LENGTH) {
             throw new IllegalArgumentException("command must contain 1 to " + MAX_COMMAND_LENGTH + " characters");

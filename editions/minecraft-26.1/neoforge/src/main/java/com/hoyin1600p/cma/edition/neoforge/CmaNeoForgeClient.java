@@ -8,6 +8,7 @@ import net.minecraft.client.KeyMapping;
 import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.CreativeModeTab;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.fml.ModList;
@@ -72,6 +73,11 @@ public final class CmaNeoForgeClient implements EditionPlatform {
     @Override
     public String keyConflictContext(KeyMapping mapping) {
         return ((IKeyMappingExtension) mapping).getKeyConflictContext().getClass().getName();
+    }
+
+    @Override
+    public boolean mayFly(Player player) {
+        return player.mayFly();
     }
 
     @Override

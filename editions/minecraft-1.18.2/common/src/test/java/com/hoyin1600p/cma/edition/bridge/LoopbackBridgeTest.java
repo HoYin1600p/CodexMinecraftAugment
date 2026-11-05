@@ -101,6 +101,14 @@ class LoopbackBridgeTest {
     }
 
     @Test
+    void statusCarriesThePlayerSnapshotAndRecentIncidentsWithoutQueueing() throws Exception {
+        var status = json(get("/v1/status", TOKEN));
+        assertTrue(status.getAsJsonObject("player").has("worldReady"));
+        assertTrue(status.get("latestIncidentSequence").getAsLong() >= 0);
+        assertTrue(status.getAsJsonArray("recentIncidents").size() <= 5);
+    }
+
+    @Test
     void reportsUnavailableForgeOnlyEndpoints() throws Exception {
         assertEquals(200, get("/v1/plans", TOKEN).statusCode());
         assertTrue(json(get("/v1/status", TOKEN)).get("nativePlanExecutionAvailable").getAsBoolean());

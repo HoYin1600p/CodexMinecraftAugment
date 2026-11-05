@@ -15,6 +15,8 @@ import com.hoyin1600p.cma.edition.control.DisplayedTextCapture;
 import com.hoyin1600p.cma.edition.control.HeldKeys;
 import com.hoyin1600p.cma.edition.control.ShutdownScheduler;
 import com.hoyin1600p.cma.edition.runtime.EditionRuntimePaths;
+import com.hoyin1600p.cma.edition.state.IncidentSampler;
+import com.hoyin1600p.cma.state.IncidentTracker;
 import com.hoyin1600p.cma.transport.BridgeEventLog;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
@@ -44,6 +46,7 @@ public final class CmaClientCore {
     private final HeldKeys heldKeys = new HeldKeys();
     private final ChatFeed chatFeed = new ChatFeed();
     private final ShutdownScheduler shutdownScheduler = new ShutdownScheduler();
+    private long incidentTick;
 
     public CmaClientCore(EditionPlatform platform) {
         this.platform = platform;
@@ -83,6 +86,7 @@ public final class CmaClientCore {
         if (minecraft.level == null) {
             heldKeys.releaseAll();
         }
+        IncidentTracker.CLIENT.observe(IncidentSampler.sample(minecraft, ++incidentTick));
         queue.tick(new ActionContext(minecraft, platform, heldKeys, chatFeed, paths.screenshotDirectory(), shutdownScheduler));
         shutdownScheduler.tick(minecraft);
         registry.tick(minecraft, queue, bridge::status);

@@ -89,6 +89,8 @@ for minutes:
 - `observe.click_text` clicks a widget by its text; `vault.claim_summaries` claims every Vault Hunters run summary.
 - `scripts/cma-join.ps1 -InstanceName A,B -Address 127.0.0.1:25565` joins several running clients one after the
   other (`StaggerSeconds`, default 15, for proxies that refuse fast logins) and reports each disconnect reason.
+- Editions: everything above except `vault.claim_summaries` is also in the 1.18.2, 1.21.1 and 26.x editions on every
+  loader, with the same names, arguments and result fields (differences in [`docs/agent/EDITIONS.md`](docs/agent/EDITIONS.md)).
 
 ## Unreleased (branch `linux`) QA recovery and shutdown
 
@@ -1856,8 +1858,8 @@ The following names and argument keys are exact.
 | `command` | `command`, optional `feedbackTicks`, `allowUnverified` | Send a command, reject error feedback, and require acknowledgement by default; feedback wait defaults to 20 ticks and unverified dispatch defaults to false. |
 | `look` | `yaw`, `pitch` | Set absolute camera view. |
 | `teleport` | `x`, `y`, `z`, `yaw`, `pitch` | Send permission-controlled teleport command. |
-| `teleport.safe` | `x`, `y`, `z`, `yaw`, `pitch`; optional `dimension`, `safety` (auto/fly/slow_falling/none), `settleTicks`, `timeoutTicks` | Teleport without falling: flight or Slow Falling first, then wait for arrival and report the floor below, warnings, damage, death and incidents. |
-| `move` | `x`, `y`, `z`, `yaw`, `pitch`, `blocksPerSecond` | Direct local spectator-style movement; stops with `reason` dimension_changed, died, left_world, stalled or timed_out. |
+| `teleport.safe` | `x`, `y`, `z`, `yaw`, `pitch`; optional `dimension`, `safety` (auto/fly/slow_falling/none), `settleTicks`, `timeoutTicks` | Teleport without falling: flight or Slow Falling first, then wait for arrival and report the floor below, warnings, damage, death and incidents. Present in every edition; on NeoForge editions `auto` asks NeoForge's `Player.mayFly()` (creative-flight attribute). |
+| `move` | `x`, `y`, `z`, `yaw`, `pitch`, `blocksPerSecond` | Direct local spectator-style movement; stops with `reason` dimension_changed, died, left_world, stalled or timed_out. The editions also stop with `screen_opened` when a screen opens, and with `left_world` when the player or world object is replaced. |
 | `agent.context` | none | Compact player, screen, inventory, crosshair, and next-action planning context. |
 | `state.chat` | optional `afterSequence`, `limit` | Read up to 100 retained chat messages after a sequence cursor (1024 retained). Besides network chat (`CHAT`, `SYSTEM`, `GAME_INFO`) it records text shown without a network message: client-side command output and mod messages added straight to chat (`CLIENT`, also returned as `feedback` for `client_handled` commands) and action-bar overlay text (`ACTION_BAR`). `CLIENT` and `ACTION_BAR` never count as server acknowledgement. |
 | `state.players` | none | Read current tab-list names, UUIDs, display names, game modes, latency, and local-player marker. |

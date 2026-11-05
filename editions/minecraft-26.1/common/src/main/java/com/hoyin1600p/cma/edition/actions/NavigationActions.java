@@ -1,13 +1,16 @@
 package com.hoyin1600p.cma.edition.actions;
 
 import com.hoyin1600p.cma.api.ActionOutcome;
+import com.hoyin1600p.cma.control.MoveProgress;
 import com.hoyin1600p.cma.edition.client.ClientCompat;
 import com.hoyin1600p.cma.edition.control.ActionContext;
 import com.hoyin1600p.cma.edition.control.ActionRun;
+import com.hoyin1600p.cma.edition.state.PlayerCompat;
 import com.hoyin1600p.cma.edition.world.BoundedCluster;
 import com.hoyin1600p.cma.edition.world.MovementMath;
 import com.hoyin1600p.cma.edition.world.WorldInspection;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -164,6 +167,38 @@ public final class NavigationActions {
         return null;
     }
 
+    /**
+     * The Forge edition's move stop rules ({@link MoveProgress}: left_world, died, dimension_changed, stalled,
+     * timed_out) with its result data, plus this edition's stops on a replaced player or world and an opened screen.
+     */
+    private static ActionOutcome moveStop(Minecraft minecraft, LocalPlayer player, ClientLevel level,
+                                          MoveProgress progress, String startDimension, Vec3 target) {
+        LocalPlayer current = minecraft.player;
+        boolean inWorld = current != null && minecraft.level != null;
+        String dimension = inWorld ? PlayerCompat.dimensionId(minecraft.level) : "";
+        double remaining = inWorld ? current.position().distanceTo(target) : Double.NaN;
+        MoveProgress.Stop stop = progress.check(inWorld, inWorld && current.isDeadOrDying(), startDimension, dimension, remaining);
+        if (stop == null && inWorld && (current != player || minecraft.level != level)) {
+            stop = new MoveProgress.Stop("left_world", "The player or world was replaced during the move");
+        }
+        if (stop == null && ClientCompat.screen(minecraft) != null) {
+            stop = new MoveProgress.Stop("screen_opened", "A screen opened during the move");
+        }
+        if (stop == null) {
+            return null;
+        }
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("reason", stop.reason());
+        data.put("startDimension", startDimension);
+        data.put("dimension", dimension);
+        if (inWorld) {
+            data.put("position", Map.of("x", current.getX(), "y", current.getY(), "z", current.getZ()));
+            data.put("remainingBlocks", remaining);
+        }
+        data.put("elapsedTicks", progress.elapsedTicks());
+        return new ActionOutcome(false, stop.message(), data);
+    }
+
     private static SimpleAction move(Arguments arguments) {
         Vec3 target = new Vec3(arguments.number("x"), arguments.number("y"), arguments.number("z"));
         float yaw = (float) arguments.number("yaw");
@@ -172,13 +207,15 @@ public final class NavigationActions {
         return new SimpleAction("move", "Move to " + target, context -> {
             LocalPlayer player = Describe.requirePlayer(context.minecraft());
             var level = context.minecraft().level;
+            String startDimension = PlayerCompat.dimensionId(level);
+            MoveProgress progress = new MoveProgress(player.position().distanceTo(target), speed / 20.0);
             return new ActionRun() {
                 @Override
                 public ActionOutcome tick(ActionContext tickContext) {
-                    String safety = safetyFailure(tickContext.minecraft(), player, level);
-                    if (safety != null) {
+                    ActionOutcome stopped = moveStop(tickContext.minecraft(), player, level, progress, startDimension, target);
+                    if (stopped != null) {
                         player.setDeltaMovement(Vec3.ZERO);
-                        return ActionOutcome.failure(safety);
+                        return stopped;
                     }
                     Vec3 delta = target.subtract(player.position());
                     double step = speed / 20.0;

@@ -7,7 +7,8 @@
     "LanServerEntryMixin",
     "InputConstantsModifiersMixin",
     "GesturePointerMixin",
-    "EditBoxAccessor"
+    "EditBoxAccessor",
+    "DisconnectedScreenAccessor"
   ],
   "injectors": {
     "defaultRequire": 1

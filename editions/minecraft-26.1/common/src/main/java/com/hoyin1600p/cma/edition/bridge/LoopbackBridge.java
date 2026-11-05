@@ -15,6 +15,7 @@ import com.hoyin1600p.cma.edition.actions.ArgumentSchema;
 import com.hoyin1600p.cma.edition.control.BridgeGateway;
 import com.hoyin1600p.cma.edition.control.EditionAction;
 import com.hoyin1600p.cma.edition.plan.PlanService;
+import com.hoyin1600p.cma.state.IncidentTracker;
 import com.hoyin1600p.cma.transport.BridgeArtifactStore;
 import com.hoyin1600p.cma.transport.BridgeEventLog;
 import com.hoyin1600p.cma.transport.BridgeSettings;
@@ -221,6 +222,10 @@ public final class LoopbackBridge implements AutoCloseable {
         result.put("nativePlanExecutionAvailable", true);
         if (plans != null) result.put("plans", plans.capabilities());
         result.put("controlSession", Map.of("supported", false));
+        // the player as of the last client tick, answered without queueing an action (fast while a world loads)
+        result.put("player", IncidentTracker.CLIENT.snapshot());
+        result.put("latestIncidentSequence", IncidentTracker.CLIENT.latestSequence());
+        result.put("recentIncidents", IncidentTracker.CLIENT.recent(5));
         if (current != null) {
             current.active().ifPresent(active -> result.put("active", resultMap(active)));
         }
@@ -630,7 +635,13 @@ public final class LoopbackBridge implements AutoCloseable {
             throw new HttpFailure(410, "CMA result was evicted from retained history");
         }
         Map<String, Object> response = submissionMap(submission, false);
-        response.put("result", resultMap(result.get()));
+        Map<String, Object> resultValue = resultMap(result.get());
+        if (isTerminal(result.get().status())) {
+            // what happened to the player up to this action's end and not yet reported (falls, deaths, screens)
+            resultValue.put("incidents", IncidentTracker.CLIENT.takeUnreported(
+                    result.get().finishedAt() == null ? Instant.now() : result.get().finishedAt()));
+        }
+        response.put("result", resultValue);
         return json(200, response);
     }
 

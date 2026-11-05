@@ -1,5 +1,6 @@
 package com.hoyin1600p.cma.state;
 
+import com.hoyin1600p.cma.control.SafeTeleportRules;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
@@ -13,9 +14,6 @@ import java.util.Map;
 
 /** Whether the local player is safe where they are: on the ground, falling, flying, what is below them, effects. */
 public final class PlayerSafety {
-    // how far down the floor is looked for; more open air than this counts as a long drop
-    public static final int FLOOR_SEARCH_BLOCKS = 64;
-
     private PlayerSafety() {
     }
 
@@ -42,7 +40,7 @@ public final class PlayerSafety {
         int minY = level.getMinBuildHeight();
         int open = 0;
         BlockPos.MutableBlockPos cursor = feet.mutable();
-        while (open < FLOOR_SEARCH_BLOCKS && cursor.getY() > minY) {
+        while (open < SafeTeleportRules.FLOOR_SEARCH_BLOCKS && cursor.getY() > minY) {
             cursor.move(0, -1, 0);
             if (!level.isLoaded(cursor)) {
                 return Map.of("airBelow", open, "floorKnown", false, "overVoid", false);

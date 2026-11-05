@@ -8,88 +8,31 @@ import com.hoyin1600p.cma.state.PlayerSafety;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Locale;
 import java.util.Map;
+
+import static com.hoyin1600p.cma.control.SafeTeleportRules.FLY;
+import static com.hoyin1600p.cma.control.SafeTeleportRules.NONE;
 
 /**
  * teleport.safe: makes the player unable to fall (flight in creative or spectator, Slow Falling otherwise), teleports
  * them, waits until they are there and settled, and reports what they landed on, any fall, damage or death and the
- * incidents of those ticks. A plain /tp leaves a survival player falling unnoticed.
+ * incidents of those ticks. A plain /tp leaves a survival player falling unnoticed. The rules are in
+ * {@link SafeTeleportRules}, shared with the editions.
  */
 public final class SafeTeleport {
-    public static final String AUTO = "auto";
-    public static final String FLY = "fly";
-    public static final String SLOW_FALLING = "slow_falling";
-    public static final String NONE = "none";
-    // Slow Falling lasts this long; scripts that stay longer re-run the teleport or give it themselves
-    static final int SLOW_FALLING_SECONDS = 60;
-    static final double ARRIVAL_DISTANCE = 1.5D;
-    // a settled player more than this far below the target has fallen
-    static final double FALL_TOLERANCE_BLOCKS = 2.0D;
-
     private enum Stage { PROTECT, TELEPORT, ARRIVE, SETTLE }
 
     private SafeTeleport() {
-    }
-
-    /** The protection actually used: {@code auto} flies where flight is allowed and slow-falls elsewhere. */
-    public static String chooseSafety(String requested, boolean mayFly) {
-        String value = requested == null ? AUTO : requested.toLowerCase(Locale.ROOT);
-        return switch (value) {
-            case AUTO -> mayFly ? FLY : SLOW_FALLING;
-            case FLY -> {
-                if (!mayFly) {
-                    throw new IllegalArgumentException("safety=fly needs a player who may fly (creative or spectator); use slow_falling or auto");
-                }
-                yield FLY;
-            }
-            case SLOW_FALLING, NONE -> value;
-            default -> throw new IllegalArgumentException("safety must be auto, fly, slow_falling or none, got " + requested);
-        };
-    }
-
-    /** What the agent should know about where the player ended up; empty when nothing is wrong. */
-    public static List<String> warnings(
-            String safety, boolean overVoid, boolean floorKnown, int airBelow, double fellBlocks, double damage
-    ) {
-        List<String> warnings = new ArrayList<>();
-        if (overVoid) {
-            warnings.add("nothing solid below down to the bottom of the world (void)");
-        }
-        else if (!floorKnown && airBelow >= PlayerSafety.FLOOR_SEARCH_BLOCKS) {
-            warnings.add("no floor within " + PlayerSafety.FLOOR_SEARCH_BLOCKS + " blocks below");
-        }
-        else if (!floorKnown) {
-            warnings.add("the blocks below are not loaded yet");
-        }
-        if (airBelow > 0 && !FLY.equals(safety)) {
-            warnings.add(airBelow + " open blocks below the feet: the player will drop when the protection ends");
-        }
-        if (fellBlocks > FALL_TOLERANCE_BLOCKS) {
-            warnings.add(String.format(Locale.ROOT, "fell %.1f blocks below the target", fellBlocks));
-        }
-        if (damage > 0.0D) {
-            warnings.add(String.format(Locale.ROOT, "took %.1f damage", damage));
-        }
-        return warnings;
-    }
-
-    public static String teleportCommand(String dimension, double x, double y, double z, float yaw, float pitch) {
-        String tp = String.format(Locale.ROOT, "tp @s %.6f %.6f %.6f %.3f %.3f", x, y, z, yaw, pitch);
-        return dimension == null || dimension.isBlank() ? "/" + tp : "/execute in " + dimension.trim() + " run " + tp;
     }
 
     public static ControlAction action(
             double x, double y, double z, float yaw, float pitch, String dimension, String safety,
             int settleTicks, int timeoutTicks
     ) {
-        int settle = Math.max(0, Math.min(200, settleTicks));
-        int timeout = Math.max(20, Math.min(1200, timeoutTicks));
-        String description = String.format(Locale.ROOT, "Teleport safely to %.2f %.2f %.2f%s", x, y, z,
-                dimension == null || dimension.isBlank() ? "" : " in " + dimension);
+        int settle = SafeTeleportRules.settleTicks(settleTicks);
+        int timeout = SafeTeleportRules.timeoutTicks(timeoutTicks);
+        String description = SafeTeleportRules.description(x, y, z, dimension);
         return new ControlAction() {
             @Override
             public String type() {
@@ -104,7 +47,7 @@ public final class SafeTeleport {
             @Override
             public ActionExecution start(ControlContext context) throws Exception {
                 LocalPlayer player = requirePlayer(context.minecraft());
-                String chosen = chooseSafety(safety, player.getAbilities().mayfly);
+                String chosen = SafeTeleportRules.chooseSafety(safety, player.getAbilities().mayfly);
                 float healthBefore = player.getHealth();
                 long incidentsBefore = IncidentTracker.CLIENT.latestSequence();
                 return new ActionExecution() {
@@ -145,8 +88,7 @@ public final class SafeTeleport {
                             stage = Stage.TELEPORT;
                             return null;
                         }
-                        ActionOutcome outcome = runCommand(tickContext, String.format(Locale.ROOT,
-                                "/effect give @s minecraft:slow_falling %d 0 true", SLOW_FALLING_SECONDS));
+                        ActionOutcome outcome = runCommand(tickContext, SafeTeleportRules.slowFallingCommand());
                         if (outcome == null) {
                             return null;
                         }
@@ -159,7 +101,8 @@ public final class SafeTeleport {
                     }
 
                     private ActionOutcome runTeleport(ControlContext tickContext) throws Exception {
-                        ActionOutcome outcome = runCommand(tickContext, teleportCommand(dimension, x, y, z, yaw, pitch));
+                        ActionOutcome outcome = runCommand(tickContext,
+                                SafeTeleportRules.teleportCommand(dimension, x, y, z, yaw, pitch));
                         if (outcome == null) {
                             return null;
                         }
@@ -172,9 +115,9 @@ public final class SafeTeleport {
                     }
 
                     private ActionOutcome arrive(Minecraft minecraft, LocalPlayer current) {
-                        boolean rightDimension = dimension == null || dimension.isBlank()
-                                || minecraft.level.dimension().location().toString().equals(dimension.trim());
-                        if (rightDimension && current.position().distanceTo(new net.minecraft.world.phys.Vec3(x, y, z)) <= ARRIVAL_DISTANCE) {
+                        String currentDimension = minecraft.level.dimension().location().toString();
+                        double distance = current.position().distanceTo(new net.minecraft.world.phys.Vec3(x, y, z));
+                        if (SafeTeleportRules.arrived(dimension, currentDimension, distance)) {
                             if (FLY.equals(chosen)) {
                                 // a dimension change resets the client's flight
                                 makeFly(current);
@@ -222,7 +165,7 @@ public final class SafeTeleport {
                                     "dimension", minecraft.level.dimension().location().toString()));
                             data.put("health", current.getHealth());
                             data.putAll(safetyState);
-                            data.put("warnings", warnings(used, (Boolean) safetyState.get("overVoid"),
+                            data.put("warnings", SafeTeleportRules.warnings(used, (Boolean) safetyState.get("overVoid"),
                                     (Boolean) safetyState.get("floorKnown"), (Integer) safetyState.get("airBelow"),
                                     fell, damage));
                         }

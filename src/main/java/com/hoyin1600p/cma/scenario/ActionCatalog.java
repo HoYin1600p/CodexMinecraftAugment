@@ -11,6 +11,7 @@ import com.hoyin1600p.cma.benchmark.BenchmarkActions;
 import com.hoyin1600p.cma.benchmark.BenchmarkGuard;
 import com.hoyin1600p.cma.control.MinecraftActions;
 import com.hoyin1600p.cma.control.SafeTeleport;
+import com.hoyin1600p.cma.control.SafeTeleportRules;
 import com.hoyin1600p.cma.control.SequentialAction;
 import com.hoyin1600p.cma.diagnostic.DiagnosticActions;
 import com.hoyin1600p.cma.defense.DefenseActions;
@@ -96,7 +97,7 @@ public final class ActionCatalog {
             case "teleport.safe" -> SafeTeleport.action(
                     decimal(values, "x"), decimal(values, "y"), decimal(values, "z"),
                     floating(values, "yaw"), floating(values, "pitch"), optionalString(values, "dimension", ""),
-                    optionalString(values, "safety", SafeTeleport.AUTO), integer(values, "settleTicks", 20),
+                    optionalString(values, "safety", SafeTeleportRules.AUTO), integer(values, "settleTicks", 20),
                     integer(values, "timeoutTicks", 200));
             case "move" -> MinecraftActions.moveTo(
                     decimal(values, "x"), decimal(values, "y"), decimal(values, "z"),

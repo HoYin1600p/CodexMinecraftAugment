@@ -7,15 +7,28 @@ The edition directory name need not match a profile's Minecraft version:
 
 | Target | Where | Loaders | Java | Mod version | Actions |
 | --- | --- | --- | --- | --- | --- |
-| Minecraft 1.18.2 | repository root (Forge `40.3.11+`) | Forge | 17 | `0.18.2-dev` | 159 (full catalog: Baritone, JEI, shaders, Distant Horizons, Spark, benchmarks, defense, `vault.*`) |
-| Minecraft 1.18.2 | `editions/minecraft-1.18.2` | Fabric | 17 | `0.2.4+1.18.2` | 114 |
-| Minecraft 1.21.1 | `editions/minecraft-1.21.1` | Fabric, NeoForge, Forge | 21 | `0.2.4+1.21.1` | 114 |
-| Minecraft 26.1.2, 26.2, 26.3 | `editions/minecraft-26.1` | Fabric, NeoForge, Forge | 25 | `0.2.4+<version>` | 114 |
+| Minecraft 1.18.2 | repository root (Forge `40.3.11+`) | Forge | 17 | `0.18.2-dev` | 189 (full catalog: Baritone, JEI, shaders, Distant Horizons, Spark, benchmarks, defense, ReplayMod `replay.*`/`actor.*`, `vault.*`) |
+| Minecraft 1.18.2 | `editions/minecraft-1.18.2` | Fabric | 17 | `0.2.4+1.18.2` | 116 |
+| Minecraft 1.21.1 | `editions/minecraft-1.21.1` | Fabric, NeoForge, Forge | 21 | `0.2.4+1.21.1` | 116 |
+| Minecraft 26.1.2, 26.2, 26.3 | `editions/minecraft-26.1` | Fabric, NeoForge, Forge | 25 | `0.2.4+<version>` | 117 |
 
-The 114 edition actions are the 113 root actions that `cma-edition-parity.ps1` reports as `shared` plus the
-edition-only `wait.chunks`. The 46 root-only actions are `baritone.*`, `world.checkpoint.return`,
-`world.harvest.tree`, `jei.*`, `shader.*`, `dh.*`, `assert.shader`, `assert.dh`, `profile.*`, `benchmark.*`,
-`defense.*` and `vault.*`. Editions have no background control leases (`/v1/control` returns HTTP 503).
+The edition actions are the 115 root actions that `cma-edition-parity.ps1` reports as `shared` plus the
+edition-only `wait.chunks` (and `ui.hover` on 26.x). The 74 root-only actions are `baritone.*`,
+`world.checkpoint.return`, `world.harvest.tree`, `world.inspect.box`, `jei.*`, `shader.*`, `dh.*`, `assert.shader`,
+`assert.dh`, `profile.*`, `benchmark.*`, `defense.*`, `replay.*`, `actor.*` and `vault.*`. Editions have no
+background control leases (`/v1/control` returns HTTP 503).
+
+Player safety is on every edition and loader with the root contract: finished `GET /v1/requests/{id}` results carry
+`incidents`, `GET /v1/status` adds `player`, `latestIncidentSequence` and `recentIncidents`, `state.full` and
+`agent.context` report the safety fields (`onGround`, `fallDistance`, `velocity`, `flying`, `mayFly`, `invulnerable`,
+`alive`, `airBelow`, `floorKnown`, `overVoid`, `effects`), and `teleport.safe`, `observe.click_text`,
+`screen.respawn waitForDeathTicks`/`alreadyAlive`, `screen.connect waitForWorld`/`timeoutTicks`, the fail-fast
+`wait.world` and the `move` stop reasons are the same. The pure rules (`IncidentTracker`, `MoveProgress`,
+`SafeTeleportRules`) compile from the root sources; the client adapter is the edition's `state/PlayerCompat` (and
+the `DisconnectedScreenAccessor` mixin). Edition differences: `move` also stops with `screen_opened` when a screen
+opens and with `left_world` when the player or world object is replaced; `mayFly` on NeoForge is NeoForge's
+`Player.mayFly()` (its creative-flight attribute). Editions never reset the controller on logout, so a failed
+connection needs no special case there.
 `screen.create_world` exists on all of them: the root and the 1.18.2 edition call `createLevel` directly; the
 1.21.1 and 26.x editions drive the real Create World screen and take `confirmExperimental` (default true), which
 presses Yes on the experimental-settings warning that mod worldgen can raise and is reported as
