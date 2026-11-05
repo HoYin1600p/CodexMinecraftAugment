@@ -403,7 +403,11 @@ Authenticated process-level liveness response.
 ### `GET /v1/status`
 
 Returns running, armed, multiplayer gate, address, token fingerprint, queue depth,
-limits, and current action. It never returns the token. The read-only action list
+limits, and current action. It never returns the token. `player` is the local player
+as of the last client tick (world ready, screen, dimension, position, health, on
+ground, flying, fall distance, `sampledAt`), answered without queueing an action;
+`latestIncidentSequence` and `recentIncidents` (last five) show incidents without
+marking them reported. The read-only action list
 is in `GET /v1/actions` so frequently polled status stays small.
 
 ### `GET /v1/actions`
@@ -467,7 +471,11 @@ a terminal result before returning. A timeout returns the current queued/running
 result and does not cancel it.
 
 Returns submission metadata and current immutable CMA result. HTTP 410 means the
-bounded CMA result history evicted the internal result.
+bounded CMA result history evicted the internal result. A terminal result carries
+`incidents`: what happened to the local player up to the moment that action
+finished and was not reported yet (death, damage, falls, the void, dimension
+changes, opened screens, a lost world), each handed out once; later incidents go
+to the next terminal result.
 
 ### `POST /v1/requests/{requestId}/cancel`
 

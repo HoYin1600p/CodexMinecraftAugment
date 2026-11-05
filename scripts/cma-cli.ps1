@@ -218,13 +218,18 @@ switch ($Operation) {
             $response = Invoke-CmaBridgeRequest -Method GET -Path "/v1/requests/${requestUuid}?waitMillis=10000"
             if ($null -ne $response.result -and $response.result.status -notin @('QUEUED', 'RUNNING')) {
                 $result = if ($Compact) {
-                    [ordered]@{
+                    $compactResult = [ordered]@{
                         requestId = $requestUuid
                         action = $Action
                         status = $response.result.status
                         message = $response.result.message
                         data = $response.result.data
                     }
+                    # what happened to the player since the last finished result (falls, deaths, screens)
+                    if ($null -ne $response.result.PSObject.Properties['incidents']) {
+                        $compactResult.incidents = $response.result.incidents
+                    }
+                    $compactResult
                 } else {
                     $response.result
                 }

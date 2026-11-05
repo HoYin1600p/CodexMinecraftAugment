@@ -82,6 +82,18 @@ public final class BridgeActionSchemas {
                 req("x", "number", "X coordinate."), req("y", "number", "Y coordinate."),
                 req("z", "number", "Z coordinate."), req("yaw", "number", "Final yaw."),
                 range(req("pitch", "number", "Final pitch."), -90, 90));
+        add(values, "teleport.safe", "movement", false,
+                "Teleport without falling: flight (creative/spectator) or Slow Falling first, then wait until the player "
+                        + "is there and report the floor below, any fall, damage, death and incidents.",
+                req("x", "number", "X coordinate."), req("y", "number", "Y coordinate."),
+                req("z", "number", "Z coordinate."), req("yaw", "number", "Final yaw."),
+                range(req("pitch", "number", "Final pitch."), -90, 90),
+                opt("dimension", "string", "", "Target dimension id; empty keeps the current one."),
+                enumeration(opt("safety", "string", "auto",
+                        "auto flies where allowed and slow-falls elsewhere; none is a plain teleport with the report."),
+                        "auto", "fly", "slow_falling", "none"),
+                range(opt("settleTicks", "integer", 20, "Ticks to watch the player after arriving."), 0, 200),
+                range(opt("timeoutTicks", "integer", 200, "Ticks allowed to arrive."), 20, 1200));
         add(values, "move", "movement", false, "Move directly along a deterministic local path.",
                 req("x", "number", "X coordinate."), req("y", "number", "Y coordinate."),
                 req("z", "number", "Z coordinate."), req("yaw", "number", "Final yaw."),
@@ -225,6 +237,11 @@ public final class BridgeActionSchemas {
                 req("frameId", "integer", "Observation frame ID."), req("elementId", "string", "Stable element ID."),
                 range(opt("button", "integer", 0, "Mouse button."), 0, 8),
                 range(opt("modifiers", "integer", 0, "GLFW modifier mask: Shift=1, Control=2, Alt=4, Super=8."), 0, 15));
+        add(values, "observe.click_text", "observation", false,
+                "Click the first visible, active widget whose text matches (case ignored), e.g. a Claim or Done button; "
+                        + "no coordinates, so it survives GUI scale changes.",
+                req("text", "string", "Widget text as screen.inspect reports it."),
+                range(opt("button", "integer", 0, "Mouse button."), 0, 8));
         add(values, "observe.click_current", "observation", false,
                 "Resolve an observed element ID against the live screen and click it without an exact frame dependency.",
                 req("elementId", "string", "Stable element ID."),
@@ -359,7 +376,10 @@ public final class BridgeActionSchemas {
                 req("tab", "string", "Creative tab id, for example minecraft:building_blocks or buildscape:buildscape_tab."),
                 range(opt("limit", "integer", 256, "Maximum items returned (data.itemCount is the full count)."), 1, 4096));
         add(values, "screen.respawn", "screen", false,
-                "On the death screen, press Respawn (Spectate in hardcore) once it activates and verify the player is alive.");
+                "On the death screen, press Respawn (Spectate in hardcore) once it activates and verify the player is alive; "
+                        + "a living player is a success with nothing to do (alreadyAlive).",
+                range(opt("waitForDeathTicks", "integer", 0,
+                        "Ticks to wait for a living player to die first (a kill that is about to land)."), 0, 1200));
         add(values, "screen.open_pause_menu", "screen", false,
                 "Open the vanilla pause menu from gameplay and verify its screen on the next tick; no simulated Escape or OS focus required.");
         add(values, "screen.open_mod_config", "screen", false,
@@ -373,7 +393,10 @@ public final class BridgeActionSchemas {
 
         add(values, "screen.connect", "screen", false,
                 "Connect directly to a localhost or loopback/private-network IP server from the title, server list or disconnected screen; no saved entry needed.",
-                req("address", "string", "host[:port]; localhost or a loopback/private IPv4 or IPv6 literal. Public addresses and host names are rejected."));
+                req("address", "string", "host[:port]; localhost or a loopback/private IPv4 or IPv6 literal. Public addresses and host names are rejected."),
+                opt("waitForWorld", "boolean", false,
+                        "Finish only when the world is loaded; fail at once with the reason when the server disconnects the client."),
+                range(opt("timeoutTicks", "integer", 1200, "Ticks allowed to reach the world with waitForWorld."), 20, 72000));
 
         add(values, "task.begin", "task", false, "Validate and begin a bounded task contract.",
                 opt("name", "string", "unnamed", "Task name."),
@@ -763,6 +786,11 @@ public final class BridgeActionSchemas {
         add(values, "vault.exit", "vault", false,
                 "Singleplayer test aid: record completion (completed or bailed) and remove the player from the vault like /the_vault vault kick; skips the reward crate.",
                 opt("complete", "boolean", true, "True records COMPLETED, false BAILED."));
+        add(values, "vault.claim_summaries", "vault", false,
+                "Claim every Vault Hunters run summary (VaultEndScreen) by its Claim button until none has shown for "
+                        + "quietTicks; the summaries open a few seconds after a run ends and a moment apart, and block input.",
+                range(opt("quietTicks", "integer", 60, "Ticks without a summary before the action finishes."), 1, 600),
+                range(opt("timeoutTicks", "integer", 1200, "Ticks before giving up while summaries keep showing."), 1, 6000));
         add(values, "vault.teleport", "vault", false,
                 "Singleplayer test aid: teleport within the vault to the cake (on top), the start, an exact position or a region centre.",
                 enumeration(req("target", "string", "Teleport target."), "cake", "start", "pos", "region"),

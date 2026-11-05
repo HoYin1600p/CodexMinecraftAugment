@@ -394,12 +394,31 @@ public final class MinecraftActions {
         ) {
             @Override
             public ActionExecution start(ControlContext context) {
-                requirePlayer(context.minecraft());
+                LocalPlayer starting = requirePlayer(context.minecraft());
                 Vec3 target = new Vec3(x, y, z);
+                String startDimension = starting.level.dimension().location().toString();
+                MoveProgress progress = new MoveProgress(starting.position().distanceTo(target), speed / 20.0D);
                 return new ActionExecution() {
                     @Override
                     public ActionOutcome tick(ControlContext tickContext) {
-                        LocalPlayer player = requirePlayer(tickContext.minecraft());
+                        Minecraft minecraft = tickContext.minecraft();
+                        LocalPlayer player = minecraft.player;
+                        String dimension = player == null ? "" : player.level.dimension().location().toString();
+                        double remaining = player == null ? Double.NaN : player.position().distanceTo(target);
+                        MoveProgress.Stop stop = progress.check(player != null, player != null && player.isDeadOrDying(),
+                                startDimension, dimension, remaining);
+                        if (stop != null) {
+                            Map<String, Object> data = new LinkedHashMap<>();
+                            data.put("reason", stop.reason());
+                            data.put("startDimension", startDimension);
+                            data.put("dimension", dimension);
+                            if (player != null) {
+                                data.put("position", Map.of("x", player.getX(), "y", player.getY(), "z", player.getZ()));
+                                data.put("remainingBlocks", remaining);
+                            }
+                            data.put("elapsedTicks", progress.elapsedTicks());
+                            return new ActionOutcome(false, stop.message(), data);
+                        }
                         Vec3 current = player.position();
                         Vec3 delta = target.subtract(current);
                         double distance = delta.length();

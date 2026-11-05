@@ -2,7 +2,7 @@
 name: cma-work
 description: Develop or release CMA itself, install or update it, launch or ready a CMA client, or use CMA for in-game control, observation, diagnostics, and benchmarking. Do not invoke merely because a Minecraft or Vault Hunters instance contains CMA; exclude unrelated mod coding, mixin merging, assets, particles, models, and offline JAR or source inspection.
 metadata:
-  skill-version: "1.5.6-claude.11-linux.4"
+  skill-version: "1.5.6-claude.11-linux.5"
   package-sequence: "23"
   agent: "claude-code"
   derived-from: ".agents/skills/cma-work (see UPSTREAM.json)"
@@ -360,6 +360,14 @@ The reference files are verbatim copies of the Codex skill's references. Read
 
 ## Claude Code: test scripting pitfalls
 
+- Read `incidents` on every finished result (also in `cma-cli -Compact` and mc-check answers): deaths, damage, falls,
+  the void, dimension changes and opened screens since the last result. A player who fell after a teleport shows up
+  on the next action instead of minutes later. `status` adds a fast `player` snapshot and `recentIncidents`.
+- Teleport with `teleport.safe` (flight or Slow Falling first, arrival and floor checked, `warnings`), not `teleport`
+  or a console `/tp`: a plain `/tp` keeps a falling player's fall distance and leaves a survival player over air.
+- `move` now stops with a `reason` (dimension_changed, stalled, died); walk through portals with `input.pulse
+  key.forward`. Join several clients with `scripts/cma-join.ps1`; claim Vault Hunters summaries with
+  `vault.claim_summaries`; press buttons by text with `observe.click_text`.
 - The bridge allows 240 POSTs a minute. A tight sampling loop (for example `state.full` every
   100 ms to trace a jump) exhausts it within a minute and the following calls fail with HTTP 429
   ("Bridge rate limit exceeded"). Sample at most about 3 times a second, keep traces short, and

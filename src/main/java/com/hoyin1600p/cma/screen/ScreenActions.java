@@ -362,6 +362,15 @@ public final class ScreenActions {
     }
 
     public static ControlAction respawn() {
+        return respawn(0);
+    }
+
+    /**
+     * Presses Respawn once the death screen is there. A living player is a success with nothing to do (after waiting
+     * up to {@code waitForDeathTicks} for a death that is about to happen); a dead player waits for the screen.
+     */
+    public static ControlAction respawn(int waitForDeathTicks) {
+        int deathWait = Math.max(0, Math.min(1200, waitForDeathTicks));
         return new ControlAction() {
             @Override
             public String type() {
@@ -401,7 +410,20 @@ public final class ScreenActions {
 
                     private ActionOutcome pressRespawnWhenActive(Minecraft minecraft) {
                         if (!(minecraft.screen instanceof DeathScreen deathScreen)) {
-                            return ActionOutcome.failure("Expected DeathScreen, found " + screenName(minecraft.screen));
+                            boolean alive = minecraft.player != null && minecraft.level != null
+                                    && minecraft.player.isAlive() && !minecraft.player.isDeadOrDying();
+                            if (alive && elapsedTicks > deathWait) {
+                                return ActionOutcome.success("The player is alive; nothing to respawn", Map.of(
+                                        "alreadyAlive", true,
+                                        "dimension", minecraft.player.level.dimension().location().toString(),
+                                        "elapsedTicks", elapsedTicks
+                                ));
+                            }
+                            if (alive || elapsedTicks < RESPAWN_BUTTON_TIMEOUT_TICKS) {
+                                return null;
+                            }
+                            return ActionOutcome.failure("The player is dead but no death screen opened; found "
+                                    + screenName(minecraft.screen));
                         }
                         Button respawn = findActiveButton(deathScreen, "deathScreen.respawn");
                         if (respawn == null) {

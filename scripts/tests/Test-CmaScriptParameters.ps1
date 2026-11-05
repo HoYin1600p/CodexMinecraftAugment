@@ -21,6 +21,7 @@ $allowedStringArrays = @{
     'limitations/Report-CmaWindowsControlGap.ps1:AttemptedRoutes' = 'use -AttemptedRoutesJson (JSON array string) under -File'
     'cma-edition-validate.ps1:MinecraftVersion' = 'comma-joined single value is split (Split-CmaListParameter)'
     'cma-side-by-side.ps1:Client' = 'comma-joined single value is split (Split-CmaListParameter); specs are label|tokenFile|baseUrl'
+    'cma-join.ps1:InstanceName' = 'comma-joined single value is split (Split-CmaListParameter); Prism instance names'
     'agent/Invoke-CmaLoggedCommand.ps1:ArgumentList' = 'pass the script''s own arguments last with no keyword; they are collected in -ScriptArguments'
     'agent/Invoke-CmaLoggedCommand.ps1:ScriptArguments' = 'ValueFromRemainingArguments: every unmatched token is collected in order'
     'benchmark/Set-PrismJavaProfile.ps1:JvmArgument' = 'JVM flags start with "-", so no list syntax is safe; pass one flag per call or use the in-process form (documented)'

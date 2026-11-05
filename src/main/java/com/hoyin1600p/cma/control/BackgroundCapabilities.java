@@ -6,10 +6,10 @@ import java.util.Set;
 /** Deliberate compatibility allowlist, not an inference from legacy focus metadata. */
 public final class BackgroundCapabilities {
     private BackgroundCapabilities() { }
-    private static final Set<String> SAFE = Set.of("message", "chat", "command", "look", "teleport", "wait",
+    private static final Set<String> SAFE = Set.of("message", "chat", "command", "look", "teleport", "teleport.safe", "wait",
             "key.tap", "key.raw", "key.release_all", "input.pulse", "ui.gesture", "ui.replace_text",
             "ui.click", "ui.scroll", "ui.key", "ui.type", "observe.capture", "observe.hover_capture",
-            "observe.click", "observe.click_current", "screenshot", "inventory.select", "inventory.click",
+            "observe.click", "observe.click_current", "observe.click_text", "vault.claim_summaries", "screenshot", "inventory.select", "inventory.click",
             "client.hud", "client.disconnect", "client.quit", "screen.open_pause_menu", "screen.open_mod_config",
             "screen.close", "screen.respawn", "screen.open_world", "screen.enter_world", "screen.join_server", "screen.connect",
             "jei.filter", "jei.show", "recipe.craft", "world.turn", "world.look", "world.aim.block", "world.aim.point", "world.aim.entity",

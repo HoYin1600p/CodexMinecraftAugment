@@ -28,6 +28,7 @@ registry), otherwise resolution fails with "Launch the instance first".
 | `prism-codex.ps1` | `list`, `resolve`, `status`, `launch` | `-Instance`, `-PrismRoot`, `-PrismLauncher`, `-Profile`, `-OfflineName` (offline player name for local QA networks), `-Server` (launch with `--server`), `-WaitForGameSeconds`, `-RuntimeDirectory`, `-GameProcessPattern`, `-ForceNew`, `-DryRun`. `launch` returns once Prism accepted it: wait for the world before the first bridge call |
 | `cma-plan.ps1` | `validate`, `start`, `resume`, `status`, `pause`, `continue`, `cancel`, `resolve` | External (controller-side) plans: `-PlanPath`, `-RunId`, `-Resolution resubmit\|succeeded\|failed` (resolve), `-BaseUrl`, `-TokenFile`, `-Workspace`, `-PollMillis`. Prefer `cma-native-plan.ps1` |
 | `cma-controller.ps1` | (long-running) | Persistent controller: `-BaseUrl`/`-TokenFile` or `-InstanceName`/`-GameRoot`, `-PrismRoot`, `-Workspace`, `-EventWaitMillis`, `-ReconnectDelaySeconds`, `-DownloadObservations` |
+| `cma-join.ps1` | (none) | `-InstanceName 'A,B'`, `-Address host:port`, `-StaggerSeconds` (default 15), `-TimeoutSeconds` (default 180), `-Json`; joins running clients one after the other with `screen.connect waitForWorld`, exit 1 when any did not reach the world (each row names the disconnect reason) |
 | `cma-side-by-side.ps1` | (none) | `-Client 'label\|tokenFile\|baseUrl,...'` (two or more), `-StepsPath`, `-OutputDirectory`, `-ContinueOnMismatch`; exit 2 when any step differs |
 | `cma-edition-build.ps1` | (none) | `-MinecraftVersion`, `-Loader all\|fabric\|forge\|neoforge`, `-OutputDirectory`, `-MaxWorkers`, `-SharedGradleHome`, `-DryRun`, `-List`, `-RepositoryRoot` |
 | `cma-edition-validate.ps1` | (none) | Builds every edition profile, edition directories in parallel (versions sharing a directory in sequence): `-MinecraftVersion` (list), `-MaxWorkers` (per group; 0 = half the cores split across groups), `-LogDirectory`, `-DryRun`. Logs and `summary.txt` per run |
@@ -123,7 +124,7 @@ Under `pwsh -File` every value arrives as a string. The entry scripts are writte
   Defaults are unchanged. No entry script may declare a `[bool]` parameter (`Test-CmaScriptParameters.ps1` fails on one).
 - List parameters that name identifiers accept one comma-joined value: `-InstanceKeys a,b`
   (`Invoke-CmaFourPackCampaign.ps1`), `-InstanceName A,B` (`Set-CmaPackagePreference.ps1`), `-AdditionalProcessNames a,b`
-  (`Set-CmaAutomationConfig.ps1`), `-Client 'x|tok|url,y|tok|url'` (`cma-side-by-side.ps1`); the script splits on commas.
+  (`Set-CmaAutomationConfig.ps1`), `-Client 'x|tok|url,y|tok|url'` (`cma-side-by-side.ps1`), `-InstanceName 'A,B'` (`cma-join.ps1`); the script splits on commas.
 - Free-text lists cannot be split on commas. `Report-CmaWorkflowGap.ps1` and `Report-CmaWindowsControlGap.ps1` take
   `-AttemptedRoutesJson '["route one","route two"]'`, and `Report-CmaWorkflowGap.ps1` also
   `-EvidenceReferencesJson '["path one"]'`, a JSON array of strings, as the `-File` form of `-AttemptedRoutes` /

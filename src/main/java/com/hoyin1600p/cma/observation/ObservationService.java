@@ -393,6 +393,28 @@ public final class ObservationService {
         return result;
     }
 
+    /**
+     * Clicks the first visible, active widget on the current screen whose text equals {@code text} (case ignored),
+     * so a script names the button instead of hard-coding GUI coordinates that move with the GUI scale.
+     *
+     * @return the click result, or empty when no such widget is on the screen now
+     */
+    public Optional<Map<String, Object>> clickCurrentElementByText(String text, int button) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (!minecraft.isSameThread()) {
+            throw new IllegalStateException("Element clicks must run on the Minecraft client thread");
+        }
+        if (minecraft.screen == null) {
+            return Optional.empty();
+        }
+        String wanted = text.trim();
+        return inspector.inspect(minecraft).targets().values().stream()
+                .filter(target -> target.info().visible() && target.info().active())
+                .filter(target -> target.info().text() != null && target.info().text().trim().equalsIgnoreCase(wanted))
+                .findFirst()
+                .map(target -> clickCurrentElement(target.info().id(), button, 0));
+    }
+
     private static boolean[] dispatchClick(
             Screen screen,
             ElementTarget target,

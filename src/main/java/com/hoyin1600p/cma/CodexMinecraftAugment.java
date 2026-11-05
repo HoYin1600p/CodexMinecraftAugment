@@ -20,6 +20,8 @@ import com.hoyin1600p.cma.replay.ReplayModAdapter;
 import com.hoyin1600p.cma.replay.StalledTickPump;
 import com.hoyin1600p.cma.scenario.ScenarioService;
 import com.hoyin1600p.cma.state.ClientStateService;
+import com.hoyin1600p.cma.state.IncidentSampler;
+import com.hoyin1600p.cma.state.IncidentTracker;
 import com.hoyin1600p.cma.transport.BridgeService;
 import com.hoyin1600p.cma.task.TaskService;
 import com.hoyin1600p.cma.world.CheckpointStore;
@@ -60,6 +62,7 @@ public final class CodexMinecraftAugment {
     private static final ClientStateService CLIENT_STATE = new ClientStateService();
     private static final ControlHud CONTROL_HUD = new ControlHud();
     private static final StalledTickPump REPLAY_TICK_PUMP = new StalledTickPump();
+    private static long incidentTick;
 
     public CodexMinecraftAugment() {
         ModLoadingContext.get().registerConfig(ModConfig.Type.CLIENT, CmaConfig.SPEC, "cma/cma-client.toml");
@@ -183,6 +186,7 @@ public final class CodexMinecraftAugment {
                 minecraft.player.displayClientMessage(new TextComponent("CMA: emergency reset affected " + affected + " item(s)"), false);
             }
         }
+        IncidentTracker.CLIENT.observe(IncidentSampler.sample(Minecraft.getInstance(), ++incidentTick));
         CONTROL.clientTick();
         BENCHMARK.clientTick();
         if (!com.hoyin1600p.cma.benchmark.BenchmarkIsolation.owned() && !com.hoyin1600p.cma.control.BackgroundInput.isolated()) {
@@ -291,6 +295,11 @@ public final class CodexMinecraftAugment {
 
     @SubscribeEvent
     public void onLogout(ClientPlayerNetworkEvent.LoggedOutEvent event) {
+        if (event.getPlayer() == null) {
+            // a refused or failed connection never had a player or world: nothing to reset, and a screen.connect or
+            // wait.world waiting on it reports the disconnect reason itself instead of being cancelled
+            return;
+        }
         com.hoyin1600p.cma.observation.HoverCaptureActions.reset();
         if (ReplayModAdapter.get().replayActive()) {
             // ReplayMod unloads its replay world itself when it restarts for a backward jump or closes; the replay
