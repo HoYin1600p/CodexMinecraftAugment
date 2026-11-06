@@ -2,7 +2,7 @@
 name: cma-work
 description: Develop or release CMA itself, install or update it, launch or ready a CMA client, or use CMA for in-game control, observation, diagnostics, and benchmarking. Do not invoke merely because a Minecraft or Vault Hunters instance contains CMA; exclude unrelated mod coding, mixin merging, assets, particles, models, and offline JAR or source inspection.
 metadata:
-  skill-version: "1.5.6-claude.11-linux.5"
+  skill-version: "1.5.6-claude.11-linux.6"
   package-sequence: "23"
   agent: "claude-code"
   derived-from: ".agents/skills/cma-work (see UPSTREAM.json)"
@@ -359,6 +359,16 @@ The reference files are verbatim copies of the Codex skill's references. Read
   logged-command wrapper like any other command.
 
 ## Claude Code: test scripting pitfalls
+
+- `screen.connect` (and `cma-join.ps1`) only accepts localhost, loopback or private-network addresses (gap b02b7563).
+  For a remote QA server the owner has explicitly authorized for CMA multiplayer control (record that in memory; never
+  a live or production server), forward a loopback port and join that: `ssh -f -N -o ExitOnForwardFailure=yes
+  -L 127.0.0.1:<port>:<server ip>:<port> <host>`, then `cma-join.ps1 -Address 127.0.0.1:<port>`. Online mode still
+  authenticates with the Prism account (`prism-codex.ps1 launch -Profile <name>`). Close the forward when the work ends.
+- `pwsh -Command '<code>' some/file.ps1` does not pass the path as `$args`: pwsh appends it to the command text and
+  runs the file (a "parse check" written that way executed QA scripts and restarted a server). Put code that takes
+  paths in a `.ps1` and run `pwsh -NoProfile -File check.ps1 <path>`; parse with
+  `[System.Management.Automation.Language.Parser]::ParseFile` inside that script.
 
 - Read `incidents` on every finished result (also in `cma-cli -Compact` and mc-check answers): deaths, damage, falls,
   the void, dimension changes and opened screens since the last result. A player who fell after a teleport shows up
