@@ -90,7 +90,8 @@ public final class BridgeActionSchemas {
                 range(req("pitch", "number", "Final pitch."), -90, 90),
                 opt("dimension", "string", "", "Target dimension id; empty keeps the current one."),
                 enumeration(opt("safety", "string", "auto",
-                        "auto flies where allowed and slow-falls elsewhere; none is a plain teleport with the report."),
+                        "auto flies in creative or spectator and slow-falls elsewhere (also for a survival player allowed to "
+                                + "fly); fly forces flight; none is a plain teleport with the report."),
                         "auto", "fly", "slow_falling", "none"),
                 range(opt("settleTicks", "integer", 20, "Ticks to watch the player after arriving."), 0, 200),
                 range(opt("timeoutTicks", "integer", 200, "Ticks allowed to arrive."), 20, 1200));

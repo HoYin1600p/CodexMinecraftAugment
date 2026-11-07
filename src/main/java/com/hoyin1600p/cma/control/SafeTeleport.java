@@ -47,7 +47,8 @@ public final class SafeTeleport {
             @Override
             public ActionExecution start(ControlContext context) throws Exception {
                 LocalPlayer player = requirePlayer(context.minecraft());
-                String chosen = SafeTeleportRules.chooseSafety(safety, player.getAbilities().mayfly);
+                boolean flyingGameMode = player.isCreative() || player.isSpectator();
+                String chosen = SafeTeleportRules.chooseSafety(safety, player.getAbilities().mayfly, flyingGameMode);
                 float healthBefore = player.getHealth();
                 long incidentsBefore = IncidentTracker.CLIENT.latestSequence();
                 return new ActionExecution() {
@@ -165,7 +166,8 @@ public final class SafeTeleport {
                                     "dimension", minecraft.level.dimension().location().toString()));
                             data.put("health", current.getHealth());
                             data.putAll(safetyState);
-                            data.put("warnings", SafeTeleportRules.warnings(used, (Boolean) safetyState.get("overVoid"),
+                            data.put("warnings", SafeTeleportRules.warnings(used, flyingGameMode,
+                                    (Boolean) safetyState.get("overVoid"),
                                     (Boolean) safetyState.get("floorKnown"), (Integer) safetyState.get("airBelow"),
                                     fell, damage));
                         }

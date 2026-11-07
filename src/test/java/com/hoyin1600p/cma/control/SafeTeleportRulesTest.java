@@ -10,23 +10,38 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SafeTeleportRulesTest {
     @Test
-    void autoFliesWhereFlightIsAllowedAndSlowFallsElsewhere() {
-        assertEquals(SafeTeleportRules.FLY, SafeTeleportRules.chooseSafety("auto", true));
-        assertEquals(SafeTeleportRules.SLOW_FALLING, SafeTeleportRules.chooseSafety("auto", false));
-        assertEquals(SafeTeleportRules.NONE, SafeTeleportRules.chooseSafety("none", false));
-        assertThrows(IllegalArgumentException.class, () -> SafeTeleportRules.chooseSafety("fly", false));
-        assertThrows(IllegalArgumentException.class, () -> SafeTeleportRules.chooseSafety("jump", true));
+    void autoFliesInCreativeOrSpectatorAndSlowFallsElsewhere() {
+        assertEquals(SafeTeleportRules.FLY, SafeTeleportRules.chooseSafety("auto", true, true));
+        assertEquals(SafeTeleportRules.SLOW_FALLING, SafeTeleportRules.chooseSafety("auto", false, false));
+        assertEquals(SafeTeleportRules.NONE, SafeTeleportRules.chooseSafety("none", false, false));
+        assertThrows(IllegalArgumentException.class, () -> SafeTeleportRules.chooseSafety("fly", false, false));
+        assertThrows(IllegalArgumentException.class, () -> SafeTeleportRules.chooseSafety("jump", true, true));
+    }
+
+    // a survival player whose server lets them fly would stay flying after arrival: no step-up, not on the ground
+    @Test
+    void autoSlowFallsASurvivalPlayerWhoMayFly() {
+        assertEquals(SafeTeleportRules.SLOW_FALLING, SafeTeleportRules.chooseSafety("auto", true, false));
+        assertEquals(SafeTeleportRules.FLY, SafeTeleportRules.chooseSafety("fly", true, false));
+    }
+
+    @Test
+    void forcedFlightOutsideCreativeOrSpectatorIsNamed() {
+        List<String> warnings = SafeTeleportRules.warnings(SafeTeleportRules.FLY, false, false, true, 0, 0.0, 0.0);
+
+        assertEquals(1, warnings.size());
+        assertTrue(warnings.get(0).contains("left flying"));
     }
 
     @Test
     void aSafeLandingHasNoWarnings() {
-        assertTrue(SafeTeleportRules.warnings(SafeTeleportRules.SLOW_FALLING, false, true, 0, 0.0, 0.0).isEmpty());
-        assertTrue(SafeTeleportRules.warnings(SafeTeleportRules.FLY, false, true, 5, 0.0, 0.0).isEmpty());
+        assertTrue(SafeTeleportRules.warnings(SafeTeleportRules.SLOW_FALLING, false, false, true, 0, 0.0, 0.0).isEmpty());
+        assertTrue(SafeTeleportRules.warnings(SafeTeleportRules.FLY, true, false, true, 5, 0.0, 0.0).isEmpty());
     }
 
     @Test
     void theVoidADropAFallAndDamageAreNamed() {
-        List<String> warnings = SafeTeleportRules.warnings(SafeTeleportRules.SLOW_FALLING, true, false, 40, 6.0, 3.0);
+        List<String> warnings = SafeTeleportRules.warnings(SafeTeleportRules.SLOW_FALLING, false, true, false, 40, 6.0, 3.0);
 
         assertEquals(4, warnings.size());
         assertTrue(warnings.get(0).contains("void"));

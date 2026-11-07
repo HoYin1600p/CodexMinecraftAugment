@@ -26,6 +26,14 @@
   `BuilderTool` interfaces (builder-tool Ctrl+R rotation) are still not covered: Mixin does not support injectors
   in interface mixins. Not verified in game.
 
+## Unreleased (branch `linux`) - teleport.safe no longer leaves survival players flying
+
+- `teleport.safe` `safety=auto` flies only in creative or spectator, as documented. A survival or adventure player the
+  server lets fly (`mayfly`) got flight too and kept it after arrival: not on the ground and without step-up, so a
+  walk from a slab onto a full block stopped at its edge. Such a player now gets Slow Falling. `safety=fly` still
+  forces flight and adds a warning when it leaves a non-creative player flying. Forge line and every edition
+  (shared `SafeTeleportRules` and `SafeTeleportActions`).
+
 ## Unreleased (branch `linux`) - cma-devrun create-world waits for the title screen
 
 - `cma-devrun.ps1 create-world` waits up to `-TimeoutSeconds` for a screen it can start from (onboarding, title,

@@ -24,11 +24,14 @@ public final class SafeTeleportRules {
     private SafeTeleportRules() {
     }
 
-    /** The protection actually used: {@code auto} flies where flight is allowed and slow-falls elsewhere. */
-    public static String chooseSafety(String requested, boolean mayFly) {
+    /**
+     * The protection actually used: {@code auto} flies only where the game mode flies (creative or spectator) and
+     * slow-falls elsewhere, so a survival player whose server lets them fly arrives with ground physics (step-up).
+     */
+    public static String chooseSafety(String requested, boolean mayFly, boolean flyingGameMode) {
         String value = requested == null ? AUTO : requested.toLowerCase(Locale.ROOT);
         return switch (value) {
-            case AUTO -> mayFly ? FLY : SLOW_FALLING;
+            case AUTO -> mayFly && flyingGameMode ? FLY : SLOW_FALLING;
             case FLY -> {
                 if (!mayFly) {
                     throw new IllegalArgumentException("safety=fly needs a player who may fly (creative or spectator); use slow_falling or auto");
@@ -42,9 +45,13 @@ public final class SafeTeleportRules {
 
     /** What the agent should know about where the player ended up; empty when nothing is wrong. */
     public static List<String> warnings(
-            String safety, boolean overVoid, boolean floorKnown, int airBelow, double fellBlocks, double damage
+            String safety, boolean flyingGameMode, boolean overVoid, boolean floorKnown, int airBelow, double fellBlocks,
+            double damage
     ) {
         List<String> warnings = new ArrayList<>();
+        if (FLY.equals(safety) && !flyingGameMode) {
+            warnings.add("left flying outside creative or spectator: no step-up and not on the ground until the flight ends");
+        }
         if (overVoid) {
             warnings.add("nothing solid below down to the bottom of the world (void)");
         }

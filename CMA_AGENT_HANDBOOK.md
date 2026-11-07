@@ -77,8 +77,9 @@ for minutes:
   `airBelow` (open blocks to the floor), `floorKnown`, `overVoid` and `effects`.
 - `teleport.safe` (`x`, `y`, `z`, `yaw`, `pitch`, optional `dimension`, `safety` auto/fly/slow_falling/none,
   `settleTicks`, `timeoutTicks`) protects the player first (flight in creative or spectator, Slow Falling 60 s
-  otherwise), teleports, waits for arrival and reports `arrived`, `position`, the floor below, `warnings` (void, open
-  drop, fall, damage) and the `incidents` of those ticks. Use it instead of `teleport` or a console `/tp` for scene
+  otherwise, also for a survival player the server lets fly: flight would be left on after arrival, without step-up or
+  ground contact), teleports, waits for arrival and reports `arrived`, `position`, the floor below, `warnings` (void,
+  open drop, fall, damage, `safety=fly` leaving a non-creative player flying) and the `incidents` of those ticks. Use it instead of `teleport` or a console `/tp` for scene
   setup.
 - `move` stops with a `reason` instead of steering on: `dimension_changed` (a portal crossing), `died`, `left_world`,
   `stalled` (no progress for 40 ticks) or `timed_out` (twice the time the distance needs plus 100 ticks).
@@ -1858,7 +1859,7 @@ The following names and argument keys are exact.
 | `command` | `command`, optional `feedbackTicks`, `allowUnverified` | Send a command, reject error feedback, and require acknowledgement by default; feedback wait defaults to 20 ticks and unverified dispatch defaults to false. |
 | `look` | `yaw`, `pitch` | Set absolute camera view. |
 | `teleport` | `x`, `y`, `z`, `yaw`, `pitch` | Send permission-controlled teleport command. |
-| `teleport.safe` | `x`, `y`, `z`, `yaw`, `pitch`; optional `dimension`, `safety` (auto/fly/slow_falling/none), `settleTicks`, `timeoutTicks` | Teleport without falling: flight or Slow Falling first, then wait for arrival and report the floor below, warnings, damage, death and incidents. Present in every edition; on NeoForge editions `auto` asks NeoForge's `Player.mayFly()` (creative-flight attribute). |
+| `teleport.safe` | `x`, `y`, `z`, `yaw`, `pitch`; optional `dimension`, `safety` (auto/fly/slow_falling/none), `settleTicks`, `timeoutTicks` | Teleport without falling: flight (creative/spectator) or Slow Falling first, then wait for arrival and report the floor below, warnings, damage, death and incidents. Present in every edition; on NeoForge editions `auto` asks NeoForge's `Player.mayFly()` (creative-flight attribute). |
 | `move` | `x`, `y`, `z`, `yaw`, `pitch`, `blocksPerSecond` | Direct local spectator-style movement; stops with `reason` dimension_changed, died, left_world, stalled or timed_out. The editions also stop with `screen_opened` when a screen opens, and with `left_world` when the player or world object is replaced. |
 | `agent.context` | none | Compact player, screen, inventory, crosshair, and next-action planning context. |
 | `state.chat` | optional `afterSequence`, `limit` | Read up to 100 retained chat messages after a sequence cursor (1024 retained). Besides network chat (`CHAT`, `SYSTEM`, `GAME_INFO`) it records text shown without a network message: client-side command output and mod messages added straight to chat (`CLIENT`, also returned as `feedback` for `client_handled` commands) and action-bar overlay text (`ACTION_BAR`). `CLIENT` and `ACTION_BAR` never count as server acknowledgement. |

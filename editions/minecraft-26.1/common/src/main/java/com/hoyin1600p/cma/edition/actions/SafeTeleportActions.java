@@ -46,7 +46,8 @@ final class SafeTeleportActions {
                 required("pitch", "number", "Final pitch.").range(-90, 90),
                 optional("dimension", "string", "", "Target dimension id; empty keeps the current one."),
                 optional("safety", "string", SafeTeleportRules.AUTO,
-                        "auto flies where allowed and slow-falls elsewhere; none is a plain teleport with the report.")
+                        "auto flies in creative or spectator and slow-falls elsewhere (also for a survival player allowed to "
+                                + "fly); fly forces flight; none is a plain teleport with the report.")
                         .oneOf(SafeTeleportRules.AUTO, FLY, SafeTeleportRules.SLOW_FALLING, NONE),
                 optional("settleTicks", "integer", 20, "Ticks to watch the player after arriving.").range(0, 200),
                 optional("timeoutTicks", "integer", 200, "Ticks allowed to arrive.").range(20, 1200));
@@ -60,8 +61,9 @@ final class SafeTeleportActions {
         int timeout = SafeTeleportRules.timeoutTicks(timeoutTicks);
         return new SimpleAction("teleport.safe", SafeTeleportRules.description(x, y, z, dimension), context -> {
             LocalPlayer player = Describe.requirePlayer(context.minecraft());
-            String chosen = SafeTeleportRules.chooseSafety(safety, context.platform().mayFly(player));
-            return new SafeTeleportRun(x, y, z, yaw, pitch, dimension, chosen, settle, timeout, player.getHealth(),
+            boolean flyingGameMode = player.isCreative() || player.isSpectator();
+            String chosen = SafeTeleportRules.chooseSafety(safety, context.platform().mayFly(player), flyingGameMode);
+            return new SafeTeleportRun(x, y, z, yaw, pitch, dimension, chosen, flyingGameMode, settle, timeout, player.getHealth(),
                     IncidentTracker.CLIENT.latestSequence());
         });
     }
@@ -74,6 +76,7 @@ final class SafeTeleportActions {
         private final float pitch;
         private final String dimension;
         private final String chosen;
+        private final boolean flyingGameMode;
         private final int settle;
         private final int timeout;
         private final float healthBefore;
@@ -84,7 +87,7 @@ final class SafeTeleportActions {
         private int settled;
 
         private SafeTeleportRun(double x, double y, double z, float yaw, float pitch, String dimension, String chosen,
-                                int settle, int timeout, float healthBefore, long incidentsBefore) {
+                                boolean flyingGameMode, int settle, int timeout, float healthBefore, long incidentsBefore) {
             this.x = x;
             this.y = y;
             this.z = z;
@@ -92,6 +95,7 @@ final class SafeTeleportActions {
             this.pitch = pitch;
             this.dimension = dimension;
             this.chosen = chosen;
+            this.flyingGameMode = flyingGameMode;
             this.settle = settle;
             this.timeout = timeout;
             this.healthBefore = healthBefore;
@@ -209,7 +213,7 @@ final class SafeTeleportActions {
                         "dimension", PlayerCompat.dimensionId(minecraft.level)));
                 data.put("health", current.getHealth());
                 data.putAll(safetyState);
-                data.put("warnings", SafeTeleportRules.warnings(chosen, (Boolean) safetyState.get("overVoid"),
+                data.put("warnings", SafeTeleportRules.warnings(chosen, flyingGameMode, (Boolean) safetyState.get("overVoid"),
                         (Boolean) safetyState.get("floorKnown"), (Integer) safetyState.get("airBelow"), fell, damage));
             }
             data.put("incidents", IncidentTracker.CLIENT.since(incidentsBefore));

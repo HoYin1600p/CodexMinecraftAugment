@@ -2,7 +2,7 @@
 name: cma-work
 description: Develop or release CMA itself, install or update it, launch or ready a CMA client, or use CMA for in-game control, observation, diagnostics, and benchmarking. Do not invoke merely because a Minecraft or Vault Hunters instance contains CMA; exclude unrelated mod coding, mixin merging, assets, particles, models, and offline JAR or source inspection.
 metadata:
-  skill-version: "1.5.6-claude.11-linux.6"
+  skill-version: "1.5.6-claude.11-linux.7"
   package-sequence: "23"
   agent: "claude-code"
   derived-from: ".agents/skills/cma-work (see UPSTREAM.json)"
@@ -375,6 +375,11 @@ The reference files are verbatim copies of the Codex skill's references. Read
   on the next action instead of minutes later. `status` adds a fast `player` snapshot and `recentIncidents`.
 - Teleport with `teleport.safe` (flight or Slow Falling first, arrival and floor checked, `warnings`), not `teleport`
   or a console `/tp`: a plain `/tp` keeps a falling player's fall distance and leaves a survival player over air.
+- A flying player has no step-up and is never `onGround`, so walk, jump and collision tests measure flight, not the
+  mod. Jars before the 2026-11-07 fix (gap c958456c) gave `teleport.safe` `safety=auto` flight to any player with
+  `mayfly`, survival included (server fly permission, operators on some servers), and left it on; `safety=fly` still
+  does (with a warning). Before a movement test read `state.full` and require `flying=false` and `onGround=true`; end
+  a flight with `gamemode creative` then `survival` from the console. A stop at a half-block step is the usual sign.
 - `move` now stops with a `reason` (dimension_changed, stalled, died); walk through portals with `input.pulse
   key.forward`. Join several clients with `scripts/cma-join.ps1`; claim Vault Hunters summaries with
   `vault.claim_summaries`; press buttons by text with `observe.click_text`.
