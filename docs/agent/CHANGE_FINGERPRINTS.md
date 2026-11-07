@@ -141,6 +141,7 @@ archive must be removed, add a new row explaining why and identifying its SHA-25
 
 | UTC time | Agent | Purpose/change | Evidence session | Commit |
 | --- | --- | --- | --- | --- |
+| 2026-11-07T15:14:54Z | Claude Code | teleport.safe ends an existing non-creative flight on the Slow Falling path (gap c958456c follow-up) | `2026-11-07T15-07-34.932Z-claude-code-teleport.safe-follow-up-end-an-existing-non-crea-06c6e253` | 6ce4faf |
 | 2026-11-07T14:50:50Z | Claude Code | teleport.safe auto flies only in creative or spectator (gap c958456c) | `2026-11-07T14-42-08.839Z-claude-code-teleport.safe-land-after-arrival-instead-of-leav-42b53270` | 306435b |
 | 2026-11-06T23:36:05Z | Claude Code | cma-work Claude skill notes: remote QA server tunnel, pwsh -Command pitfall | `2026-11-06T23-35-04.072Z-claude-code-cma-work-skill-notes-for-joining-an-owner-author-e9061176` | 18c55b8 |
 | 2026-11-05T23:30:23Z | Claude Code | Editions player safety live check: 26.1.2 Fabric and NeoForge dev clients (Forest Floor dev runs) run the port: safety fields, fall incidents, teleport.safe, respawn, death incident, observe.click_text and fail-fast connect with the disconnect reason (accessor mixin works on NeoForge). 1.18.2/1.21.1 editions and the Forge loader built and unit-tested only. | `2026-11-05T19-20-44.042Z-claude-code-cma-changes-from-the-ip-vh3r-sessions-incident-f-ceda7ed7` | This commit (branch `linux`) |
