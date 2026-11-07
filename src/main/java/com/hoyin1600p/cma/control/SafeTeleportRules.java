@@ -43,13 +43,30 @@ public final class SafeTeleportRules {
         };
     }
 
-    /** What the agent should know about where the player ended up; empty when nothing is wrong. */
+    /** Whether a game mode flies by itself (creative or spectator), by its {@code GameType} name. */
+    public static boolean isFlyingGameMode(String gameModeName) {
+        return "creative".equals(gameModeName) || "spectator".equals(gameModeName);
+    }
+
+    /**
+     * Whether the Slow Falling protection ends a flight the player already had (an earlier {@code safety=fly}, or flight
+     * they turned on): outside creative or spectator it would leave them without step-up and off the ground.
+     */
+    public static boolean shouldEndFlight(String safety, boolean flyingGameMode, boolean flying) {
+        return SLOW_FALLING.equals(safety) && !flyingGameMode && flying;
+    }
+
+    /**
+     * What the agent should know about where the player ended up; empty when nothing is wrong.
+     *
+     * @param leftFlying the player is still flying at the end outside creative or spectator
+     */
     public static List<String> warnings(
-            String safety, boolean flyingGameMode, boolean overVoid, boolean floorKnown, int airBelow, double fellBlocks,
+            String safety, boolean leftFlying, boolean overVoid, boolean floorKnown, int airBelow, double fellBlocks,
             double damage
     ) {
         List<String> warnings = new ArrayList<>();
-        if (FLY.equals(safety) && !flyingGameMode) {
+        if (leftFlying) {
             warnings.add("left flying outside creative or spectator: no step-up and not on the ground until the flight ends");
         }
         if (overVoid) {

@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -26,17 +27,35 @@ class SafeTeleportRulesTest {
     }
 
     @Test
-    void forcedFlightOutsideCreativeOrSpectatorIsNamed() {
-        List<String> warnings = SafeTeleportRules.warnings(SafeTeleportRules.FLY, false, false, true, 0, 0.0, 0.0);
+    void aPlayerLeftFlyingOutsideCreativeOrSpectatorIsNamed() {
+        List<String> warnings = SafeTeleportRules.warnings(SafeTeleportRules.FLY, true, false, true, 0, 0.0, 0.0);
 
         assertEquals(1, warnings.size());
         assertTrue(warnings.get(0).contains("left flying"));
     }
 
     @Test
+    void onlyCreativeAndSpectatorFlyByThemselves() {
+        assertTrue(SafeTeleportRules.isFlyingGameMode("creative"));
+        assertTrue(SafeTeleportRules.isFlyingGameMode("spectator"));
+        assertFalse(SafeTeleportRules.isFlyingGameMode("survival"));
+        assertFalse(SafeTeleportRules.isFlyingGameMode("adventure"));
+    }
+
+    // a survival player still flying from an earlier safety=fly or their own toggle would arrive without step-up
+    @Test
+    void slowFallingEndsAFlightOutsideCreativeOrSpectatorOnly() {
+        assertTrue(SafeTeleportRules.shouldEndFlight(SafeTeleportRules.SLOW_FALLING, false, true));
+        assertFalse(SafeTeleportRules.shouldEndFlight(SafeTeleportRules.SLOW_FALLING, false, false));
+        assertFalse(SafeTeleportRules.shouldEndFlight(SafeTeleportRules.SLOW_FALLING, true, true));
+        assertFalse(SafeTeleportRules.shouldEndFlight(SafeTeleportRules.FLY, false, true));
+        assertFalse(SafeTeleportRules.shouldEndFlight(SafeTeleportRules.NONE, false, true));
+    }
+
+    @Test
     void aSafeLandingHasNoWarnings() {
         assertTrue(SafeTeleportRules.warnings(SafeTeleportRules.SLOW_FALLING, false, false, true, 0, 0.0, 0.0).isEmpty());
-        assertTrue(SafeTeleportRules.warnings(SafeTeleportRules.FLY, true, false, true, 5, 0.0, 0.0).isEmpty());
+        assertTrue(SafeTeleportRules.warnings(SafeTeleportRules.FLY, false, false, true, 5, 0.0, 0.0).isEmpty());
     }
 
     @Test

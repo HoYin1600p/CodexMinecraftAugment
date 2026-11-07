@@ -47,7 +47,7 @@ public final class SafeTeleport {
             @Override
             public ActionExecution start(ControlContext context) throws Exception {
                 LocalPlayer player = requirePlayer(context.minecraft());
-                boolean flyingGameMode = player.isCreative() || player.isSpectator();
+                boolean flyingGameMode = SafeTeleportRules.isFlyingGameMode(gameModeName(context.minecraft()));
                 String chosen = SafeTeleportRules.chooseSafety(safety, player.getAbilities().mayfly, flyingGameMode);
                 float healthBefore = player.getHealth();
                 long incidentsBefore = IncidentTracker.CLIENT.latestSequence();
@@ -96,6 +96,9 @@ public final class SafeTeleport {
                         if (!outcome.success()) {
                             return result(false, "Could not give Slow Falling before the teleport: " + outcome.message(),
                                     tickContext.minecraft(), chosen);
+                        }
+                        if (SafeTeleportRules.shouldEndFlight(chosen, flyingGameMode, current.getAbilities().flying)) {
+                            endFlight(current);
                         }
                         stage = Stage.TELEPORT;
                         return null;
@@ -166,7 +169,9 @@ public final class SafeTeleport {
                                     "dimension", minecraft.level.dimension().location().toString()));
                             data.put("health", current.getHealth());
                             data.putAll(safetyState);
-                            data.put("warnings", SafeTeleportRules.warnings(used, flyingGameMode,
+                            boolean leftFlying = current.getAbilities().flying
+                                    && !SafeTeleportRules.isFlyingGameMode(gameModeName(minecraft));
+                            data.put("warnings", SafeTeleportRules.warnings(used, leftFlying,
                                     (Boolean) safetyState.get("overVoid"),
                                     (Boolean) safetyState.get("floorKnown"), (Integer) safetyState.get("airBelow"),
                                     fell, damage));
@@ -186,6 +191,19 @@ public final class SafeTeleport {
             player.onUpdateAbilities();
         }
         player.fallDistance = 0.0F;
+    }
+
+    private static void endFlight(LocalPlayer player) {
+        player.getAbilities().flying = false;
+        player.onUpdateAbilities();
+    }
+
+    // the game mode controller, not the player-list entry behind LocalPlayer#isCreative, which a server can leave out
+    private static String gameModeName(Minecraft minecraft) {
+        if (minecraft.gameMode == null) {
+            throw new IllegalStateException("No client game mode is loaded");
+        }
+        return minecraft.gameMode.getPlayerMode().getName();
     }
 
     private static LocalPlayer requirePlayer(Minecraft minecraft) {

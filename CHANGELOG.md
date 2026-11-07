@@ -30,9 +30,10 @@
 
 - `teleport.safe` `safety=auto` flies only in creative or spectator, as documented. A survival or adventure player the
   server lets fly (`mayfly`) got flight too and kept it after arrival: not on the ground and without step-up, so a
-  walk from a slab onto a full block stopped at its edge. Such a player now gets Slow Falling. `safety=fly` still
-  forces flight and adds a warning when it leaves a non-creative player flying. Forge line and every edition
-  (shared `SafeTeleportRules` and `SafeTeleportActions`).
+  walk from a slab onto a full block stopped at its edge. Such a player now gets Slow Falling, and the Slow Falling
+  path ends a flight they already had. The game mode comes from the client's game mode controller instead of the
+  player-list entry. `safety=fly` still forces flight; the result warns whenever a non-creative player is left
+  flying. Forge line and every edition (shared `SafeTeleportRules` and `SafeTeleportActions`).
 
 ## Unreleased (branch `linux`) - cma-devrun create-world waits for the title screen
 

@@ -61,7 +61,7 @@ final class SafeTeleportActions {
         int timeout = SafeTeleportRules.timeoutTicks(timeoutTicks);
         return new SimpleAction("teleport.safe", SafeTeleportRules.description(x, y, z, dimension), context -> {
             LocalPlayer player = Describe.requirePlayer(context.minecraft());
-            boolean flyingGameMode = player.isCreative() || player.isSpectator();
+            boolean flyingGameMode = SafeTeleportRules.isFlyingGameMode(gameModeName(context.minecraft()));
             String chosen = SafeTeleportRules.chooseSafety(safety, context.platform().mayFly(player), flyingGameMode);
             return new SafeTeleportRun(x, y, z, yaw, pitch, dimension, chosen, flyingGameMode, settle, timeout, player.getHealth(),
                     IncidentTracker.CLIENT.latestSequence());
@@ -148,6 +148,9 @@ final class SafeTeleportActions {
             if (!outcome.success()) {
                 return result(false, "Could not give Slow Falling before the teleport: " + outcome.message(), context);
             }
+            if (SafeTeleportRules.shouldEndFlight(chosen, flyingGameMode, current.getAbilities().flying)) {
+                endFlight(current);
+            }
             stage = Stage.TELEPORT;
             return null;
         }
@@ -213,7 +216,9 @@ final class SafeTeleportActions {
                         "dimension", PlayerCompat.dimensionId(minecraft.level)));
                 data.put("health", current.getHealth());
                 data.putAll(safetyState);
-                data.put("warnings", SafeTeleportRules.warnings(chosen, flyingGameMode, (Boolean) safetyState.get("overVoid"),
+                boolean leftFlying = current.getAbilities().flying
+                        && !SafeTeleportRules.isFlyingGameMode(gameModeName(minecraft));
+                data.put("warnings", SafeTeleportRules.warnings(chosen, leftFlying, (Boolean) safetyState.get("overVoid"),
                         (Boolean) safetyState.get("floorKnown"), (Integer) safetyState.get("airBelow"), fell, damage));
             }
             data.put("incidents", IncidentTracker.CLIENT.since(incidentsBefore));
@@ -228,5 +233,18 @@ final class SafeTeleportActions {
             player.onUpdateAbilities();
         }
         player.resetFallDistance();
+    }
+
+    private static void endFlight(LocalPlayer player) {
+        player.getAbilities().flying = false;
+        player.onUpdateAbilities();
+    }
+
+    // the game mode controller, not the player-list entry behind Player#isCreative, which a server can leave out
+    private static String gameModeName(Minecraft minecraft) {
+        if (minecraft.gameMode == null) {
+            throw new IllegalStateException("No client game mode is loaded");
+        }
+        return minecraft.gameMode.getPlayerMode().getName();
     }
 }
