@@ -2,7 +2,7 @@
 name: cma-work
 description: Develop or release CMA itself, install or update it, launch or ready a CMA client, or use CMA for in-game control, observation, diagnostics, and benchmarking. Do not invoke merely because a Minecraft or Vault Hunters instance contains CMA; exclude unrelated mod coding, mixin merging, assets, particles, models, and offline JAR or source inspection.
 metadata:
-  skill-version: "1.5.6-claude.11-linux.8"
+  skill-version: "1.5.6-claude.11-linux.9"
   package-sequence: "23"
   agent: "claude-code"
   derived-from: ".agents/skills/cma-work (see UPSTREAM.json)"
@@ -308,6 +308,12 @@ The reference files are verbatim copies of the Codex skill's references. Read
   -CreateWorldName <name> -CreateWorldOptionsJson '<json>'`.
 - Restart into a world with `cma-instance.ps1 restart -Instance '<X>' -World '<W>' [-Jar <jar>]`:
   quit, optional install, then fast-session ready; it stops at the first failed phase and names it.
+- `cma-instance.ps1 ready` rebuilds CMA and redeploys it into the instance before launching; several in parallel
+  collide in the one Gradle tree (`:test` fails, gap 80fc22d5). To bring clients into their worlds use
+  `cma-fast-session.ps1 ready -InstanceName '<X>' -WorldFolderId '<W>'` per client (launch and enter only). Large
+  1.18.2 packs (VH 3.21.7: Create `potato_projectile` renderer, Alex's Mobs `ASMEventHandler.createWrapper` NPE)
+  can fail mod loading when two clients start at once: start them one after the other. A client stuck on the
+  mod-loading error screen has no bridge, so `quit` cannot close it (gap b90aff85); ending its PID needs the owner.
 - For a long script, write it to a file and run
   `Invoke-CmaLoggedCommand.ps1 -File <script.ps1> [-ArgumentList ...]` instead of quoting a one-liner; the
   wrapper logs the path, SHA-256 and full text and keeps a copy in the evidence session. Details in
