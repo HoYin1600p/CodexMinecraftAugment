@@ -2,7 +2,7 @@
 name: cma-work
 description: Develop or release CMA itself, install or update it, launch or ready a CMA client, or use CMA for in-game control, observation, diagnostics, and benchmarking. Do not invoke merely because a Minecraft or Vault Hunters instance contains CMA; exclude unrelated mod coding, mixin merging, assets, particles, models, and offline JAR or source inspection.
 metadata:
-  skill-version: "1.5.6-claude.11-linux.9"
+  skill-version: "1.5.6-claude.11-linux.10"
   package-sequence: "23"
   agent: "claude-code"
   derived-from: ".agents/skills/cma-work (see UPSTREAM.json)"
@@ -292,6 +292,11 @@ The reference files are verbatim copies of the Codex skill's references. Read
   `window.*` actions (`window.pointer`, `window.button`, `window.click`, `window.scroll`, `window.key`,
   `window.type`, `window.release`), which reach GLFW callbacks and, for Axiom, its GLFW polls. Never fall back to
   a Windows screen capture for these.
+- **Latest CMA in every client (owner rule, 2026-11-22):** before launching or driving any instance in a session, run
+  `pwsh -NoProfile -File .claude/skills/cma-work/scripts/Test-CmaClientJar.ps1 -Instance '<A,B>' -Install` (one JSON line
+  per instance; exit 0 = all current). It compares each instance's CMA jar with the package-manifest edition for its
+  Minecraft version and loader and installs it into closed instances; `quit-first` means the client is running with an
+  older jar: quit it, rerun, relaunch. An old jar shows up as "Unknown argument" / "Unknown scenario action" errors.
 - Install a mod build with `cma-instance.ps1 install-mod -Instance '<A,B>' -Jar <jar> [-Match <glob>]`:
   it refuses running instances, backs the old jars up to `mods\.cma-backups\<UTC>`, verifies SHA-256,
   restores the backups on failure, and accepts dev builds. Do not hand-copy jars into `mods`.
