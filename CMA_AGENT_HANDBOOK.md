@@ -788,7 +788,9 @@ Mod radial menus that open while a key is held and act on release from the curso
 position (Effortless Building's build-mode menu on Left Alt) need the cursor and the
 held key at once: pass `cursorX`/`cursorY` (GUI coordinates, both or neither) and the
 render-time cursor (`MouseHandler.xpos`/`ypos`) stays on that point while the key is held
-and for one tick after the release; native OS input never moves. Read the GUI size from
+and for one tick after the release; native OS input never moves. The Fabric 1.18.2, 1.21.1
+and 26.x editions accept the same arguments; there the point rides the `ui.gesture` pointer
+(`xpos`/`ypos`, and on 26.x also `getScaledXPos`/`getScaledYPos`). Read the GUI size from
 `screen.inspect` `viewport.guiWidth`/`guiHeight` (open any screen first). Example: EB
 "Line" is `{"key":"LEFT_ALT","ticks":20,"cursorX":<w/2 + 47*cos(a)>,"cursorY":<h/2 +
 47*sin(a)>}` with `a = (2.5 * 2*PI/12) - PI/2`. A screenshot cannot be taken mid-hold

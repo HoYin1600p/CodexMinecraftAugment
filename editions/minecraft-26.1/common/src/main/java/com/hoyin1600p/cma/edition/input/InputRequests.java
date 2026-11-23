@@ -2,6 +2,7 @@ package com.hoyin1600p.cma.edition.input;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import com.hoyin1600p.cma.edition.screens.GuiGesture;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -48,5 +49,22 @@ public final class InputRequests {
 
     public static boolean pulseFinished(int elapsedTicks, int holdTicks, long elapsedNanos) {
         return elapsedTicks >= holdTicks || elapsedNanos >= 2_000_000_000L;
+    }
+
+    /** The key.raw cursor point in GUI coordinates, or null when neither coordinate was given. */
+    public static GuiGesture.Point rawKeyCursor(Double cursorX, Double cursorY) {
+        if ((cursorX == null) != (cursorY == null)) throw new IllegalArgumentException("cursorX and cursorY must be given together");
+        if (cursorX == null) return null;
+        if (!Double.isFinite(cursorX) || !Double.isFinite(cursorY) || cursorX < 0 || cursorY < 0) {
+            throw new IllegalArgumentException("cursorX and cursorY must be finite GUI coordinates >= 0");
+        }
+        return new GuiGesture.Point(cursorX, cursorY);
+    }
+
+    public static void requireRawKeyCursorInsideGui(GuiGesture.Point cursor, int guiScaledWidth, int guiScaledHeight) {
+        if (cursor.x() >= guiScaledWidth || cursor.y() >= guiScaledHeight) {
+            throw new IllegalArgumentException("Cursor point " + cursor.x() + "," + cursor.y()
+                    + " is outside the GUI (" + guiScaledWidth + "x" + guiScaledHeight + ")");
+        }
     }
 }

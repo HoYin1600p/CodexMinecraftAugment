@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.hoyin1600p.cma.edition.screens.GuiGesture;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -66,6 +67,29 @@ class InputRequestsTest {
         assertTrue(InputRequests.pulseFinished(40, 40, 0));
         assertTrue(InputRequests.pulseFinished(1, 40, 2_000_000_000L));
         assertTrue(InputRequests.pulseFinished(1, 40, 3_000_000_000L));
+    }
+
+    @Test void rawKeyCursorCoordinatesComeAsAPair() {
+        assertNull(InputRequests.rawKeyCursor(null, null));
+        assertThrows(IllegalArgumentException.class, () -> InputRequests.rawKeyCursor(100.0, null));
+        assertThrows(IllegalArgumentException.class, () -> InputRequests.rawKeyCursor(null, 100.0));
+        assertEquals(new GuiGesture.Point(0, 5.5), InputRequests.rawKeyCursor(0.0, 5.5));
+    }
+
+    @Test void rawKeyCursorCoordinatesMustBeFiniteAndNotNegative() {
+        for (double value : new double[] {-1.0, Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY}) {
+            assertThrows(IllegalArgumentException.class, () -> InputRequests.rawKeyCursor(value, 5.0));
+            assertThrows(IllegalArgumentException.class, () -> InputRequests.rawKeyCursor(5.0, value));
+        }
+    }
+
+    @Test void rawKeyCursorMustLieInsideTheGui() {
+        GuiGesture.Point corner = new GuiGesture.Point(319.5, 239.5);
+        assertDoesNotThrow(() -> InputRequests.requireRawKeyCursorInsideGui(corner, 320, 240));
+        assertThrows(IllegalArgumentException.class,
+                () -> InputRequests.requireRawKeyCursorInsideGui(new GuiGesture.Point(320, 10), 320, 240));
+        assertThrows(IllegalArgumentException.class,
+                () -> InputRequests.requireRawKeyCursorInsideGui(new GuiGesture.Point(10, 240), 320, 240));
     }
 
     @Test void rejectsAnglesThatCannotBeRepresentedAsMinecraftFloats() {
