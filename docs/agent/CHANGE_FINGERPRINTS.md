@@ -141,6 +141,7 @@ archive must be removed, add a new row explaining why and identifying its SHA-25
 
 | UTC time | Agent | Purpose/change | Evidence session | Commit |
 | --- | --- | --- | --- | --- |
+| 2026-11-23T00:39:24Z | Claude Code | PngShot waits for the PNG IEND chunk (gap 2cf88fcc) | `2026-11-23T00-02-41.871Z-claude-code-masugui-c5-masucosmetics-redesign-client.gui_sca-e6b56f81` | 6b45e21 |
 | 2026-11-23T00:26:16Z | Claude Code | client.gui_scale action (Forge line + every edition), gap b81c01b7 | `2026-11-23T00-02-41.871Z-claude-code-masugui-c5-masucosmetics-redesign-client.gui_sca-e6b56f81` | 9f775da |
 | 2026-11-22T21:34:09Z | Claude Code | cma-work (Claude): Test-CmaClientJar check, latest CMA in every client before a session drives it | `2026-11-22T19-15-58.457Z-claude-code-masugui-c3-masucrates-redesign-survey-live-qa-of-19025e07` | This commit (branch `linux`) |
 | 2026-11-11T09:41:34Z | Claude Code | cma-work note on launching several clients | `2026-11-11T09-40-49.507Z-claude-code-cma-work-skill-note-launching-several-clients-re-e86287aa` | 43d55d2 |
