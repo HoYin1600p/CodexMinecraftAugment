@@ -141,6 +141,7 @@ archive must be removed, add a new row explaining why and identifying its SHA-25
 
 | UTC time | Agent | Purpose/change | Evidence session | Commit |
 | --- | --- | --- | --- | --- |
+| 2026-11-23T18:32:16Z | Claude Code | Editions widget labels: null widget messages read as empty text in 1.18.2, 1.21.1 and 26.x (gap ccb79c3c, port of 773b821) | `2026-11-23T17-28-02.811Z-claude-code-skyblockaddon-w2c-session-4c-reduced-wolds-pass--d4bd740a` | 016fbf0 |
 | 2026-11-23T17:51:40Z | Claude Code | Null-safe widget labels (gap ccb79c3c): WidgetInspector no longer disconnects the client on a mod widget without a message | `2026-11-23T17-28-02.811Z-claude-code-skyblockaddon-w2c-session-4c-reduced-wolds-pass--d4bd740a` | 773b821 |
 | 2026-11-23T05:12:25Z | Claude Code | Finish client disposition: client started after this session's successful quit is listed (startedAfterSessionQuit), not blocking; Claude skill linux.12 | `2026-11-23T03-42-28.872Z-claude-code-masugui-review-16-r10-testnet-resume-on-4.0.1-va-bfd6465e` | 7f506fd |
 | 2026-11-23T00:39:24Z | Claude Code | PngShot waits for the PNG IEND chunk (gap 2cf88fcc) | `2026-11-23T00-02-41.871Z-claude-code-masugui-c5-masucosmetics-redesign-client.gui_sca-e6b56f81` | 6b45e21 |
