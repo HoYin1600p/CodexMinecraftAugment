@@ -15,7 +15,7 @@ public final class SecretTextFields {
 
     public static boolean isSecret(EditBox box) {
         return SecretFieldPolicy.isSecret(box.getClass() != EditBox.class, box.getClass().getName(),
-                box.getMessage().getString(), box.getValue(), renderedText(box));
+                WidgetLabels.text(box.getMessage()), box.getValue(), renderedText(box));
     }
 
     private static String renderedText(EditBox box) {

@@ -6,6 +6,7 @@ import com.hoyin1600p.cma.api.ControlAction;
 import com.hoyin1600p.cma.control.ControlContext;
 import com.hoyin1600p.cma.mixin.CreativeTabInvoker;
 import com.hoyin1600p.cma.observation.GuiProbe;
+import com.hoyin1600p.cma.observation.WidgetLabels;
 import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.CreativeModeTab;
@@ -593,7 +594,7 @@ public final class ScreenActions {
         return screen.children().stream()
                 .filter(Button.class::isInstance)
                 .map(Button.class::cast)
-                .filter(button -> button.visible && button.active && button.getMessage().getString().equals(expected))
+                .filter(button -> button.visible && button.active && WidgetLabels.text(button.getMessage()).equals(expected))
                 .findFirst()
                 .orElse(null);
     }
