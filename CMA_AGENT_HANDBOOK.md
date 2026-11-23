@@ -784,6 +784,16 @@ result reports `renderDebug`; with BetterF3 it stays `true` until the close anim
 F3 reported as held; `{"key":"middle"}` clicks the middle mouse button. F11 and F3+C
 are refused because they act on the owner's desktop or crash the client.
 
+Mod radial menus that open while a key is held and act on release from the cursor
+position (Effortless Building's build-mode menu on Left Alt) need the cursor and the
+held key at once: pass `cursorX`/`cursorY` (GUI coordinates, both or neither) and the
+render-time cursor (`MouseHandler.xpos`/`ypos`) stays on that point while the key is held
+and for one tick after the release; native OS input never moves. Read the GUI size from
+`screen.inspect` `viewport.guiWidth`/`guiHeight` (open any screen first). Example: EB
+"Line" is `{"key":"LEFT_ALT","ticks":20,"cursorX":<w/2 + 47*cos(a)>,"cursorY":<h/2 +
+47*sin(a)>}` with `a = (2.5 * 2*PI/12) - PI/2`. A screenshot cannot be taken mid-hold
+(actions are serialized); verify the mode by its effect.
+
 Some mods only act on their keybinds while `Minecraft.isWindowActive()` is true (Curios'
 "open Curios" key, for example). Under a background lease the game window is usually
 not the active OS window, so `key.tap` and `key.raw` succeed but the mod ignores them.
@@ -1881,7 +1891,7 @@ The following names and argument keys are exact.
 | `key.press` | `key` | Hold translation-key mapping; like a physical press it also clicks the mapping once (`consumeClick()` readers react). |
 | `key.release` | `key` | Release mapping. |
 | `key.tap` | `key`, optional `ticks` | Tap mapping; default one tick. |
-| `key.raw` | `key`, optional `holdKey`, `ticks`, `modifiers` | Raw keyboard key or mouse button through KeyboardHandler/MouseHandler (F3, F3 combos, mouse-bound mod keys). |
+| `key.raw` | `key`, optional `holdKey`, `ticks`, `modifiers`, `cursorX`+`cursorY` | Raw keyboard key or mouse button through KeyboardHandler/MouseHandler (F3, F3 combos, mouse-bound mod keys); with a cursor point the render-time cursor stays there during the hold (mod radial menus). |
 | `key.release_all` | none | Release all CMA-owned input. |
 | `window.pointer` | `x`, `y` (GLFW window coordinates, top-left origin) | Move a virtual pointer through the game window's installed GLFW cursor callback. Starts window input: while it is active, compat mixins answer the GLFW polls of known in-game Dear ImGui backends (currently Axiom's `CustomImGuiImplGlfw`, `EditorUI`, `Keybind` and `InputHelper`: cursor, buttons, keys, focus; Axiom's in-game keybinds such as Ctrl+R rotate-placement therefore see `window.key` too, but the GLFW polls inside the `Tool`/`BuilderTool` interfaces do not) from the virtual state. End with `window.release`; `key.release_all` and resets also release it. |
 | `window.button` | `action` (`press`/`release`), optional `button` (0-7), `modifiers` | Press or release a virtual mouse button through the window callback after `window.pointer`; combine with `window.pointer` moves for drags. |

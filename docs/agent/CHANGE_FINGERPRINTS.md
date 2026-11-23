@@ -141,6 +141,7 @@ archive must be removed, add a new row explaining why and identifying its SHA-25
 
 | UTC time | Agent | Purpose/change | Evidence session | Commit |
 | --- | --- | --- | --- | --- |
+| 2026-11-23T20:26:48Z | Claude Code | key.raw cursorX/cursorY: render-time cursor held during raw key holds (mod radial menus such as Effortless Building) | `2026-11-23T19-08-35.120Z-claude-code-skyblockaddon-w3-add-a-cursor-point-to-key.raw-h-eb62a8e5` | This commit (branch `linux`) |
 | 2026-11-23T18:34:19Z | Claude Code | Manifest root jar hash matches libs/CodexMinecraftAugment-0.18.2-dev.jar after 773b821 | `2026-11-23T17-28-02.811Z-claude-code-skyblockaddon-w2c-session-4c-reduced-wolds-pass--d4bd740a` | 9c4a54d |
 | 2026-11-23T18:32:16Z | Claude Code | Editions widget labels: null widget messages read as empty text in 1.18.2, 1.21.1 and 26.x (gap ccb79c3c, port of 773b821) | `2026-11-23T17-28-02.811Z-claude-code-skyblockaddon-w2c-session-4c-reduced-wolds-pass--d4bd740a` | 016fbf0 |
 | 2026-11-23T17:51:40Z | Claude Code | Null-safe widget labels (gap ccb79c3c): WidgetInspector no longer disconnects the client on a mod widget without a message | `2026-11-23T17-28-02.811Z-claude-code-skyblockaddon-w2c-session-4c-reduced-wolds-pass--d4bd740a` | 773b821 |

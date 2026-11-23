@@ -122,7 +122,8 @@ public final class ActionCatalog {
             case "key.release" -> MinecraftActions.setKey(string(values, "key"), false);
             case "key.tap" -> MinecraftActions.tapKey(string(values, "key"), integer(values, "ticks", 1));
             case "key.raw" -> com.hoyin1600p.cma.control.RawKeyActions.press(string(values, "key"),
-                    optionalString(values, "holdKey", ""), integer(values, "ticks", 2), integer(values, "modifiers", 0));
+                    optionalString(values, "holdKey", ""), integer(values, "ticks", 2), integer(values, "modifiers", 0),
+                    optionalDecimal(values, "cursorX"), optionalDecimal(values, "cursorY"));
             case "key.release_all" -> MinecraftActions.releaseInputs();
             case "window.pointer" -> com.hoyin1600p.cma.control.WindowInputActions.pointer(decimal(values, "x"), decimal(values, "y"));
             case "window.button" -> com.hoyin1600p.cma.control.WindowInputActions.button(

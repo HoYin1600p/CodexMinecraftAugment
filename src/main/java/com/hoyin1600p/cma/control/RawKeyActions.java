@@ -22,6 +22,19 @@ public final class RawKeyActions {
     }
 
     public static ControlAction press(String requestedKey, String requestedHoldKey, int holdTicks, int modifiers) {
+        return press(requestedKey, requestedHoldKey, holdTicks, modifiers, null, null);
+    }
+
+    /**
+     * With a cursor point (GUI coordinates), the render-time cursor stays there while the key is held and for one tick
+     * after the release, so a screen that opens while a key is held and acts on release from the cursor position (a mod
+     * radial menu) sees that point. Native OS input is never moved.
+     */
+    public static ControlAction press(String requestedKey, String requestedHoldKey, int holdTicks, int modifiers, Double cursorX, Double cursorY) {
+        if ((cursorX == null) != (cursorY == null)) throw new IllegalArgumentException("cursorX and cursorY must be given together");
+        if (cursorX != null && (!Double.isFinite(cursorX) || !Double.isFinite(cursorY) || cursorX < 0 || cursorY < 0)) {
+            throw new IllegalArgumentException("cursorX and cursorY must be finite GUI coordinates >= 0");
+        }
         String keyName = RawKeyNames.normalize(requestedKey);
         String holdName = requestedHoldKey == null || requestedHoldKey.isBlank() ? "" : RawKeyNames.normalize(requestedHoldKey);
         String refused = RawKeyNames.refusedReason(keyName, holdName);
@@ -39,27 +52,50 @@ public final class RawKeyActions {
                     private int elapsed;
                     private boolean pressed;
                     private boolean released;
+                    private boolean cursorHeldPastRelease;
+                    private RenderHoverLease cursor;
 
                     public ActionOutcome tick(ControlContext tick) {
                         if (!pressed) {
                             pressed = true;
+                            if (cursorX != null) cursor = acquireCursor(tick.minecraft(), cursorX, cursorY, modifiers, () -> !cursorHeldPastRelease);
                             if (hold != null) send(tick, hold, GLFW.GLFW_PRESS, modifiers);
                             send(tick, key, GLFW.GLFW_PRESS, modifiers);
                         }
                         if (++elapsed < duration) return null;
-                        release(tick);
+                        if (!released) {
+                            release(tick);
+                            if (cursor != null) return null;
+                        }
+                        cursorHeldPastRelease = true;
+                        closeCursor();
                         Map<String, Object> data = new LinkedHashMap<>();
                         data.put("key", keyName);
                         data.put("holdKey", holdName);
                         data.put("holdTicks", duration);
                         data.put("modifiers", modifiers);
+                        if (cursorX != null) {
+                            data.put("cursorX", cursorX);
+                            data.put("cursorY", cursorY);
+                        }
                         data.put("renderDebug", tick.minecraft().options.renderDebug);
                         data.put("screen", tick.minecraft().screen == null ? "none" : tick.minecraft().screen.getClass().getName());
                         return ActionOutcome.success("Dispatched raw " + label, data);
                     }
 
                     public void cancel(ControlContext cancel) {
-                        if (pressed) release(cancel);
+                        try {
+                            if (pressed) release(cancel);
+                        } finally {
+                            closeCursor();
+                        }
+                    }
+
+                    private void closeCursor() {
+                        if (cursor != null) {
+                            cursor.close();
+                            cursor = null;
+                        }
                     }
 
                     private void release(ControlContext release) {
@@ -71,6 +107,16 @@ public final class RawKeyActions {
                 };
             }
         };
+    }
+
+    private static RenderHoverLease acquireCursor(Minecraft minecraft, double guiX, double guiY, int modifiers, java.util.function.BooleanSupplier valid) {
+        var window = minecraft.getWindow();
+        if (guiX >= window.getGuiScaledWidth() || guiY >= window.getGuiScaledHeight()) {
+            throw new IllegalArgumentException("Cursor point " + guiX + "," + guiY + " is outside the GUI (" + window.getGuiScaledWidth() + "x" + window.getGuiScaledHeight() + ")");
+        }
+        double windowX = guiX * window.getScreenWidth() / window.getGuiScaledWidth();
+        double windowY = guiY * window.getScreenHeight() / window.getGuiScaledHeight();
+        return RenderHoverLease.acquire(modifiers & 7, windowX, windowY, valid);
     }
 
     private static InputConstants.Key resolve(String name) {

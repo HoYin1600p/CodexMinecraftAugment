@@ -141,7 +141,9 @@ public final class BridgeActionSchemas {
                 req("key", "string", "Raw key: F3, B, LEFT_SHIFT, SPACE, key.keyboard.f3, left/right/middle or mouse4."),
                 opt("holdKey", "string", "", "Optional raw key held around key, e.g. F3 for F3+B."),
                 range(opt("ticks", "integer", 2, "Ticks to hold before release."), 1, 100),
-                range(opt("modifiers", "integer", 0, "GLFW modifier bits passed with the event (1 Shift, 2 Control, 4 Alt)."), 0, 15));
+                range(opt("modifiers", "integer", 0, "GLFW modifier bits passed with the event (1 Shift, 2 Control, 4 Alt)."), 0, 15),
+                min(opt("cursorX", "number", null, "Optional GUI x (with cursorY) where the render-time cursor stays while the key is held and one tick after the release, for screens that open on a held key and act on release from the cursor position (mod radial menus)."), 0),
+                min(opt("cursorY", "number", null, "Optional GUI y, given together with cursorX."), 0));
         add(values, "key.release_all", "input", false, "Release all CMA-owned input.");
         add(values, "window.pointer", "window_input", false,
                 "Move a virtual pointer through the game window's GLFW cursor callback; reaches in-game Dear ImGui UIs. "
