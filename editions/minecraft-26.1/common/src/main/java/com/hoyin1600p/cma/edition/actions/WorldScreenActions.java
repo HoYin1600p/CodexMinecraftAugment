@@ -6,6 +6,7 @@ import com.hoyin1600p.cma.edition.client.WindowCompat;
 import com.hoyin1600p.cma.edition.control.ActionContext;
 import com.hoyin1600p.cma.edition.control.ActionRun;
 import com.hoyin1600p.cma.edition.control.EditionAction;
+import com.hoyin1600p.cma.edition.observation.WidgetLabels;
 import com.hoyin1600p.cma.edition.screens.ExactSelection;
 import com.hoyin1600p.cma.edition.screens.ConfigScreenProvider;
 import com.hoyin1600p.cma.edition.screens.ConfigScreenTransition;
@@ -568,7 +569,7 @@ public final class WorldScreenActions {
     private static Button button(Screen screen, String key) {
         String text = Component.translatable(key).getString();
         return screen.children().stream().filter(Button.class::isInstance).map(Button.class::cast)
-                .filter(button -> button.visible && button.isActive() && button.getMessage().getString().equals(text)).findFirst().orElse(null);
+                .filter(button -> button.visible && button.isActive() && WidgetLabels.text(button.getMessage()).equals(text)).findFirst().orElse(null);
     }
     private static Screen leaveDisconnected(Minecraft minecraft) {
         Screen screen = ClientCompat.screen(minecraft);

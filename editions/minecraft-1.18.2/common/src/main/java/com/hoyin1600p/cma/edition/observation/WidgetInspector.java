@@ -94,7 +94,7 @@ public final class WidgetInspector {
         boolean focused = screen.getFocused() == listener;
         Map<String, Object> attributes = new LinkedHashMap<>();
         if (listener instanceof AbstractWidget widget) {
-            text = widget.getMessage().getString();
+            text = WidgetLabels.text(widget.getMessage());
             x = widget.x; y = widget.y; width = widget.getWidth(); height = widget.getHeight();
             visible = widget.visible; active = widget.active; focused |= widget.isFocused();
         }
@@ -147,7 +147,7 @@ public final class WidgetInspector {
             return true;
         }
         return SecretFieldPolicy.isSecret(box.getClass() != EditBox.class, box.getClass().getName(),
-                box.getMessage().getString(), box.getValue(), rendered);
+                WidgetLabels.text(box.getMessage()), box.getValue(), rendered);
     }
 
     private static String classify(GuiEventListener listener) {

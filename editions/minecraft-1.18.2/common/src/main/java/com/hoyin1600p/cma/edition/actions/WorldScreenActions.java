@@ -30,6 +30,7 @@ import net.minecraft.client.gui.screens.worldselection.SelectWorldScreen;
 import net.minecraft.client.gui.screens.worldselection.WorldSelectionList;
 import net.minecraft.client.multiplayer.ServerData;
 import com.hoyin1600p.cma.edition.input.KeyEvent;
+import com.hoyin1600p.cma.edition.observation.WidgetLabels;
 import net.minecraft.client.multiplayer.resolver.ServerAddress;
 import net.minecraft.core.Registry;
 import net.minecraft.network.chat.Component;
@@ -455,7 +456,7 @@ public final class WorldScreenActions {
     private static Button button(Screen screen, String key) {
         String text = new net.minecraft.network.chat.TranslatableComponent(key).getString();
         return screen.children().stream().filter(Button.class::isInstance).map(Button.class::cast)
-                .filter(button -> button.visible && button.active && button.getMessage().getString().equals(text)).findFirst().orElse(null);
+                .filter(button -> button.visible && button.active && WidgetLabels.text(button.getMessage()).equals(text)).findFirst().orElse(null);
     }
     private static Screen leaveDisconnected(Minecraft minecraft) {
         Screen screen = ClientCompat.screen(minecraft);
