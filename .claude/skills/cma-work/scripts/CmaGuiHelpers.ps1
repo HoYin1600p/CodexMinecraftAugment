@@ -97,16 +97,36 @@ function PngShot([string]$Name, [int[]]$Crop = @(), [switch]$KeepPointer) {
             Sort-Object LastWriteTime | Select-Object -Last 1
     }
     if (-not $new) { throw "F2 produced no new screenshot in '$dir' within 9 seconds (is a text field focused?)" }
-    $size = -1
-    for ($i = 0; $i -lt 20 -and $size -ne $new.Length; $i++) {
-        $size = $new.Length
+    # Minecraft creates the file before its worker thread encodes the PNG, so an empty or half-written file can look
+    # stable for a moment (gap 2cf88fcc): wait for the PNG's closing IEND chunk instead.
+    $deadline = [DateTime]::UtcNow.AddSeconds(15)
+    while (-not (Test-PngComplete $new.FullName) -and [DateTime]::UtcNow -lt $deadline) {
         Start-Sleep -Milliseconds 250
-        $new.Refresh()
+    }
+    $new.Refresh()
+    if (-not (Test-PngComplete $new.FullName)) {
+        throw "F2 screenshot '$($new.FullName)' is still incomplete ($($new.Length) bytes) after 15 seconds"
     }
     $target = Join-Path $script:ShotDir ($Name + '.png')
     if ($Crop.Count -eq 0) { Copy-Item -LiteralPath $new.FullName -Destination $target -Force }
     else { Save-CroppedPng -Source $new.FullName -Target $target -Rect $Crop }
     return $target
+}
+
+function Test-PngComplete([string]$Path) {
+    $stream = $null
+    try {
+        $stream = [System.IO.File]::Open($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+        if ($stream.Length -lt 20) { return $false }
+        $null = $stream.Seek(-12, [System.IO.SeekOrigin]::End)
+        $trailer = [byte[]]::new(12)
+        if ($stream.Read($trailer, 0, 12) -ne 12) { return $false }
+        return [System.Text.Encoding]::ASCII.GetString($trailer, 4, 4) -eq 'IEND'
+    } catch [System.IO.IOException] {
+        return $false
+    } finally {
+        if ($stream) { $stream.Dispose() }
+    }
 }
 
 function Save-CroppedPng([string]$Source, [string]$Target, [int[]]$Rect) {
