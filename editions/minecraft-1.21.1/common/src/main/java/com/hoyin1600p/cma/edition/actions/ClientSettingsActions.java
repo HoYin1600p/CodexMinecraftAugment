@@ -1,11 +1,15 @@
 package com.hoyin1600p.cma.edition.actions;
 
 import com.hoyin1600p.cma.api.ActionOutcome;
+import com.hoyin1600p.cma.control.GuiScaleRules;
 import com.hoyin1600p.cma.edition.clientsettings.ClientSettingsCompat;
 import com.hoyin1600p.cma.edition.control.ActionContext;
 import com.hoyin1600p.cma.edition.control.ActionRun;
+import com.mojang.blaze3d.platform.Window;
+import net.minecraft.client.Minecraft;
 
 import java.util.Map;
+import java.util.Optional;
 
 import static com.hoyin1600p.cma.edition.actions.ArgumentSchema.required;
 
@@ -57,6 +61,9 @@ public final class ClientSettingsActions {
                         : "Vanilla rejected the requested render distance " + chunks + "; current value is " + actual, data);
             });
         }, required("chunks", "integer", "Render-distance chunks.").range(2, 64));
+        builder.add("client.gui_scale", "client", false, GuiScaleRules.DESCRIPTION,
+                arguments -> guiScale(arguments.integer("scale")),
+                required("scale", "integer", GuiScaleRules.SCALE_DESCRIPTION).atLeast(GuiScaleRules.AUTO));
         builder.add("client.video_settings", "client", false, "Set and persist VSync and the frame limiter.", arguments -> {
             boolean vsync = arguments.bool("vsync");
             int limit = arguments.integer("frameLimit");
@@ -90,5 +97,33 @@ public final class ClientSettingsActions {
                                 : ActionOutcome.success("Resource reload completed");
                     };
                 }));
+    }
+
+    private static SimpleAction guiScale(int scale) {
+        String label = scale == GuiScaleRules.AUTO ? "Auto" : Integer.toString(scale);
+        return SimpleAction.immediate("client.gui_scale", "Set GUI scale to " + label, context -> {
+            Minecraft minecraft = context.minecraft();
+            Window window = minecraft.getWindow();
+            int maximumScale = window.calculateScale(GuiScaleRules.AUTO, minecraft.isEnforceUnicode());
+            Optional<String> rejection = GuiScaleRules.rejection(scale, maximumScale, window.getWidth(), window.getHeight());
+            if (rejection.isPresent()) {
+                return new ActionOutcome(false, rejection.get(),
+                        Map.of("requestedScale", scale, "maxScale", maximumScale, "viewport", viewport(window)));
+            }
+            int before = minecraft.options.guiScale().get();
+            minecraft.options.guiScale().set(scale);
+            int expectedGuiScale = window.calculateScale(scale, minecraft.isEnforceUnicode());
+            if (window.getGuiScale() != expectedGuiScale) {
+                minecraft.resizeDisplay();
+            }
+            minecraft.options.save();
+            return ActionOutcome.success("Updated GUI scale", Map.of(
+                    "before", before, "scale", minecraft.options.guiScale().get(), "maxScale", maximumScale, "viewport", viewport(window)));
+        });
+    }
+
+    private static Map<String, Object> viewport(Window window) {
+        return GuiScaleRules.viewport(window.getWidth(), window.getHeight(),
+                window.getGuiScaledWidth(), window.getGuiScaledHeight(), window.getGuiScale());
     }
 }

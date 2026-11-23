@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased (branch `linux`) - client.gui_scale
+
+- New `client.gui_scale` (`scale`, 0 = Auto) sets and persists the GUI scale of a running client and resizes the GUI at
+  once, as the vanilla GUI Scale option does. It also works in packs where Sodium or Embeddium replace Video Settings
+  (GUI Scale is a slider there) and needs no restart for an `options.txt` edit. A scale above the largest one the
+  current framebuffer allows is rejected with that maximum. The result has `before`, `scale`, `maxScale` and
+  `viewport` with the keys `screen.inspect` returns. Forge line and every edition (shared `GuiScaleRules`).
+
 ## Unreleased (branch `gapfix/java`) - workflow gap fixes (Forge line)
 
 - `ui.scroll` takes optional `modifiers` (Shift=1, Control=2, Alt=4, Super=8, as `ui.click`) held during the

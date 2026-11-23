@@ -1,5 +1,6 @@
 package com.hoyin1600p.cma.transport;
 
+import com.hoyin1600p.cma.control.GuiScaleRules;
 import com.hoyin1600p.cma.scenario.ActionCatalog;
 
 import java.util.ArrayList;
@@ -114,6 +115,8 @@ public final class BridgeActionSchemas {
                 req("hidden", "boolean", "Whether the HUD is hidden."));
         add(values, "client.render_distance", "client", false, "Set vanilla render distance.",
                 range(req("chunks", "integer", "Render-distance chunks."), 2, 64));
+        add(values, "client.gui_scale", "client", false, GuiScaleRules.DESCRIPTION,
+                min(req("scale", "integer", GuiScaleRules.SCALE_DESCRIPTION), 0));
         add(values, "client.video_settings", "client", false,
                 "Set and persist VSync and the 1.18.2 frame limiter.",
                 req("vsync", "boolean", "Requested VSync state."),

@@ -1873,6 +1873,7 @@ The following names and argument keys are exact.
 | `client.resize` | `width`, `height` | Resize windowed client. |
 | `client.hud` | `hidden` | Hide/show HUD. |
 | `client.render_distance` | `chunks` | Set vanilla render distance. |
+| `client.gui_scale` | `scale` (0 = Auto) | Set and persist the GUI scale and resize the GUI at once (vanilla `Options.guiScale` plus the GUI resize the GUI Scale button does), also when Sodium/Embeddium replaces Video Settings, so no restart is needed. A scale above the largest one the framebuffer allows (`Window.calculateScale`) fails with that maximum; read the effective scale before and after from `screen.inspect` `viewport.guiScale`. Result: `before`, `scale`, `maxScale`, `viewport` (`framebufferWidth`, `framebufferHeight`, `guiWidth`, `guiHeight`, `guiScale`). All editions. |
 | `client.video_settings` | `vsync`, `frameLimit` | Set and persist VSync and the 1.18.2 frame limiter; 260 is unlimited. |
 | `client.reload_resources` | none | Reload client resources. |
 | `client.disconnect` | none | Save and leave the loaded world, then wait for the title screen. |

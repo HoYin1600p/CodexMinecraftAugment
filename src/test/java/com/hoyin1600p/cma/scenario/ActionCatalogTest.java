@@ -106,6 +106,23 @@ class ActionCatalogTest {
     }
 
     @Test
+    void guiScaleAcceptsAutoAndRejectsNegativeScalesBeforeQueueing() {
+        ActionCatalog catalog = new ActionCatalog();
+        JsonObject auto = new JsonObject();
+        auto.addProperty("scale", 0);
+        assertTrue(catalog.create("client.gui_scale", auto).describe().contains("Auto"));
+
+        JsonObject three = new JsonObject();
+        three.addProperty("scale", 3);
+        assertTrue(catalog.create("client.gui_scale", three).describe().contains("3"));
+
+        JsonObject negative = new JsonObject();
+        negative.addProperty("scale", -1);
+        assertThrows(IllegalArgumentException.class, () -> catalog.create("client.gui_scale", negative));
+        assertThrows(IllegalArgumentException.class, () -> catalog.create("client.gui_scale", new JsonObject()));
+    }
+
+    @Test
     void rejectsUnknownActions() {
         ActionCatalog catalog = new ActionCatalog();
         assertThrows(IllegalArgumentException.class, () -> catalog.create("runtime.exec", null));

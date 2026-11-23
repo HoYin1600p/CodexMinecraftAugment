@@ -7,6 +7,7 @@ import com.hoyin1600p.cma.api.ControlAction;
 import com.hoyin1600p.cma.config.CmaConfig;
 import com.hoyin1600p.cma.mixin.MouseHandlerInvoker;
 import com.hoyin1600p.cma.state.ClientStateService;
+import com.mojang.blaze3d.platform.Window;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
@@ -517,6 +518,34 @@ public final class MinecraftActions {
                     "renderDistance", bounded
             ));
         });
+    }
+
+    public static ControlAction setGuiScale(int scale) {
+        return immediate("set_gui_scale", "Set GUI scale to " + (scale == GuiScaleRules.AUTO ? "Auto" : scale), context -> {
+            Minecraft minecraft = context.minecraft();
+            Window window = minecraft.getWindow();
+            int maximumScale = window.calculateScale(GuiScaleRules.AUTO, minecraft.isEnforceUnicode());
+            Optional<String> rejection = GuiScaleRules.rejection(scale, maximumScale, window.getWidth(), window.getHeight());
+            if (rejection.isPresent()) {
+                return new ActionOutcome(false, rejection.get(), Map.of(
+                        "requestedScale", scale, "maxScale", maximumScale, "viewport", guiViewport(window)));
+            }
+            int before = minecraft.options.guiScale;
+            minecraft.options.guiScale = scale;
+            minecraft.resizeDisplay();
+            minecraft.options.save();
+            return ActionOutcome.success("Updated GUI scale", Map.of(
+                    "before", before,
+                    "scale", minecraft.options.guiScale,
+                    "maxScale", maximumScale,
+                    "viewport", guiViewport(window)
+            ));
+        });
+    }
+
+    private static Map<String, Object> guiViewport(Window window) {
+        return GuiScaleRules.viewport(window.getWidth(), window.getHeight(),
+                window.getGuiScaledWidth(), window.getGuiScaledHeight(), window.getGuiScale());
     }
 
     public static ControlAction setVideoSettings(boolean vsync, int frameLimit) {

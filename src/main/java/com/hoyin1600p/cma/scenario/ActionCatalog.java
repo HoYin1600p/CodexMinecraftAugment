@@ -108,6 +108,7 @@ public final class ActionCatalog {
             case "client.resize" -> MinecraftActions.resizeWindow(integer(values, "width"), integer(values, "height"));
             case "client.hud" -> MinecraftActions.setHudHidden(bool(values, "hidden"));
             case "client.render_distance" -> MinecraftActions.setRenderDistance(integer(values, "chunks"));
+            case "client.gui_scale" -> MinecraftActions.setGuiScale(integer(values, "scale"));
             case "client.video_settings" -> MinecraftActions.setVideoSettings(
                     bool(values, "vsync"), integer(values, "frameLimit"));
             case "client.reload_resources" -> MinecraftActions.reloadResources();

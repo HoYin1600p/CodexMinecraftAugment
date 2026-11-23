@@ -22,4 +22,20 @@ class ClientSettingsSchemaTest {
         assertThrows(IllegalArgumentException.class, () -> catalog.create("client.render_distance",
                 JsonParser.parseString("{\"chunks\":65}").getAsJsonObject()));
     }
+
+    @Test
+    void guiScaleTakesAutoOrAPositiveScale() {
+        var catalog = ActionCatalog.standard();
+        assertFalse(catalog.isReadOnly("client.gui_scale"));
+        var arguments = catalog.schema("client.gui_scale").arguments();
+        assertEquals(List.of("scale"), arguments.stream().map(value -> value.name()).toList());
+        assertEquals(0.0, arguments.get(0).minimum());
+        assertTrue(catalog.create("client.gui_scale", JsonParser.parseString("{\"scale\":0}").getAsJsonObject())
+                .describe().contains("Auto"));
+        assertNotNull(catalog.create("client.gui_scale", JsonParser.parseString("{\"scale\":3}").getAsJsonObject()));
+        assertThrows(IllegalArgumentException.class, () -> catalog.create("client.gui_scale",
+                JsonParser.parseString("{\"scale\":-1}").getAsJsonObject()));
+        assertThrows(IllegalArgumentException.class, () -> catalog.create("client.gui_scale",
+                JsonParser.parseString("{}").getAsJsonObject()));
+    }
 }
