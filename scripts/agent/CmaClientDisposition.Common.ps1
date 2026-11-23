@@ -11,17 +11,60 @@ function Get-CmaSessionInstanceNames {
     $names = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach ($event in Read-CmaSessionEvents -Session $Session) {
         if ($event.type -ne 'command.start') { continue }
-        $text = [string]$event.message
-        foreach ($match in [regex]::Matches($text, '(?i)-Instance(?:Name)?\s+(?:''((?:[^'']|'''')+)''|"([^"]+)"|([^\s''"`]+))')) {
-            $value = @($match.Groups[1].Value.Replace("''", "'"), $match.Groups[2].Value, $match.Groups[3].Value) |
-                Where-Object { $_ } | Select-Object -First 1
-            if ($value -and $value -notmatch '^\$') { [void]$names.Add($value) }
-        }
-        foreach ($match in [regex]::Matches($text, '(?i)[\\/]instances[\\/]+([^\\/''"]+)[\\/]')) {
-            [void]$names.Add($match.Groups[1].Value)
-        }
+        foreach ($name in Get-CmaCommandInstanceNames -CommandText ([string]$event.message)) { [void]$names.Add($name) }
     }
     return @($names | Sort-Object)
+}
+
+function Get-CmaCommandInstanceNames {
+    param([string]$CommandText = '')
+    $names = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($match in [regex]::Matches($CommandText, '(?i)-Instance(?:Name)?\s+(?:''((?:[^'']|'''')+)''|"([^"]+)"|([^\s''"`]+))')) {
+        $value = @($match.Groups[1].Value.Replace("''", "'"), $match.Groups[2].Value, $match.Groups[3].Value) |
+            Where-Object { $_ } | Select-Object -First 1
+        if ($value -and $value -notmatch '^\$') { [void]$names.Add($value) }
+    }
+    foreach ($match in [regex]::Matches($CommandText, '(?i)[\\/]instances[\\/]+([^\\/''"]+)[\\/]')) {
+        [void]$names.Add($match.Groups[1].Value)
+    }
+    return @($names)
+}
+
+# Instances whose latest naming command in this session was a successful `cma-instance.ps1 quit`, with the UTC time that
+# quit ended. A client of such an instance that started later was launched by someone else (another agent session on a
+# shared QA instance, or the owner), so it is not this session's to close.
+function Get-CmaSessionQuitCutoffs {
+    param([Parameter(Mandatory = $true)]$Session)
+    $latestCommand = @{}
+    $cutoffs = @{}
+    foreach ($event in Read-CmaSessionEvents -Session $Session) {
+        $data = if ($event.PSObject.Properties['data']) { $event.data } else { $null }
+        $commandId = if ($data -and $data.PSObject.Properties['commandId']) { [string]$data.commandId } else { '' }
+        if ($event.type -eq 'command.start') {
+            $isQuit = ([string]$event.message) -match '(?i)cma-instance\.ps1[''"]?\s+quit\b'
+            foreach ($name in Get-CmaCommandInstanceNames -CommandText ([string]$event.message)) {
+                $key = $name.ToLowerInvariant()
+                $latestCommand[$key] = @{ commandId = $commandId; isQuit = $isQuit }
+                $cutoffs.Remove($key)
+            }
+        } elseif ($event.type -eq 'command.end' -and $commandId) {
+            $succeeded = $data.PSObject.Properties['succeeded'] -and [bool]$data.succeeded
+            foreach ($key in @($latestCommand.Keys)) {
+                $latest = $latestCommand[$key]
+                if ($latest.commandId -eq $commandId -and $latest.isQuit -and $succeeded) {
+                    $cutoffs[$key] = ([DateTimeOffset]::Parse([string]$event.timestampUtc, [Globalization.CultureInfo]::InvariantCulture)).UtcDateTime
+                }
+            }
+        }
+    }
+    return $cutoffs
+}
+
+function Test-CmaClientStartedAfterQuit {
+    param([Parameter(Mandatory = $true)]$Client, [hashtable]$QuitCutoffs = @{})
+    $key = ([string]$Client.instance).ToLowerInvariant()
+    if (-not $QuitCutoffs.ContainsKey($key) -or $null -eq $Client.startTimeUtc) { return $false }
+    return $Client.startTimeUtc -gt $QuitCutoffs[$key]
 }
 
 # Game processes whose command line runs from one of the named Prism instances.
@@ -38,10 +81,12 @@ function Get-CmaRunningInstanceClients {
             $commandLine = [string]$process.CommandLine
             if ($commandLine -match $pattern) {
                 $rootMatch = [regex]::Match($commandLine, $rootPattern)
+                $started = if ($process.PSObject.Properties['StartTimeUtc'] -and $null -ne $process.StartTimeUtc) { ([datetime]$process.StartTimeUtc).ToUniversalTime() } else { $null }
                 [pscustomobject]@{
                     instance = $name
                     processId = [int]$process.ProcessId
                     instanceRoot = if ($rootMatch.Success) { $rootMatch.Groups[1].Value } else { '' }
+                    startTimeUtc = $started
                 }
             }
         }
@@ -83,7 +128,8 @@ function Assert-CmaLingeringClients {
 }
 
 # Agents must not leave a client running for the owner to find hours later. Finish refuses while a client of an
-# instance this session touched is still running, unless the owner asked to keep it open or is playing on it.
+# instance this session touched is still running, unless the owner asked to keep it open or is playing on it. A client
+# that started after the session's successful quit of that instance is listed but does not block.
 function Assert-CmaClientDisposition {
     param(
         [string]$ClientDisposition = '',
@@ -107,7 +153,10 @@ function Assert-CmaClientDisposition {
         throw '-ClientDisposition lingering-after-shutdown requires -ClientNote naming each lingering PID and that the owner was told.'
     }
     $instances = @(Get-CmaSessionInstanceNames -Session $Session)
-    $running = @(Get-CmaRunningInstanceClients -InstanceNames $instances -JavaProcesses $JavaProcesses)
+    $quitCutoffs = Get-CmaSessionQuitCutoffs -Session $Session
+    $allRunning = @(Get-CmaRunningInstanceClients -InstanceNames $instances -JavaProcesses $JavaProcesses)
+    $relaunched = @($allRunning | Where-Object { Test-CmaClientStartedAfterQuit -Client $_ -QuitCutoffs $quitCutoffs })
+    $running = @($allRunning | Where-Object { -not (Test-CmaClientStartedAfterQuit -Client $_ -QuitCutoffs $quitCutoffs) })
     if ($lingering) {
         Assert-CmaLingeringClients -Running $running -ClientNote $ClientNote
     } elseif (-not $keptOpen -and $running.Count -gt 0) {
@@ -124,5 +173,6 @@ function Assert-CmaClientDisposition {
         note = $ClientNote
         instances = $instances
         runningClients = @($running | ForEach-Object { [ordered]@{ instance = $_.instance; processId = $_.processId } })
+        startedAfterSessionQuit = @($relaunched | ForEach-Object { [ordered]@{ instance = $_.instance; processId = $_.processId; startTimeUtc = $_.startTimeUtc.ToString('o') } })
     }
 }

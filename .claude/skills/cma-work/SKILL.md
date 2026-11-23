@@ -2,7 +2,7 @@
 name: cma-work
 description: Develop or release CMA itself, install or update it, launch or ready a CMA client, or use CMA for in-game control, observation, diagnostics, and benchmarking. Do not invoke merely because a Minecraft or Vault Hunters instance contains CMA; exclude unrelated mod coding, mixin merging, assets, particles, models, and offline JAR or source inspection.
 metadata:
-  skill-version: "1.5.6-claude.11-linux.11"
+  skill-version: "1.5.6-claude.11-linux.12"
   package-sequence: "23"
   agent: "claude-code"
   derived-from: ".agents/skills/cma-work (see UPSTREAM.json)"
@@ -568,7 +568,9 @@ Finish also requires `-ClientDisposition`: `none` (no client used), `closed` (ev
 used was quit and its process exited; `scripts\cma-instance.ps1 quit` output carries `clientDisposition` with this value), or `kept-open-owner-request` / `kept-open-owner-playing`
 with `-ClientNote` naming the instance and the owner's instruction. It refuses to finish while a
 game process still runs for any Prism instance this session's commands named, unless kept open
-at the owner's request. When the client logged its full shutdown (`Stopping!`) but the process stays
+at the owner's request. A client that started after this session's successful `cma-instance.ps1 quit` of that
+instance (and no later command named it) is someone else's, for example another session that took the testnet LOCK
+and relaunched the shared QA instance: finish lists it under `startedAfterSessionQuit` and does not block. When the client logged its full shutdown (`Stopping!`) but the process stays
 alive (WaterMedia/libvlc exit hang), report the PID to the owner and finish with
 `-ClientDisposition lingering-after-shutdown -ClientNote '<instance> PID <pid> reported to the owner'`;
 finish checks the log and the PID. A client left idle for hours is a defect, not a convenience.
