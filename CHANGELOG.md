@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased (branch `linux`) - private in-game clipboard (gap 880cbade)
+
+- New `clipboard.set` (`text`, at most 32767 characters) and read-only `clipboard.get`. `clipboard.set` switches the
+  game to a private clipboard until the bridge disarms (and it is always on while a `/v1/control` lease owns input):
+  a mod screen's Paste button reads that text, and its Copy button writes into it instead of the host clipboard, so
+  `clipboard.get` returns what the game copied. The host clipboard is never read or written meanwhile; disarming
+  clears it. Before this, a leased client read an empty string and an unleased one read the host clipboard, which an
+  unfocused XWayland client on Wayland does not see. `clipboard.get` reports `active` and `isolated`. Ctrl+V/C/X key
+  shortcuts stay refused in background mode. Verified live on VH Remastered 4.0.1.1: `clipboard.set`/`clipboard.get`
+  roundtrip without a lease, and the Skill Altar's Copy button put its `VH1:` build code into `clipboard.get` with
+  the host clipboard unchanged. Forge line only; the editions have no clipboard isolation.
+
 ## Unreleased (branch `linux`) - client.gui_scale
 
 - New `client.gui_scale` (`scale`, 0 = Auto) sets and persists the GUI scale of a running client and resizes the GUI at

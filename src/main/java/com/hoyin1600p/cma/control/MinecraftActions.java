@@ -330,7 +330,7 @@ public final class MinecraftActions {
 
     public static ControlAction pressScreenKey(int keyCode, int scanCode, int modifiers) {
         return immediate("screen_key", "Dispatch screen key " + keyCode, context -> {
-            if (BackgroundInput.isolated() && (modifiers & 2)!=0 && (keyCode==67 || keyCode==86 || keyCode==88)) throw new IllegalArgumentException("Clipboard shortcuts are unavailable in background mode; use ui.replace_text");
+            if (BackgroundInput.isolated() && (modifiers & 2)!=0 && (keyCode==67 || keyCode==86 || keyCode==88)) throw new IllegalArgumentException("Clipboard shortcuts are unavailable in background mode; use ui.replace_text, or clipboard.set before a paste button");
             Screen screen = requireScreen(context.minecraft());
             boolean handled = SyntheticScreenModifiers.withModifiers(modifiers, () -> {
                 boolean pressed = ScreenInputDispatcher.key(screen, keyCode, scanCode, modifiers, true);

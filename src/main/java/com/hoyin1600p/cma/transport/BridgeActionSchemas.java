@@ -181,6 +181,9 @@ public final class BridgeActionSchemas {
                 req("kind","string","hover, click, double_click or drag."),req("points","array","1..40 GUI x/y points."),
                 req("screenEpoch","integer","Current control observation screen epoch."),range(opt("ticks","integer",2,"Hold ticks."),1,40),
                 range(opt("button","integer",0,"Mouse button."),0,2),range(opt("modifiers","integer",0,"Shift=1, Control=2, Alt=4."),0,7));
+        add(values, "clipboard.set", "screen", false, "Put text on the private in-game clipboard and switch the game to it until the bridge disarms: paste buttons read it and copy buttons write into it; the host clipboard is never read or written.",
+                req("text","string","At most 32767 characters."));
+        add(values, "clipboard.get", "screen", true, "Read the private in-game clipboard, e.g. what a mod's copy button wrote after clipboard.set or while CMA owned input.");
         add(values, "ui.replace_text", "screen", false, "Replace a visible editable vanilla EditBox without clipboard access; focus the one at x,y first when given; return equality verification.",
                 req("text","string","At most 4096 characters."),req("screenEpoch","integer","Current screen epoch from status, state.full or screen.inspect."),
                 min(opt("x","integer",null,"Optional GUI-scaled X inside the target EditBox; requires y."),0),

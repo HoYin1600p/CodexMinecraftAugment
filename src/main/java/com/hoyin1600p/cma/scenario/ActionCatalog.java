@@ -140,6 +140,8 @@ public final class ActionCatalog {
             case "window.release" -> com.hoyin1600p.cma.control.WindowInputActions.release();
             case "input.pulse" -> com.hoyin1600p.cma.control.BackgroundActions.pulse(values);
             case "ui.gesture" -> com.hoyin1600p.cma.control.BackgroundActions.gesture(com.hoyin1600p.cma.control.GuiGesture.parse(values));
+            case "clipboard.set" -> com.hoyin1600p.cma.control.PrivateClipboard.set(string(values, "text"));
+            case "clipboard.get" -> com.hoyin1600p.cma.control.PrivateClipboard.get();
             case "ui.replace_text" -> com.hoyin1600p.cma.control.BackgroundActions.replaceText(string(values,"text"),longInteger(values,"screenEpoch",-1),
                     optionalInteger(values,"x"),optionalInteger(values,"y"));
             case "input.apply" -> MinecraftActions.applyInput(

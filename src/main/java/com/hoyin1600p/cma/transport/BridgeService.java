@@ -136,6 +136,7 @@ public final class BridgeService implements AutoCloseable {
 
     public synchronized int disarm() {
         armed = false;
+        com.hoyin1600p.cma.control.PrivateClipboard.endAgentOwnership();
         LoopbackHttpTransport current = transport;
         int cancelled = current == null ? 0 : current.cancelOutstanding();
         events.publish("bridge.disarmed", Map.of("cancelled", cancelled));

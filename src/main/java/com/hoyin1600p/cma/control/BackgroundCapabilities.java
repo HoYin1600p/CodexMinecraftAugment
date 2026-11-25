@@ -7,7 +7,7 @@ import java.util.Set;
 public final class BackgroundCapabilities {
     private BackgroundCapabilities() { }
     private static final Set<String> SAFE = Set.of("message", "chat", "command", "look", "teleport", "teleport.safe", "wait",
-            "key.tap", "key.raw", "key.release_all", "input.pulse", "ui.gesture", "ui.replace_text",
+            "key.tap", "key.raw", "key.release_all", "input.pulse", "ui.gesture", "ui.replace_text", "clipboard.set", "clipboard.get",
             "ui.click", "ui.scroll", "ui.key", "ui.type", "observe.capture", "observe.hover_capture",
             "observe.click", "observe.click_current", "observe.click_text", "vault.claim_summaries", "screenshot", "inventory.select", "inventory.click",
             "client.hud", "client.disconnect", "client.quit", "screen.open_pause_menu", "screen.open_mod_config",

@@ -37,6 +37,19 @@ class ActionCatalogTest {
     }
 
     @Test
+    void clipboardSetIsBoundedAndPrivate() {
+        ActionCatalog catalog = new ActionCatalog();
+        JsonObject code = new JsonObject();
+        code.addProperty("text", "VH1:eyJuIjoiSW1wbG9kZSJ9");
+        assertTrue(catalog.create("clipboard.set", code).describe().contains("host clipboard untouched"));
+        assertTrue(catalog.create("clipboard.get", new JsonObject()).describe().contains("private in-game clipboard"));
+
+        JsonObject tooLong = new JsonObject();
+        tooLong.addProperty("text", "x".repeat(com.hoyin1600p.cma.control.PrivateClipboard.MAXIMUM_LENGTH + 1));
+        assertThrows(IllegalArgumentException.class, () -> catalog.create("clipboard.set", tooLong));
+    }
+
+    @Test
     void replaceTextFocusesByPointOnlyWithBothCoordinates() {
         ActionCatalog catalog = new ActionCatalog();
         JsonObject focused = new JsonObject();
