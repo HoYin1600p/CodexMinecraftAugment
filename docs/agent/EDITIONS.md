@@ -73,7 +73,7 @@ the failing logs' tails and exits 1; `-DryRun` prints the groups. Child builds a
 ended with the script.
 
 Set `JAVA_HOME_17`, `JAVA_HOME_21` or `JAVA_HOME_25`, or install JDKs under the
-usual platform install roots. The profile selects the exact Java toolchain major;
+usual platform install roots or let Gradle provision them (`$GRADLE_USER_HOME/jdks`, default `~/.gradle/jdks`). The profile selects the exact Java toolchain major;
 Gradle itself uses Java 21 or newer. Discovered JDK paths are passed to Gradle for
 local toolchain resolution. The default Gradle user home is
 `<shadow>/temp/gradle-home-editions`; `-SharedGradleHome` uses the shared home.

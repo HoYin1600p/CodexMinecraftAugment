@@ -81,6 +81,8 @@ function Find-CmaJavaHomes {
     $roots = if (Test-CmaWindowsPlatform) {
         @("$env:ProgramFiles\Java", "$env:ProgramFiles\Eclipse Adoptium", "$env:ProgramFiles\Microsoft", "$env:ProgramFiles\Zulu", "$env:USERPROFILE\.jdks")
     } else { @('/usr/lib/jvm', "$HOME/.jdks", "$HOME/.sdkman/candidates/java") }
+    $gradleUserHome = if ($env:GRADLE_USER_HOME) { $env:GRADLE_USER_HOME } else { Join-Path ([Environment]::GetFolderPath('UserProfile')) '.gradle' }
+    $roots += Join-Path $gradleUserHome 'jdks'
     foreach ($root in $roots) {
         if (Test-Path -LiteralPath $root) { $candidates += @(Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue | ForEach-Object FullName) }
     }

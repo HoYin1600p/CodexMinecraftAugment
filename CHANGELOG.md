@@ -18,6 +18,10 @@
   immediate-mode canvas (`OptionsInput` hit areas, no `ButtonElement`, no widget): the drawn Claim (or Close) label is
   read from one rendered frame with the `screen.inspect includeText` recorder and clicked at its centre. The result
   adds `presses` and `route`. Gap da0bf5da.
+- `cma-edition-build.ps1` (and so `cma-edition-validate.ps1`) also finds the JDKs Gradle provisioned in
+  `$GRADLE_USER_HOME/jdks` (default `~/.gradle/jdks`), so a Java 25 edition builds without `JAVA_HOME_25`. Gap e899f662;
+  its 26.2 part stays open: Fabric Loom 1.15.5 serves `org.lwjgl` only from Maven Central (`exclusiveContent`), and
+  26.2 needs Mojang's patched `lwjgl-freetype 3.4.1-mojang-2.15.0.3` from libraries.minecraft.net (needs a Loom upgrade).
 
 ## Unreleased (branch `linux`) - private in-game clipboard (gap 880cbade)
 
