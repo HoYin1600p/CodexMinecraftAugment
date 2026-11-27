@@ -205,7 +205,13 @@ three tall, the player's cell plus the cell to their right; the border's bottom 
 is under the feet). Singleplayer sets the 14 frame blocks and clears the opening on
 the integrated server, centres the player in their cell and adds the crystal.
 Multiplayer requires permission level 2 and sends `/fill` (frame plane, then the
-opening as air), `/tp @s` to the cell centre and `/give @s the_vault:vault_crystal`.
+opening as air), `/tp @s` to the cell centre and `/give @s the_vault:vault_crystal`,
+one at a time: each waits for the server's reply (20 ticks; a silent one counts as
+sent), a refused one fails the action with its text, and remote commands are paced
+100 ms apart because Velocity drops a command that follows another within its
+`command-rate-limit` without a reply (before this, a proxy kept only the first `/fill`
+and left the player inside a solid frame). A frame timeout names what is missing
+(`frame built`, `opening clear`, `player centred`).
 The action then waits until the client sees the frame and the centred player,
 selects the crystal into the hotbar, looks straight down, verifies the crosshair is
 the top face of the block under the feet and presses use. Vault Hunters opens the

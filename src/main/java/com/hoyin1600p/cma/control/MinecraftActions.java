@@ -66,19 +66,36 @@ public final class MinecraftActions {
         return new DescribedAction("run_command", "Run command with acknowledgement: " + normalized) {
             @Override
             public ActionExecution start(ControlContext context) {
-                LocalPlayer player = requirePlayer(context.minecraft());
+                requirePlayer(context.minecraft());
                 ClientStateService state = CodexMinecraftAugment.clientState();
-                long startingSequence = state.latestChatSequence();
-                CommandDispatch.Result dispatch = CommandDispatch.dispatch(player, normalized);
-                boolean clientHandled = dispatch.clientHandled();
+                boolean paced = context.minecraft().getSingleplayerServer() == null;
 
                 return new ActionExecution() {
                     private final List<ClientStateService.ChatRecord> feedback = new ArrayList<>();
-                    private long cursor = startingSequence;
+                    private CommandDispatch.Result dispatch;
+                    private boolean clientHandled;
+                    private long cursor;
                     private int elapsedTicks;
+
+                    {
+                        dispatchWhenPaced(context);
+                    }
+
+                    private boolean dispatchWhenPaced(ControlContext dispatchContext) {
+                        if (paced && !ServerCommandPacing.ready(System.nanoTime())) {
+                            return false;
+                        }
+                        cursor = state.latestChatSequence();
+                        dispatch = CommandDispatch.dispatch(requirePlayer(dispatchContext.minecraft()), normalized);
+                        clientHandled = dispatch.clientHandled();
+                        return true;
+                    }
 
                     @Override
                     public ActionOutcome tick(ControlContext tickContext) {
+                        if (dispatch == null && !dispatchWhenPaced(tickContext)) {
+                            return null;
+                        }
                         elapsedTicks++;
                         if (dispatch.clientError() != null) {
                             return new ActionOutcome(false, "Minecraft rejected the command: " + dispatch.clientError(),

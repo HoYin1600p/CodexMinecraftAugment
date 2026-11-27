@@ -83,6 +83,10 @@ for minutes:
   those ticks. The game mode is read from the client's game mode controller. Slow Falling keeps running after
   arrival, so jump and fall tests clear it first (`effect clear`). Use it instead of `teleport` or a console `/tp`
   for scene setup.
+- Commands to a remote server are paced at least 100 ms apart (`command`, `teleport.safe`, `vault.portal.enter`,
+  native-plan command steps; the Forge line and every edition). Velocity 3.3+ drops a command that arrives within its
+  `command-rate-limit` (50 ms by default) of the previous one without any reply, so two commands sent in one client
+  tick through a proxy ran only the first. The integrated server is not paced.
 - `move` stops with a `reason` instead of steering on: `dimension_changed` (a portal crossing), `died`, `left_world`,
   `stalled` (no progress for 40 ticks) or `timed_out` (twice the time the distance needs plus 100 ticks).
 - `screen.respawn` succeeds with `alreadyAlive` for a living player, waits for the death screen of a dead player and
@@ -201,8 +205,9 @@ reports `available`, a `reason`, `capabilities` and `missingCapabilities`.
   crystal when none is carried, looks straight down, uses the crystal on the block
   under the feet and succeeds once the player is in a vault dimension. Singleplayer
   builds on the integrated server; multiplayer needs operator permission (it sends
-  `/fill`, `/tp` and `/give`), or `build=false` while standing in an existing frame's
-  opening. It replaces hand-built frames, aiming and teleports into the portal.
+  `/fill`, `/tp` and `/give` one at a time, each waiting for the server's reply, and
+  fails naming the command a server refused), or `build=false` while standing in an
+  existing frame's opening. It replaces hand-built frames, aiming and teleports into the portal.
 - Forced completion bypasses objective side effects; `vault.exit` skips the reward
   crate; the next cake room cannot be predicted client-side.
 

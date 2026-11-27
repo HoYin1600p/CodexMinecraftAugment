@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased (branch `linux`) - proxy-safe commands, teleport.safe without /effect, VH 22 run summaries
+
+- Commands to a remote server are paced at least 100 ms apart (`ServerCommandPacing`, shared with every edition):
+  `command`, `teleport.safe`, `vault.portal.enter` and native-plan command steps wait a tick or two instead of sending
+  a second command in the same tick. Velocity 3.3+ (`RateLimitedCommandHandler`, `command-rate-limit` 50 ms) drops such
+  a command without a reply even with `forward-commands-if-rate-limited = true` (1.18.2 legacy chat path). Gap f552a212.
+- `vault.portal.enter` (multiplayer, `operator_commands`) sends its `/fill`, `/fill ... air`, `/tp` and `/give` one at
+  a time, each waiting for the server's reply, and fails naming the refused command. Behind the VH-Remastered
+  testnet's Velocity only the first `/fill` arrived: a solid frame with the player inside, no crystal. The frame
+  timeout now reports `frame built`, `opening clear` and `player centred` separately. Gap f552a212.
+
 ## Unreleased (branch `linux`) - private in-game clipboard (gap 880cbade)
 
 - New `clipboard.set` (`text`, at most 32767 characters) and read-only `clipboard.get`. `clipboard.set` switches the

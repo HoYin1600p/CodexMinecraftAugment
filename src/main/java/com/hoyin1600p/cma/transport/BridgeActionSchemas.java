@@ -809,7 +809,7 @@ public final class BridgeActionSchemas {
                 opt("regionX", "integer", null, "Region X for target region."),
                 opt("regionZ", "integer", null, "Region Z for target region."));
         add(values, "vault.portal.enter", "vault", false,
-                "Build a vault portal frame around the player (bottom bar under the feet, two-wide opening to the right), use a vault crystal on the block under the feet and wait until the player is in the vault. Singleplayer builds on the integrated server; multiplayer needs operator permission for /fill, /tp and /give, or build=false inside an existing frame.",
+                "Build a vault portal frame around the player (bottom bar under the feet, two-wide opening to the right), use a vault crystal on the block under the feet and wait until the player is in the vault. Singleplayer builds on the integrated server; multiplayer needs operator permission for /fill, /tp and /give (sent one at a time, each waiting for the server reply, and a refused one is named), or build=false inside an existing frame.",
                 opt("build", "boolean", true, "Build the frame around the player; false uses the frame the player already stands in."),
                 opt("giveCrystal", "boolean", true, "Give a default vault crystal when the player has none."),
                 range(opt("timeoutTicks", "integer", 300, "Ticks to wait for the frame, the portal and the vault."), 60, 1200));
