@@ -15,14 +15,14 @@
   "mod": {
     "version": "0.18.2-dev",
     "jarPath": "libs/CodexMinecraftAugment-0.18.2-dev.jar",
-    "sha256": "c575dc411473f47664660abd164c9da1ff6ada692e82407ee86cc726fcc2bbbd",
+    "sha256": "9916b6ecdf465b87802981efad0f17419689043d59014bb64665cc7e37366bc1",
     "editions": [
       {
         "minecraftVersion": "1.18.2",
         "loader": "forge",
         "modVersion": "0.18.2-dev",
         "jarPath": "libs/CodexMinecraftAugment-0.18.2-dev.jar",
-        "sha256": "c575dc411473f47664660abd164c9da1ff6ada692e82407ee86cc726fcc2bbbd",
+        "sha256": "9916b6ecdf465b87802981efad0f17419689043d59014bb64665cc7e37366bc1",
         "requires": []
       },
       {
