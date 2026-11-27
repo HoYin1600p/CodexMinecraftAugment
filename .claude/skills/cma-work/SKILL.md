@@ -2,7 +2,7 @@
 name: cma-work
 description: Develop or release CMA itself, install or update it, launch or ready a CMA client, or use CMA for in-game control, observation, diagnostics, and benchmarking. Do not invoke merely because a Minecraft or Vault Hunters instance contains CMA; exclude unrelated mod coding, mixin merging, assets, particles, models, and offline JAR or source inspection.
 metadata:
-  skill-version: "1.5.6-claude.11-linux.12"
+  skill-version: "1.5.6-claude.11-linux.13"
   package-sequence: "23"
   agent: "claude-code"
   derived-from: ".agents/skills/cma-work (see UPSTREAM.json)"
@@ -457,11 +457,11 @@ Lessons from long runtime sweeps; check these before scripting a test loop:
   server restart fixes it.
 - Vault Hunters queues one summary screen per finished run when a server ends it while the
   player is away from the screen (for example `/the_vault vault kick`). They stay open over the
-  next scene, and `vault.portal.enter` then silently enters nothing. Before each new vault, check
-  `status` for a screen and click its Claim button (GUI 362,219 in VH3 Remastered; the screen
-  ignores Escape) until none is left. The button moves with the GUI scale, which can change after a
-  relaunch (VH3 3.21.7 at 854x480: framebuffer 575,218, GUI 575,218 at scale 1 and 287,109 at scale 2):
-  read the screen size from `screen.inspect` and scale the point, or take a `PngShot` to find it.
+  next scene, and `vault.portal.enter` then silently enters nothing. Before each new vault, run
+  `vault.claim_summaries` (the screen ignores Escape): it finds Claim by the VH 3.x button element or,
+  on VH 22 / Remastered 4.x canvas summaries, by the drawn label at any GUI scale, and its result names
+  the `route`. Behind a proxy (Velocity) jars before the 2026-11-26 pacing fix dropped the second of
+  two commands sent in one tick; run several setup commands as separate verified `command` actions.
 - On Linux KDE (KWin) a client window that opens maximized refuses `client.resize` ("The window manager
   did not apply WxH") and screenshots come out at the monitor's work-area size. For a fixed capture size,
   set `overrideWidth`/`overrideHeight` in the instance's `options.txt` (or the dev run's `run/options.txt`)

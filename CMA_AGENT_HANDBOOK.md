@@ -201,7 +201,11 @@ reports `available`, a `reason`, `capabilities` and `missingCapabilities`.
   `regionX`/`regionZ`).
 - Run summaries: `vault.claim_summaries` (`quietTicks` 1..600, default 60, `timeoutTicks`) presses Claim on every
   `VaultEndScreen` until none has shown for `quietTicks`; works on servers too. Vault Hunters opens one summary per
-  finished run a few seconds after it ends, a moment apart, and they block input.
+  finished run a few seconds after it ends, a moment apart, and they block input. It finds the button by the VH 3.x
+  framework `ButtonElement`, a vanilla widget labelled Claim, or (VH 22 / Remastered 4.x, an immediate-mode canvas
+  without widgets) the drawn Claim or Close label read from one rendered frame. On VH 22 the first press on a summary
+  whose reveal animation still runs only skips the animation; the press repeats after 40 ticks. The result reports
+  `claimed`, `presses` and the `route` (`framework_button`, `widget`, `drawn_label`).
 - Entering a vault: `vault.portal.enter` (`build` true, `giveCrystal` true,
   `timeoutTicks` 60..1200, default 300) builds a vault stone frame around the player
   (bottom bar under the feet, two-wide opening to the player's right), gives a default

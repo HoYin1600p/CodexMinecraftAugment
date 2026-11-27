@@ -798,7 +798,8 @@ public final class BridgeActionSchemas {
                 opt("complete", "boolean", true, "True records COMPLETED, false BAILED."));
         add(values, "vault.claim_summaries", "vault", false,
                 "Claim every Vault Hunters run summary (VaultEndScreen) by its Claim button until none has shown for "
-                        + "quietTicks; the summaries open a few seconds after a run ends and a moment apart, and block input.",
+                        + "quietTicks; the summaries open a few seconds after a run ends and a moment apart, and block input. "
+                        + "VH 22 canvas summaries are located by their drawn Claim (or Close) label; the result names the route.",
                 range(opt("quietTicks", "integer", 60, "Ticks without a summary before the action finishes."), 1, 600),
                 range(opt("timeoutTicks", "integer", 1200, "Ticks before giving up while summaries keep showing."), 1, 6000));
         add(values, "vault.teleport", "vault", false,

@@ -14,6 +14,10 @@
   LuckPerms `staff` group denies `command.effect.give`, which beats the owner group's wildcard): `safety` none,
   `slowFallingRefused`, a warning and the message "Teleported without fall protection". `safety=slow_falling` still
   fails. Forge line and every edition. Gap 61b2dd6a.
+- `vault.claim_summaries` finds Claim on VH 22.0.1-remastered.7226 (Remastered 4.x), whose `VaultEndScreen` is an
+  immediate-mode canvas (`OptionsInput` hit areas, no `ButtonElement`, no widget): the drawn Claim (or Close) label is
+  read from one rendered frame with the `screen.inspect includeText` recorder and clicked at its centre. The result
+  adds `presses` and `route`. Gap da0bf5da.
 
 ## Unreleased (branch `linux`) - private in-game clipboard (gap 880cbade)
 
