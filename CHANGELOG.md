@@ -10,6 +10,10 @@
   a time, each waiting for the server's reply, and fails naming the refused command. Behind the VH-Remastered
   testnet's Velocity only the first `/fill` arrived: a solid frame with the player inside, no crystal. The frame
   timeout now reports `frame built`, `opening clear` and `player centred` separately. Gap f552a212.
+- `teleport.safe` with `safety=auto` teleports without protection when the server refuses `/effect give` (Skyvault's
+  LuckPerms `staff` group denies `command.effect.give`, which beats the owner group's wildcard): `safety` none,
+  `slowFallingRefused`, a warning and the message "Teleported without fall protection". `safety=slow_falling` still
+  fails. Forge line and every edition. Gap 61b2dd6a.
 
 ## Unreleased (branch `linux`) - private in-game clipboard (gap 880cbade)
 

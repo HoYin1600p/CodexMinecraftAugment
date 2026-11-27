@@ -43,6 +43,19 @@ public final class SafeTeleportRules {
         };
     }
 
+    /**
+     * Whether the teleport goes on without protection when the server refuses the Slow Falling effect (a permission
+     * plugin can deny {@code /effect give} while {@code /tp} is allowed). Only {@code auto} goes on; an explicit
+     * {@code slow_falling} request fails instead.
+     */
+    public static boolean continuesWithoutSlowFalling(String requested) {
+        return requested == null || AUTO.equals(requested.toLowerCase(Locale.ROOT));
+    }
+
+    public static String slowFallingRefusedWarning(String reason) {
+        return "the server refused Slow Falling (" + reason + "): teleported without fall protection";
+    }
+
     /** Whether a game mode flies by itself (creative or spectator), by its {@code GameType} name. */
     public static boolean isFlyingGameMode(String gameModeName) {
         return "creative".equals(gameModeName) || "spectator".equals(gameModeName);

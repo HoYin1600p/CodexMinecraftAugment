@@ -11,7 +11,9 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 import static com.hoyin1600p.cma.control.SafeTeleportRules.FLY;
@@ -47,7 +49,8 @@ final class SafeTeleportActions {
                 optional("dimension", "string", "", "Target dimension id; empty keeps the current one."),
                 optional("safety", "string", SafeTeleportRules.AUTO,
                         "auto flies in creative or spectator and slow-falls elsewhere (also for a survival player allowed to "
-                                + "fly); fly forces flight; none is a plain teleport with the report.")
+                                + "fly) and teleports unprotected, with a warning, when the server refuses Slow Falling; "
+                                + "slow_falling fails then; fly forces flight; none is a plain teleport with the report.")
                         .oneOf(SafeTeleportRules.AUTO, FLY, SafeTeleportRules.SLOW_FALLING, NONE),
                 optional("settleTicks", "integer", 20, "Ticks to watch the player after arriving.").range(0, 200),
                 optional("timeoutTicks", "integer", 200, "Ticks allowed to arrive.").range(20, 1200));
@@ -63,7 +66,7 @@ final class SafeTeleportActions {
             LocalPlayer player = Describe.requirePlayer(context.minecraft());
             boolean flyingGameMode = SafeTeleportRules.isFlyingGameMode(gameModeName(context.minecraft()));
             String chosen = SafeTeleportRules.chooseSafety(safety, context.platform().mayFly(player), flyingGameMode);
-            return new SafeTeleportRun(x, y, z, yaw, pitch, dimension, chosen, flyingGameMode, settle, timeout, player.getHealth(),
+            return new SafeTeleportRun(x, y, z, yaw, pitch, dimension, safety, chosen, flyingGameMode, settle, timeout, player.getHealth(),
                     IncidentTracker.CLIENT.latestSequence());
         });
     }
@@ -75,7 +78,9 @@ final class SafeTeleportActions {
         private final float yaw;
         private final float pitch;
         private final String dimension;
-        private final String chosen;
+        private final String requested;
+        private String chosen;
+        private String protectionRefused;
         private final boolean flyingGameMode;
         private final int settle;
         private final int timeout;
@@ -86,7 +91,7 @@ final class SafeTeleportActions {
         private int elapsed;
         private int settled;
 
-        private SafeTeleportRun(double x, double y, double z, float yaw, float pitch, String dimension, String chosen,
+        private SafeTeleportRun(double x, double y, double z, float yaw, float pitch, String dimension, String requested, String chosen,
                                 boolean flyingGameMode, int settle, int timeout, float healthBefore, long incidentsBefore) {
             this.x = x;
             this.y = y;
@@ -94,6 +99,7 @@ final class SafeTeleportActions {
             this.yaw = yaw;
             this.pitch = pitch;
             this.dimension = dimension;
+            this.requested = requested;
             this.chosen = chosen;
             this.flyingGameMode = flyingGameMode;
             this.settle = settle;
@@ -146,7 +152,13 @@ final class SafeTeleportActions {
                 return null;
             }
             if (!outcome.success()) {
-                return result(false, "Could not give Slow Falling before the teleport: " + outcome.message(), context);
+                if (!SafeTeleportRules.continuesWithoutSlowFalling(requested)) {
+                    return result(false, "Could not give Slow Falling before the teleport: " + outcome.message(), context);
+                }
+                chosen = NONE;
+                protectionRefused = outcome.message();
+                stage = Stage.TELEPORT;
+                return null;
             }
             if (SafeTeleportRules.shouldEndFlight(chosen, flyingGameMode, current.getAbilities().flying)) {
                 endFlight(current);
@@ -186,7 +198,8 @@ final class SafeTeleportActions {
             if (++settled < settle) {
                 return null;
             }
-            return result(true, "Teleported", context);
+            return result(true, protectionRefused == null ? "Teleported"
+                    : "Teleported without fall protection: the server refused Slow Falling", context);
         }
 
         private ActionOutcome runCommand(ActionContext context, String commandText) throws Exception {
@@ -205,6 +218,9 @@ final class SafeTeleportActions {
             Map<String, Object> data = new LinkedHashMap<>();
             data.put("arrived", arrived);
             data.put("safety", chosen);
+            if (protectionRefused != null) {
+                data.put("slowFallingRefused", protectionRefused);
+            }
             data.put("target", Map.of("x", x, "y", y, "z", z, "dimension", dimension == null ? "" : dimension.trim()));
             data.put("elapsedTicks", elapsed);
             LocalPlayer current = minecraft.player;
@@ -218,8 +234,13 @@ final class SafeTeleportActions {
                 data.putAll(safetyState);
                 boolean leftFlying = current.getAbilities().flying
                         && !SafeTeleportRules.isFlyingGameMode(gameModeName(minecraft));
-                data.put("warnings", SafeTeleportRules.warnings(chosen, leftFlying, (Boolean) safetyState.get("overVoid"),
+                List<String> warnings = new ArrayList<>();
+                if (protectionRefused != null) {
+                    warnings.add(SafeTeleportRules.slowFallingRefusedWarning(protectionRefused));
+                }
+                warnings.addAll(SafeTeleportRules.warnings(chosen, leftFlying, (Boolean) safetyState.get("overVoid"),
                         (Boolean) safetyState.get("floorKnown"), (Integer) safetyState.get("airBelow"), fell, damage));
+                data.put("warnings", warnings);
             }
             data.put("incidents", IncidentTracker.CLIENT.since(incidentsBefore));
             boolean success = arrived && current != null && !current.isDeadOrDying();

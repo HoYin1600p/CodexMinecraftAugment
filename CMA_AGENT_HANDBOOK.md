@@ -82,7 +82,10 @@ for minutes:
   floor below, `warnings` (void, open drop, fall, damage, a non-creative player left flying) and the `incidents` of
   those ticks. The game mode is read from the client's game mode controller. Slow Falling keeps running after
   arrival, so jump and fall tests clear it first (`effect clear`). Use it instead of `teleport` or a console `/tp`
-  for scene setup.
+  for scene setup. When the server refuses the player's `/effect give` (a permission plugin such as LuckPerms can deny
+  `command.effect.give` while `/tp` stays allowed), `safety=auto` teleports without protection: the result has
+  `safety` none, `slowFallingRefused` (the server's reply), a first warning naming the refusal and the message
+  "Teleported without fall protection"; an explicit `safety=slow_falling` still fails.
 - Commands to a remote server are paced at least 100 ms apart (`command`, `teleport.safe`, `vault.portal.enter`,
   native-plan command steps; the Forge line and every edition). Velocity 3.3+ drops a command that arrives within its
   `command-rate-limit` (50 ms by default) of the previous one without any reply, so two commands sent in one client

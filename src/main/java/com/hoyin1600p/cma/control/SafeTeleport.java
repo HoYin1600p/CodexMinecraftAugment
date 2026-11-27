@@ -8,7 +8,9 @@ import com.hoyin1600p.cma.state.PlayerSafety;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 import static com.hoyin1600p.cma.control.SafeTeleportRules.FLY;
@@ -56,6 +58,8 @@ public final class SafeTeleport {
                     private ActionExecution command;
                     private int elapsed;
                     private int settled;
+                    private String used = chosen;
+                    private String protectionRefused;
 
                     @Override
                     public ActionOutcome tick(ControlContext tickContext) throws Exception {
@@ -63,13 +67,13 @@ public final class SafeTeleport {
                         Minecraft minecraft = tickContext.minecraft();
                         LocalPlayer current = minecraft.player;
                         if (current == null || minecraft.level == null) {
-                            return result(false, "The player left the world during the teleport", minecraft, chosen);
+                            return result(false, "The player left the world during the teleport", minecraft);
                         }
                         if (current.isDeadOrDying()) {
-                            return result(false, "The player died during the teleport", minecraft, chosen);
+                            return result(false, "The player died during the teleport", minecraft);
                         }
                         if (elapsed > timeout) {
-                            return result(false, "The player did not arrive within " + timeout + " ticks", minecraft, chosen);
+                            return result(false, "The player did not arrive within " + timeout + " ticks", minecraft);
                         }
                         return switch (stage) {
                             case PROTECT -> protect(tickContext, current);
@@ -80,12 +84,12 @@ public final class SafeTeleport {
                     }
 
                     private ActionOutcome protect(ControlContext tickContext, LocalPlayer current) throws Exception {
-                        if (FLY.equals(chosen)) {
+                        if (FLY.equals(used)) {
                             makeFly(current);
                             stage = Stage.TELEPORT;
                             return null;
                         }
-                        if (NONE.equals(chosen)) {
+                        if (NONE.equals(used)) {
                             stage = Stage.TELEPORT;
                             return null;
                         }
@@ -94,10 +98,16 @@ public final class SafeTeleport {
                             return null;
                         }
                         if (!outcome.success()) {
-                            return result(false, "Could not give Slow Falling before the teleport: " + outcome.message(),
-                                    tickContext.minecraft(), chosen);
+                            if (!SafeTeleportRules.continuesWithoutSlowFalling(safety)) {
+                                return result(false, "Could not give Slow Falling before the teleport: " + outcome.message(),
+                                        tickContext.minecraft());
+                            }
+                            used = NONE;
+                            protectionRefused = outcome.message();
+                            stage = Stage.TELEPORT;
+                            return null;
                         }
-                        if (SafeTeleportRules.shouldEndFlight(chosen, flyingGameMode, current.getAbilities().flying)) {
+                        if (SafeTeleportRules.shouldEndFlight(used, flyingGameMode, current.getAbilities().flying)) {
                             endFlight(current);
                         }
                         stage = Stage.TELEPORT;
@@ -112,7 +122,7 @@ public final class SafeTeleport {
                         }
                         if (!outcome.success()) {
                             return result(false, "The teleport command failed: " + outcome.message(),
-                                    tickContext.minecraft(), chosen);
+                                    tickContext.minecraft());
                         }
                         stage = Stage.ARRIVE;
                         return null;
@@ -122,7 +132,7 @@ public final class SafeTeleport {
                         String currentDimension = minecraft.level.dimension().location().toString();
                         double distance = current.position().distanceTo(new net.minecraft.world.phys.Vec3(x, y, z));
                         if (SafeTeleportRules.arrived(dimension, currentDimension, distance)) {
-                            if (FLY.equals(chosen)) {
+                            if (FLY.equals(used)) {
                                 // a dimension change resets the client's flight
                                 makeFly(current);
                             }
@@ -132,13 +142,14 @@ public final class SafeTeleport {
                     }
 
                     private ActionOutcome settleTick(Minecraft minecraft, LocalPlayer current) {
-                        if (FLY.equals(chosen)) {
+                        if (FLY.equals(used)) {
                             makeFly(current);
                         }
                         if (++settled < settle) {
                             return null;
                         }
-                        return result(true, "Teleported", minecraft, chosen);
+                        return result(true, protectionRefused == null ? "Teleported"
+                                : "Teleported without fall protection: the server refused Slow Falling", minecraft);
                     }
 
                     private ActionOutcome runCommand(ControlContext tickContext, String commandText) throws Exception {
@@ -152,10 +163,13 @@ public final class SafeTeleport {
                         return outcome;
                     }
 
-                    private ActionOutcome result(boolean arrived, String message, Minecraft minecraft, String used) {
+                    private ActionOutcome result(boolean arrived, String message, Minecraft minecraft) {
                         Map<String, Object> data = new LinkedHashMap<>();
                         data.put("arrived", arrived);
                         data.put("safety", used);
+                        if (protectionRefused != null) {
+                            data.put("slowFallingRefused", protectionRefused);
+                        }
                         data.put("target", Map.of("x", x, "y", y, "z", z,
                                 "dimension", dimension == null ? "" : dimension.trim()));
                         data.put("elapsedTicks", elapsed);
@@ -171,10 +185,15 @@ public final class SafeTeleport {
                             data.putAll(safetyState);
                             boolean leftFlying = current.getAbilities().flying
                                     && !SafeTeleportRules.isFlyingGameMode(gameModeName(minecraft));
-                            data.put("warnings", SafeTeleportRules.warnings(used, leftFlying,
+                            List<String> warnings = new ArrayList<>();
+                            if (protectionRefused != null) {
+                                warnings.add(SafeTeleportRules.slowFallingRefusedWarning(protectionRefused));
+                            }
+                            warnings.addAll(SafeTeleportRules.warnings(used, leftFlying,
                                     (Boolean) safetyState.get("overVoid"),
                                     (Boolean) safetyState.get("floorKnown"), (Integer) safetyState.get("airBelow"),
                                     fell, damage));
+                            data.put("warnings", warnings);
                         }
                         data.put("incidents", IncidentTracker.CLIENT.since(incidentsBefore));
                         boolean success = arrived && current != null && !current.isDeadOrDying();

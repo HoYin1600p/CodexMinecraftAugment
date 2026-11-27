@@ -26,6 +26,17 @@ class SafeTeleportRulesTest {
         assertEquals(SafeTeleportRules.FLY, SafeTeleportRules.chooseSafety("fly", true, false));
     }
 
+    // a LuckPerms deny on command.effect.give refuses Slow Falling while /tp still works (Skyvault staff group)
+    @Test
+    void onlyAutoTeleportsOnWhenTheServerRefusesSlowFalling() {
+        assertTrue(SafeTeleportRules.continuesWithoutSlowFalling("auto"));
+        assertTrue(SafeTeleportRules.continuesWithoutSlowFalling("AUTO"));
+        assertTrue(SafeTeleportRules.continuesWithoutSlowFalling(null));
+        assertFalse(SafeTeleportRules.continuesWithoutSlowFalling("slow_falling"));
+        assertTrue(SafeTeleportRules.slowFallingRefusedWarning("Incorrect argument for command")
+                .contains("Incorrect argument for command"));
+    }
+
     @Test
     void aPlayerLeftFlyingOutsideCreativeOrSpectatorIsNamed() {
         List<String> warnings = SafeTeleportRules.warnings(SafeTeleportRules.FLY, true, false, true, 0, 0.0, 0.0);
