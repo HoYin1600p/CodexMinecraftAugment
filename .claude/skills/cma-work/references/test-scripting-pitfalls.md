@@ -1,0 +1,40 @@
+# CMA Test Scripting & Runtime Pitfalls
+
+Check this file before writing or debugging a CMA test loop, capture script, or multi-client QA run.
+
+## Connection, PowerShell & Process Traps
+
+- **Remote QA servers (`screen.connect` / `cma-join.ps1`):** only localhost, loopback, or private-network addresses are accepted (gap `b02b7563`). For an owner-authorized remote QA server (never live/production), forward a loopback port (`ssh -f -N -o ExitOnForwardFailure=yes -L 127.0.0.1:<port>:<server ip>:<port> <host>`), then run `cma-join.ps1 -Address 127.0.0.1:<port>`. Online mode still authenticates with the Prism account (`prism-codex.ps1 launch -Profile <name>`). Close the forward when done.
+- **`pwsh -Command` extra args trap:** `pwsh -Command '<code>' some/file.ps1` does NOT pass the path as `$args` -- pwsh appends it to the command text and EXECUTES the file. Put code that takes paths in a `.ps1` and run `pwsh -NoProfile -File check.ps1 <path>`; parse with `[System.Management.Automation.Language.Parser]::ParseFile` inside that script.
+- **`pwsh -Command` quoting:** `pwsh -Command "... ~ ..."` expands a bare `~` to the home directory and drops a bare `@s`. Keep Minecraft selectors and relative coordinates inside quoted `-ArgumentsJson` or send them from a plan/function file.
+- **`pkill -f` / `pgrep -f` self-match:** matching text that appears in the calling shell's own command line kills the shell (exit 144). Collect exact PIDs (`ps -eo pid,args`, `pgrep -x java` plus `/proc/<pid>/cwd` or `cmdline`) and kill those. A Playwright driver may ignore SIGTERM; verify it exited.
+- **Launch readiness (`cma-instance.ps1 launch`):** returns as soon as Prism accepts the launch, before the bridge listens. Even "CMA bridge listening" in `latest.log` can precede the runtime registry by ~1 minute until the main menu loads (gap `1fceabca`). Before the first bridge call, wait for a real status check: `~/.claude/tools/wait-until --command "pwsh -NoProfile -File scripts/cma-cli.ps1 -InstanceName '<instance>' status > /dev/null 2>&1" --interval 5 --timeout 240`. (`cma-instance.ps1 ready` waits too but also enters singleplayer; `cma-cli.ps1 ready` checks only once.)
+- **WaterMedia / libvlc exit hang:** if `client.quit` logs a full shutdown (`Stopping!`) but the process lingers, follow owner policy (on this host, hanging clients after `Stopping!` may be killed by PID; otherwise report the PID to the owner). `cma-instance.ps1 stop -ForceAfterShutdownSeconds 20` kills only after save and `Stopping!` markers appear.
+
+## Movement, Input & Bridge Rate Limits
+
+- **Always read `incidents`:** every finished result (including `cma-cli -Compact` and `mc-check`) reports deaths, damage, falls, void, dimension changes, and opened screens since the last result. `status` adds a fast `player` snapshot and `recentIncidents`.
+- **Use `teleport.safe`:** never plain `teleport` or console `/tp` (keeps fall distance and can leave survival players over air).
+- **Flying vs `onGround` in movement tests:** a flying player has no step-up and is never `onGround`. Jars before the 2026-11-07 fix (gap `c958456c`) left `mayfly` survival players flying on `teleport.safe safety=auto`; now `auto` slow-falls and ends flight, while `safety=fly` and creative still fly. Before walk/jump/collision tests, read `state.full` and assert `flying=false` and `onGround=true` (end flight via `gamemode creative` then `survival`), and clear `slow_falling` (`effect clear`, since Slow Falling lasts 60 s). A stop at a half-block step is the usual sign.
+- **Server-console `/tp` dimension trap:** console `/tp` targets the overworld, pulling a vault player out and making Vault Hunters snap them back. Use `execute at <player> run tp ...` or `execute in <dimension> ...`.
+- **Movement & UI helpers:** `move` stops with a `reason` (`dimension_changed`, `stalled`, `died`); walk through portals with `input.pulse key.forward`. Join several clients with `scripts/cma-join.ps1`; claim Vault Hunters summaries with `vault.claim_summaries`; press buttons by text with `observe.click_text`.
+- **Bridge rate limit (240 POSTs/min):** a tight loop (e.g. `state.full` every 100 ms) triggers HTTP 429 ("Bridge rate limit exceeded"). Sample at most ~3 times/second, keep traces short, and wait a minute if tripped.
+- **Click-based keybinds (`KeyMapping.consumeClick`):** `key.swapOffhand`, Vault Hunters screens, and ability cast keys need `key.tap` with the binding's translation key. `input.pulse` only holds the key and reports success while doing nothing (gap `e8078616`).
+- **Forge 1.18.2 world creation:** has no `screen.create_world` (gap `dbef83b2`). Drive the real screens via `ui.click` on widgets listed by `screen.inspect` (Singleplayer -> cycle Game Mode to Creative -> Create New World).
+- **`ui.replace_text`:** requires a current `screenEpoch` (from `status`, `state.full`, or `screen.inspect`) and either a focused EditBox or `x`/`y` inside the target field.
+
+## Disconnects, Commands & Vault Summaries
+
+- **Death / Disconnect recovery:** give test players resistance and slow falling, check for `DeathScreen` before and after each case, and mark a case invalid instead of continuing after a death, kick, or disconnect. Recover with `screen.respawn`, or `screen.enter_world` / `screen.join_server` / `screen.connect`.
+- **Disconnect disarms bridge:** after a client/server disconnect, CMA disarms unless both `autoArmOnStart` and `allowMultiplayerControl` are enabled; relaunch with `prism-codex.ps1 launch -Server` rather than waiting on a disarmed bridge.
+- **`DisconnectedScreen` right after login:** check the server log for `ArgumentTypes ... Could not serialize` (corrupt commands packet from a bad server start) before relaunching the client; a clean server restart fixes it.
+- **Chat command limits & probes:** chat commands max out at 256 characters (put long `give` NBT in a datapack function and wait for `/reload`). Chat-based probes (e.g. KubeJS `player.chat`) must cancel the message and be updated when referenced classes move.
+- **`gamerule send_command_feedback false`:** causes every subsequent `command` action to fail with "Command produced no feedback" even though it ran. Pass `allowUnverified:true` or re-enable feedback before commands whose output matters.
+- **Vault Hunters summary screens & Velocity pacing:** VH queues one summary screen per finished run when a server ends it while the player is away (`/the_vault vault kick`); they block `vault.portal.enter` silently and ignore Escape. Run `vault.claim_summaries` before each new vault (handles both VH 3.x button and VH 22 / Remastered 4.x canvas summaries). Behind Velocity, jars before the 2026-11-26 pacing fix dropped the second of two commands in one tick; send setup commands as separate verified `command` actions.
+
+## Captures, Shaders & Rerun-Safe Scripts
+
+- **GUI screenshots:** use `PngShot 'name' [-Crop w,h]` from `CmaGuiHelpers.ps1` (parks pointer in corner unless `-KeepPointer`, sends F2, keeps full-framebuffer PNG cropped to centered `w,h` or exact `x,y,w,h`). For recaptures, match framebuffer size and offset.
+- **Linux KDE (KWin) maximized resize:** a maximized window refuses `client.resize` ("The window manager did not apply WxH") and captures at monitor work-area size. For a fixed capture size, set `overrideWidth`/`overrideHeight` in `options.txt` while the game is closed, or crop afterwards.
+- **Iris 1.11.3 on NeoForge 26.1.2 dev runs:** crashes on world entry with Complementary Reimagined r5.9.3 (`IllegalStateException: Missing sampler Sampler1`), while Fabric 26.1.2 runs. Capture Fabric vs NeoForge comparisons without shaders.
+- **Idempotent capture scripts:** `screen.enter_world` fails if a world is already loaded, and no-op commands (`difficulty` already set, `kill` with no target, `clear` on empty inventory) are rejected even with `allowUnverified:true`. Catch those replies explicitly, clear plants before their supports in scene functions so rebuilds drop no items, and capture in spectator so teleport-then-capture does not let the player fall during the wait.

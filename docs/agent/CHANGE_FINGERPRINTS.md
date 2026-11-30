@@ -141,6 +141,7 @@ archive must be removed, add a new row explaining why and identifying its SHA-25
 
 | UTC time | Agent | Purpose/change | Evidence session | Commit |
 | --- | --- | --- | --- | --- |
+| 2026-11-30T22:30:28Z | Claude Code | Slim cma-work SKILL.md into references and update cross-agent Linux guidance (1.5.6-claude.11-linux.14) | `2026-11-30T22-27-22.392Z-antigravity-slim-cma-work-skill.md-into-references-and-updat-fe23533a` | This commit (branch `linux`) |
 | 2026-11-27T16:10:52Z | Claude Code | cma-edition-build finds Gradle-provisioned JDKs (gap e899f662) | `2026-11-27T16-01-50.777Z-claude-code-crossserver-worker-thread-trigger-qa-spec-mini-m-abb3d99e` | dc26e83 |
 | 2026-11-27T16:10:50Z | Claude Code | vault.claim_summaries finds Claim on VH 22 canvas summaries by the drawn label (gap da0bf5da) | `2026-11-27T16-01-50.777Z-claude-code-crossserver-worker-thread-trigger-qa-spec-mini-m-abb3d99e` | fe531ba |
 | 2026-11-27T16:10:49Z | Claude Code | teleport.safe safety=auto teleports without protection when the server refuses Slow Falling (gap 61b2dd6a) | `2026-11-27T16-01-50.777Z-claude-code-crossserver-worker-thread-trigger-qa-spec-mini-m-abb3d99e` | 1e83082 |
