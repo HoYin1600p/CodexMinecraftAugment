@@ -88,8 +88,15 @@ Writing specs is parallel, read-only work, so it scales:
 A complete implementation of this pipeline for BuildScape (task generator, merge, spec builder with per-test reset and
 polling settles, lint, parallel runner with instance locks, A/B comparison) is in the BuildScape shadow workspace,
 `$WORKSPACES/Buildscape-26/scratch/parity/` (`README.md`, `worker-rules.md`, `build-behaviour-specs.py`,
-`lint-specs.py`, `run-ids.ps1`, `run-behaviour.ps1`, `compare-behaviour.py`). Copy its structure for another mod rather
-than starting from scratch.
+`lint-specs.py`, `run-ids.ps1`, `run-behaviour.ps1`, `compare-behaviour.py`).
+
+For reusable, mod-agnostic bulk testing across any mod and Minecraft version (`1.18.2`–`26.3`), use the modular
+bulk-testing skill suite in `.claude/skills/`:
+
+- `cma-bulk-test` — orchestrator workflow, sequential vs pool selection, and `scripts/Test-BulkInstances.ps1` preflight.
+- `cma-bulk-spec-author` — `targets.json` + modular batch builder patterns, cross-version MC matrix, CMA root-vs-edition contracts, and `scripts/cma_check_common.py`.
+- `cma-bulk-audit-gate` — mandatory zero-client-time static lint (`scripts/lint_mc_check_specs.py`), `-WhatIf` dry run, and review checklist.
+- `cma-bulk-runner-report` — persistent-client runner (`scripts/Invoke-BulkTarget.ps1`) and privacy-sanitized reporter (`scripts/report_lib.py`).
 
 ## Running in parallel
 
