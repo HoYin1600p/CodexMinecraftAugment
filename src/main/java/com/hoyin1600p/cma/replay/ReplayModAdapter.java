@@ -1,5 +1,6 @@
 package com.hoyin1600p.cma.replay;
 
+import net.minecraft.world.entity.Entity;
 import net.minecraftforge.fml.ModList;
 
 import java.lang.reflect.Field;
@@ -7,6 +8,8 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 
@@ -36,6 +39,7 @@ public final class ReplayModAdapter {
     private final BooleanSupplier modLoaded;
     private final ClassLoader loader;
     private volatile Bindings bindings;
+    private volatile CastBindings castBindings;
 
     ReplayModAdapter(BooleanSupplier modLoaded, ClassLoader loader) {
         this.modLoaded = modLoaded;
@@ -156,6 +160,121 @@ public final class ReplayModAdapter {
         core.invoke(core.setReplaySpeed, core.invoke(core.getReplaySender, core.requireReplayHandler()), 0d);
     }
 
+    /** Free-camera pose of the open replay: x, y, z, yaw, pitch and roll. */
+    public CameraPose camera() {
+        Core core = core();
+        Object camera = core.requireCamera();
+        Entity entity = (Entity) camera;
+        return new CameraPose(entity.getX(), entity.getY(), entity.getZ(), entity.getYRot(), entity.getXRot(),
+                (Float) Core.fieldValue(core.cameraRoll, camera));
+    }
+
+    public void setCamera(CameraPose pose) {
+        Core core = core();
+        Object camera = core.requireCamera();
+        core.invoke(core.setCameraPosition, camera, pose.x(), pose.y(), pose.z());
+        core.invoke(core.setCameraRotation, camera, pose.yaw(), pose.pitch(), pose.roll());
+    }
+
+    public record CameraPose(double x, double y, double z, float yaw, float pitch, float roll) {
+    }
+
+    /** The skin library: every skin with its model, or why it cannot be used. */
+    @SuppressWarnings("unchecked")
+    public List<Map<String, Object>> skins() {
+        Cast cast = cast();
+        return (List<Map<String, Object>>) cast.invoke(cast.listSkins, cast.skinLibrary());
+    }
+
+    public Path skinFolder() {
+        Cast cast = cast();
+        return (Path) cast.invoke(cast.skinFolder, null);
+    }
+
+    /** Cast members and the players in the open replay's tab list. */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> castDescribe() {
+        Cast cast = cast();
+        return (Map<String, Object>) cast.invoke(cast.describe, cast.replayCast());
+    }
+
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> castSet(UUID uuid, String name, String skin, boolean nameTag) {
+        Cast cast = cast();
+        return (Map<String, Object>) cast.invoke(cast.set, cast.replayCast(), uuid, name, skin, nameTag);
+    }
+
+    public boolean castRemove(UUID uuid) {
+        Cast cast = cast();
+        return (Boolean) cast.invoke(cast.remove, cast.replayCast(), uuid);
+    }
+
+    private Cast cast() {
+        core();
+        CastBindings current = castBindings;
+        if (current == null) {
+            synchronized (this) {
+                current = castBindings;
+                if (current == null) {
+                    current = bindCast();
+                    castBindings = current;
+                }
+            }
+        }
+        if (current.cast == null) {
+            throw new IllegalStateException("this ReplayMod build has no cast and skin support: " + current.failure);
+        }
+        return current.cast;
+    }
+
+    private CastBindings bindCast() {
+        try {
+            return new CastBindings(new Cast(loader), null);
+        } catch (MissingMember missing) {
+            return new CastBindings(null, "missing " + missing.getMessage());
+        } catch (RuntimeException | LinkageError exception) {
+            return new CastBindings(null, "lookup failed: " + exception.getClass().getSimpleName());
+        }
+    }
+
+    private record CastBindings(Cast cast, String failure) {
+    }
+
+    /** The cast and skin library entry points of the Masuary ReplayMod fork. */
+    private static final class Cast {
+        private final Method replayCastGet;
+        private final Method describe;
+        private final Method set;
+        private final Method remove;
+        private final Method skinLibraryGet;
+        private final Method listSkins;
+        private final Method skinFolder;
+
+        private Cast(ClassLoader loader) {
+            Class<?> replayCast = Core.type(loader, "com.replaymod.replay.cast.ReplayCast");
+            Class<?> skinLibrary = Core.type(loader, "com.replaymod.replay.cast.SkinLibrary");
+            replayCastGet = Core.method(replayCast, "get");
+            describe = Core.method(replayCast, "describe");
+            set = Core.method(replayCast, "set", UUID.class, String.class, String.class, boolean.class);
+            remove = Core.method(replayCast, "remove", UUID.class);
+            skinLibraryGet = Core.method(skinLibrary, "get");
+            listSkins = Core.method(skinLibrary, "list");
+            skinFolder = Core.method(skinLibrary, "folder");
+        }
+
+        private Object replayCast() {
+            return invoke(replayCastGet, null);
+        }
+
+        private Object skinLibrary() {
+            return invoke(skinLibraryGet, null);
+        }
+
+        private Object invoke(Method method, Object target, Object... arguments) {
+            return Core.invokeMember(method, target, arguments);
+        }
+    }
+
     private Core core() {
         Core core = bindings().core;
         if (core == null) {
@@ -234,6 +353,10 @@ public final class ReplayModAdapter {
         private final Method sliderGetValue;
         private final Method sliderSetValue;
         private final Method sliderGetSteps;
+        private final Method getCameraEntity;
+        private final Method setCameraPosition;
+        private final Method setCameraRotation;
+        private final Field cameraRoll;
 
         private Core(ClassLoader loader) {
             Class<?> replayMod = type(loader, "com.replaymod.core.ReplayMod");
@@ -246,6 +369,7 @@ public final class ReplayModAdapter {
             Class<?> fullReplaySender = type(loader, "com.replaymod.replay.FullReplaySender");
             Class<?> overlay = type(loader, "com.replaymod.replay.gui.overlay.GuiReplayOverlay");
             Class<?> slider = type(loader, "com.replaymod.lib.de.johni0702.minecraft.gui.element.AbstractGuiSlider");
+            Class<?> cameraEntity = type(loader, "com.replaymod.replay.camera.CameraEntity");
 
             replayModInstance = staticField(replayMod, "instance");
             folders = field(replayMod, "folders");
@@ -274,6 +398,18 @@ public final class ReplayModAdapter {
             sliderGetValue = method(slider, "getValue");
             sliderSetValue = method(slider, "setValue", int.class);
             sliderGetSteps = method(slider, "getSteps");
+            getCameraEntity = method(replayHandler, "getCameraEntity");
+            setCameraPosition = method(cameraEntity, "setCameraPosition", double.class, double.class, double.class);
+            setCameraRotation = method(cameraEntity, "setCameraRotation", float.class, float.class, float.class);
+            cameraRoll = field(cameraEntity, "roll");
+        }
+
+        private Object requireCamera() {
+            Object camera = invoke(getCameraEntity, requireReplayHandler());
+            if (camera == null) {
+                throw new IllegalStateException("the replay camera is not in the world yet");
+            }
+            return camera;
         }
 
         private Object foldersService() {
@@ -319,6 +455,10 @@ public final class ReplayModAdapter {
         }
 
         private Object invoke(Method method, Object target, Object... arguments) {
+            return invokeMember(method, target, arguments);
+        }
+
+        private static Object invokeMember(Method method, Object target, Object... arguments) {
             try {
                 return method.invoke(target, arguments);
             } catch (IllegalAccessException exception) {

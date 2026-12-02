@@ -37,6 +37,19 @@ class ActionCatalogTest {
     }
 
     @Test
+    void clipboardSetIsBoundedAndPrivate() {
+        ActionCatalog catalog = new ActionCatalog();
+        JsonObject code = new JsonObject();
+        code.addProperty("text", "VH1:eyJuIjoiSW1wbG9kZSJ9");
+        assertTrue(catalog.create("clipboard.set", code).describe().contains("host clipboard untouched"));
+        assertTrue(catalog.create("clipboard.get", new JsonObject()).describe().contains("private in-game clipboard"));
+
+        JsonObject tooLong = new JsonObject();
+        tooLong.addProperty("text", "x".repeat(com.hoyin1600p.cma.control.PrivateClipboard.MAXIMUM_LENGTH + 1));
+        assertThrows(IllegalArgumentException.class, () -> catalog.create("clipboard.set", tooLong));
+    }
+
+    @Test
     void replaceTextFocusesByPointOnlyWithBothCoordinates() {
         ActionCatalog catalog = new ActionCatalog();
         JsonObject focused = new JsonObject();
@@ -103,6 +116,23 @@ class ActionCatalogTest {
         values.addProperty("allowUnverified", true);
 
         assertTrue(catalog.create("command", values).describe().contains("acknowledgement"));
+    }
+
+    @Test
+    void guiScaleAcceptsAutoAndRejectsNegativeScalesBeforeQueueing() {
+        ActionCatalog catalog = new ActionCatalog();
+        JsonObject auto = new JsonObject();
+        auto.addProperty("scale", 0);
+        assertTrue(catalog.create("client.gui_scale", auto).describe().contains("Auto"));
+
+        JsonObject three = new JsonObject();
+        three.addProperty("scale", 3);
+        assertTrue(catalog.create("client.gui_scale", three).describe().contains("3"));
+
+        JsonObject negative = new JsonObject();
+        negative.addProperty("scale", -1);
+        assertThrows(IllegalArgumentException.class, () -> catalog.create("client.gui_scale", negative));
+        assertThrows(IllegalArgumentException.class, () -> catalog.create("client.gui_scale", new JsonObject()));
     }
 
     @Test

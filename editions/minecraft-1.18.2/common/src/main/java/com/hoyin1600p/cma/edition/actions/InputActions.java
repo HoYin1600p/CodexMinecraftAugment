@@ -11,6 +11,8 @@ import com.hoyin1600p.cma.edition.input.OwnedInput;
 import com.hoyin1600p.cma.edition.input.RawKeyNames;
 import com.hoyin1600p.cma.edition.input.WindowInput;
 import com.hoyin1600p.cma.edition.mixin.input.MouseInput;
+import com.hoyin1600p.cma.edition.screens.GesturePointer;
+import com.hoyin1600p.cma.edition.screens.GuiGesture;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.KeyMapping;
 import com.hoyin1600p.cma.edition.input.KeyEvent;
@@ -20,12 +22,15 @@ import org.lwjgl.glfw.GLFW;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
 import static com.hoyin1600p.cma.edition.actions.ArgumentSchema.optional;
 import static com.hoyin1600p.cma.edition.actions.ArgumentSchema.required;
 
 /** Raw handler input, input diagnostics and GLFW callback-level window input. */
 public final class InputActions {
+    private static final long RAW_KEY_CURSOR_LEASE_NANOS = 10_000_000_000L;
+
     private InputActions() {
     }
 
@@ -44,11 +49,16 @@ public final class InputActions {
                 required("keys", "array", "1..16 logical key mapping names."),
                 optional("ticks", "integer", 1, "Hold ticks.").range(1, 40));
         builder.add("key.raw", "input", false, "Press and release a raw key or mouse button; refuses F11 and F3+C.",
-                args -> raw(args.string("key"), args.string("holdKey"), args.integer("ticks"), args.integer("modifiers")),
+                args -> raw(args.string("key"), args.string("holdKey"), args.integer("ticks"), args.integer("modifiers"),
+                        args.has("cursorX") ? args.number("cursorX") : null, args.has("cursorY") ? args.number("cursorY") : null),
                 required("key", "string", "Raw keyboard key or mouse button name."),
                 optional("holdKey", "string", "", "Optional raw key held around the press."),
                 optional("ticks", "integer", 2, "Ticks held.").range(1, 100),
-                optional("modifiers", "integer", 0, "GLFW modifiers.").range(0, 15));
+                optional("modifiers", "integer", 0, "GLFW modifiers.").range(0, 15),
+                optional("cursorX", "number", null, "Optional GUI x (with cursorY) where the render-time cursor stays while the key is held "
+                        + "and one tick after the release, for screens that open on a held key and act on release from the cursor "
+                        + "position (mod radial menus).").atLeast(0),
+                optional("cursorY", "number", null, "Optional GUI y, given together with cursorX.").atLeast(0));
         builder.add("mouse.scroll", "input", false, "Dispatch normal Minecraft mouse-wheel input.", args ->
                 SimpleAction.immediate("mouse.scroll", "Scroll mouse", context -> {
                     var minecraft = context.minecraft();
@@ -161,7 +171,8 @@ public final class InputActions {
         return screen == null ? "none" : screen.getClass().getName();
     }
 
-    private static SimpleAction raw(String requested, String requestedHold, int ticks, int modifiers) {
+    private static SimpleAction raw(String requested, String requestedHold, int ticks, int modifiers, Double cursorX, Double cursorY) {
+        GuiGesture.Point cursor = InputRequests.rawKeyCursor(cursorX, cursorY);
         String name = RawKeyNames.normalize(requested);
         String holdName = requestedHold.isBlank() ? "" : RawKeyNames.normalize(requestedHold);
         String refusal = RawKeyNames.refusedReason(name, holdName);
@@ -173,7 +184,11 @@ public final class InputActions {
                     || (name.equals("key.keyboard.f3") && InputConstants.isKeyDown(context.minecraft().getWindow().getWindow(), GLFW.GLFW_KEY_C))) {
                 throw new IllegalArgumentException("F3+C is not available through key.raw, including an already held key");
             }
-            return bounded(ticks, () -> {
+            if (cursor != null) {
+                InputRequests.requireRawKeyCursorInsideGui(cursor, context.minecraft().getWindow().getGuiScaledWidth(),
+                        context.minecraft().getWindow().getGuiScaledHeight());
+            }
+            return rawKeyHold(ticks, cursor, modifiers, () -> {
                 if (hold != null) OwnedInput.send(context.minecraft(), hold, true, modifiers);
                 OwnedInput.send(context.minecraft(), key, true, modifiers);
             }, () -> {
@@ -182,6 +197,62 @@ public final class InputActions {
             }, () -> Map.of("key", name, "holdKey", holdName, "holdTicks", ticks, "modifiers", modifiers,
                     "renderDebug", context.minecraft().options.renderDebug, "screen", screen(context)));
         });
+    }
+
+    /**
+     * Holds the key for the given ticks. With a cursor point, the render-time cursor stays there during the hold and for
+     * one tick after the release, so a screen that opens on the held key and acts on release (a mod radial menu) reads
+     * that point; native OS input is never moved.
+     */
+    private static ActionRun rawKeyHold(int ticks, GuiGesture.Point cursor, int modifiers, Runnable press, Runnable release,
+                                        Supplier<Map<String, Object>> result) {
+        return new ActionRun() {
+            private int elapsed;
+            private boolean pressed;
+            private boolean released;
+            private GesturePointer cursorPointer;
+
+            @Override public ActionOutcome tick(ActionContext context) {
+                if (!pressed) {
+                    pressed = true;
+                    if (cursor != null) cursorPointer = holdRawKeyCursor(cursor, modifiers);
+                    press.run();
+                }
+                if (++elapsed < ticks) return null;
+                if (!released) {
+                    releaseKeys();
+                    if (cursorPointer != null) return null;
+                }
+                releaseCursor();
+                Map<String, Object> data = new LinkedHashMap<>(result.get());
+                if (cursor != null) {
+                    data.put("cursorX", cursor.x());
+                    data.put("cursorY", cursor.y());
+                }
+                return ActionOutcome.success("Dispatched input and released held state", data);
+            }
+
+            @Override public void cancel(ActionContext context) {
+                try {
+                    releaseKeys();
+                } finally {
+                    releaseCursor();
+                }
+            }
+
+            private void releaseKeys() {
+                if (pressed && !released) { released = true; release.run(); }
+            }
+
+            private void releaseCursor() {
+                if (cursorPointer != null) { cursorPointer.close(); cursorPointer = null; }
+            }
+        };
+    }
+
+    private static GesturePointer holdRawKeyCursor(GuiGesture.Point cursor, int modifiers) {
+        long deadline = System.nanoTime() + RAW_KEY_CURSOR_LEASE_NANOS;
+        return GesturePointer.acquire(cursor, modifiers & 7, () -> System.nanoTime() - deadline < 0);
     }
 
     private static void registerWindow(ActionCatalog.Builder builder) {

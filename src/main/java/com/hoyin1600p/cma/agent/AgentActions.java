@@ -5,6 +5,7 @@ import com.hoyin1600p.cma.api.ActionOutcome;
 import com.hoyin1600p.cma.api.ControlAction;
 import com.hoyin1600p.cma.control.ControlContext;
 import com.hoyin1600p.cma.inventory.InventoryService;
+import com.hoyin1600p.cma.state.PlayerSafety;
 import com.hoyin1600p.cma.world.WorldInspector;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
@@ -56,17 +57,18 @@ public final class AgentActions {
         }
 
         data.put("worldReady", true);
-        data.put("player", Map.of(
-                "x", player.getX(),
-                "y", player.getY(),
-                "z", player.getZ(),
-                "yaw", player.getYRot(),
-                "pitch", player.getXRot(),
-                "gameMode", minecraft.gameMode == null ? "unknown" : minecraft.gameMode.getPlayerMode().getName(),
-                "dimension", minecraft.level.dimension().location().toString(),
-                "health", player.getHealth(),
-                "food", player.getFoodData().getFoodLevel()
-        ));
+        Map<String, Object> playerData = new LinkedHashMap<>();
+        playerData.put("x", player.getX());
+        playerData.put("y", player.getY());
+        playerData.put("z", player.getZ());
+        playerData.put("yaw", player.getYRot());
+        playerData.put("pitch", player.getXRot());
+        playerData.put("gameMode", minecraft.gameMode == null ? "unknown" : minecraft.gameMode.getPlayerMode().getName());
+        playerData.put("dimension", minecraft.level.dimension().location().toString());
+        playerData.put("health", player.getHealth());
+        playerData.put("food", player.getFoodData().getFoodLevel());
+        playerData.putAll(PlayerSafety.describe(minecraft.level, player));
+        data.put("player", Map.copyOf(playerData));
         ItemStack selected = player.getMainHandItem();
         ResourceLocation selectedId = ForgeRegistries.ITEMS.getKey(selected.getItem());
         data.put("selected", Map.of(

@@ -5,6 +5,7 @@ import com.hoyin1600p.cma.api.ActionExecution;
 import com.hoyin1600p.cma.api.ActionOutcome;
 import com.hoyin1600p.cma.api.ControlAction;
 import com.hoyin1600p.cma.control.ControlContext;
+import com.hoyin1600p.cma.state.IncidentSampler;
 import net.minecraft.client.Minecraft;
 import net.minecraftforge.fml.ModList;
 
@@ -24,6 +25,12 @@ public final class ScenarioActions {
             public ActionOutcome tick(ControlContext context) {
                 if (context.minecraft().level != null && context.minecraft().player != null) {
                     return ActionOutcome.success("Client world is ready", Map.of("elapsedTicks", elapsed));
+                }
+                // a refused or lost connection does not turn into a world; say so instead of waiting out the timeout
+                String disconnect = IncidentSampler.disconnectText(context.minecraft().screen);
+                if (!disconnect.isEmpty()) {
+                    return new ActionOutcome(false, "Disconnected instead of reaching a world: " + disconnect,
+                            Map.of("elapsedTicks", elapsed, "disconnect", disconnect));
                 }
                 if (elapsed++ >= timeout) {
                     return ActionOutcome.failure("Timed out waiting for a client world");

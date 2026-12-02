@@ -8,6 +8,7 @@
     "InputConstantsModifiersMixin",
     "GesturePointerMixin",
     "EditBoxAccessor",
+    "DisconnectedScreenAccessor",
     "LanServerEntryMixin",
     "WorldListEntryAccessor"
   ],

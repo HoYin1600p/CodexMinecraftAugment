@@ -40,6 +40,9 @@ class BridgeActionSchemasTest {
         assertFalse(schemas.readOnlyActions().contains("screen.connect"));
         assertEquals("focused", schemas.get("screen.connect").focusRequirement());
         assertEquals("focused", schemas.get("screen.respawn").focusRequirement());
+        assertTrue(schemas.readOnlyActions().contains("clipboard.get"));
+        assertFalse(schemas.readOnlyActions().contains("clipboard.set"));
+        assertTrue(com.hoyin1600p.cma.control.BackgroundCapabilities.allows("clipboard.set"));
         assertTrue(schemas.get("ui.replace_text").arguments().stream()
                 .filter(argument -> argument.name().equals("x") || argument.name().equals("y"))
                 .allMatch(argument -> !argument.required() && argument.type().equals("integer")));
@@ -72,7 +75,7 @@ class BridgeActionSchemasTest {
                 "vault.room.scan", "vault.modifiers.available", "vault.template_cache");
         java.util.List<String> writes = java.util.List.of("vault.time.add", "vault.time.set", "vault.time.hold",
                 "vault.modifier.add", "vault.modifier.remove", "vault.objective.complete", "vault.exit",
-                "vault.teleport", "vault.portal.enter");
+                "vault.teleport", "vault.portal.enter", "vault.claim_summaries");
         for (String name : reads) {
             assertTrue(schemas.readOnlyActions().contains(name), name);
             assertEquals("vault", schemas.get(name).category(), name);

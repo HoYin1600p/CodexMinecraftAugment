@@ -25,6 +25,7 @@ import com.hoyin1600p.cma.edition.input.CharacterEvent;
 import com.hoyin1600p.cma.edition.input.KeyEvent;
 import com.hoyin1600p.cma.edition.input.MouseButtonEvent;
 import com.hoyin1600p.cma.edition.input.MouseButtonInfo;
+import com.hoyin1600p.cma.edition.observation.WidgetLabels;
 import net.minecraft.core.Registry;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.CreativeModeTab;
@@ -255,7 +256,7 @@ final class ScreenActions {
                     return ActionOutcome.failure("Text replacement target changed; observe the screen again");
                 }
                 boolean redacted = TextFieldPrivacy.redact(box.getClass() != EditBox.class,
-                        hasFormatter(box), box.getMessage().getString());
+                        hasFormatter(box), WidgetLabels.text(box.getMessage()));
                 return ActionOutcome.success("Focused text replaced", Map.of("dispatch", "completed",
                         "verified", box.getValue().equals(options.text()), "actualText", redacted ? TextFieldPrivacy.REDACTED : box.getValue(),
                         "redacted", redacted));
@@ -358,7 +359,7 @@ final class ScreenActions {
                 Map<String, Object> entry = new LinkedHashMap<>();
                 entry.put("id", widgets.size());
                 entry.put("class", widget.getClass().getName());
-                entry.put("text", widget.getMessage().getString());
+                entry.put("text", WidgetLabels.text(widget.getMessage()));
                 entry.put("x", widget.x);
                 entry.put("y", widget.y);
                 entry.put("width", widget.getWidth());

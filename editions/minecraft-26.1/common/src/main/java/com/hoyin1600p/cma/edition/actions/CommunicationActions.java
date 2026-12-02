@@ -3,6 +3,7 @@ package com.hoyin1600p.cma.edition.actions;
 import com.hoyin1600p.cma.edition.client.ClientCompat;
 
 import com.hoyin1600p.cma.api.ActionOutcome;
+import com.hoyin1600p.cma.control.ServerCommandPacing;
 import com.hoyin1600p.cma.edition.control.ActionContext;
 import com.hoyin1600p.cma.edition.control.ActionRun;
 import com.hoyin1600p.cma.edition.control.ChatFeed;
@@ -56,16 +57,17 @@ final class CommunicationActions {
                         "Treat a dispatch with no acknowledgement as successful but explicitly unverified."));
     }
 
-    private static SimpleAction command(String rawCommand, int feedbackTicks, boolean allowUnverified) {
+    static SimpleAction command(String rawCommand, int feedbackTicks, boolean allowUnverified) {
         String command = rawCommand.startsWith("/") ? rawCommand.substring(1) : rawCommand;
         if (command.isBlank() || command.length() > MAX_COMMAND_LENGTH) {
             throw new IllegalArgumentException("command must contain 1 to " + MAX_COMMAND_LENGTH + " characters");
         }
         return new SimpleAction("command", "Run /" + command, context -> {
             Describe.requirePlayer(context.minecraft());
-            long cursor = context.chatFeed().latestSequence();
-            context.minecraft().player.connection.sendCommand(command);
-            return new CommandFeedback(command, cursor, feedbackTicks, allowUnverified);
+            CommandFeedback run = new CommandFeedback(command, feedbackTicks, allowUnverified,
+                    context.minecraft().getSingleplayerServer() == null);
+            run.sendWhenPaced(context);
+            return run;
         });
     }
 
@@ -74,18 +76,34 @@ final class CommunicationActions {
         private final int feedbackTicks;
         private final boolean allowUnverified;
         private final List<String> feedback = new ArrayList<>();
+        private final boolean paced;
+        private boolean sent;
         private long cursor;
         private int elapsedTicks;
 
-        private CommandFeedback(String command, long cursor, int feedbackTicks, boolean allowUnverified) {
+        private CommandFeedback(String command, int feedbackTicks, boolean allowUnverified, boolean paced) {
             this.command = command;
-            this.cursor = cursor;
             this.feedbackTicks = feedbackTicks;
             this.allowUnverified = allowUnverified;
+            this.paced = paced;
+        }
+
+        private boolean sendWhenPaced(ActionContext context) {
+            if (paced && !ServerCommandPacing.ready(System.nanoTime())) {
+                return false;
+            }
+            cursor = context.chatFeed().latestSequence();
+            context.minecraft().player.connection.sendCommand(command);
+            ServerCommandPacing.recordSent(System.nanoTime());
+            sent = true;
+            return true;
         }
 
         @Override
         public ActionOutcome tick(ActionContext context) {
+            if (!sent && !sendWhenPaced(context)) {
+                return null;
+            }
             ChatFeed.ChatBatch batch = context.chatFeed().after(cursor, 100);
             cursor = batch.nextSequence();
             for (ChatFeed.ChatMessage message : batch.messages()) {

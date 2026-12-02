@@ -10,6 +10,7 @@ import com.google.gson.JsonSerializer;
 import com.hoyin1600p.cma.api.ControlAction;
 import com.hoyin1600p.cma.api.ControlGateway;
 import com.hoyin1600p.cma.api.ControlResult;
+import com.hoyin1600p.cma.state.IncidentTracker;
 import com.hoyin1600p.cma.api.ActionStatus;
 import com.hoyin1600p.cma.scenario.ActionCatalog;
 import com.hoyin1600p.cma.plan.PlanDefinition;
@@ -239,6 +240,10 @@ public final class LoopbackHttpTransport implements ControlTransport {
         result.put("observationTransferAvailable", observations != null);
         result.put("artifactTransferAvailable", artifacts != null);
         result.put("nativePlanExecutionAvailable", plans != null);
+        // the player as of the last client tick, answered without queueing an action (fast while a world loads)
+        result.put("player", IncidentTracker.CLIENT.snapshot());
+        result.put("latestIncidentSequence", IncidentTracker.CLIENT.latestSequence());
+        result.put("recentIncidents", IncidentTracker.CLIENT.recent(5));
         if (gateway != null) {
             result.put("controlSession", gateway.controlSession());
             gateway.active().ifPresent(active -> result.put("active", resultMap(active)));
@@ -838,7 +843,13 @@ public final class LoopbackHttpTransport implements ControlTransport {
             throw new HttpFailure(410, "CMA result was evicted from retained history");
         }
         Map<String, Object> response = submissionMap(submission, false);
-        response.put("result", resultMap(result.get()));
+        Map<String, Object> resultValue = resultMap(result.get());
+        if (isTerminal(result.get().status())) {
+            // what happened to the player up to this action's end and not yet reported (falls, deaths, screens)
+            resultValue.put("incidents", IncidentTracker.CLIENT.takeUnreported(
+                    result.get().finishedAt() == null ? Instant.now() : result.get().finishedAt()));
+        }
+        response.put("result", resultValue);
         return json(200, response);
     }
 

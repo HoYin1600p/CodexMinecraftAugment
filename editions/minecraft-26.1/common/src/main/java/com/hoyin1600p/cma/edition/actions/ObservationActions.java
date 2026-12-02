@@ -8,6 +8,8 @@ import com.hoyin1600p.cma.edition.observation.HoverCapture;
 import com.hoyin1600p.cma.edition.observation.HoverTarget;
 import com.hoyin1600p.cma.edition.observation.ObservationService;
 import com.hoyin1600p.cma.edition.observation.ParticleReader;
+import com.hoyin1600p.cma.edition.observation.WidgetInspector;
+import com.hoyin1600p.cma.edition.observation.WidgetTextMatch;
 import com.hoyin1600p.cma.observation.ParticleCensus;
 import com.hoyin1600p.cma.observation.SoundRecorder;
 
@@ -77,6 +79,12 @@ public final class ObservationActions {
                 arguments -> click(null, arguments.string("elementId"), arguments.integer("button"), arguments.integer("modifiers")),
                 required("elementId", "string", "Stable element ID."), optional("button", "integer", 0, "Mouse button.").range(0, 8),
                 optional("modifiers", "integer", 0, "Shift=1, Control=2, Alt=4, Super=8.").range(0, 15));
+        builder.add("observe.click_text", "observation", false,
+                "Click the first visible, active widget whose text matches (case ignored), e.g. a Claim or Done button; "
+                        + "no coordinates, so it survives GUI scale changes.",
+                arguments -> clickText(arguments.string("text"), arguments.integer("button")),
+                required("text", "string", "Widget text as screen.inspect reports it."),
+                optional("button", "integer", 0, "Mouse button.").range(0, 8));
         builder.add("observe.hover_capture", "observation", false,
                 "Hold a virtual GUI hover and modifiers through complete rendered frames, then capture a private PNG; ten second deadline.",
                 arguments -> {
@@ -171,6 +179,18 @@ public final class ObservationActions {
         return SimpleAction.immediate(name, "Click observed element " + elementId, context -> ActionOutcome.success(
                 frameId == null ? "Clicked current semantic element" : "Clicked observed element",
                 ObservationService.get(context.minecraft()).click(context.minecraft(), frameId, elementId, button, modifiers)));
+    }
+
+    private static SimpleAction clickText(String text, int button) {
+        return SimpleAction.immediate("observe.click_text", "Click the widget labelled " + text, context -> {
+            ObservationService service = ObservationService.get(context.minecraft());
+            var widgets = service.inspect(context.minecraft()).targets().values().stream()
+                    .map(WidgetInspector.Target::info).toList();
+            String elementId = WidgetTextMatch.firstElementId(widgets, text).orElseThrow(() -> new IllegalStateException(
+                    "No visible, active widget labelled '" + text + "' on the current screen"));
+            return ActionOutcome.success("Clicked the widget labelled " + text,
+                    service.click(context.minecraft(), null, elementId, button, 0));
+        });
     }
 
     private static SimpleAction stableFrames(double requestedMaximum, int requestedFrames, int timeout) {

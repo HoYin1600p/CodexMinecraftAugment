@@ -7,6 +7,7 @@ import com.hoyin1600p.cma.api.ControlAction;
 import com.hoyin1600p.cma.config.CmaConfig;
 import com.hoyin1600p.cma.mixin.MouseHandlerInvoker;
 import com.hoyin1600p.cma.state.ClientStateService;
+import com.mojang.blaze3d.platform.Window;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
@@ -65,19 +66,36 @@ public final class MinecraftActions {
         return new DescribedAction("run_command", "Run command with acknowledgement: " + normalized) {
             @Override
             public ActionExecution start(ControlContext context) {
-                LocalPlayer player = requirePlayer(context.minecraft());
+                requirePlayer(context.minecraft());
                 ClientStateService state = CodexMinecraftAugment.clientState();
-                long startingSequence = state.latestChatSequence();
-                CommandDispatch.Result dispatch = CommandDispatch.dispatch(player, normalized);
-                boolean clientHandled = dispatch.clientHandled();
+                boolean paced = context.minecraft().getSingleplayerServer() == null;
 
                 return new ActionExecution() {
                     private final List<ClientStateService.ChatRecord> feedback = new ArrayList<>();
-                    private long cursor = startingSequence;
+                    private CommandDispatch.Result dispatch;
+                    private boolean clientHandled;
+                    private long cursor;
                     private int elapsedTicks;
+
+                    {
+                        dispatchWhenPaced(context);
+                    }
+
+                    private boolean dispatchWhenPaced(ControlContext dispatchContext) {
+                        if (paced && !ServerCommandPacing.ready(System.nanoTime())) {
+                            return false;
+                        }
+                        cursor = state.latestChatSequence();
+                        dispatch = CommandDispatch.dispatch(requirePlayer(dispatchContext.minecraft()), normalized);
+                        clientHandled = dispatch.clientHandled();
+                        return true;
+                    }
 
                     @Override
                     public ActionOutcome tick(ControlContext tickContext) {
+                        if (dispatch == null && !dispatchWhenPaced(tickContext)) {
+                            return null;
+                        }
                         elapsedTicks++;
                         if (dispatch.clientError() != null) {
                             return new ActionOutcome(false, "Minecraft rejected the command: " + dispatch.clientError(),
@@ -329,7 +347,7 @@ public final class MinecraftActions {
 
     public static ControlAction pressScreenKey(int keyCode, int scanCode, int modifiers) {
         return immediate("screen_key", "Dispatch screen key " + keyCode, context -> {
-            if (BackgroundInput.isolated() && (modifiers & 2)!=0 && (keyCode==67 || keyCode==86 || keyCode==88)) throw new IllegalArgumentException("Clipboard shortcuts are unavailable in background mode; use ui.replace_text");
+            if (BackgroundInput.isolated() && (modifiers & 2)!=0 && (keyCode==67 || keyCode==86 || keyCode==88)) throw new IllegalArgumentException("Clipboard shortcuts are unavailable in background mode; use ui.replace_text, or clipboard.set before a paste button");
             Screen screen = requireScreen(context.minecraft());
             boolean handled = SyntheticScreenModifiers.withModifiers(modifiers, () -> {
                 boolean pressed = ScreenInputDispatcher.key(screen, keyCode, scanCode, modifiers, true);
@@ -394,12 +412,31 @@ public final class MinecraftActions {
         ) {
             @Override
             public ActionExecution start(ControlContext context) {
-                requirePlayer(context.minecraft());
+                LocalPlayer starting = requirePlayer(context.minecraft());
                 Vec3 target = new Vec3(x, y, z);
+                String startDimension = starting.level.dimension().location().toString();
+                MoveProgress progress = new MoveProgress(starting.position().distanceTo(target), speed / 20.0D);
                 return new ActionExecution() {
                     @Override
                     public ActionOutcome tick(ControlContext tickContext) {
-                        LocalPlayer player = requirePlayer(tickContext.minecraft());
+                        Minecraft minecraft = tickContext.minecraft();
+                        LocalPlayer player = minecraft.player;
+                        String dimension = player == null ? "" : player.level.dimension().location().toString();
+                        double remaining = player == null ? Double.NaN : player.position().distanceTo(target);
+                        MoveProgress.Stop stop = progress.check(player != null, player != null && player.isDeadOrDying(),
+                                startDimension, dimension, remaining);
+                        if (stop != null) {
+                            Map<String, Object> data = new LinkedHashMap<>();
+                            data.put("reason", stop.reason());
+                            data.put("startDimension", startDimension);
+                            data.put("dimension", dimension);
+                            if (player != null) {
+                                data.put("position", Map.of("x", player.getX(), "y", player.getY(), "z", player.getZ()));
+                                data.put("remainingBlocks", remaining);
+                            }
+                            data.put("elapsedTicks", progress.elapsedTicks());
+                            return new ActionOutcome(false, stop.message(), data);
+                        }
                         Vec3 current = player.position();
                         Vec3 delta = target.subtract(current);
                         double distance = delta.length();
@@ -498,6 +535,34 @@ public final class MinecraftActions {
                     "renderDistance", bounded
             ));
         });
+    }
+
+    public static ControlAction setGuiScale(int scale) {
+        return immediate("set_gui_scale", "Set GUI scale to " + (scale == GuiScaleRules.AUTO ? "Auto" : scale), context -> {
+            Minecraft minecraft = context.minecraft();
+            Window window = minecraft.getWindow();
+            int maximumScale = window.calculateScale(GuiScaleRules.AUTO, minecraft.isEnforceUnicode());
+            Optional<String> rejection = GuiScaleRules.rejection(scale, maximumScale, window.getWidth(), window.getHeight());
+            if (rejection.isPresent()) {
+                return new ActionOutcome(false, rejection.get(), Map.of(
+                        "requestedScale", scale, "maxScale", maximumScale, "viewport", guiViewport(window)));
+            }
+            int before = minecraft.options.guiScale;
+            minecraft.options.guiScale = scale;
+            minecraft.resizeDisplay();
+            minecraft.options.save();
+            return ActionOutcome.success("Updated GUI scale", Map.of(
+                    "before", before,
+                    "scale", minecraft.options.guiScale,
+                    "maxScale", maximumScale,
+                    "viewport", guiViewport(window)
+            ));
+        });
+    }
+
+    private static Map<String, Object> guiViewport(Window window) {
+        return GuiScaleRules.viewport(window.getWidth(), window.getHeight(),
+                window.getGuiScaledWidth(), window.getGuiScaledHeight(), window.getGuiScale());
     }
 
     public static ControlAction setVideoSettings(boolean vsync, int frameLimit) {

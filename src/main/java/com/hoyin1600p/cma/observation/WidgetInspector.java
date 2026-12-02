@@ -146,7 +146,7 @@ public final class WidgetInspector {
         Map<String, Object> attributes = new LinkedHashMap<>();
 
         if (listener instanceof AbstractWidget widget) {
-            text = widget.getMessage().getString();
+            text = WidgetLabels.text(widget.getMessage());
             x = widget.x;
             y = widget.y;
             width = widget.getWidth();

@@ -17,6 +17,11 @@ def sharedProtocolSources = [
     'com/hoyin1600p/cma/observation/GuiProbe.java',
     'com/hoyin1600p/cma/observation/ParticleCensus.java',
     'com/hoyin1600p/cma/observation/RenderedTextLog.java',
+    'com/hoyin1600p/cma/control/MoveProgress.java',
+    'com/hoyin1600p/cma/control/SafeTeleportRules.java',
+    'com/hoyin1600p/cma/control/ServerCommandPacing.java',
+    'com/hoyin1600p/cma/control/GuiScaleRules.java',
+    'com/hoyin1600p/cma/state/IncidentTracker.java',
 ]
 def sharedEditionSources = [
     'com/hoyin1600p/cma/edition/actions/ActionCatalog.java',
@@ -104,6 +109,13 @@ def sharedEditionSources = [
     'com/hoyin1600p/cma/edition/world/CheckpointStore.java',
     'com/hoyin1600p/cma/edition/world/MovementMath.java',
     'com/hoyin1600p/cma/edition/world/WorldInspection.java',
+    'com/hoyin1600p/cma/edition/actions/SafeTeleportActions.java',
+    'com/hoyin1600p/cma/edition/actions/SequentialAction.java',
+    'com/hoyin1600p/cma/edition/mixin/screens/DisconnectedScreenAccessor.java',
+    'com/hoyin1600p/cma/edition/observation/WidgetTextMatch.java',
+    'com/hoyin1600p/cma/edition/screens/RespawnPolicy.java',
+    'com/hoyin1600p/cma/edition/state/IncidentSampler.java',
+    'com/hoyin1600p/cma/edition/state/PlayerSafety.java',
 ]
 def sharedEditionTests = [
     'com/hoyin1600p/cma/edition/actions/ArgumentsTest.java',
@@ -139,6 +151,10 @@ def sharedEditionTests = [
     'com/hoyin1600p/cma/edition/world/BoundedClusterTest.java',
     'com/hoyin1600p/cma/edition/world/CheckpointStoreTest.java',
     'com/hoyin1600p/cma/edition/world/MovementMathTest.java',
+    'com/hoyin1600p/cma/edition/actions/PlayerSafetyActionSchemaTest.java',
+    'com/hoyin1600p/cma/edition/actions/SequentialActionTest.java',
+    'com/hoyin1600p/cma/edition/observation/WidgetTextMatchTest.java',
+    'com/hoyin1600p/cma/edition/screens/RespawnPolicyTest.java',
 ]
 
 // These adapters also match the 1.21.1 Mojang API exactly. Compile them in place.

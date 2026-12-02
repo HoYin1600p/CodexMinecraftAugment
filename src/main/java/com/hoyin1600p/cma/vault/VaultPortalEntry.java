@@ -3,8 +3,8 @@ package com.hoyin1600p.cma.vault;
 import com.hoyin1600p.cma.api.ActionExecution;
 import com.hoyin1600p.cma.api.ActionOutcome;
 import com.hoyin1600p.cma.api.ControlAction;
-import com.hoyin1600p.cma.control.CommandDispatch;
 import com.hoyin1600p.cma.control.ControlContext;
+import com.hoyin1600p.cma.control.MinecraftActions;
 import com.hoyin1600p.cma.inventory.InventoryActions;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -47,7 +47,9 @@ public final class VaultPortalEntry {
     static final int PORTAL_TIMEOUT_TICKS = 60;
     static final double CENTRE_TOLERANCE = 0.35D;
 
-    private enum Phase { BUILD, WAIT_FRAME, WAIT_CRYSTAL, AIM, USE, WAIT_ENTER }
+    static final int COMMAND_FEEDBACK_TICKS = 20;
+
+    private enum Phase { BUILD, RUN_COMMANDS, WAIT_FRAME, WAIT_CRYSTAL, AIM, USE, WAIT_ENTER }
 
     private VaultPortalEntry() {
     }
@@ -128,6 +130,9 @@ public final class VaultPortalEntry {
         private String mode;
         private boolean crystalGiven;
         private CompletableFuture<String> serverBuild;
+        private final List<String> pendingCommands = new ArrayList<>();
+        private ActionExecution runningCommand;
+        private String runningCommandText;
         private int phaseTicks;
         private int totalTicks;
 
@@ -153,6 +158,7 @@ public final class VaultPortalEntry {
             }
             return switch (phase) {
                 case BUILD -> start(minecraft, player);
+                case RUN_COMMANDS -> runCommands(context, player);
                 case WAIT_FRAME -> waitForFrame(level, player);
                 case WAIT_CRYSTAL -> waitForCrystal(context, player);
                 case AIM -> aim(minecraft, level, player);
@@ -194,15 +200,36 @@ public final class VaultPortalEntry {
                             + OPERATOR_LEVEL + "); stand in an existing frame's opening and pass build=false");
                 }
                 mode = "operator_commands";
-                for (String command : buildCommands(frame, needsCrystal)) {
-                    CommandDispatch.Result dispatch = CommandDispatch.dispatch(player, command);
-                    if (dispatch.clientError() != null) {
-                        return ActionOutcome.failure("Minecraft rejected " + command + ": " + dispatch.clientError());
-                    }
-                }
+                pendingCommands.addAll(buildCommands(frame, needsCrystal));
+                crystalGiven = needsCrystal;
+                return advance(Phase.RUN_COMMANDS);
             }
             crystalGiven = needsCrystal;
             return advance(Phase.WAIT_FRAME);
+        }
+
+        /**
+         * One command at a time, each waiting for the server's reply: a proxy such as Velocity drops commands that
+         * arrive within its rate limit of each other without a reply, and a refused one must name itself.
+         */
+        private ActionOutcome runCommands(ControlContext context, LocalPlayer player) throws Exception {
+            if (runningCommand == null) {
+                if (pendingCommands.isEmpty()) {
+                    return advance(Phase.WAIT_FRAME);
+                }
+                runningCommandText = pendingCommands.remove(0);
+                runningCommand = MinecraftActions.runCommand(runningCommandText, COMMAND_FEEDBACK_TICKS, true).start(context);
+            }
+            ActionOutcome outcome = runningCommand.tick(context);
+            if (outcome == null) {
+                return null;
+            }
+            runningCommand = null;
+            if (!outcome.success()) {
+                return new ActionOutcome(false, "Building the frame failed at " + runningCommandText + ": " + outcome.message(),
+                        result(player));
+            }
+            return null;
         }
 
         private CompletableFuture<String> buildOnServer(MinecraftServer server, LocalPlayer player, boolean needsCrystal) {
@@ -238,8 +265,9 @@ public final class VaultPortalEntry {
             if (serverBuild != null && serverBuild.isDone() && serverBuild.join() != null) {
                 return ActionOutcome.failure(serverBuild.join());
             }
-            boolean frameReady = frame.frame().stream().allMatch(cell -> level.getBlockState(pos(cell)).is(frameBlock))
-                    && frame.opening().stream().allMatch(cell -> level.getBlockState(pos(cell)).isAir());
+            boolean frameBuilt = frame.frame().stream().allMatch(cell -> level.getBlockState(pos(cell)).is(frameBlock));
+            boolean openingClear = frame.opening().stream().allMatch(cell -> level.getBlockState(pos(cell)).isAir());
+            boolean frameReady = frameBuilt && openingClear;
             boolean centred = Math.abs(player.getX() - (frame.feet().x() + 0.5D)) < CENTRE_TOLERANCE
                     && Math.abs(player.getZ() - (frame.feet().z() + 0.5D)) < CENTRE_TOLERANCE
                     && player.blockPosition().getY() == frame.feet().y();
@@ -248,7 +276,8 @@ public final class VaultPortalEntry {
             }
             if (phaseTicks > FRAME_TIMEOUT_TICKS) {
                 return new ActionOutcome(false, "The frame did not appear around the player within " + FRAME_TIMEOUT_TICKS
-                        + " ticks (frame ready " + frameReady + ", player centred " + centred + ")", result(player));
+                        + " ticks (frame built " + frameBuilt + ", opening clear " + openingClear + ", player centred "
+                        + centred + ")", result(player));
             }
             return null;
         }

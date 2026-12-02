@@ -7,15 +7,31 @@ The edition directory name need not match a profile's Minecraft version:
 
 | Target | Where | Loaders | Java | Mod version | Actions |
 | --- | --- | --- | --- | --- | --- |
-| Minecraft 1.18.2 | repository root (Forge `40.3.11+`) | Forge | 17 | `0.18.3-dev` | 168 (full catalog, including optional ReplayMod playback and `world.inspect.box`) |
-| Minecraft 1.18.2 | `editions/minecraft-1.18.2` | Fabric | 17 | `0.2.4+1.18.2` | 114 |
-| Minecraft 1.21.1 | `editions/minecraft-1.21.1` | Fabric, NeoForge, Forge | 21 | `0.2.4+1.21.1` | 114 |
-| Minecraft 26.1.2, 26.2, 26.3 | `editions/minecraft-26.1` | Fabric, NeoForge, Forge | 25 | `0.2.5+<version>` | 115 |
+| Minecraft 1.18.2 | repository root (Forge `40.3.11+`) | Forge | 17 | `0.18.3-dev` | 189+ (full catalog: Baritone, JEI, shaders, Distant Horizons, Spark, benchmarks, defense, ReplayMod `replay.*`/`actor.*`, `vault.*`, `clipboard.*`, `world.inspect.box`) |
+| Minecraft 1.18.2 | `editions/minecraft-1.18.2` | Fabric | 17 | `0.2.4+1.18.2` | 117 |
+| Minecraft 1.20.1 | `editions/minecraft-1.20.1` | Fabric, Forge | 17 | `0.2.4+1.20.1` | 117 |
+| Minecraft 1.21.1 | `editions/minecraft-1.21.1` | Fabric, NeoForge, Forge | 21 | `0.2.4+1.21.1` | 117 |
+| Minecraft 1.21.8 | `editions/minecraft-1.21.8` | Fabric, NeoForge | 21 | `0.2.4+1.21.8` | 117 |
+| Minecraft 1.21.9 | `editions/minecraft-1.21.9` | Fabric, NeoForge | 21 | `0.2.4+1.21.9` | 117 |
+| Minecraft 26.1.2, 26.2, 26.3 | `editions/minecraft-26.1` | Fabric, NeoForge, Forge | 25 | `0.2.5+<version>` | 118 |
 
-The 114 edition actions are the 113 root actions that `cma-edition-parity.ps1` reports as `shared` plus the
-edition-only `wait.chunks`; 26.x additionally exposes `ui.hover`. The 55 root-only actions are `baritone.*`, `world.checkpoint.return`,
-`world.harvest.tree`, `jei.*`, `shader.*`, `dh.*`, `assert.shader`, `assert.dh`, `profile.*`, `benchmark.*`,
-`defense.*`, `vault.*`, `replay.*` and `world.inspect.box`. Editions have no background control leases (`/v1/control` returns HTTP 503).
+The edition actions are the root actions that `cma-edition-parity.ps1` reports as `shared` plus the
+edition-only `wait.chunks` (and `ui.hover` on 26.x). The root-only actions are `baritone.*`,
+`world.checkpoint.return`, `world.harvest.tree`, `world.inspect.box`, `jei.*`, `shader.*`, `dh.*`, `assert.shader`,
+`assert.dh`, `profile.*`, `benchmark.*`, `defense.*`, `replay.*`, `actor.*`, `clipboard.*` and `vault.*`. Editions have no
+background control leases (`/v1/control` returns HTTP 503).
+
+Player safety is on every edition and loader with the root contract: finished `GET /v1/requests/{id}` results carry
+`incidents`, `GET /v1/status` adds `player`, `latestIncidentSequence` and `recentIncidents`, `state.full` and
+`agent.context` report the safety fields (`onGround`, `fallDistance`, `velocity`, `flying`, `mayFly`, `invulnerable`,
+`alive`, `airBelow`, `floorKnown`, `overVoid`, `effects`), and `teleport.safe`, `observe.click_text`,
+`screen.respawn waitForDeathTicks`/`alreadyAlive`, `screen.connect waitForWorld`/`timeoutTicks`, the fail-fast
+`wait.world` and the `move` stop reasons are the same. The pure rules (`IncidentTracker`, `MoveProgress`,
+`SafeTeleportRules`) compile from the root sources; the client adapter is the edition's `state/PlayerCompat` (and
+the `DisconnectedScreenAccessor` mixin). Edition differences: `move` also stops with `screen_opened` when a screen
+opens and with `left_world` when the player or world object is replaced; `mayFly` on NeoForge is NeoForge's
+`Player.mayFly()` (its creative-flight attribute). Editions never reset the controller on logout, so a failed
+connection needs no special case there.
 `screen.create_world` exists on all of them: the root and the 1.18.2 edition call `createLevel` directly; the
 1.21.1 and 26.x editions drive the real Create World screen and take `confirmExperimental` (default true), which
 presses Yes on the experimental-settings warning that mod worldgen can raise and is reported as
@@ -60,7 +76,7 @@ the failing logs' tails and exits 1; `-DryRun` prints the groups. Child builds a
 ended with the script.
 
 Set `JAVA_HOME_17`, `JAVA_HOME_21` or `JAVA_HOME_25`, or install JDKs under the
-usual platform install roots. The profile selects the exact Java toolchain major;
+usual platform install roots or let Gradle provision them (`$GRADLE_USER_HOME/jdks`, default `~/.gradle/jdks`). The profile selects the exact Java toolchain major;
 Gradle itself uses Java 21 or newer. Discovered JDK paths are passed to Gradle for
 local toolchain resolution. The default Gradle user home is
 `<shadow>/temp/gradle-home-editions`; `-SharedGradleHome` uses the shared home.

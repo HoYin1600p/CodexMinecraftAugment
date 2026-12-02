@@ -25,13 +25,15 @@ class ObservationActionSchemaTest {
     void registersAllActionsAndPreservesMutationGates() {
         ActionCatalog catalog = catalog();
         assertEquals(Set.of("observe.capture", "observe.status", "observe.heartbeat", "observe.sounds", "observe.click",
-                "observe.click_current", "observe.hover_capture", "observe.particles", "wait.stable_frames", "assert.not_frozen"), catalog.actionNames());
+                "observe.click_current", "observe.click_text", "observe.hover_capture", "observe.particles", "wait.stable_frames",
+                "assert.not_frozen"), catalog.actionNames());
         assertTrue(catalog.isReadOnly("observe.particles"));
         assertTrue(catalog.isReadOnly("observe.capture"));
         assertTrue(catalog.isReadOnly("observe.heartbeat"));
         assertTrue(catalog.isReadOnly("observe.sounds"));
         assertFalse(catalog.isReadOnly("observe.click"));
         assertFalse(catalog.isReadOnly("observe.click_current"));
+        assertFalse(catalog.isReadOnly("observe.click_text"));
         assertFalse(catalog.isReadOnly("observe.hover_capture"));
     }
 

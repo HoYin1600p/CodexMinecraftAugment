@@ -40,6 +40,7 @@ public final class ActionCatalog {
         InputActions.register(builder);
         EntityActions.register(builder);
         NavigationActions.register(builder);
+        SafeTeleportActions.register(builder);
         CheckpointActions.register(builder);
         TaskActions.register(builder);
         RecipeActions.register(builder);

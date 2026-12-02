@@ -5,6 +5,7 @@ import com.hoyin1600p.cma.edition.client.ClientCompat;
 import com.hoyin1600p.cma.api.ActionOutcome;
 import com.hoyin1600p.cma.edition.control.ActionContext;
 import com.hoyin1600p.cma.edition.control.ChatFeed;
+import com.hoyin1600p.cma.edition.state.PlayerSafety;
 import net.minecraft.client.Minecraft;
 
 import java.util.ArrayList;
@@ -60,6 +61,7 @@ final class StateActions {
             player.put("x", minecraft.player.getX());
             player.put("y", minecraft.player.getY());
             player.put("z", minecraft.player.getZ());
+            player.putAll(PlayerSafety.describe(context.platform(), minecraft.level, minecraft.player));
         }
         data.put("player", player);
         data.put("crosshair", minecraft.level == null ? Map.of("type", "none") : Describe.hit(minecraft, minecraft.hitResult));

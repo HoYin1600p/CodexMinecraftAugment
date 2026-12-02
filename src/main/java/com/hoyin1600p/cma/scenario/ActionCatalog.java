@@ -3,12 +3,16 @@ package com.hoyin1600p.cma.scenario;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.hoyin1600p.cma.CodexMinecraftAugment;
+import com.hoyin1600p.cma.actor.ActorActions;
 import com.hoyin1600p.cma.agent.AgentActions;
 import com.hoyin1600p.cma.api.ControlAction;
 import com.hoyin1600p.cma.baritone.BaritoneActions;
 import com.hoyin1600p.cma.benchmark.BenchmarkActions;
 import com.hoyin1600p.cma.benchmark.BenchmarkGuard;
 import com.hoyin1600p.cma.control.MinecraftActions;
+import com.hoyin1600p.cma.control.SafeTeleport;
+import com.hoyin1600p.cma.control.SafeTeleportRules;
+import com.hoyin1600p.cma.control.SequentialAction;
 import com.hoyin1600p.cma.diagnostic.DiagnosticActions;
 import com.hoyin1600p.cma.defense.DefenseActions;
 import com.hoyin1600p.cma.defense.DefenseService;
@@ -23,6 +27,7 @@ import com.hoyin1600p.cma.task.TaskActions;
 import com.hoyin1600p.cma.task.TaskContract;
 import com.hoyin1600p.cma.vault.VaultActions;
 import com.hoyin1600p.cma.vault.VaultPortalEntry;
+import com.hoyin1600p.cma.vault.VaultSummaryActions;
 import com.hoyin1600p.cma.world.HarvestActions;
 import com.hoyin1600p.cma.world.WorldActions;
 import net.minecraft.core.BlockPos;
@@ -89,6 +94,11 @@ public final class ActionCatalog {
             case "teleport" -> MinecraftActions.teleport(
                     decimal(values, "x"), decimal(values, "y"), decimal(values, "z"),
                     floating(values, "yaw"), floating(values, "pitch"));
+            case "teleport.safe" -> SafeTeleport.action(
+                    decimal(values, "x"), decimal(values, "y"), decimal(values, "z"),
+                    floating(values, "yaw"), floating(values, "pitch"), optionalString(values, "dimension", ""),
+                    optionalString(values, "safety", SafeTeleportRules.AUTO), integer(values, "settleTicks", 20),
+                    integer(values, "timeoutTicks", 200));
             case "move" -> MinecraftActions.moveTo(
                     decimal(values, "x"), decimal(values, "y"), decimal(values, "z"),
                     floating(values, "yaw"), floating(values, "pitch"), decimal(values, "blocksPerSecond"));
@@ -98,6 +108,7 @@ public final class ActionCatalog {
             case "client.resize" -> MinecraftActions.resizeWindow(integer(values, "width"), integer(values, "height"));
             case "client.hud" -> MinecraftActions.setHudHidden(bool(values, "hidden"));
             case "client.render_distance" -> MinecraftActions.setRenderDistance(integer(values, "chunks"));
+            case "client.gui_scale" -> MinecraftActions.setGuiScale(integer(values, "scale"));
             case "client.video_settings" -> MinecraftActions.setVideoSettings(
                     bool(values, "vsync"), integer(values, "frameLimit"));
             case "client.reload_resources" -> MinecraftActions.reloadResources();
@@ -111,7 +122,8 @@ public final class ActionCatalog {
             case "key.release" -> MinecraftActions.setKey(string(values, "key"), false);
             case "key.tap" -> MinecraftActions.tapKey(string(values, "key"), integer(values, "ticks", 1));
             case "key.raw" -> com.hoyin1600p.cma.control.RawKeyActions.press(string(values, "key"),
-                    optionalString(values, "holdKey", ""), integer(values, "ticks", 2), integer(values, "modifiers", 0));
+                    optionalString(values, "holdKey", ""), integer(values, "ticks", 2), integer(values, "modifiers", 0),
+                    optionalDecimal(values, "cursorX"), optionalDecimal(values, "cursorY"));
             case "key.release_all" -> MinecraftActions.releaseInputs();
             case "window.pointer" -> com.hoyin1600p.cma.control.WindowInputActions.pointer(decimal(values, "x"), decimal(values, "y"));
             case "window.button" -> com.hoyin1600p.cma.control.WindowInputActions.button(
@@ -128,6 +140,8 @@ public final class ActionCatalog {
             case "window.release" -> com.hoyin1600p.cma.control.WindowInputActions.release();
             case "input.pulse" -> com.hoyin1600p.cma.control.BackgroundActions.pulse(values);
             case "ui.gesture" -> com.hoyin1600p.cma.control.BackgroundActions.gesture(com.hoyin1600p.cma.control.GuiGesture.parse(values));
+            case "clipboard.set" -> com.hoyin1600p.cma.control.PrivateClipboard.set(string(values, "text"));
+            case "clipboard.get" -> com.hoyin1600p.cma.control.PrivateClipboard.get();
             case "ui.replace_text" -> com.hoyin1600p.cma.control.BackgroundActions.replaceText(string(values,"text"),longInteger(values,"screenEpoch",-1),
                     optionalInteger(values,"x"),optionalInteger(values,"y"));
             case "input.apply" -> MinecraftActions.applyInput(
@@ -158,6 +172,7 @@ public final class ActionCatalog {
                     integer(values, "modifiers", 0));
             case "observe.click_current" -> ObservationActions.clickCurrentElement(
                     string(values, "elementId"), integer(values, "button", 0), integer(values, "modifiers", 0));
+            case "observe.click_text" -> ObservationActions.clickText(string(values, "text"), integer(values, "button", 0));
             case "observe.status" -> ObservationActions.status();
             case "observe.heartbeat" -> ObservationActions.heartbeat(optionalInteger(values, "intervalTicks"));
             case "observe.sounds" -> ObservationActions.sounds(optionalString(values, "mode", "read"),
@@ -206,7 +221,7 @@ public final class ActionCatalog {
             case "input.catalog" -> DiagnosticActions.inputCatalog();
             case "screen.close" -> ScreenActions.close();
             case "screen.creative_tab" -> ScreenActions.creativeTab(string(values, "tab"), integer(values, "limit", 256));
-            case "screen.respawn" -> ScreenActions.respawn();
+            case "screen.respawn" -> ScreenActions.respawn(integer(values, "waitForDeathTicks", 0));
             case "screen.open_pause_menu" -> com.hoyin1600p.cma.screen.MenuActions.pauseMenu();
             case "screen.open_mod_config" -> com.hoyin1600p.cma.screen.MenuActions.modConfig(string(values, "modId"));
             case "screen.worlds" -> ScreenActions.worlds();
@@ -224,7 +239,11 @@ public final class ActionCatalog {
             case "screen.join_server" -> ScreenActions.joinServer(
                     optionalString(values, "name", ""), optionalString(values, "address", ""),
                     optionalInteger(values, "index"));
-            case "screen.connect" -> ScreenActions.connect(string(values, "address"));
+            case "screen.connect" -> bool(values, "waitForWorld", false)
+                    ? new SequentialAction("screen_connect", "Connect directly and wait for the world", List.of(
+                            ScreenActions.connect(string(values, "address")),
+                            ScenarioActions.waitForWorld(integer(values, "timeoutTicks", 1200))))
+                    : ScreenActions.connect(string(values, "address"));
             case "task.begin" -> TaskActions.begin(taskContract(values));
             case "task.status" -> TaskActions.status();
             case "task.complete" -> TaskActions.complete();
@@ -322,6 +341,8 @@ public final class ActionCatalog {
                     string(values, "id"), optionalInteger(values, "stacks"));
             case "vault.objective.complete" -> VaultActions.objectiveComplete();
             case "vault.exit" -> VaultActions.exit(bool(values, "complete", true));
+            case "vault.claim_summaries" -> VaultSummaryActions.claimSummaries(
+                    integer(values, "quietTicks", 60), integer(values, "timeoutTicks", 1200));
             case "vault.teleport" -> VaultActions.teleport(
                     string(values, "target"), optionalDecimal(values, "x"), optionalDecimal(values, "y"),
                     optionalDecimal(values, "z"), optionalInteger(values, "regionX"), optionalInteger(values, "regionZ"));
@@ -336,6 +357,38 @@ public final class ActionCatalog {
             case "replay.jump" -> ReplayActions.jump(
                     integer(values, "timeMs"), bool(values, "retainCamera", true), integer(values, "timeoutSeconds", 300));
             case "replay.exit" -> ReplayActions.exit(integer(values, "timeoutSeconds", 120));
+            case "replay.camera.get" -> ReplayActions.camera();
+            case "replay.camera.set" -> ReplayActions.cameraSet(decimal(values, "x"), decimal(values, "y"),
+                    decimal(values, "z"), optionalDecimal(values, "yaw"), optionalDecimal(values, "pitch"),
+                    optionalDecimal(values, "roll"));
+            case "replay.skins.list" -> ReplayActions.skins();
+            case "replay.cast.get" -> ReplayActions.castGet();
+            case "replay.cast.set" -> ReplayActions.castSet(uuid(values, "uuid"), string(values, "name"),
+                    optionalString(values, "skin", null), bool(values, "nameTag", true));
+            case "replay.cast.remove" -> ReplayActions.castRemove(uuid(values, "uuid"));
+            case "actor.list" -> ActorActions.list();
+            case "actor.spawn" -> ActorActions.spawn(string(values, "name"), optionalDecimal(values, "x"),
+                    optionalDecimal(values, "y"), optionalDecimal(values, "z"), optionalDecimal(values, "yaw"),
+                    optionalDecimal(values, "pitch"), optionalString(values, "gameMode", "survival"));
+            case "actor.remove" -> ActorActions.remove(optionalString(values, "name", null), bool(values, "all", false));
+            case "actor.move" -> ActorActions.move(string(values, "name"), string(values, "path"),
+                    optionalString(values, "gait", "walk"), bool(values, "wait", false),
+                    integer(values, "timeoutSeconds", 120));
+            case "actor.stop" -> ActorActions.stop(string(values, "name"));
+            case "actor.look" -> ActorActions.look(string(values, "name"), optionalDecimal(values, "yaw"),
+                    optionalDecimal(values, "pitch"), optionalDecimal(values, "x"), optionalDecimal(values, "y"),
+                    optionalDecimal(values, "z"), optionalUuid(values, "uuid"), bool(values, "clear", false),
+                    decimal(values, "turnDegreesPerTick", 15));
+            case "actor.equip" -> ActorActions.equip(string(values, "name"), string(values, "slot"),
+                    string(values, "item"), integer(values, "count", 1));
+            case "actor.swing" -> ActorActions.swing(string(values, "name"), optionalString(values, "hand", "main"));
+            case "actor.use" -> ActorActions.use(string(values, "name"), optionalString(values, "hand", "main"),
+                    optionalInteger(values, "x"), optionalInteger(values, "y"), optionalInteger(values, "z"),
+                    optionalString(values, "face", "up"));
+            case "actor.attack" -> ActorActions.attack(string(values, "name"), uuid(values, "uuid"));
+            case "actor.pose" -> ActorActions.pose(string(values, "name"), optionalBoolean(values, "sneak"),
+                    optionalUuid(values, "ride"), bool(values, "dismount", false));
+            case "actor.chat" -> ActorActions.chat(string(values, "name"), string(values, "message"));
             case "vault.portal.enter" -> VaultPortalEntry.enter(
                     bool(values, "build", true), bool(values, "giveCrystal", true), integer(values, "timeoutTicks", 300));
             case "wait.world" -> ScenarioActions.waitForWorld(integer(values, "timeoutTicks", 1200));

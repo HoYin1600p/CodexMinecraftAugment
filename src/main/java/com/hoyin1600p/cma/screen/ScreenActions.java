@@ -6,6 +6,7 @@ import com.hoyin1600p.cma.api.ControlAction;
 import com.hoyin1600p.cma.control.ControlContext;
 import com.hoyin1600p.cma.mixin.CreativeTabInvoker;
 import com.hoyin1600p.cma.observation.GuiProbe;
+import com.hoyin1600p.cma.observation.WidgetLabels;
 import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.CreativeModeTab;
@@ -362,6 +363,15 @@ public final class ScreenActions {
     }
 
     public static ControlAction respawn() {
+        return respawn(0);
+    }
+
+    /**
+     * Presses Respawn once the death screen is there. A living player is a success with nothing to do (after waiting
+     * up to {@code waitForDeathTicks} for a death that is about to happen); a dead player waits for the screen.
+     */
+    public static ControlAction respawn(int waitForDeathTicks) {
+        int deathWait = Math.max(0, Math.min(1200, waitForDeathTicks));
         return new ControlAction() {
             @Override
             public String type() {
@@ -401,7 +411,20 @@ public final class ScreenActions {
 
                     private ActionOutcome pressRespawnWhenActive(Minecraft minecraft) {
                         if (!(minecraft.screen instanceof DeathScreen deathScreen)) {
-                            return ActionOutcome.failure("Expected DeathScreen, found " + screenName(minecraft.screen));
+                            boolean alive = minecraft.player != null && minecraft.level != null
+                                    && minecraft.player.isAlive() && !minecraft.player.isDeadOrDying();
+                            if (alive && elapsedTicks > deathWait) {
+                                return ActionOutcome.success("The player is alive; nothing to respawn", Map.of(
+                                        "alreadyAlive", true,
+                                        "dimension", minecraft.player.level.dimension().location().toString(),
+                                        "elapsedTicks", elapsedTicks
+                                ));
+                            }
+                            if (alive || elapsedTicks < RESPAWN_BUTTON_TIMEOUT_TICKS) {
+                                return null;
+                            }
+                            return ActionOutcome.failure("The player is dead but no death screen opened; found "
+                                    + screenName(minecraft.screen));
                         }
                         Button respawn = findActiveButton(deathScreen, "deathScreen.respawn");
                         if (respawn == null) {
@@ -571,7 +594,7 @@ public final class ScreenActions {
         return screen.children().stream()
                 .filter(Button.class::isInstance)
                 .map(Button.class::cast)
-                .filter(button -> button.visible && button.active && button.getMessage().getString().equals(expected))
+                .filter(button -> button.visible && button.active && WidgetLabels.text(button.getMessage()).equals(expected))
                 .findFirst()
                 .orElse(null);
     }

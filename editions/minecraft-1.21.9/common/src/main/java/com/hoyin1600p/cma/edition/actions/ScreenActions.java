@@ -6,6 +6,7 @@ import com.hoyin1600p.cma.api.ActionOutcome;
 import com.hoyin1600p.cma.edition.control.ActionContext;
 import com.hoyin1600p.cma.edition.control.ActionRun;
 import com.hoyin1600p.cma.edition.mixin.screens.EditBoxAccessor;
+import com.hoyin1600p.cma.edition.observation.WidgetLabels;
 import com.hoyin1600p.cma.edition.screens.EditBoxFormatting;
 import com.hoyin1600p.cma.edition.screens.ScreenEpochs;
 import com.hoyin1600p.cma.edition.screens.GuiGesture;
@@ -250,7 +251,7 @@ final class ScreenActions {
                     return ActionOutcome.failure("Text replacement target changed; observe the screen again");
                 }
                 boolean redacted = TextFieldPrivacy.redact(box.getClass() != EditBox.class,
-                        EditBoxFormatting.hasCustomFormatter(box), box.getMessage().getString());
+                        EditBoxFormatting.hasCustomFormatter(box), WidgetLabels.text(box.getMessage()));
                 return ActionOutcome.success("Focused text replaced", Map.of("dispatch", "completed",
                         "verified", box.getValue().equals(options.text()), "actualText", redacted ? TextFieldPrivacy.REDACTED : box.getValue(),
                         "redacted", redacted));
@@ -345,7 +346,7 @@ final class ScreenActions {
                 Map<String, Object> entry = new LinkedHashMap<>();
                 entry.put("id", widgets.size());
                 entry.put("class", widget.getClass().getName());
-                entry.put("text", widget.getMessage().getString());
+                entry.put("text", WidgetLabels.text(widget.getMessage()));
                 entry.put("x", widget.getX());
                 entry.put("y", widget.getY());
                 entry.put("width", widget.getWidth());

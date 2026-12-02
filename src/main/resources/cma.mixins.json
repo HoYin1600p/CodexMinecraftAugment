@@ -22,6 +22,7 @@
     "BackgroundInputConstantsMixin",
     "BackgroundFocusMixin",
     "BackgroundClipboardMixin",
+    "DisconnectedScreenAccessor",
     "EditBoxAccessor",
     "WorldListEntryAccessor",
     "LocalPlayerChatMixin",
@@ -39,7 +40,8 @@
     "ParticleEngineAccessor",
     "ParticleAccessor",
     "ParticleCreationMixin",
-    "SoundEngineRecordingMixin"
+    "SoundEngineRecordingMixin",
+    "PlayerListActorMixin"
   ],
   "injectors": {
     "defaultRequire": 1

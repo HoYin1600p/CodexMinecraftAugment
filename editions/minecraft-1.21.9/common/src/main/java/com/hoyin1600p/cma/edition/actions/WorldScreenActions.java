@@ -4,12 +4,16 @@ import com.hoyin1600p.cma.api.ActionOutcome;
 import com.hoyin1600p.cma.edition.client.ClientCompat;
 import com.hoyin1600p.cma.edition.control.ActionContext;
 import com.hoyin1600p.cma.edition.control.ActionRun;
+import com.hoyin1600p.cma.edition.control.EditionAction;
+import com.hoyin1600p.cma.edition.observation.WidgetLabels;
 import com.hoyin1600p.cma.edition.screens.ExactSelection;
 import com.hoyin1600p.cma.edition.screens.ConfigScreenProvider;
 import com.hoyin1600p.cma.edition.screens.ConfigScreenTransition;
 import com.hoyin1600p.cma.edition.screens.PrivateServerAddress;
+import com.hoyin1600p.cma.edition.screens.RespawnPolicy;
 import com.hoyin1600p.cma.edition.screens.WorldCreationBridge;
 import com.hoyin1600p.cma.edition.screens.WorldCreationOptions;
+import com.hoyin1600p.cma.edition.state.PlayerCompat;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.ConfirmScreen;
@@ -96,9 +100,16 @@ public final class WorldScreenActions {
                 optional("address", "string", "", "Exact server address."),
                 optional("index", "integer", null, "Current list index.").atLeast(0));
         builder.add("screen.connect", "screen", false, "Connect to a loopback or private-network literal.",
-                args -> connect(args.string("address")), required("address", "string", "localhost or private IP literal, with optional port."));
-        builder.add("screen.respawn", "screen", false, "Press Respawn or Spectate once active and verify the player is alive.",
-                args -> respawn());
+                args -> connect(args.string("address"), args.bool("waitForWorld"), args.integer("timeoutTicks")),
+                required("address", "string", "localhost or private IP literal, with optional port."),
+                optional("waitForWorld", "boolean", false,
+                        "Finish only when the world is loaded; fail at once with the reason when the server disconnects the client."),
+                optional("timeoutTicks", "integer", 1200, "Ticks allowed to reach the world with waitForWorld.").range(20, 72000));
+        builder.add("screen.respawn", "screen", false,
+                "Press Respawn or Spectate once active and verify the player is alive; a living player is a success with nothing to do (alreadyAlive).",
+                args -> respawn(args.integer("waitForDeathTicks")),
+                optional("waitForDeathTicks", "integer", 0,
+                        "Ticks to wait for a living player to die first (a kill that is about to land).").range(0, RespawnPolicy.MAXIMUM_DEATH_WAIT_TICKS));
         builder.add("screen.open_pause_menu", "screen", false, "Open and verify the vanilla pause menu.", args -> pauseMenu());
         builder.add("screen.open_mod_config", "screen", false, "Open a registered loader configuration screen.",
                 args -> modConfig(args.string("modId")), required("modId", "string", "Exact loaded mod ID."));
@@ -420,7 +431,8 @@ public final class WorldScreenActions {
         });
     }
 
-    private static SimpleAction respawn() {
+    private static SimpleAction respawn(int waitForDeathTicks) {
+        int deathWait = RespawnPolicy.deathWait(waitForDeathTicks);
         return new SimpleAction("screen.respawn", "Respawn player", context -> new ActionRun() {
             private int ticks;
             private boolean pressed;
@@ -428,7 +440,7 @@ public final class WorldScreenActions {
                 Minecraft minecraft = current.minecraft();
                 ticks++;
                 if (!pressed) {
-                    DeathScreen death = require(minecraft, DeathScreen.class);
+                    if (!(ClientCompat.screen(minecraft) instanceof DeathScreen death)) return withoutDeathScreen(minecraft, ticks, deathWait);
                     Button button = button(death, "deathScreen.respawn");
                     if (button == null) button = button(death, "deathScreen.spectate");
                     if (button == null) return ticks < 60 ? null : ActionOutcome.failure("The death screen respawn button never became active");
@@ -441,6 +453,28 @@ public final class WorldScreenActions {
                 return ticks < 200 ? null : ActionOutcome.failure("Timed out waiting for the player to respawn");
             }
         });
+    }
+
+    private static ActionOutcome withoutDeathScreen(Minecraft minecraft, int ticks, int deathWait) {
+        boolean alive = minecraft.player != null && minecraft.level != null
+                && minecraft.player.isAlive() && !minecraft.player.isDeadOrDying();
+        return switch (RespawnPolicy.withoutDeathScreen(alive, ticks, deathWait)) {
+            case ALREADY_ALIVE -> ActionOutcome.success("The player is alive; nothing to respawn", Map.of(
+                    "alreadyAlive", true, "dimension", PlayerCompat.dimensionId(minecraft.level), "elapsedTicks", ticks));
+            case WAIT -> null;
+            case NO_DEATH_SCREEN -> ActionOutcome.failure("The player is dead but no death screen opened; found "
+                    + screenName(ClientCompat.screen(minecraft)));
+        };
+    }
+
+    private static EditionAction connect(String address, boolean waitForWorld, int timeoutTicks) {
+        SimpleAction connect = connect(address);
+        if (!waitForWorld) {
+            return connect;
+        }
+        return new SequentialAction("screen.connect", "Connect directly and wait for the world", List.of(
+                new SequentialAction.Step("screen_connect", connect),
+                new SequentialAction.Step("wait_world", WaitActions.world(timeoutTicks))));
     }
 
     private static SimpleAction pauseMenu() {
@@ -529,7 +563,7 @@ public final class WorldScreenActions {
     private static Button button(Screen screen, String key) {
         String text = Component.translatable(key).getString();
         return screen.children().stream().filter(Button.class::isInstance).map(Button.class::cast)
-                .filter(button -> button.visible && button.isActive() && button.getMessage().getString().equals(text)).findFirst().orElse(null);
+                .filter(button -> button.visible && button.isActive() && WidgetLabels.text(button.getMessage()).equals(text)).findFirst().orElse(null);
     }
     private static Screen leaveDisconnected(Minecraft minecraft) {
         Screen screen = ClientCompat.screen(minecraft);

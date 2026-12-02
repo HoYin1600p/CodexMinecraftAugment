@@ -7,7 +7,7 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import java.util.*;
 
-/** Bounded input dispatched inside Minecraft; no OS input or clipboard APIs. */
+/** Bounded input dispatched inside Minecraft; no OS input or host clipboard APIs. */
 public final class BackgroundActions {
     private BackgroundActions() { }
     public static ControlAction pulse(JsonObject arguments) {

@@ -1,5 +1,48 @@
 # Changelog
 
+## Unreleased (branch `linux`) - proxy-safe commands, teleport.safe without /effect, VH 22 run summaries
+
+- Commands to a remote server are paced at least 100 ms apart (`ServerCommandPacing`, shared with every edition):
+  `command`, `teleport.safe`, `vault.portal.enter` and native-plan command steps wait a tick or two instead of sending
+  a second command in the same tick. Velocity 3.3+ (`RateLimitedCommandHandler`, `command-rate-limit` 50 ms) drops such
+  a command without a reply even with `forward-commands-if-rate-limited = true` (1.18.2 legacy chat path). Gap f552a212.
+- `vault.portal.enter` (multiplayer, `operator_commands`) sends its `/fill`, `/fill ... air`, `/tp` and `/give` one at
+  a time, each waiting for the server's reply, and fails naming the refused command. Behind the VH-Remastered
+  testnet's Velocity only the first `/fill` arrived: a solid frame with the player inside, no crystal. The frame
+  timeout now reports `frame built`, `opening clear` and `player centred` separately. Gap f552a212.
+- `teleport.safe` with `safety=auto` teleports without protection when the server refuses `/effect give` (Skyvault's
+  LuckPerms `staff` group denies `command.effect.give`, which beats the owner group's wildcard): `safety` none,
+  `slowFallingRefused`, a warning and the message "Teleported without fall protection". `safety=slow_falling` still
+  fails. Forge line and every edition. Gap 61b2dd6a.
+- `vault.claim_summaries` finds Claim on VH 22.0.1-remastered.7226 (Remastered 4.x), whose `VaultEndScreen` is an
+  immediate-mode canvas (`OptionsInput` hit areas, no `ButtonElement`, no widget): the drawn Claim (or Close) label is
+  read from one rendered frame with the `screen.inspect includeText` recorder and clicked at its centre. The result
+  adds `presses` and `route`. Gap da0bf5da.
+- `cma-edition-build.ps1` (and so `cma-edition-validate.ps1`) also finds the JDKs Gradle provisioned in
+  `$GRADLE_USER_HOME/jdks` (default `~/.gradle/jdks`), so a Java 25 edition builds without `JAVA_HOME_25`. Gap e899f662;
+  its 26.2 part stays open: Fabric Loom 1.15.5 serves `org.lwjgl` only from Maven Central (`exclusiveContent`), and
+  26.2 needs Mojang's patched `lwjgl-freetype 3.4.1-mojang-2.15.0.3` from libraries.minecraft.net (needs a Loom upgrade).
+
+## Unreleased (branch `linux`) - private in-game clipboard (gap 880cbade)
+
+- New `clipboard.set` (`text`, at most 32767 characters) and read-only `clipboard.get`. `clipboard.set` switches the
+  game to a private clipboard until the bridge disarms (and it is always on while a `/v1/control` lease owns input):
+  a mod screen's Paste button reads that text, and its Copy button writes into it instead of the host clipboard, so
+  `clipboard.get` returns what the game copied. The host clipboard is never read or written meanwhile; disarming
+  clears it. Before this, a leased client read an empty string and an unleased one read the host clipboard, which an
+  unfocused XWayland client on Wayland does not see. `clipboard.get` reports `active` and `isolated`. Ctrl+V/C/X key
+  shortcuts stay refused in background mode. Verified live on VH Remastered 4.0.1.1: `clipboard.set`/`clipboard.get`
+  roundtrip without a lease, and the Skill Altar's Copy button put its `VH1:` build code into `clipboard.get` with
+  the host clipboard unchanged. Forge line only; the editions have no clipboard isolation.
+
+## Unreleased (branch `linux`) - client.gui_scale
+
+- New `client.gui_scale` (`scale`, 0 = Auto) sets and persists the GUI scale of a running client and resizes the GUI at
+  once, as the vanilla GUI Scale option does. It also works in packs where Sodium or Embeddium replace Video Settings
+  (GUI Scale is a slider there) and needs no restart for an `options.txt` edit. A scale above the largest one the
+  current framebuffer allows is rejected with that maximum. The result has `before`, `scale`, `maxScale` and
+  `viewport` with the keys `screen.inspect` returns. Forge line and every edition (shared `GuiScaleRules`).
+
 ## Unreleased (branch `gapfix/java`) - workflow gap fixes (Forge line)
 
 - `ui.scroll` takes optional `modifiers` (Shift=1, Control=2, Alt=4, Super=8, as `ui.click`) held during the
@@ -25,6 +68,15 @@
   `CreativeColourScreen` and Lattice's `KeybindButton`. Polls in the static methods of Axiom's `Tool` and
   `BuilderTool` interfaces (builder-tool Ctrl+R rotation) are still not covered: Mixin does not support injectors
   in interface mixins. Not verified in game.
+
+## Unreleased (branch `linux`) - teleport.safe no longer leaves survival players flying
+
+- `teleport.safe` `safety=auto` flies only in creative or spectator, as documented. A survival or adventure player the
+  server lets fly (`mayfly`) got flight too and kept it after arrival: not on the ground and without step-up, so a
+  walk from a slab onto a full block stopped at its edge. Such a player now gets Slow Falling, and the Slow Falling
+  path ends a flight they already had. The game mode comes from the client's game mode controller instead of the
+  player-list entry. `safety=fly` still forces flight; the result warns whenever a non-creative player is left
+  flying. Forge line and every edition (shared `SafeTeleportRules` and `SafeTeleportActions`).
 
 ## Unreleased (branch `linux`) - cma-devrun create-world waits for the title screen
 

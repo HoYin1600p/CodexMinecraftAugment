@@ -1,5 +1,6 @@
 package com.hoyin1600p.cma.transport;
 
+import com.hoyin1600p.cma.control.GuiScaleRules;
 import com.hoyin1600p.cma.scenario.ActionCatalog;
 
 import java.util.ArrayList;
@@ -82,6 +83,20 @@ public final class BridgeActionSchemas {
                 req("x", "number", "X coordinate."), req("y", "number", "Y coordinate."),
                 req("z", "number", "Z coordinate."), req("yaw", "number", "Final yaw."),
                 range(req("pitch", "number", "Final pitch."), -90, 90));
+        add(values, "teleport.safe", "movement", false,
+                "Teleport without falling: flight (creative/spectator) or Slow Falling first, then wait until the player "
+                        + "is there and report the floor below, any fall, damage, death and incidents.",
+                req("x", "number", "X coordinate."), req("y", "number", "Y coordinate."),
+                req("z", "number", "Z coordinate."), req("yaw", "number", "Final yaw."),
+                range(req("pitch", "number", "Final pitch."), -90, 90),
+                opt("dimension", "string", "", "Target dimension id; empty keeps the current one."),
+                enumeration(opt("safety", "string", "auto",
+                        "auto flies in creative or spectator and slow-falls elsewhere (also for a survival player allowed to "
+                                + "fly) and teleports unprotected, with a warning, when the server refuses Slow Falling; "
+                                + "slow_falling fails then; fly forces flight; none is a plain teleport with the report."),
+                        "auto", "fly", "slow_falling", "none"),
+                range(opt("settleTicks", "integer", 20, "Ticks to watch the player after arriving."), 0, 200),
+                range(opt("timeoutTicks", "integer", 200, "Ticks allowed to arrive."), 20, 1200));
         add(values, "move", "movement", false, "Move directly along a deterministic local path.",
                 req("x", "number", "X coordinate."), req("y", "number", "Y coordinate."),
                 req("z", "number", "Z coordinate."), req("yaw", "number", "Final yaw."),
@@ -101,6 +116,8 @@ public final class BridgeActionSchemas {
                 req("hidden", "boolean", "Whether the HUD is hidden."));
         add(values, "client.render_distance", "client", false, "Set vanilla render distance.",
                 range(req("chunks", "integer", "Render-distance chunks."), 2, 64));
+        add(values, "client.gui_scale", "client", false, GuiScaleRules.DESCRIPTION,
+                min(req("scale", "integer", GuiScaleRules.SCALE_DESCRIPTION), 0));
         add(values, "client.video_settings", "client", false,
                 "Set and persist VSync and the 1.18.2 frame limiter.",
                 req("vsync", "boolean", "Requested VSync state."),
@@ -125,7 +142,9 @@ public final class BridgeActionSchemas {
                 req("key", "string", "Raw key: F3, B, LEFT_SHIFT, SPACE, key.keyboard.f3, left/right/middle or mouse4."),
                 opt("holdKey", "string", "", "Optional raw key held around key, e.g. F3 for F3+B."),
                 range(opt("ticks", "integer", 2, "Ticks to hold before release."), 1, 100),
-                range(opt("modifiers", "integer", 0, "GLFW modifier bits passed with the event (1 Shift, 2 Control, 4 Alt)."), 0, 15));
+                range(opt("modifiers", "integer", 0, "GLFW modifier bits passed with the event (1 Shift, 2 Control, 4 Alt)."), 0, 15),
+                min(opt("cursorX", "number", null, "Optional GUI x (with cursorY) where the render-time cursor stays while the key is held and one tick after the release, for screens that open on a held key and act on release from the cursor position (mod radial menus)."), 0),
+                min(opt("cursorY", "number", null, "Optional GUI y, given together with cursorX."), 0));
         add(values, "key.release_all", "input", false, "Release all CMA-owned input.");
         add(values, "window.pointer", "window_input", false,
                 "Move a virtual pointer through the game window's GLFW cursor callback; reaches in-game Dear ImGui UIs. "
@@ -163,6 +182,9 @@ public final class BridgeActionSchemas {
                 req("kind","string","hover, click, double_click or drag."),req("points","array","1..40 GUI x/y points."),
                 req("screenEpoch","integer","Current control observation screen epoch."),range(opt("ticks","integer",2,"Hold ticks."),1,40),
                 range(opt("button","integer",0,"Mouse button."),0,2),range(opt("modifiers","integer",0,"Shift=1, Control=2, Alt=4."),0,7));
+        add(values, "clipboard.set", "screen", false, "Put text on the private in-game clipboard and switch the game to it until the bridge disarms: paste buttons read it and copy buttons write into it; the host clipboard is never read or written.",
+                req("text","string","At most 32767 characters."));
+        add(values, "clipboard.get", "screen", true, "Read the private in-game clipboard, e.g. what a mod's copy button wrote after clipboard.set or while CMA owned input.");
         add(values, "ui.replace_text", "screen", false, "Replace a visible editable vanilla EditBox without clipboard access; focus the one at x,y first when given; return equality verification.",
                 req("text","string","At most 4096 characters."),req("screenEpoch","integer","Current screen epoch from status, state.full or screen.inspect."),
                 min(opt("x","integer",null,"Optional GUI-scaled X inside the target EditBox; requires y."),0),
@@ -225,6 +247,11 @@ public final class BridgeActionSchemas {
                 req("frameId", "integer", "Observation frame ID."), req("elementId", "string", "Stable element ID."),
                 range(opt("button", "integer", 0, "Mouse button."), 0, 8),
                 range(opt("modifiers", "integer", 0, "GLFW modifier mask: Shift=1, Control=2, Alt=4, Super=8."), 0, 15));
+        add(values, "observe.click_text", "observation", false,
+                "Click the first visible, active widget whose text matches (case ignored), e.g. a Claim or Done button; "
+                        + "no coordinates, so it survives GUI scale changes.",
+                req("text", "string", "Widget text as screen.inspect reports it."),
+                range(opt("button", "integer", 0, "Mouse button."), 0, 8));
         add(values, "observe.click_current", "observation", false,
                 "Resolve an observed element ID against the live screen and click it without an exact frame dependency.",
                 req("elementId", "string", "Stable element ID."),
@@ -359,7 +386,10 @@ public final class BridgeActionSchemas {
                 req("tab", "string", "Creative tab id, for example minecraft:building_blocks or buildscape:buildscape_tab."),
                 range(opt("limit", "integer", 256, "Maximum items returned (data.itemCount is the full count)."), 1, 4096));
         add(values, "screen.respawn", "screen", false,
-                "On the death screen, press Respawn (Spectate in hardcore) once it activates and verify the player is alive.");
+                "On the death screen, press Respawn (Spectate in hardcore) once it activates and verify the player is alive; "
+                        + "a living player is a success with nothing to do (alreadyAlive).",
+                range(opt("waitForDeathTicks", "integer", 0,
+                        "Ticks to wait for a living player to die first (a kill that is about to land)."), 0, 1200));
         add(values, "screen.open_pause_menu", "screen", false,
                 "Open the vanilla pause menu from gameplay and verify its screen on the next tick; no simulated Escape or OS focus required.");
         add(values, "screen.open_mod_config", "screen", false,
@@ -373,7 +403,10 @@ public final class BridgeActionSchemas {
 
         add(values, "screen.connect", "screen", false,
                 "Connect directly to a localhost or loopback/private-network IP server from the title, server list or disconnected screen; no saved entry needed.",
-                req("address", "string", "host[:port]; localhost or a loopback/private IPv4 or IPv6 literal. Public addresses and host names are rejected."));
+                req("address", "string", "host[:port]; localhost or a loopback/private IPv4 or IPv6 literal. Public addresses and host names are rejected."),
+                opt("waitForWorld", "boolean", false,
+                        "Finish only when the world is loaded; fail at once with the reason when the server disconnects the client."),
+                range(opt("timeoutTicks", "integer", 1200, "Ticks allowed to reach the world with waitForWorld."), 20, 72000));
 
         add(values, "task.begin", "task", false, "Validate and begin a bounded task contract.",
                 opt("name", "string", "unnamed", "Task name."),
@@ -633,6 +666,90 @@ public final class BridgeActionSchemas {
                 range(opt("timeoutSeconds", "integer", 300, "Wall-clock limit for the jump."), 1, 1800));
         add(values, "replay.exit", "replay", false, "Leave the open replay and wait until its world has unloaded.",
                 range(opt("timeoutSeconds", "integer", 120, "Wall-clock limit for closing the replay."), 1, 1800));
+        add(values, "replay.camera.get", "replay", true,
+                "Read the open replay's free-camera pose: x, y, z, yaw, pitch and roll.");
+        add(values, "replay.camera.set", "replay", false,
+                "Move the open replay's free camera; yaw, pitch and roll keep their current values when omitted.",
+                req("x", "number", "Camera X."),
+                req("y", "number", "Camera Y."),
+                req("z", "number", "Camera Z."),
+                range(opt("yaw", "number", null, "Yaw in degrees."), -360, 360),
+                range(opt("pitch", "number", null, "Pitch in degrees."), -90, 90),
+                range(opt("roll", "number", null, "Roll in degrees."), -180, 180));
+        add(values, "replay.skins.list", "replay", true,
+                "List the ReplayMod skin library (<name>.png wide, <name>.slim.png slim, 64x64 or legacy 64x32) with its folder; a player whose cast skin or name matches is drawn with that skin, in replays and the live world.");
+        add(values, "replay.cast.get", "replay", true,
+                "Read the open replay's cast and the players in its tab list (UUID, recorded name, whether cast).");
+        add(values, "replay.cast.set", "replay", false,
+                "Show a recorded player under another name and skin, with or without a name tag; saved in the replay file. Skins and name tags apply at once, names after a backward jump.",
+                req("uuid", "uuid", "Recorded player UUID from replay.cast.get."),
+                req("name", "string", "Display name: 1 to 16 letters, digits or underscores."),
+                opt("skin", "string", null, "Skin library name; defaults to the display name."),
+                opt("nameTag", "boolean", true, "Show the name tag."));
+        add(values, "replay.cast.remove", "replay", false, "Remove a player from the open replay's cast.",
+                req("uuid", "uuid", "Recorded player UUID."));
+
+        add(values, "actor.list", "actor", true,
+                "List the scripted actor players of the integrated server with position, health, game mode, task and gaze.");
+        add(values, "actor.spawn", "actor", false,
+                "Add a scripted actor player to the singleplayer or LAN world this client hosts; every client and ReplayMod recording sees it as a player.",
+                req("name", "string", "Player name: 3 to 16 letters, digits or underscores; not already in the world."),
+                opt("x", "number", null, "Spawn X; x, y and z default to the local player's position."),
+                opt("y", "number", null, "Spawn Y."),
+                opt("z", "number", null, "Spawn Z."),
+                range(opt("yaw", "number", null, "Spawn yaw; defaults to the local player's yaw."), -360, 360),
+                range(opt("pitch", "number", null, "Spawn pitch."), -90, 90),
+                enumeration(opt("gameMode", "string", "survival", "Game mode."), "survival", "creative", "adventure", "spectator"));
+        add(values, "actor.remove", "actor", false, "Log an actor out of the world, or every actor with all=true.",
+                opt("name", "string", null, "Actor name."),
+                opt("all", "boolean", false, "Remove every actor."));
+        add(values, "actor.move", "actor", false,
+                "Walk an actor through waypoints with step-up and jumping; returns at once unless wait=true, so several actors can move together.",
+                req("name", "string", "Actor name."),
+                req("path", "string", "Waypoints as \"x y z; x y z\" (up to 64)."),
+                enumeration(opt("gait", "string", "walk", "Movement speed."), "walk", "sprint", "sneak"),
+                opt("wait", "boolean", false, "Wait until the actor arrives, gets stuck or is given another move."),
+                range(opt("timeoutSeconds", "integer", 120, "Wall-clock limit when waiting."), 1, 600));
+        add(values, "actor.stop", "actor", false, "Stop an actor's current move.",
+                req("name", "string", "Actor name."));
+        add(values, "actor.look", "actor", false,
+                "Point an actor's gaze at a fixed yaw/pitch, a position or an entity, or back along its travel direction with clear=true; the head turns at a limited rate.",
+                req("name", "string", "Actor name."),
+                range(opt("yaw", "number", null, "Fixed yaw."), -360, 360),
+                range(opt("pitch", "number", null, "Fixed pitch (with yaw)."), -90, 90),
+                opt("x", "number", null, "Position to look at (with y and z)."),
+                opt("y", "number", null, "Position Y."),
+                opt("z", "number", null, "Position Z."),
+                opt("uuid", "uuid", null, "Entity to keep looking at."),
+                opt("clear", "boolean", false, "Look along the travel direction again."),
+                range(opt("turnDegreesPerTick", "number", 15, "Largest head turn per tick."), 0.1, 180));
+        add(values, "actor.equip", "actor", false, "Put an item in an actor's hand or armour slot.",
+                req("name", "string", "Actor name."),
+                enumeration(req("slot", "string", "Equipment slot."), "mainhand", "offhand", "head", "chest", "legs", "feet"),
+                req("item", "string", "Item ID, or air to clear the slot."),
+                range(opt("count", "integer", 1, "Stack size."), 1, 64));
+        add(values, "actor.swing", "actor", false, "Swing an actor's arm.",
+                req("name", "string", "Actor name."),
+                enumeration(opt("hand", "string", "main", "Hand."), "main", "off"));
+        add(values, "actor.use", "actor", false,
+                "Use the item in an actor's hand, or use it on a block face like a right click.",
+                req("name", "string", "Actor name."),
+                enumeration(opt("hand", "string", "main", "Hand."), "main", "off"),
+                opt("x", "integer", null, "Block X (with y and z) to use the item on."),
+                opt("y", "integer", null, "Block Y."),
+                opt("z", "integer", null, "Block Z."),
+                enumeration(opt("face", "string", "up", "Clicked block face."), "down", "up", "north", "south", "west", "east"));
+        add(values, "actor.attack", "actor", false, "Attack an entity as an actor (one hit with the held item).",
+                req("name", "string", "Actor name."),
+                req("uuid", "uuid", "Target entity in the actor's dimension."));
+        add(values, "actor.pose", "actor", false, "Make an actor crouch or stand, ride an entity or dismount.",
+                req("name", "string", "Actor name."),
+                opt("sneak", "boolean", null, "Crouch (true) or stand (false)."),
+                opt("ride", "uuid", null, "Entity to ride."),
+                opt("dismount", "boolean", false, "Get off the current vehicle."));
+        add(values, "actor.chat", "actor", false, "Send a chat message as an actor.",
+                req("name", "string", "Actor name."),
+                req("message", "string", "Message, up to 256 characters."));
 
         add(values, "vault.status", "vault", true,
                 "Report whether the optional Vault Hunters adapter is available, its version and capabilities, and the active vault ID. Always succeeds.");
@@ -679,6 +796,12 @@ public final class BridgeActionSchemas {
         add(values, "vault.exit", "vault", false,
                 "Singleplayer test aid: record completion (completed or bailed) and remove the player from the vault like /the_vault vault kick; skips the reward crate.",
                 opt("complete", "boolean", true, "True records COMPLETED, false BAILED."));
+        add(values, "vault.claim_summaries", "vault", false,
+                "Claim every Vault Hunters run summary (VaultEndScreen) by its Claim button until none has shown for "
+                        + "quietTicks; the summaries open a few seconds after a run ends and a moment apart, and block input. "
+                        + "VH 22 canvas summaries are located by their drawn Claim (or Close) label; the result names the route.",
+                range(opt("quietTicks", "integer", 60, "Ticks without a summary before the action finishes."), 1, 600),
+                range(opt("timeoutTicks", "integer", 1200, "Ticks before giving up while summaries keep showing."), 1, 6000));
         add(values, "vault.teleport", "vault", false,
                 "Singleplayer test aid: teleport within the vault to the cake (on top), the start, an exact position or a region centre.",
                 enumeration(req("target", "string", "Teleport target."), "cake", "start", "pos", "region"),
@@ -688,7 +811,7 @@ public final class BridgeActionSchemas {
                 opt("regionX", "integer", null, "Region X for target region."),
                 opt("regionZ", "integer", null, "Region Z for target region."));
         add(values, "vault.portal.enter", "vault", false,
-                "Build a vault portal frame around the player (bottom bar under the feet, two-wide opening to the right), use a vault crystal on the block under the feet and wait until the player is in the vault. Singleplayer builds on the integrated server; multiplayer needs operator permission for /fill, /tp and /give, or build=false inside an existing frame.",
+                "Build a vault portal frame around the player (bottom bar under the feet, two-wide opening to the right), use a vault crystal on the block under the feet and wait until the player is in the vault. Singleplayer builds on the integrated server; multiplayer needs operator permission for /fill, /tp and /give (sent one at a time, each waiting for the server reply, and a refused one is named), or build=false inside an existing frame.",
                 opt("build", "boolean", true, "Build the frame around the player; false uses the frame the player already stands in."),
                 opt("giveCrystal", "boolean", true, "Give a default vault crystal when the player has none."),
                 range(opt("timeoutTicks", "integer", 300, "Ticks to wait for the frame, the portal and the vault."), 60, 1200));

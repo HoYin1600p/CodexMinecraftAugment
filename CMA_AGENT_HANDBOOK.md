@@ -45,6 +45,9 @@ feedback, mods writing to the chat directly) and keeps 1024 messages; `display` 
 acknowledgement. Every CMA client (Forge line from package 22, 26.1 edition from 0.2.4) keeps Minecraft's
 Pause on Lost Focus off: each client tick switches it off and saves `options.txt` if it was on (also after
 F3+P), so a controlled client keeps running while another window, such as a second test client, has focus.
+Since 0.2.5 `ui.hover` holds a GUI-scaled cursor on the open screen, so slot tooltips and hover states render in
+`screenshot` captures without moving the OS pointer; it ends when the screen changes, on reset, cancel or
+`key.release_all`, or with `clear=true` (the Forge line covers the same need with `observe.hover_capture`).
 
 26.x `ui.hover` holds a GUI-scaled virtual pointer for screenshots without moving the OS cursor.
 It ends on screen/epoch change, reset, cancel, `key.release_all` or `clear=true`; bounded gestures take priority.
@@ -79,6 +82,47 @@ longer lose lines. Evidence sessions are now scoped per Claude Code conversation
 (`CLAUDE_CODE_SESSION_ID`); a session started by the pre-merge scripts is reached
 with `CMA_LEGACY_SESSION_ID=<exact session id>`.
 
+## Unreleased (branch `linux`) player safety and incidents
+
+Lessons from the Immersive Portals QA sessions, where players fell into the void after teleports and nobody noticed
+for minutes:
+
+- Every finished result from `GET /v1/requests/{id}` carries `incidents`: what happened to the local player up to
+  the moment that action finished and was not reported yet, each handed out once (later ones go to the next result) (`died`, `damaged` with `amount`, `falling`, `landed` with
+  `fellBlocks`, `entered_void`, `dimension_changed`, `screen_opened` with the class and title or disconnect reason,
+  `left_world`, `joined_world`; each with `sequence`, `at` and the position). Read them after every action.
+- `GET /v1/status` adds `player` (the player as of the last client tick: world ready, screen, dimension, position,
+  health, on ground, flying, fall distance), `latestIncidentSequence` and `recentIncidents`, answered without queueing
+  an action, so it stays fast while a world loads.
+- `state.full` player data adds `onGround`, `fallDistance`, `velocity`, `flying`, `mayFly`, `invulnerable`, `alive`,
+  `airBelow` (open blocks to the floor), `floorKnown`, `overVoid` and `effects`.
+- `teleport.safe` (`x`, `y`, `z`, `yaw`, `pitch`, optional `dimension`, `safety` auto/fly/slow_falling/none,
+  `settleTicks`, `timeoutTicks`) protects the player first (flight in creative or spectator, Slow Falling 60 s
+  otherwise, also for a survival player the server lets fly, whose existing flight it ends: a flight left on after
+  arrival means no step-up and no ground contact), teleports, waits for arrival and reports `arrived`, `position`, the
+  floor below, `warnings` (void, open drop, fall, damage, a non-creative player left flying) and the `incidents` of
+  those ticks. The game mode is read from the client's game mode controller. Slow Falling keeps running after
+  arrival, so jump and fall tests clear it first (`effect clear`). Use it instead of `teleport` or a console `/tp`
+  for scene setup. When the server refuses the player's `/effect give` (a permission plugin such as LuckPerms can deny
+  `command.effect.give` while `/tp` stays allowed), `safety=auto` teleports without protection: the result has
+  `safety` none, `slowFallingRefused` (the server's reply), a first warning naming the refusal and the message
+  "Teleported without fall protection"; an explicit `safety=slow_falling` still fails.
+- Commands to a remote server are paced at least 100 ms apart (`command`, `teleport.safe`, `vault.portal.enter`,
+  native-plan command steps; the Forge line and every edition). Velocity 3.3+ drops a command that arrives within its
+  `command-rate-limit` (50 ms by default) of the previous one without any reply, so two commands sent in one client
+  tick through a proxy ran only the first. The integrated server is not paced.
+- `move` stops with a `reason` instead of steering on: `dimension_changed` (a portal crossing), `died`, `left_world`,
+  `stalled` (no progress for 40 ticks) or `timed_out` (twice the time the distance needs plus 100 ticks).
+- `screen.respawn` succeeds with `alreadyAlive` for a living player, waits for the death screen of a dead player and
+  takes `waitForDeathTicks` for a kill that is about to land.
+- `screen.connect waitForWorld=true` finishes when the world is loaded; `wait.world` fails at once with the
+  disconnect reason ("You are logging in too fast") instead of waiting out its timeout.
+- `observe.click_text` clicks a widget by its text; `vault.claim_summaries` claims every Vault Hunters run summary.
+- `scripts/cma-join.ps1 -InstanceName A,B -Address 127.0.0.1:25565` joins several running clients one after the
+  other (`StaggerSeconds`, default 15, for proxies that refuse fast logins) and reports each disconnect reason.
+- Editions: everything above except `vault.claim_summaries` is also in the 1.18.2, 1.21.1 and 26.x editions on every
+  loader, with the same names, arguments and result fields (differences in [`docs/agent/EDITIONS.md`](docs/agent/EDITIONS.md)).
+
 ## Unreleased (branch `linux`) QA recovery and shutdown
 
 - `state.full`, `screen.inspect` and `observe.status` return a freshly computed
@@ -88,7 +132,7 @@ with `CMA_LEGACY_SESSION_ID=<exact session id>`.
   already focused EditBox is still required.
 - `screen.respawn` presses the death screen's Respawn button (Spectate in hardcore)
   once it activates after Minecraft's 20-tick delay, then waits until the player is
-  alive and no death screen is open. It fails on any other screen. `state.full`
+  alive and no death screen is open (a living player is a success, see player safety above). `state.full`
   recommends it while a `DeathScreen` is open.
 - `screen.enter_world` and `screen.join_server` start from a `DisconnectedScreen`
   or Forge `ModMismatchDisconnectedScreen` by returning to the title screen first. `screen.join_server` also opens the server
@@ -114,6 +158,14 @@ scan, per-tick budget, radius and nearest-result limits remain unchanged. Other
 glob forms receive argument errors. This namespace syntax is specific to block
 inspection, not entity/harvest selectors. Invalid Minecraft registry identifiers
 at action admission are validation errors rather than internal HTTP failures.
+
+`world.inspect.box` scans an absolute box instead of a sphere around the player:
+corners `x1,y1,z1` and `x2,y2,z2` in any order, both inclusive, with the same
+selector syntax, loaded-only scan, per-tick budget and `limit`. The box may hold
+at most as many positions as a scan at `worldInteraction.maxBlockScanRadius`
+(a 65-block cube at the default 32). The result names `min` and `max` instead of
+`radius`. Use it for columns and walls, such as the headroom above the player
+(`x1=x2`, `z1=z2`, `y1` the feet, `y2` ten blocks up, selector `*`).
 
 Normal synthetic GUI clicks and held-hover captures now supply modifier state to
 both `Screen` helpers and `InputConstants.isKeyDown`, scoped to Minecraft's own
@@ -168,16 +220,101 @@ reports `available`, a `reason`, `capabilities` and `missingCapabilities`.
   `vault.objective.complete`, `vault.exit` (`complete`, default true) and
   `vault.teleport` (`target` cake, start, pos with `x`/`y`/`z`, or region with
   `regionX`/`regionZ`).
+- Run summaries: `vault.claim_summaries` (`quietTicks` 1..600, default 60, `timeoutTicks`) presses Claim on every
+  `VaultEndScreen` until none has shown for `quietTicks`; works on servers too. Vault Hunters opens one summary per
+  finished run a few seconds after it ends, a moment apart, and they block input. It finds the button by the VH 3.x
+  framework `ButtonElement`, a vanilla widget labelled Claim, or (VH 22 / Remastered 4.x, an immediate-mode canvas
+  without widgets) the drawn Claim or Close label read from one rendered frame. On VH 22 the first press on a summary
+  whose reveal animation still runs only skips the animation; the press repeats after 40 ticks. The result reports
+  `claimed`, `presses` and the `route` (`framework_button`, `widget`, `drawn_label`).
 - Entering a vault: `vault.portal.enter` (`build` true, `giveCrystal` true,
   `timeoutTicks` 60..1200, default 300) builds a vault stone frame around the player
   (bottom bar under the feet, two-wide opening to the player's right), gives a default
   crystal when none is carried, looks straight down, uses the crystal on the block
   under the feet and succeeds once the player is in a vault dimension. Singleplayer
   builds on the integrated server; multiplayer needs operator permission (it sends
-  `/fill`, `/tp` and `/give`), or `build=false` while standing in an existing frame's
-  opening. It replaces hand-built frames, aiming and teleports into the portal.
+  `/fill`, `/tp` and `/give` one at a time, each waiting for the server's reply, and
+  fails naming the command a server refused), or `build=false` while standing in an
+  existing frame's opening. It replaces hand-built frames, aiming and teleports into the portal.
 - Forced completion bypasses objective side effects; `vault.exit` skips the reward
   crate; the next cake room cannot be predicted client-side.
+
+## ReplayMod integration
+
+Optional `replay.*` actions for driving ReplayMod (`replaymod`); the contract and the
+phased roadmap toward full feature parity are in [docs/REPLAYMOD.md](docs/REPLAYMOD.md).
+ReplayMod classes are resolved through a fixed allowlist on first use; there is no
+generic reflection and no compile dependency. Replays are addressed by name from
+`replay.list`, never by path.
+
+- Reads: `replay.status` (always succeeds; adapter availability, ReplayMod version,
+  and for an open replay its name, `durationMs`, `timeMs`, `paused`, `speed`,
+  `asyncMode`, `hurrying`, `quickMode`, camera pose and spectated UUID) and
+  `replay.list` (`filter`, `offset`, `limit` 1..256; name, size, duration, server
+  name and recording date from each replay's metadata).
+- Mutations: `replay.open` (`name`, `ignoreModCompat`, `timeoutSeconds`), `replay.play`
+  (optional `speed`), `replay.pause`, `replay.speed` (`speed`: 0.1..0.9, then 1.0
+  upward in 0.25 steps, the overlay slider steps), `replay.jump` (`timeMs`,
+  `retainCamera` true, `timeoutSeconds`; the timeline-click path, including
+  backward jumps that restart the replay) and `replay.exit`. Open, jump and exit run
+  on Minecraft's task queue outside the action tick and the action waits for them.
+- A replay login counts as local for the multiplayer gate: the replay connection
+  drops every outbound packet.
+- A paused replay stops client ticks. While a replay is active and no client tick
+  has run for 250 ms, CMA runs its client-tick work from the render loop at most
+  every 50 ms, so actions, reset and `client.quit` keep working.
+- A logout while a replay is still active (ReplayMod restarting for a backward jump,
+  or closing) does not trigger CMA's logout reset. `ControlService.clientTick` is not
+  re-entrant, so an action whose tick runs nested Minecraft ticks cannot re-enter it.
+- The replay overlay takes mouse input only after the chat key makes the cursor
+  visible: `key.tap key.chat`, then `ui.click`/`ui.gesture` on the overlay screen.
+- `replay.camera.get` (read-only) and `replay.camera.set` (`x`, `y`, `z`; optional
+  `yaw`, `pitch`, `roll`, kept when omitted) read and move the open replay's free
+  camera (Phase 3 of `docs/REPLAYMOD.md`, brought forward for actor QA).
+- Cast and skins need the Masuary ReplayMod fork (`ReplayCast`, `SkinLibrary`); other
+  builds fail these actions with `this ReplayMod build has no cast and skin support`.
+  `replay.skins.list` (read-only) lists the skin library folder (`<name>.png` wide,
+  `<name>.slim.png` slim, 64x64 or legacy 64x32) and each skin's model or error. A player whose cast
+  skin or profile name matches a skin is drawn with it, in replays and the live world.
+  `replay.cast.get` (read-only) returns the open replay's cast and its tab-list players
+  (UUID, recorded name); `replay.cast.set` (`uuid`, `name`, optional `skin`, `nameTag`
+  true) and `replay.cast.remove` (`uuid`) edit the cast stored as `cast.json` in the
+  replay. Skins and name tags apply at once, a new name after a backward `replay.jump`.
+
+## Actors
+
+Optional `actor.*` actions stage scenes with scripted players; the contract is in
+[docs/REPLAYMOD.md](docs/REPLAYMOD.md) (Phase 2). Actors are real `ServerPlayer`s on the
+integrated server of a singleplayer or LAN world hosted by this client, so every client
+and a ReplayMod recording sees them as players. Without an integrated server every
+actor action fails with `actors require a singleplayer or LAN world hosted by this
+client`. They are bridge mutations (arming and the multiplayer gate apply), except
+`actor.list`. Vanilla player data is never saved for an actor; Vault Hunters creates
+its per-player saved data for them, so film on a disposable world copy.
+
+- `actor.list` (read-only): name, UUID, dimension, position, rotation, health, game
+  mode, vehicle, task (`idle`, `moving`, `arrived`, `stuck`, `stopped`), waypoints left,
+  gait, crouching and gaze.
+- `actor.spawn` (`name` 3-16 letters, digits or `_`, unique; optional `x`/`y`/`z`,
+  `yaw`, `pitch`, default the local player's pose; `gameMode`): the UUID is the
+  offline UUID of the name. At most 64 actors.
+- `actor.remove` (`name` or `all=true`): logs actors out like a disconnect.
+- `actor.move` (`name`, `path` `"x y z; x y z"` up to 64 waypoints, `gait`
+  walk/sprint/sneak, `wait`, `timeoutSeconds`): walks with step-up and jumps over
+  one-block steps; returns at once unless `wait=true`, which ends on arrival, `stuck`
+  (no progress for 100 ticks), `actor.stop` or a newer move (`superseded`).
+  `actor.stop` (`name`) ends the current move.
+- `actor.look` (`name` plus exactly one of `yaw` with optional `pitch`, `x`/`y`/`z`,
+  `uuid`, `clear=true`; `turnDegreesPerTick` default 15): the gaze holds while the actor
+  walks (it strafes as needed); `clear` returns it to the travel direction.
+- `actor.equip` (`name`, `slot` mainhand/offhand/head/chest/legs/feet, `item` ID or
+  `air`, `count`), `actor.swing` (`name`, `hand` main/off), `actor.use` (`name`,
+  `hand`, optional block `x`/`y`/`z` and `face`: right click with the held item),
+  `actor.attack` (`name`, target `uuid`: one hit plus a swing), `actor.pose` (`name`,
+  `sneak`, `ride` UUID or `dismount=true`) and `actor.chat` (`name`, `message` up to
+  256 characters, sent as player chat).
+- Choreograph scenes as scenarios (`docs/SCENARIOS.md`): moves return immediately, so
+  one scenario can start many actors walking at once and a retake is one command.
 
 ## Skill 1.4.5 mandatory limitation filing
 
@@ -189,7 +326,9 @@ excuse filing. Reports remain in shadow `logs/workflow-gaps/<session>/<id>.json`
 Finish requires `-GapReview no_gaps` or `reported` and verifies current-session
 records. Since skill 1.5.5 it also requires `-ClientDisposition` (`none`, `closed`,
 `kept-open-owner-request` or `kept-open-owner-playing` with `-ClientNote`) and refuses
-while a client of an instance the session used is still running. Public submissions and latest-stable classification remain separate.
+while a client of an instance the session used is still running. `lingering-after-shutdown` covers a
+client whose own `latest.log` shows the full shutdown (`Stopping!`) while its process stays alive (native
+exit handlers such as WaterMedia/libvlc); its `-ClientNote` must name every lingering PID for the owner. Public submissions and latest-stable classification remain separate.
 See `docs/AGENT_SKILL_AND_UPDATES.md` for the reporting contract.
 
 ## Unreleased 0.17.4 held-hover capture
@@ -280,15 +419,15 @@ must be corrected in the same commit as the implementation.
 | --- | --- |
 | Full name | Codex Minecraft Augment |
 | Short name | CMA |
-| Current version | `0.18.2-dev` |
+| Current version | `0.18.3-dev` |
 | Mod ID | `cma` |
-| Minecraft | `1.18.2` (root build); editions also target `1.21.1`, `26.1.2`, `26.2`, `26.3` |
+| Minecraft | `1.18.2` (root build); editions also target `1.20.1`, `1.21.1`, `1.21.8`, `1.21.9`, `26.1.2`, `26.2`, `26.3` |
 | Forge | `40.3.11` or a compatible newer Forge 40 release (root build) |
-| Editions | Fabric 1.18.2; Fabric, NeoForge, Forge 1.21.1; Fabric, NeoForge, Forge 26.1.2/26.2/26.3 (`editions/`, mod version `0.2.4+<minecraft version>`) |
+| Editions | Fabric 1.18.2; Fabric, Forge 1.20.1; Fabric, NeoForge, Forge 1.21.1; Fabric, NeoForge 1.21.8; Fabric, NeoForge 1.21.9; Fabric, NeoForge, Forge 26.1.2/26.2/26.3 (`editions/`) |
 | Java target | Java 17 bytecode (root); editions use Java 17, 21 or 25 per profile |
 | Logical side | Client only |
 | Repository | `E:\Git Repo's\CodexMinecraftAugment` (maintainer's Windows clone; any clone path works on Linux) |
-| Complete artifact | `libs/CodexMinecraftAugment-0.18.2-dev.jar` |
+| Complete artifact | `libs/CodexMinecraftAugment-0.18.3-dev.jar` |
 | Main command | `/cma` |
 
 CMA is a client-side automation, observation, diagnostics, profiling, and test
@@ -677,6 +816,18 @@ then react as to a physical press. `{"key":"F3"}` toggles the debug screen (its
 result reports `renderDebug`; with BetterF3 it stays `true` until the close animation ends, so confirm with a screenshot); `{"key":"B","holdKey":"F3"}` sends the F3+B combo with
 F3 reported as held; `{"key":"middle"}` clicks the middle mouse button. F11 and F3+C
 are refused because they act on the owner's desktop or crash the client.
+
+Mod radial menus that open while a key is held and act on release from the cursor
+position (Effortless Building's build-mode menu on Left Alt) need the cursor and the
+held key at once: pass `cursorX`/`cursorY` (GUI coordinates, both or neither) and the
+render-time cursor (`MouseHandler.xpos`/`ypos`) stays on that point while the key is held
+and for one tick after the release; native OS input never moves. The Fabric 1.18.2, 1.21.1
+and 26.x editions accept the same arguments; there the point rides the `ui.gesture` pointer
+(`xpos`/`ypos`, and on 26.x also `getScaledXPos`/`getScaledYPos`). Read the GUI size from
+`screen.inspect` `viewport.guiWidth`/`guiHeight` (open any screen first). Example: EB
+"Line" is `{"key":"LEFT_ALT","ticks":20,"cursorX":<w/2 + 47*cos(a)>,"cursorY":<h/2 +
+47*sin(a)>}` with `a = (2.5 * 2*PI/12) - PI/2`. A screenshot cannot be taken mid-hold
+(actions are serialized); verify the mode by its effect.
 
 Some mods only act on their keybinds while `Minecraft.isWindowActive()` is true (Curios'
 "open Curios" key, for example). Under a background lease the game window is usually
@@ -1755,7 +1906,8 @@ The following names and argument keys are exact.
 | `command` | `command`, optional `feedbackTicks`, `allowUnverified` | Send a command, reject error feedback, and require acknowledgement by default; feedback wait defaults to 20 ticks and unverified dispatch defaults to false. |
 | `look` | `yaw`, `pitch` | Set absolute camera view. |
 | `teleport` | `x`, `y`, `z`, `yaw`, `pitch` | Send permission-controlled teleport command. |
-| `move` | `x`, `y`, `z`, `yaw`, `pitch`, `blocksPerSecond` | Direct local spectator-style movement. |
+| `teleport.safe` | `x`, `y`, `z`, `yaw`, `pitch`; optional `dimension`, `safety` (auto/fly/slow_falling/none), `settleTicks`, `timeoutTicks` | Teleport without falling: flight (creative/spectator) or Slow Falling first, then wait for arrival and report the floor below, warnings, damage, death and incidents. Present in every edition; `auto` flies only in creative or spectator and, on NeoForge editions, only when NeoForge's `Player.mayFly()` (creative-flight attribute) also allows it. |
+| `move` | `x`, `y`, `z`, `yaw`, `pitch`, `blocksPerSecond` | Direct local spectator-style movement; stops with `reason` dimension_changed, died, left_world, stalled or timed_out. The editions also stop with `screen_opened` when a screen opens, and with `left_world` when the player or world object is replaced. |
 | `agent.context` | none | Compact player, screen, inventory, crosshair, and next-action planning context. |
 | `state.chat` | optional `afterSequence`, `limit` | Read up to 100 retained chat messages after a sequence cursor (1024 retained). Besides network chat (`CHAT`, `SYSTEM`, `GAME_INFO`) it records text shown without a network message: client-side command output and mod messages added straight to chat (`CLIENT`, also returned as `feedback` for `client_handled` commands) and action-bar overlay text (`ACTION_BAR`). `CLIENT` and `ACTION_BAR` never count as server acknowledgement. |
 | `state.players` | none | Read current tab-list names, UUIDs, display names, game modes, latency, and local-player marker. |
@@ -1766,6 +1918,7 @@ The following names and argument keys are exact.
 | `client.resize` | `width`, `height` | Resize windowed client. |
 | `client.hud` | `hidden` | Hide/show HUD. |
 | `client.render_distance` | `chunks` | Set vanilla render distance. |
+| `client.gui_scale` | `scale` (0 = Auto) | Set and persist the GUI scale and resize the GUI at once (vanilla `Options.guiScale` plus the GUI resize the GUI Scale button does), also when Sodium/Embeddium replaces Video Settings, so no restart is needed. A scale above the largest one the framebuffer allows (`Window.calculateScale`) fails with that maximum; read the effective scale before and after from `screen.inspect` `viewport.guiScale`. Result: `before`, `scale`, `maxScale`, `viewport` (`framebufferWidth`, `framebufferHeight`, `guiWidth`, `guiHeight`, `guiScale`). All editions. |
 | `client.video_settings` | `vsync`, `frameLimit` | Set and persist VSync and the 1.18.2 frame limiter; 260 is unlimited. |
 | `client.reload_resources` | none | Reload client resources. |
 | `client.disconnect` | none | Save and leave the loaded world, then wait for the title screen. |
@@ -1773,7 +1926,7 @@ The following names and argument keys are exact.
 | `key.press` | `key` | Hold translation-key mapping; like a physical press it also clicks the mapping once (`consumeClick()` readers react). |
 | `key.release` | `key` | Release mapping. |
 | `key.tap` | `key`, optional `ticks` | Tap mapping; default one tick. |
-| `key.raw` | `key`, optional `holdKey`, `ticks`, `modifiers` | Raw keyboard key or mouse button through KeyboardHandler/MouseHandler (F3, F3 combos, mouse-bound mod keys). |
+| `key.raw` | `key`, optional `holdKey`, `ticks`, `modifiers`, `cursorX`+`cursorY` | Raw keyboard key or mouse button through KeyboardHandler/MouseHandler (F3, F3 combos, mouse-bound mod keys); with a cursor point the render-time cursor stays there during the hold (mod radial menus). |
 | `key.release_all` | none | Release all CMA-owned input. |
 | `window.pointer` | `x`, `y` (GLFW window coordinates, top-left origin) | Move a virtual pointer through the game window's installed GLFW cursor callback. Starts window input: while it is active, compat mixins answer the GLFW polls of known in-game Dear ImGui backends (currently Axiom's `CustomImGuiImplGlfw`, `EditorUI`, `Keybind` and `InputHelper`: cursor, buttons, keys, focus; Axiom's in-game keybinds such as Ctrl+R rotate-placement therefore see `window.key` too, but the GLFW polls inside the `Tool`/`BuilderTool` interfaces do not) from the virtual state. End with `window.release`; `key.release_all` and resets also release it. |
 | `window.button` | `action` (`press`/`release`), optional `button` (0-7), `modifiers` | Press or release a virtual mouse button through the window callback after `window.pointer`; combine with `window.pointer` moves for drags. |
@@ -1790,9 +1943,12 @@ The following names and argument keys are exact.
 | `ui.type` | `text` | Type into focused screen field. |
 | `input.pulse` | `keys`, optional `ticks=1` | Hold 1..16 logical bindings for at most 40 ticks/two seconds; release on completion/cancel. Holds only, like `input.apply`: it does not open the inventory; use `key.tap` (or `key.raw` with `key.keyboard.e`) for single-press bindings. |
 | `ui.gesture` | `kind`, `points`, `screenEpoch`, optional `ticks`, `button`, `modifiers` | Bounded hover/click/double_click/drag with GUI coordinates and fresh target validation. |
+| `clipboard.set` | `text` (at most 32767 characters) | Put text on the private in-game clipboard and switch the game to it until the bridge disarms (always on while CMA owns input): a mod screen's Paste button reads it and its Copy button writes into it; Ctrl+V/C/X key shortcuts stay refused in background mode; the host clipboard is never read or written. Disarming clears it. Needs an armed bridge. |
+| `clipboard.get` | none | Read the private in-game clipboard, for example what a mod's Copy button wrote after `clipboard.set` (send any text first so the copy stays off the host clipboard) or while CMA owned input; `active` says whether the game currently uses it (read-only). |
 | `ui.replace_text` | `text`, `screenEpoch`, optional `x` and `y` | Replace the focused (or the one at `x`,`y`) editable vanilla EditBox without using the host clipboard; verify actual text. |
 | `observe.capture` | optional `reason`, `source` (`world` default, or `window`) | Publish JSON/JPEG observation. `world` reads Minecraft's main render target. `window` reads the composited window back buffer just before the buffer swap, so overlays drawn outside the main target (for example the Axiom editor's Dear ImGui UI, which also shrinks the main target to its viewport) are included; it needs a visible, unobscured window because covered pixels of the default framebuffer are undefined. The action completes on the frame captured for this request from this source (automatic action/hitch captures can land in between and overwrite `latest.jpg`); read `data.frameId`, `data.source` and `data.imagePath` (that frame's history image) instead of `latest.*`. |
 | `observe.click` | `frameId`, `elementId`, optional `button`, `modifiers` | Stale-safe semantic widget click with optional scoped modifier mask. |
+| `observe.click_text` | `text`, optional `button` | Click the first visible, active widget whose text matches (case ignored); no coordinates. |
 | `observe.click_current` | `elementId`, optional `button`, `modifiers` | Resolve and click a stable ID on the live screen without an exact-frame dependency. |
 | `observe.status` | none | Observation state. |
 | `screen.inspect` | optional `actionableOnly`, `includeText`, `frames` (1-5), `overlays` | Semantic widget tree of the open screen (IDs, text, bounds, state, values) in one call, without a framebuffer capture. `includeText=true` also returns `text`: every string (`font`), item icon (`item`, registry ID and count) and tooltip line (`tooltip`) drawn during the next rendered frame(s), with GUI positions, so labels, tabs and panels that mod screens draw without widgets are readable. Overlays (JEI's ingredient list and bookmarks, and anything other mods draw after the screen) are excluded unless `overlays=true`; `overlayEntriesOmitted` counts what was left out. `textCapture` is `complete`, `truncated` (500 entries), `no_font_calls` (a mod replaced the font renderer) or `no_frame` (nothing rendered, for example a minimized window). Use `observe.capture` whenever appearance itself is under test. Bounds are GUI coordinates even on screens that scale or translate their own canvas; such widgets also report `canvasX`/`canvasY`/`canvasWidth`/`canvasHeight`/`canvasScale`. Masked or secret text fields report `value` as `<redacted>`. |
@@ -1828,14 +1984,14 @@ The following names and argument keys are exact.
 | `screen.open_mod_config` | `modId` | Open a registered config screen (Forge factory; Fabric through Mod Menu when installed) from Pause, Title or Mods and verify the exact resulting screen; `config_unavailable` when the mod registers none. |
 | `observe.hover_capture` | `menuId` + `slotIndex`, or `x` + `y`; optional `modifiers` (0-7, Shift=1), `settleFrames` (2-60, default 2), `includeText` (default false) | Hold a virtual hover and Screen modifiers through rendered frames, then capture a private PNG (ten-second deadline). `includeText` also returns the text, item icons and tooltip lines drawn during the hover. Inspect the pixels before claiming tooltip content. |
 | `screen.creative_tab` | `tab`, optional `limit` (default 256) | Select a creative inventory tab while the creative inventory is open (open it with `key.raw` `key.keyboard.e`). `tab` is a registry id such as `minecraft:building_blocks` or `buildscape:buildscape_tab`; Forge 1.18.2 tabs have no registry id, so `namespace:key` matches the tab's language key and `minecraft:` selects vanilla tabs. Returns `data.tab`, `data.title`, `data.page`, `data.itemCount`, `data.truncated` and `data.items[*]` (`id`, `name`, `count`). See `docs/OBSERVATIONS.md`. |
-| `screen.respawn` | none | On the death screen, press Respawn (Spectate in hardcore) once active and verify the player is alive. |
+| `screen.respawn` | optional `waitForDeathTicks` | On the death screen, press Respawn (Spectate in hardcore) once active and verify the player is alive; a living player is a success (`alreadyAlive`). |
 | `screen.worlds` | none | List semantic singleplayer world entries. |
 | `screen.open_world` | optional exact `folderId` (use alone), `name` or `index`; optional `confirmExperimental` (default true) | Open one exact world. `screen.worlds`, `screen.open_world` and `screen.enter_world` open the vanilla world list themselves when no world is loaded and the screen is not a `SelectWorldScreen` (for example a modded title screen). `confirmExperimental` (default true): when the opened world has an experimental lifecycle (mod worldgen), vanilla and Forge show a load warning (title `selectWorld.backupQuestion.experimental`); after requesting the load, CMA waits up to about 2 s for exactly that screen and presses "I know what I'm doing!" (Forge 1.18.2: Proceed), loading without a backup, and the result reports `experimentalConfirmed`. `false` leaves the warning open (`experimentalDialogOpen` true). Other confirm or backup screens are never answered. |
 | `screen.create_world` | `name`; optional `gameMode` (survival/creative/adventure/spectator, default creative), `cheats` (default true), `worldType` (default/flat/large_biomes/amplified/debug, default flat), `seed`, `generateStructures` (default false for flat/debug, else true) | Present in every edition (the 26.x edition accepts `gameMode` survival or creative only, the 1.21.1 edition also hardcore, the 1.18.2 edition also adventure and hardcore). Singleplayer, only while no world is loaded. Creates the world through the vanilla `Minecraft#createLevel` path with a unique save folder (`FileUtil.findAvailableName`). Like `screen.enter_world`, it completes once the creation is requested, because loading a level resets the controller; follow it with `wait.world`. Returns `name`, `folderId`, `worldType`, `gameMode`, `cheats`, `generateStructures`, `seed`, `nextStep`. The 1.21.1 and 26.x editions go through the real Create World screen instead; their `confirmExperimental` argument (default true) presses Yes on the experimental-settings warning (`selectWorld.warning.experimental.title`) that mod worldgen can raise, and the result adds `experimentalConfirmed`. The Forge 1.18.2 line and the 1.18.2 edition call `createLevel` directly and never show it. |
 | `screen.enter_world` | optional exact `folderId` (use alone), `name` or `index`; optional `confirmExperimental` (default true) | From a title, disconnected or world-list screen, open an exact world; with no selector, require one sole world. Answers the experimental load warning exactly like `screen.open_world` and reports `experimentalConfirmed`. |
 | `screen.servers` | none | List semantic saved/LAN server entries. |
 | `screen.join_server` | optional exact `name`, `address`, or `index` | Join one exact server; opens the server list from the title or disconnected screen first. |
-| `screen.connect` | `address` | Direct connection to `localhost` or a loopback/private IP literal from the title, server list or disconnected screen; public addresses and host names are rejected. |
+| `screen.connect` | `address`; optional `waitForWorld`, `timeoutTicks` | Direct connection to `localhost` or a loopback/private IP literal from the title, server list or disconnected screen; public addresses and host names are rejected. With `waitForWorld` it finishes when the world is loaded and fails at once with the disconnect reason. |
 | `task.begin` | optional `name` (default `unnamed`), `expectedGameMode`, `expectedDimension` (empty means any), `requireAlive` (true), `requireNoScreen` (true), `requireSurvivalDrops` (false; rejects creative for item-producing work), `minimumHealth`, `minimumFood`, `maximumDistanceFromStart` (0 disables), `requiredItems` (object, registry ID to starting count), `completionItems` (object, final counts), `completionDeltas` (object, required positive item deltas) | Validate and begin bounded work. |
 | `task.status` | none | Read task baseline and progress. |
 | `task.complete` | none | Verify completion and close the task. |
@@ -1873,7 +2029,7 @@ The following names and argument keys are exact.
 | `world.pick_block` | optional `sneak`, `control` | Middle-click pick-block on the crosshair target through the game's own `Minecraft.pickBlock()` (aim first with `world.aim.block`). `data.hitType` (block/entity/miss), `target`, `item`, `count`, `nbt` (SNBT, empty when none), `hasNbt`, `selectedSlot`. `sneak` holds the sneak key until the player sneaks; `control` makes Control read as held (creative: copies block entity data). Same shape in every edition. |
 | `world.inspect.crosshair` | none | Inspect current hit. |
 | `world.inspect.blocks` | optional `selector`, `radius`, optional `limit` | Bounded loaded-block scan by registry ID, `#block-tag`, or `*`; selector defaults to `*`. |
-| `world.inspect.box` | `x1`, `y1`, `z1`, `x2`, `y2`, `z2`, optional `selector`, optional `limit` | Root Forge absolute inclusive box scan, capped by configured scan volume. |
+| `world.inspect.box` | `x1`, `y1`, `z1`, `x2`, `y2`, `z2`, optional `selector`, optional `limit` | The same scan over an absolute box (corners in any order, inclusive), capped at the volume of a `maxBlockScanRadius` scan. |
 | `world.inspect.entities` | optional `selector`, `radius`, optional `limit` | Bounded loaded-entity scan. |
 | `world.find.nearest` | optional `selector`, `radius` | Find nearest loaded block by ID/tag. |
 | `world.find.connected` | `x`, `y`, `z`, optional `selector` (block ID or `#tag`, default `#minecraft:logs`), `maximumBlocks` (1-4096, 256), `maximumDistance` (1-128, 16) | Find a bounded connected block cluster. |
@@ -1881,7 +2037,7 @@ The following names and argument keys are exact.
 | `world.use.block` | `expectedId`, optional `x`, `y`, `z` | Verified block use. |
 | `world.use.entity` | `expectedId`, optional `uuid` | Verified entity use. |
 | `world.attack.entity` | `expectedId`, optional `uuid` | Verified entity attack. |
-| `wait.world` | optional `timeoutTicks` | Wait until world and player exist; default 1,200. |
+| `wait.world` | optional `timeoutTicks` | Wait until world and player exist; default 1,200. Fails at once with the reason when a disconnect screen shows. |
 | `wait.screen` | `contains`, optional `timeoutTicks` | Wait for screen class/text match. |
 | `wait.chunks` | optional `stableTicks` (1-200, default 10), `timeoutTicks` (1-144000, default 600) | Edition builds only (not in the Forge 1.18.2 root): wait until the level renderer reports every visible section compiled for `stableTicks` consecutive ticks. Use it before screenshots after teleports or large block changes. |
 | `wait.stable_frames` | optional `maximumMilliseconds`, `consecutiveFrames`, `timeoutTicks` | Wait for bounded consecutive frame times. |
@@ -2152,6 +2308,8 @@ blast radius of automation. Increase them only for a measured reason.
 | `baritone` | Embedded engine adapter and policy-bound actions. |
 | `diagnostic` | Telemetry, bundles, input tracing, Oculus/DH reflection adapters. |
 | `vault` | Optional Vault Hunters adapter (fixed allowlisted reflection), client-synced vault reads and singleplayer test operations; see `docs/VAULT.md`. |
+| `replay` | Optional ReplayMod adapter (fixed allowlisted reflection), replay listing and playback control, stalled-tick dispatch during paused replays, cast and skin library; see `docs/REPLAYMOD.md`. |
+| `actor` | Scripted actor players (`ServerPlayer`s with a packet-dropping embedded connection) on the integrated server, their movement and gaze controller, and the server-thread operations behind `actor.*`; see `docs/REPLAYMOD.md`. |
 | `scenario` | Strict JSON model, action catalog, validation, execution, restore. |
 | `transport` | Authenticated loopback HTTP, token lifecycle, schemas, events, approved transfers, protocol bounds, and timeout wrapper. |
 

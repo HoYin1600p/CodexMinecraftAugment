@@ -8,7 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Tracks every key mapping CMA holds so cancellation, reset and logout can release all of them. */
+/** Tracks every key mapping CMA holds so cancellation, reset and logout can release all of them, plus any held GUI cursor. */
 public final class HeldKeys {
     private static final String ATTACK_MAPPING = "key.attack";
     private static boolean attackHeldByCma;

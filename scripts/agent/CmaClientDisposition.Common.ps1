@@ -1,7 +1,8 @@
 . (Join-Path $PSScriptRoot 'AgentLog.Common.ps1')
 . (Join-Path $PSScriptRoot '../cma-platform.ps1')
 
-$script:CmaClientDispositions = @('none', 'closed', 'kept-open-owner-request', 'kept-open-owner-playing')
+$script:CmaClientDispositions = @('none', 'closed', 'lingering-after-shutdown', 'kept-open-owner-request', 'kept-open-owner-playing')
+$script:CmaClientShutdownMarker = '[net.minecraft.client.Minecraft/]: Stopping!'
 
 # Prism instance names referenced by this session's logged commands (-InstanceName/-Instance arguments and
 # ...\instances\<name>\ paths such as bridge token files).
@@ -10,17 +11,60 @@ function Get-CmaSessionInstanceNames {
     $names = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach ($event in Read-CmaSessionEvents -Session $Session) {
         if ($event.type -ne 'command.start') { continue }
-        $text = [string]$event.message
-        foreach ($match in [regex]::Matches($text, '(?i)-Instance(?:Name)?\s+(?:''((?:[^'']|'''')+)''|"([^"]+)"|([^\s''"`]+))')) {
-            $value = @($match.Groups[1].Value.Replace("''", "'"), $match.Groups[2].Value, $match.Groups[3].Value) |
-                Where-Object { $_ } | Select-Object -First 1
-            if ($value -and $value -notmatch '^\$') { [void]$names.Add($value) }
-        }
-        foreach ($match in [regex]::Matches($text, '(?i)[\\/]instances[\\/]+([^\\/''"]+)[\\/]')) {
-            [void]$names.Add($match.Groups[1].Value)
-        }
+        foreach ($name in Get-CmaCommandInstanceNames -CommandText ([string]$event.message)) { [void]$names.Add($name) }
     }
     return @($names | Sort-Object)
+}
+
+function Get-CmaCommandInstanceNames {
+    param([string]$CommandText = '')
+    $names = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($match in [regex]::Matches($CommandText, '(?i)-Instance(?:Name)?\s+(?:''((?:[^'']|'''')+)''|"([^"]+)"|([^\s''"`]+))')) {
+        $value = @($match.Groups[1].Value.Replace("''", "'"), $match.Groups[2].Value, $match.Groups[3].Value) |
+            Where-Object { $_ } | Select-Object -First 1
+        if ($value -and $value -notmatch '^\$') { [void]$names.Add($value) }
+    }
+    foreach ($match in [regex]::Matches($CommandText, '(?i)[\\/]instances[\\/]+([^\\/''"]+)[\\/]')) {
+        [void]$names.Add($match.Groups[1].Value)
+    }
+    return @($names)
+}
+
+# Instances whose latest naming command in this session was a successful `cma-instance.ps1 quit`, with the UTC time that
+# quit ended. A client of such an instance that started later was launched by someone else (another agent session on a
+# shared QA instance, or the owner), so it is not this session's to close.
+function Get-CmaSessionQuitCutoffs {
+    param([Parameter(Mandatory = $true)]$Session)
+    $latestCommand = @{}
+    $cutoffs = @{}
+    foreach ($event in Read-CmaSessionEvents -Session $Session) {
+        $data = if ($event.PSObject.Properties['data']) { $event.data } else { $null }
+        $commandId = if ($data -and $data.PSObject.Properties['commandId']) { [string]$data.commandId } else { '' }
+        if ($event.type -eq 'command.start') {
+            $isQuit = ([string]$event.message) -match '(?i)cma-instance\.ps1[''"]?\s+quit\b'
+            foreach ($name in Get-CmaCommandInstanceNames -CommandText ([string]$event.message)) {
+                $key = $name.ToLowerInvariant()
+                $latestCommand[$key] = @{ commandId = $commandId; isQuit = $isQuit }
+                $cutoffs.Remove($key)
+            }
+        } elseif ($event.type -eq 'command.end' -and $commandId) {
+            $succeeded = $data.PSObject.Properties['succeeded'] -and [bool]$data.succeeded
+            foreach ($key in @($latestCommand.Keys)) {
+                $latest = $latestCommand[$key]
+                if ($latest.commandId -eq $commandId -and $latest.isQuit -and $succeeded) {
+                    $cutoffs[$key] = ([DateTimeOffset]::Parse([string]$event.timestampUtc, [Globalization.CultureInfo]::InvariantCulture)).UtcDateTime
+                }
+            }
+        }
+    }
+    return $cutoffs
+}
+
+function Test-CmaClientStartedAfterQuit {
+    param([Parameter(Mandatory = $true)]$Client, [hashtable]$QuitCutoffs = @{})
+    $key = ([string]$Client.instance).ToLowerInvariant()
+    if (-not $QuitCutoffs.ContainsKey($key) -or $null -eq $Client.startTimeUtc) { return $false }
+    return $Client.startTimeUtc -gt $QuitCutoffs[$key]
 }
 
 # Game processes whose command line runs from one of the named Prism instances.
@@ -32,17 +76,60 @@ function Get-CmaRunningInstanceClients {
     }
     $running = foreach ($name in $InstanceNames) {
         $pattern = '(?i)[\\/]instances[\\/]+' + [regex]::Escape($name) + '[\\/]'
+        $rootPattern = '(?i)=([^"=]*?[\\/]instances[\\/]+' + [regex]::Escape($name) + ')[\\/]'
         foreach ($process in @($JavaProcesses)) {
-            if ([string]$process.CommandLine -match $pattern) {
-                [pscustomobject]@{ instance = $name; processId = [int]$process.ProcessId }
+            $commandLine = [string]$process.CommandLine
+            if ($commandLine -match $pattern) {
+                $rootMatch = [regex]::Match($commandLine, $rootPattern)
+                $started = if ($process.PSObject.Properties['StartTimeUtc'] -and $null -ne $process.StartTimeUtc) { ([datetime]$process.StartTimeUtc).ToUniversalTime() } else { $null }
+                [pscustomobject]@{
+                    instance = $name
+                    processId = [int]$process.ProcessId
+                    instanceRoot = if ($rootMatch.Success) { $rootMatch.Groups[1].Value } else { '' }
+                    startTimeUtc = $started
+                }
             }
         }
     }
     return @($running)
 }
 
+# latest.log is rewritten at every launch, so a shutdown marker in it belongs to the newest launch of that instance.
+function Test-CmaClientLoggedShutdown {
+    param([string]$InstanceRoot = '')
+    if ([string]::IsNullOrWhiteSpace($InstanceRoot)) { return $false }
+    foreach ($gameDirectory in 'minecraft', '.minecraft') {
+        $log = Join-Path (Join-Path (Join-Path $InstanceRoot $gameDirectory) 'logs') 'latest.log'
+        if ((Test-Path -LiteralPath $log -PathType Leaf) -and
+            (Select-String -LiteralPath $log -SimpleMatch -Pattern $script:CmaClientShutdownMarker -Quiet)) {
+            return $true
+        }
+    }
+    return $false
+}
+
+# A client can finish shutting down and still leave its process alive (native exit handlers such as WaterMedia/libvlc).
+# Ending it is the owner's call, so finish accepts it only when its own log proves the shutdown and the note hands every
+# PID to the owner.
+function Assert-CmaLingeringClients {
+    param([object[]]$Running = @(), [string]$ClientNote = '')
+    if (@($Running).Count -eq 0) {
+        throw '-ClientDisposition lingering-after-shutdown needs a client that is still running; nothing lingers, so use closed.'
+    }
+    foreach ($client in @($Running)) {
+        if (-not (Test-CmaClientLoggedShutdown -InstanceRoot $client.instanceRoot)) {
+            throw ("$($client.instance) (PID $($client.processId)) has not logged a full shutdown ('Stopping!' in its latest.log). " +
+                'Quit it with client.quit first; lingering-after-shutdown only covers a process that stays alive after shutting down.')
+        }
+        if ($ClientNote -notmatch ('(?<!\d)' + $client.processId + '(?!\d)')) {
+            throw "-ClientNote must name the lingering PID $($client.processId) of $($client.instance) so the owner can end it."
+        }
+    }
+}
+
 # Agents must not leave a client running for the owner to find hours later. Finish refuses while a client of an
-# instance this session touched is still running, unless the owner asked to keep it open or is playing on it.
+# instance this session touched is still running, unless the owner asked to keep it open or is playing on it. A client
+# that started after the session's successful quit of that instance is listed but does not block.
 function Assert-CmaClientDisposition {
     param(
         [string]$ClientDisposition = '',
@@ -58,15 +145,26 @@ function Assert-CmaClientDisposition {
         throw "Unknown -ClientDisposition '$ClientDisposition'. Use one of: $($script:CmaClientDispositions -join ', ')."
     }
     $keptOpen = $ClientDisposition -like 'kept-open-*'
+    $lingering = $ClientDisposition -eq 'lingering-after-shutdown'
     if ($keptOpen -and [string]::IsNullOrWhiteSpace($ClientNote)) {
         throw "-ClientDisposition $ClientDisposition requires -ClientNote naming the instance and the owner's instruction."
     }
+    if ($lingering -and [string]::IsNullOrWhiteSpace($ClientNote)) {
+        throw '-ClientDisposition lingering-after-shutdown requires -ClientNote naming each lingering PID and that the owner was told.'
+    }
     $instances = @(Get-CmaSessionInstanceNames -Session $Session)
-    $running = @(Get-CmaRunningInstanceClients -InstanceNames $instances -JavaProcesses $JavaProcesses)
-    if (-not $keptOpen -and $running.Count -gt 0) {
+    $quitCutoffs = Get-CmaSessionQuitCutoffs -Session $Session
+    $allRunning = @(Get-CmaRunningInstanceClients -InstanceNames $instances -JavaProcesses $JavaProcesses)
+    $relaunched = @($allRunning | Where-Object { Test-CmaClientStartedAfterQuit -Client $_ -QuitCutoffs $quitCutoffs })
+    $running = @($allRunning | Where-Object { -not (Test-CmaClientStartedAfterQuit -Client $_ -QuitCutoffs $quitCutoffs) })
+    if ($lingering) {
+        Assert-CmaLingeringClients -Running $running -ClientNote $ClientNote
+    } elseif (-not $keptOpen -and $running.Count -gt 0) {
         $list = ($running | ForEach-Object { "$($_.instance) (PID $($_.processId))" }) -join ', '
         throw ("Minecraft is still running for an instance this session used: $list. Quit it with client.quit and verify " +
             'the process exited, retry once if it stays open, and report it to the owner if it still will not close. ' +
+            'When it logged a full shutdown but the process stays alive, report the PID to the owner and use ' +
+            '-ClientDisposition lingering-after-shutdown with -ClientNote naming that PID. ' +
             'Use -ClientDisposition kept-open-owner-request or kept-open-owner-playing with -ClientNote only when the owner ' +
             'asked to keep it open or is playing on it.')
     }
@@ -75,5 +173,6 @@ function Assert-CmaClientDisposition {
         note = $ClientNote
         instances = $instances
         runningClients = @($running | ForEach-Object { [ordered]@{ instance = $_.instance; processId = $_.processId } })
+        startedAfterSessionQuit = @($relaunched | ForEach-Object { [ordered]@{ instance = $_.instance; processId = $_.processId; startTimeUtc = $_.startTimeUtc.ToString('o') } })
     }
 }

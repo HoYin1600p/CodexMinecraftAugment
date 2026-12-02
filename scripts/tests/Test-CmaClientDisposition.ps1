@@ -55,6 +55,45 @@ try {
     Assert-Client ($closed.runningClients.Count -eq 0) 'unrelated instances do not block finish'
     Assert-Client (@(Get-CmaRunningInstanceClients -InstanceNames @('CMA-Second') -JavaProcesses @(New-Java 23 'CMA-Second-Copy')).Count -eq 0) 'instance names match whole path segments only'
 
+    $prism = Join-Path $fixture 'Prism Root'
+    $lingerName = 'CMA Linger QA'
+    $lingerLogs = Join-Path $prism "instances/$lingerName/minecraft/logs"
+    [IO.Directory]::CreateDirectory($lingerLogs) | Out-Null
+    $lingerLog = Join-Path $lingerLogs 'latest.log'
+    [IO.File]::WriteAllText($lingerLog, "[20:41:51] [Render thread/INFO] [cma/bridge-http/]: CMA bridge listening`n")
+    Write-CmaAgentEventInternal -Type 'command.start' -Message "pwsh -File scripts/cma-instance.ps1 quit -Instance '$lingerName'" -Data @{ commandId = 'c4' }
+    $lingerJava = [pscustomobject]@{ ProcessId = 317762; CommandLine = "/usr/bin/java -Djava.library.path=$prism/instances/$lingerName/natives -cp x net.minecraft.client.main.Main" }
+    $found = @(Get-CmaRunningInstanceClients -InstanceNames @($lingerName) -JavaProcesses @($lingerJava))
+    Assert-Client ($found.Count -eq 1 -and $found[0].instanceRoot -eq "$prism/instances/$lingerName") "instance root parsed from a path with spaces (got '$($found[0].instanceRoot)')"
+    Assert-ClientThrows { Assert-CmaClientDisposition -ClientDisposition lingering-after-shutdown -ClientNote 'PID 317762 reported to the owner' -Session $session -JavaProcesses @($lingerJava) } 'lingering is refused before the client logged its shutdown'
+    [IO.File]::AppendAllText($lingerLog, "[20:53:02] [Render thread/INFO] [net.minecraft.client.Minecraft/]: Stopping!`n")
+    Assert-ClientThrows { Assert-CmaClientDisposition -ClientDisposition lingering-after-shutdown -Session $session -JavaProcesses @($lingerJava) } 'lingering needs a note'
+    Assert-ClientThrows { Assert-CmaClientDisposition -ClientDisposition lingering-after-shutdown -ClientNote 'reported PID 3177620 to the owner' -Session $session -JavaProcesses @($lingerJava) } 'lingering note must name the exact PID'
+    Assert-ClientThrows { Assert-CmaClientDisposition -ClientDisposition closed -Session $session -JavaProcesses @($lingerJava) } 'a lingering client still blocks closed'
+    $linger = Assert-CmaClientDisposition -ClientDisposition lingering-after-shutdown -ClientNote 'PID 317762 reported to the owner' -Session $session -JavaProcesses @($lingerJava)
+    Assert-Client ($linger.runningClients.Count -eq 1 -and $linger.runningClients[0].processId -eq 317762) 'lingering records the PID'
+    Assert-ClientThrows { Assert-CmaClientDisposition -ClientDisposition lingering-after-shutdown -ClientNote 'PID 317762' -Session $session -JavaProcesses @() } 'lingering is refused when nothing runs'
+    Assert-ClientThrows { Assert-CmaClientDisposition -ClientDisposition lingering-after-shutdown -ClientNote 'PID 317762, PID 21' -Session $session -JavaProcesses @($lingerJava, (New-Java 21 "CMA Owner's Pack")) } 'lingering is refused while another used client has not shut down'
+
+    $relaunchName = 'CMA Shared QA'
+    $now = [DateTime]::UtcNow
+    function New-SharedJava([int]$ProcessId, [datetime]$StartedUtc) {
+        [pscustomobject]@{ ProcessId = $ProcessId; StartTimeUtc = $StartedUtc; CommandLine = "/usr/bin/java -Djava.library.path=/p/instances/$relaunchName/natives -cp x net.minecraft.client.main.Main" }
+    }
+    $laterClient = New-SharedJava 4101 $now.AddMinutes(5)
+    $earlierClient = New-SharedJava 4102 $now.AddHours(-1)
+    Write-CmaAgentEventInternal -Type 'command.start' -Message "pwsh -File scripts/cma-instance.ps1 quit -Instance '$relaunchName' -TimeoutSec 90" -Data @{ commandId = 'q1' }
+    Write-CmaAgentEventInternal -Type 'command.end' -Message 'quit' -Data @{ commandId = 'q1'; succeeded = $false; exitCode = 1 }
+    Assert-ClientThrows { Assert-CmaClientDisposition -ClientDisposition closed -Session $session -JavaProcesses @($laterClient) } 'a failed quit does not excuse a later client'
+    Write-CmaAgentEventInternal -Type 'command.start' -Message "pwsh -File scripts/cma-instance.ps1 quit -Instance '$relaunchName' -TimeoutSec 90" -Data @{ commandId = 'q2' }
+    Write-CmaAgentEventInternal -Type 'command.end' -Message 'quit' -Data @{ commandId = 'q2'; succeeded = $true; exitCode = 0 }
+    $afterQuit = Assert-CmaClientDisposition -ClientDisposition closed -Session $session -JavaProcesses @($laterClient)
+    Assert-Client ($afterQuit.runningClients.Count -eq 0 -and $afterQuit.startedAfterSessionQuit.Count -eq 1 -and $afterQuit.startedAfterSessionQuit[0].processId -eq 4101) 'a client started after the session quit the instance belongs to someone else and is listed, not blocking'
+    Assert-ClientThrows { Assert-CmaClientDisposition -ClientDisposition closed -Session $session -JavaProcesses @($earlierClient) } 'a client that started before the quit still blocks'
+    Assert-ClientThrows { Assert-CmaClientDisposition -ClientDisposition closed -Session $session -JavaProcesses @(New-Java 4103 $relaunchName) } 'a client without a start time still blocks'
+    Write-CmaAgentEventInternal -Type 'command.start' -Message "pwsh -File scripts/cma-agent.ps1 do -InstanceName '$relaunchName' -Action status" -Data @{ commandId = 'q3' }
+    Assert-ClientThrows { Assert-CmaClientDisposition -ClientDisposition closed -Session $session -JavaProcesses @($laterClient) } 'using the instance again after the quit makes a running client the session''s again'
+
     Assert-ClientThrows {
         & (Join-Path $repository '.agents\skills\cma-work\scripts\Finish-CmaWork.ps1') -RepositoryRoot $repository -Outcome complete -Summary test -GapReview no_gaps
     } 'finish rejects a missing client disposition'

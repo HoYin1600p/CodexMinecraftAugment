@@ -63,6 +63,19 @@ public final class ObservationActions {
         return clickCurrentElement(elementId, button, 0);
     }
 
+    public static ControlAction clickText(String text, int button) {
+        return immediate(
+                "click_text",
+                "Click the widget labelled " + text,
+                context -> ActionOutcome.success(
+                        "Clicked the widget labelled " + text,
+                        CodexMinecraftAugment.observations().clickCurrentElementByText(text, button)
+                                .orElseThrow(() -> new IllegalStateException(
+                                        "No visible, active widget labelled '" + text + "' on the current screen"))
+                )
+        );
+    }
+
     public static ControlAction clickCurrentElement(String elementId, int button, int modifiers) {
         return immediate(
                 "click_current_element",
