@@ -315,7 +315,7 @@ final class WorldActions {
                     }
                     ClientLevel level = tickContext.minecraft().level;
                     Map<String, Object> data = new LinkedHashMap<>();
-                    data.put("interactionResult", result.getClass().getSimpleName());
+                    data.put("interactionResult", interactionResultName(result));
                     data.put("consumedAction", result.consumesAction());
                     data.put("heldItem", heldItem);
                     data.put("target", before);
@@ -325,6 +325,22 @@ final class WorldActions {
                 }
             };
         });
+    }
+
+    private static String interactionResultName(InteractionResult result) {
+        if (result instanceof InteractionResult.Success) {
+            return "Success";
+        }
+        if (result instanceof InteractionResult.Fail) {
+            return "Fail";
+        }
+        if (result instanceof InteractionResult.Pass) {
+            return "Pass";
+        }
+        if (result instanceof InteractionResult.TryEmptyHandInteraction) {
+            return "TryEmptyHandInteraction";
+        }
+        return result.getClass().getSimpleName();
     }
 
     private static SimpleAction mine(Arguments arguments) {

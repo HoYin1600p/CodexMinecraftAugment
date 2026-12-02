@@ -71,11 +71,20 @@ if ([string]::IsNullOrWhiteSpace($PrismRoot)) {
         $native = Join-Path $xdg 'PrismLauncher'
         $flatpak = Join-Path (Join-Path (Join-Path (Join-Path (Join-Path $HOME '.var') 'app') 'org.prismlauncher.PrismLauncher') 'data') 'PrismLauncher'
         $PrismRoot = $native
+        $found = $false
         foreach ($candidate in @($native, $flatpak)) {
-            if ((Test-Path -LiteralPath (Join-Path $candidate 'prismlauncher.cfg') -PathType Leaf) -or
-                (Test-Path -LiteralPath (Join-Path $candidate 'instances') -PathType Container)) {
+            if (Test-Path -LiteralPath (Join-Path $candidate 'prismlauncher.cfg') -PathType Leaf) {
                 $PrismRoot = $candidate
+                $found = $true
                 break
+            }
+        }
+        if (-not $found) {
+            foreach ($candidate in @($native, $flatpak)) {
+                if (Test-Path -LiteralPath (Join-Path $candidate 'instances') -PathType Container) {
+                    $PrismRoot = $candidate
+                    break
+                }
             }
         }
     } else {

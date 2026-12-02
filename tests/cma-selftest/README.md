@@ -1,0 +1,46 @@
+# CMA Multi-Version Automated Self-Test Suite
+
+End-to-end automated in-game verification suite for **Codex Minecraft Augment (CMA)** across all 17 supported Minecraft version × loader targets (`1.18.2`, `1.20.1`, `1.21.1`, `1.21.8`, `1.21.9`, `26.2`, `26.3` across Fabric, Forge, and NeoForge).
+
+Built directly on the repository's modular `.claude/skills/cma-bulk-*` skill suite and `$REPOS/claude-skills/tools/mc-check/Invoke-McCheck.ps1`. All generated specs, run logs, screenshots, and reports are written to the shadow workspace (`$env:WORKSPACES/CodexMinecraftAugment/harness/cma-selftest/`), keeping the repository spotless.
+
+## What Is Tested (3 Persistent-Client Batches Per Target)
+
+| Batch | Coverage |
+| --- | --- |
+| `01-core-safety-client.json` | `agent.context`, `state.full` (all 11 `PlayerSafety` fields), `state.chat`, `state.players`, `message`/`chat`/`command`, `assert.mod`/`dimension`/`not_frozen`, `diagnostics.snapshot` (window vs framebuffer alignment), `render.status`, `diagnostics.threads`/`marker`, `client.hud`/`gui_scale`/`render_distance`/`video_settings`, `teleport`, `teleport.safe` (solid floor + 64-block open drop warning), `look`/`world.look`/`world.turn`, `move` (arrival), `screen.respawn` (`alreadyAlive` + live `/kill` death/respawn), plus Root-only `clipboard.set`/`get`, `world.inspect.box`, `replay.status`, `jei.status` |
+| `02-world-inventory-observe.json` | `world.inspect.block` (blockstate + `data.blockEntity` SNBT), `checkData` server chest `Items`, `world.inspect.blocks`, `world.aim.block`/`point`, `world.inspect.crosshair`/`entities`/`ticks`, `world.find.nearest`/`connected`, `world.use.block` (real `interactionResult` enum/record + powered state), `world.mine.block`, `world.pick_block` (async server settle), `world.attack.entity`, `world.walk.forward`/`cardinal`, `world.checkpoint.save`/`list`/`delete`/`clear`, `inventory.select`/`inspect`/`tooltip` (normal + Shift), `recipe.search`/`plan`, `observe.capture` (world + window), `observe.status`, `observe.sounds`, `observe.particles`, `screenshot`, `task.begin`/`status`/`complete`/`abort` |
+| `03-screens-gui-input.json` | `screen.open_pause_menu`, `wait.screen`, `assert.screen`, `screen.inspect` (`includeText=true`, `screenEpoch`, null-safe title, widgets + drawn text), `observe.click_text`, `screen.close`, `screen.creative_tab`, chest `observe.hover_capture` (Shift virtual cursor), `ui.scroll`, `key.press`/`release`/`tap`/`release_all`, `key.raw` (standard + `cursorX`/`cursorY`), `input.apply`/`pulse`/`bindings`/`catalog`/`conflicts`/`trace`/`recent`, `mouse.scroll`, `window.pointer`/`release`, `wait`/`wait.stable_frames`/`wait.chunks`, plus 26.x `ui.hover` |
+
+## Usage
+
+```powershell
+# 1. Generate specs & resolved targets.json in shadow workspace
+python -B tests/cma-selftest/build_selftest_specs.py
+
+# 2. Run mandatory zero-client-time audit gate (static lint + -WhatIf)
+python -B .claude/skills/cma-bulk-audit-gate/scripts/lint_mc_check_specs.py `
+  --specs-dir "$env:WORKSPACES/CodexMinecraftAugment/harness/cma-selftest/specs" `
+  --whatif
+
+# 3. Preflight CMA Prism instances (zero client time)
+pwsh -NoProfile -File .claude/skills/cma-bulk-test/scripts/Test-BulkInstances.ps1 `
+  -Config "$env:WORKSPACES/CodexMinecraftAugment/harness/cma-selftest/targets.json" -Fix
+
+# 4. Install freshly built CMA JARs into CMA* test instances (optional)
+pwsh -NoProfile -File tests/cma-selftest/Install-SelfTestCmaJars.ps1 `
+  -Config "$env:WORKSPACES/CodexMinecraftAugment/harness/cma-selftest/targets.json"
+
+# 5. Run a target on one persistent client (strict 1-client guard enabled by default)
+pwsh -NoProfile -File .claude/skills/cma-bulk-runner-report/scripts/Invoke-BulkTarget.ps1 `
+  -Config "$env:WORKSPACES/CodexMinecraftAugment/harness/cma-selftest/targets.json" `
+  -Target "1.21.9-neoforge" `
+  -SkipJarSync `
+  -CmaSessionContext "<active-cma-session-context>"
+
+# 6. Generate privacy-sanitized multi-version report & SUMMARY.md
+python -B .claude/skills/cma-bulk-runner-report/scripts/report_lib.py `
+  --runs-dir "$env:WORKSPACES/CodexMinecraftAugment/harness/cma-selftest/runs" `
+  --out-dir "$env:WORKSPACES/CodexMinecraftAugment/reports/cma-selftest" `
+  --targets-json "$env:WORKSPACES/CodexMinecraftAugment/harness/cma-selftest/targets.json"
+```

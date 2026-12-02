@@ -1,0 +1,131 @@
+{
+  "project": "CMA-SelfTest",
+  "namespace": "cma",
+  "templateWorld": "CMA SelfTest Template",
+  "batches": [
+    "01-core-safety-client.json",
+    "02-world-inventory-observe.json",
+    "03-screens-gui-input.json"
+  ],
+  "targets": {
+    "1.18.2-forge": {
+      "instance": "CMA 1.18.2 - Forge",
+      "mc": "1.18.2",
+      "loader": "forge",
+      "rootForge": true,
+      "cmaJar": "${env:REPOS}/CodexMinecraftAugment-claude/build/libs/CodexMinecraftAugment-0.18.3-dev.jar"
+    },
+    "1.18.2-fabric": {
+      "instance": "CMA 1.18.2 - Fabric",
+      "mc": "1.18.2",
+      "loader": "fabric",
+      "rootForge": false,
+      "cmaJar": "${env:REPOS}/CodexMinecraftAugment-claude/build/editions/1.18.2/CodexMinecraftAugment-fabric-1.18.2-0.2.4+1.18.2.jar"
+    },
+    "1.20.1-fabric": {
+      "instance": "CMA PrismCraft 1.20.1 - Fabric",
+      "mc": "1.20.1",
+      "loader": "fabric",
+      "rootForge": false,
+      "cmaJar": "${env:REPOS}/CodexMinecraftAugment-claude/build/editions/1.20.1/CodexMinecraftAugment-fabric-1.20.1-0.2.4+1.20.1.jar"
+    },
+    "1.20.1-forge": {
+      "instance": "CMA PrismCraft 1.20.1 - Forge",
+      "mc": "1.20.1",
+      "loader": "forge",
+      "rootForge": false,
+      "cmaJar": "${env:REPOS}/CodexMinecraftAugment-claude/build/editions/1.20.1/CodexMinecraftAugment-forge-1.20.1-0.2.4+1.20.1.jar"
+    },
+    "1.21.1-fabric": {
+      "instance": "CMA 1.21.1 - Fabric",
+      "mc": "1.21.1",
+      "loader": "fabric",
+      "rootForge": false,
+      "cmaJar": "${env:REPOS}/CodexMinecraftAugment-claude/build/editions/1.21.1/CodexMinecraftAugment-fabric-1.21.1-0.2.4+1.21.1.jar"
+    },
+    "1.21.1-forge": {
+      "instance": "CMA 1.21.1 - Forge",
+      "mc": "1.21.1",
+      "loader": "forge",
+      "rootForge": false,
+      "cmaJar": "${env:REPOS}/CodexMinecraftAugment-claude/build/editions/1.21.1/CodexMinecraftAugment-forge-1.21.1-0.2.4+1.21.1.jar"
+    },
+    "1.21.1-neoforge": {
+      "instance": "CMA 1.21.1 - NeoForge",
+      "mc": "1.21.1",
+      "loader": "neoforge",
+      "rootForge": false,
+      "cmaJar": "${env:REPOS}/CodexMinecraftAugment-claude/build/editions/1.21.1/CodexMinecraftAugment-neoforge-1.21.1-0.2.4+1.21.1.jar"
+    },
+    "1.21.8-fabric": {
+      "instance": "CMA PrismCraft 1.21.8 - Fabric",
+      "mc": "1.21.8",
+      "loader": "fabric",
+      "rootForge": false,
+      "cmaJar": "${env:REPOS}/CodexMinecraftAugment-claude/build/editions/1.21.8/CodexMinecraftAugment-fabric-1.21.8-0.2.4+1.21.8.jar"
+    },
+    "1.21.8-neoforge": {
+      "instance": "CMA PrismCraft 1.21.8 - NeoForge",
+      "mc": "1.21.8",
+      "loader": "neoforge",
+      "rootForge": false,
+      "cmaJar": "${env:REPOS}/CodexMinecraftAugment-claude/build/editions/1.21.8/CodexMinecraftAugment-neoforge-1.21.8-0.2.4+1.21.8.jar"
+    },
+    "1.21.9-fabric": {
+      "instance": "CMA PrismCraft 1.21.9 - Fabric",
+      "mc": "1.21.9",
+      "loader": "fabric",
+      "rootForge": false,
+      "cmaJar": "${env:REPOS}/CodexMinecraftAugment-claude/build/editions/1.21.9/CodexMinecraftAugment-fabric-1.21.9-0.2.4+1.21.9.jar"
+    },
+    "1.21.9-neoforge": {
+      "instance": "CMA PrismCraft 1.21.9 - NeoForge",
+      "mc": "1.21.9",
+      "loader": "neoforge",
+      "rootForge": false,
+      "cmaJar": "${env:REPOS}/CodexMinecraftAugment-claude/build/editions/1.21.9/CodexMinecraftAugment-neoforge-1.21.9-0.2.4+1.21.9.jar"
+    },
+    "26.2-fabric": {
+      "instance": "CMA 26.2 - Fabric",
+      "mc": "26.2",
+      "loader": "fabric",
+      "rootForge": false,
+      "cmaJar": "${env:REPOS}/CodexMinecraftAugment-claude/build/editions/26.2/CodexMinecraftAugment-fabric-26.2-0.2.5+26.2.jar"
+    },
+    "26.2-forge": {
+      "instance": "CMA 26.2 - Forge",
+      "mc": "26.2",
+      "loader": "forge",
+      "rootForge": false,
+      "cmaJar": "${env:REPOS}/CodexMinecraftAugment-claude/build/editions/26.2/CodexMinecraftAugment-forge-26.2-0.2.5+26.2.jar"
+    },
+    "26.2-neoforge": {
+      "instance": "CMA 26.2 - NeoForge",
+      "mc": "26.2",
+      "loader": "neoforge",
+      "rootForge": false,
+      "cmaJar": "${env:REPOS}/CodexMinecraftAugment-claude/build/editions/26.2/CodexMinecraftAugment-neoforge-26.2-0.2.5+26.2.jar"
+    },
+    "26.3-fabric": {
+      "instance": "CMA 26.3 - Fabric",
+      "mc": "26.3",
+      "loader": "fabric",
+      "rootForge": false,
+      "cmaJar": "${env:REPOS}/CodexMinecraftAugment-claude/build/editions/26.3/CodexMinecraftAugment-fabric-26.3-0.2.5+26.3.jar"
+    },
+    "26.3-forge": {
+      "instance": "CMA 26.3 - Forge",
+      "mc": "26.3",
+      "loader": "forge",
+      "rootForge": false,
+      "cmaJar": "${env:REPOS}/CodexMinecraftAugment-claude/build/editions/26.3/CodexMinecraftAugment-forge-26.3-0.2.5+26.3.jar"
+    },
+    "26.3-neoforge": {
+      "instance": "CMA 26.3 - NeoForge",
+      "mc": "26.3",
+      "loader": "neoforge",
+      "rootForge": false,
+      "cmaJar": "${env:REPOS}/CodexMinecraftAugment-claude/build/editions/26.3/CodexMinecraftAugment-neoforge-26.3-0.2.5+26.3.jar"
+    }
+  }
+}
