@@ -72,6 +72,7 @@ function Get-CmaProfileLoaders {
 }
 
 function Find-CmaJavaHomes {
+    param([string]$ShadowWorkspace = '')
     $candidates = @()
     foreach ($major in 17, 21, 25) {
         $configured = [Environment]::GetEnvironmentVariable("JAVA_HOME_$major")
@@ -83,15 +84,19 @@ function Find-CmaJavaHomes {
     } else { @('/usr/lib/jvm', "$HOME/.jdks", "$HOME/.sdkman/candidates/java") }
     $gradleUserHome = if ($env:GRADLE_USER_HOME) { $env:GRADLE_USER_HOME } else { Join-Path ([Environment]::GetFolderPath('UserProfile')) '.gradle' }
     $roots += Join-Path $gradleUserHome 'jdks'
+    if (-not [string]::IsNullOrWhiteSpace($ShadowWorkspace)) {
+        $roots += Join-Path (Join-Path (Join-Path $ShadowWorkspace 'temp') 'gradle-home-editions') 'jdks'
+    }
     foreach ($root in $roots) {
         if (Test-Path -LiteralPath $root) { $candidates += @(Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue | ForEach-Object FullName) }
     }
     $javaName = if (Test-CmaWindowsPlatform) { 'java.exe' } else { 'java' }
     foreach ($candidateHome in @($candidates | Select-Object -Unique)) {
-        $java = Join-Path $candidateHome "bin/$javaName"
+        $java = Join-Path (Join-Path $candidateHome 'bin') $javaName
         if (-not (Test-Path -LiteralPath $java)) { continue }
         $release = Join-Path $candidateHome 'release'
-        $version = if (Test-Path -LiteralPath $release) { [regex]::Match((Get-Content -LiteralPath $release -Raw), '(?m)^JAVA_VERSION="([^"]+)"').Groups[1].Value } else { '' }
+        $releaseText = if (Test-Path -LiteralPath $release -PathType Leaf) { Get-Content -LiteralPath $release -Raw -ErrorAction SilentlyContinue } else { $null }
+        $version = if (-not [string]::IsNullOrEmpty($releaseText)) { [regex]::Match($releaseText, '(?m)^JAVA_VERSION="([^"]+)"').Groups[1].Value } else { '' }
         if ($version -match '^(\d+)') { [pscustomobject]@{ major = [int]$Matches[1]; home = $candidateHome } }
     }
 }
@@ -122,7 +127,9 @@ if ($List) {
 $selected = Resolve-CmaEditionProfile -Profiles $profiles -Version $MinecraftVersion
 $edition = $selected.directory; $profilePath = $selected.profile; $properties = $selected.properties
 $loaders = @(Get-CmaProfileLoaders -Profile $selected -RequestedLoader $Loader)
-$homes = @(Find-CmaJavaHomes)
+$shadow = ''
+try { $shadow = Get-CmaShadowWorkspace -RepositoryRoot $repository } catch { $shadow = '' }
+$homes = @(Find-CmaJavaHomes -ShadowWorkspace $shadow)
 $toolchain = $homes | Where-Object { $_.major -eq $selected.javaVersion } | Select-Object -First 1
 if ($null -eq $toolchain) { throw "Install JDK $($selected.javaVersion) or set JAVA_HOME_$($selected.javaVersion)." }
 $runtime = if ($selected.javaVersion -ge 21) { $toolchain } else { $homes | Where-Object { $_.major -ge 21 } | Sort-Object major | Select-Object -First 1 }
@@ -132,14 +139,18 @@ $tasks = if ($Loader -eq 'all') { @('clean', 'buildAll') } else { @(":${Loader}:
 $gradleArguments = @($tasks) + @($properties.Keys | ForEach-Object { "-P$_=$($properties[$_])" }) +
     @("-Dorg.gradle.java.installations.paths=$(@($homes.home) -join ',')", '--no-daemon', '--parallel', "--max-workers=$MaxWorkers", '--console=plain')
 if (-not $OutputDirectory) { $OutputDirectory = Get-CmaEditionOutputDirectory -Root $repository -Version $MinecraftVersion }
-$gradleHome = if ($SharedGradleHome) { '' } else { Join-Path (Get-CmaShadowWorkspace -RepositoryRoot $repository) 'temp/gradle-home-editions' }
+$gradleHome = ''
+if (-not $SharedGradleHome) {
+    $gradleRoot = if ($shadow) { $shadow } else { Get-CmaShadowWorkspace -RepositoryRoot $repository }
+    $gradleHome = Join-Path (Join-Path $gradleRoot 'temp') 'gradle-home-editions'
+}
 $plan = [ordered]@{
     minecraftVersion = $MinecraftVersion; loader = $Loader; profile = $profilePath; javaHome = $javaHome
     gradleUserHome = $(if ($gradleHome) { $gradleHome } else { '(shared ~/.gradle)' }); outputDirectory = $OutputDirectory; arguments = $gradleArguments
 }
 if ($DryRun) { [ordered]@{ dryRun = $true; plan = $plan } | ConvertTo-Json -Depth 5; exit 0 }
 
-$wrapper = if (Test-CmaWindowsPlatform) { Join-Path $edition 'gradlew.bat' } else { Join-Path $edition 'gradlew' }
+$wrapper = Get-CmaGradleWrapper -RepositoryRoot $edition
 $previousJava = $env:JAVA_HOME; $previousGradle = $env:GRADLE_USER_HOME
 try {
     $env:JAVA_HOME = $javaHome

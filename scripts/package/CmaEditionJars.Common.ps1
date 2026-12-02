@@ -72,7 +72,7 @@ function Get-CmaInstanceTarget {
 # Resolves a Prism instance by name or folder id through prism-codex.ps1 and returns { instance, target }.
 function Resolve-CmaPrismInstanceTarget {
     param([Parameter(Mandatory = $true)][string]$InstanceName, [string]$PrismRoot = '', [string]$ResolveScript = '')
-    if ([string]::IsNullOrWhiteSpace($ResolveScript)) { $ResolveScript = Join-Path $PSScriptRoot '..\prism-codex.ps1' }
+    if ([string]::IsNullOrWhiteSpace($ResolveScript)) { $ResolveScript = Join-Path (Join-Path $PSScriptRoot '..') 'prism-codex.ps1' }
     $arguments = @{ Instance = $InstanceName }
     if (-not [string]::IsNullOrWhiteSpace($PrismRoot)) { $arguments.PrismRoot = $PrismRoot }
     $instance = ((& $ResolveScript resolve @arguments) | ConvertFrom-Json).instance

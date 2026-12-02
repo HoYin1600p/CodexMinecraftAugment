@@ -1,6 +1,7 @@
 package com.hoyin1600p.cma.edition.actions;
 
 import com.hoyin1600p.cma.edition.client.ClientCompat;
+import com.hoyin1600p.cma.edition.observation.WidgetLabels;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
@@ -117,7 +118,7 @@ final class Describe {
         }
         value.put("open", true);
         value.put("class", screen.getClass().getName());
-        value.put("title", screen.getTitle().getString());
+        value.put("title", WidgetLabels.text(screen.getTitle()));
         value.put("width", screen.width);
         value.put("height", screen.height);
         return value;

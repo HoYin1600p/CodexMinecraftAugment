@@ -11,7 +11,6 @@ import com.mojang.serialization.JsonOps;
 import net.minecraft.commands.arguments.item.ItemParser;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.ComponentSerialization;
-import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
@@ -65,7 +64,7 @@ final class InventoryActions {
             ItemStack tooltipStack = stack;
             List<Component> components = com.hoyin1600p.cma.edition.observation.SyntheticModifiers.withModifiers(modifiers,
                     () -> tooltipStack.getTooltipLines(Item.TooltipContext.of(context.minecraft().level), player,
-                            advanced ? TooltipFlag.Default.ADVANCED : TooltipFlag.Default.NORMAL));
+                            context.platform().tooltipFlag(advanced)));
             for (Component component : components) {
                 lines.add(component.getString());
                 raw.add(ComponentSerialization.CODEC.encodeStart(registries.createSerializationContext(JsonOps.INSTANCE), component)

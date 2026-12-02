@@ -10,6 +10,10 @@ import org.lwjgl.glfw.GLFW;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.function.BiFunction;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+import java.util.function.Function;
 
 /**
  * Presses raw keyboard keys and mouse buttons through Minecraft's own KeyboardHandler/MouseHandler, so hardcoded
@@ -48,63 +52,91 @@ public final class RawKeyActions {
                 if (BackgroundInput.isolated() && duration > 40) throw new IllegalArgumentException("Background key hold exceeds 40 ticks");
                 InputConstants.Key key = resolve(keyName);
                 InputConstants.Key hold = holdName.isEmpty() ? null : resolve(holdName);
-                return new ActionExecution() {
-                    private int elapsed;
-                    private boolean pressed;
-                    private boolean released;
-                    private boolean cursorHeldPastRelease;
-                    private RenderHoverLease cursor;
-
-                    public ActionOutcome tick(ControlContext tick) {
-                        if (!pressed) {
-                            pressed = true;
-                            if (cursorX != null) cursor = acquireCursor(tick.minecraft(), cursorX, cursorY, modifiers, () -> !cursorHeldPastRelease);
+                return execution(
+                        duration,
+                        cursorX != null,
+                        (tick, valid) -> acquireCursor(tick.minecraft(), cursorX, cursorY, modifiers, valid),
+                        tick -> {
                             if (hold != null) send(tick, hold, GLFW.GLFW_PRESS, modifiers);
                             send(tick, key, GLFW.GLFW_PRESS, modifiers);
+                        },
+                        release -> {
+                            send(release, key, GLFW.GLFW_RELEASE, modifiers);
+                            if (hold != null) send(release, hold, GLFW.GLFW_RELEASE, modifiers);
+                        },
+                        tick -> {
+                            Map<String, Object> data = new LinkedHashMap<>();
+                            data.put("key", keyName);
+                            data.put("holdKey", holdName);
+                            data.put("holdTicks", duration);
+                            data.put("modifiers", modifiers);
+                            if (cursorX != null) {
+                                data.put("cursorX", cursorX);
+                                data.put("cursorY", cursorY);
+                            }
+                            data.put("renderDebug", tick.minecraft().options.renderDebug);
+                            data.put("screen", tick.minecraft().screen == null ? "none" : tick.minecraft().screen.getClass().getName());
+                            return ActionOutcome.success("Dispatched raw " + label, data);
                         }
-                        if (++elapsed < duration) return null;
-                        if (!released) {
-                            release(tick);
-                            if (cursor != null) return null;
-                        }
-                        cursorHeldPastRelease = true;
-                        closeCursor();
-                        Map<String, Object> data = new LinkedHashMap<>();
-                        data.put("key", keyName);
-                        data.put("holdKey", holdName);
-                        data.put("holdTicks", duration);
-                        data.put("modifiers", modifiers);
-                        if (cursorX != null) {
-                            data.put("cursorX", cursorX);
-                            data.put("cursorY", cursorY);
-                        }
-                        data.put("renderDebug", tick.minecraft().options.renderDebug);
-                        data.put("screen", tick.minecraft().screen == null ? "none" : tick.minecraft().screen.getClass().getName());
-                        return ActionOutcome.success("Dispatched raw " + label, data);
-                    }
+                );
+            }
+        };
+    }
 
-                    public void cancel(ControlContext cancel) {
-                        try {
-                            if (pressed) release(cancel);
-                        } finally {
-                            closeCursor();
-                        }
-                    }
+    static ActionExecution execution(
+            int duration,
+            boolean hasCursor,
+            BiFunction<ControlContext, BooleanSupplier, RenderHoverLease> acquireCursor,
+            Consumer<ControlContext> pressKeys,
+            Consumer<ControlContext> releaseKeys,
+            Function<ControlContext, ActionOutcome> complete
+    ) {
+        return new ActionExecution() {
+            private int elapsed;
+            private boolean pressed;
+            private boolean released;
+            private boolean cursorHeldPastRelease;
+            private RenderHoverLease cursor;
 
-                    private void closeCursor() {
-                        if (cursor != null) {
-                            cursor.close();
-                            cursor = null;
-                        }
+            @Override
+            public ActionOutcome tick(ControlContext tick) {
+                if (!pressed) {
+                    if (hasCursor) {
+                        cursor = acquireCursor.apply(tick, () -> !cursorHeldPastRelease);
                     }
+                    pressed = true;
+                    pressKeys.accept(tick);
+                }
+                if (++elapsed < duration) return null;
+                if (!released) {
+                    release(tick);
+                    if (cursor != null) return null;
+                }
+                cursorHeldPastRelease = true;
+                closeCursor();
+                return complete.apply(tick);
+            }
 
-                    private void release(ControlContext release) {
-                        if (released) return;
-                        released = true;
-                        send(release, key, GLFW.GLFW_RELEASE, modifiers);
-                        if (hold != null) send(release, hold, GLFW.GLFW_RELEASE, modifiers);
-                    }
-                };
+            @Override
+            public void cancel(ControlContext cancel) {
+                try {
+                    if (pressed) release(cancel);
+                } finally {
+                    closeCursor();
+                }
+            }
+
+            private void closeCursor() {
+                if (cursor != null) {
+                    cursor.close();
+                    cursor = null;
+                }
+            }
+
+            private void release(ControlContext release) {
+                if (released) return;
+                released = true;
+                releaseKeys.accept(release);
             }
         };
     }

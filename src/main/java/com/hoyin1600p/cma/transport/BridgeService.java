@@ -113,6 +113,7 @@ public final class BridgeService implements AutoCloseable {
     public synchronized int stop() {
         cancelPendingBindRetry();
         armed = false;
+        com.hoyin1600p.cma.control.PrivateClipboard.endAgentOwnership();
         LoopbackHttpTransport current = transport;
         transport = null;
         if (current == null) {

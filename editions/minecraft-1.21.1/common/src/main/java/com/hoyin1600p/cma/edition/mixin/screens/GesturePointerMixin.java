@@ -11,13 +11,24 @@ public abstract class GesturePointerMixin {
     @Inject(method = "xpos", at = @At("HEAD"), cancellable = true)
     private void cma$gestureX(CallbackInfoReturnable<Double> callback) {
         var point = GesturePointer.point();
+        if (point == null) {
+            return;
+        }
         var window = Minecraft.getInstance().getWindow();
-        if (point != null) callback.setReturnValue(point.x() * window.getScreenWidth() / window.getGuiScaledWidth());
+        if (window != null && window.getGuiScaledWidth() > 0) {
+            callback.setReturnValue(point.x() * window.getScreenWidth() / window.getGuiScaledWidth());
+        }
     }
+
     @Inject(method = "ypos", at = @At("HEAD"), cancellable = true)
     private void cma$gestureY(CallbackInfoReturnable<Double> callback) {
         var point = GesturePointer.point();
+        if (point == null) {
+            return;
+        }
         var window = Minecraft.getInstance().getWindow();
-        if (point != null) callback.setReturnValue(point.y() * window.getScreenHeight() / window.getGuiScaledHeight());
+        if (window != null && window.getGuiScaledHeight() > 0) {
+            callback.setReturnValue(point.y() * window.getScreenHeight() / window.getGuiScaledHeight());
+        }
     }
 }

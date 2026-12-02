@@ -60,13 +60,14 @@ final class SafeTeleportActions {
             double x, double y, double z, float yaw, float pitch, String dimension, String safety,
             int settleTicks, int timeoutTicks
     ) {
+        String targetDimension = SafeTeleportRules.validateDimension(dimension);
         int settle = SafeTeleportRules.settleTicks(settleTicks);
         int timeout = SafeTeleportRules.timeoutTicks(timeoutTicks);
-        return new SimpleAction("teleport.safe", SafeTeleportRules.description(x, y, z, dimension), context -> {
+        return new SimpleAction("teleport.safe", SafeTeleportRules.description(x, y, z, targetDimension), context -> {
             LocalPlayer player = Describe.requirePlayer(context.minecraft());
             boolean flyingGameMode = SafeTeleportRules.isFlyingGameMode(gameModeName(context.minecraft()));
             String chosen = SafeTeleportRules.chooseSafety(safety, context.platform().mayFly(player), flyingGameMode);
-            return new SafeTeleportRun(x, y, z, yaw, pitch, dimension, safety, chosen, flyingGameMode, settle, timeout, player.getHealth(),
+            return new SafeTeleportRun(x, y, z, yaw, pitch, targetDimension, safety, chosen, flyingGameMode, settle, timeout, player.getHealth(),
                     IncidentTracker.CLIENT.latestSequence());
         });
     }
@@ -89,7 +90,8 @@ final class SafeTeleportActions {
         private Stage stage = Stage.PROTECT;
         private ActionRun command;
         private int elapsed;
-        private int settled;
+        private int arriveTicks;
+        private int settleElapsed;
 
         private SafeTeleportRun(double x, double y, double z, float yaw, float pitch, String dimension, String requested, String chosen,
                                 boolean flyingGameMode, int settle, int timeout, float healthBefore, long incidentsBefore) {
@@ -119,7 +121,7 @@ final class SafeTeleportActions {
             if (current.isDeadOrDying()) {
                 return result(false, "The player died during the teleport", context);
             }
-            if (elapsed > timeout) {
+            if (stage != Stage.SETTLE && ++arriveTicks > timeout) {
                 return result(false, "The player did not arrive within " + timeout + " ticks", context);
             }
             return switch (stage) {
@@ -195,7 +197,7 @@ final class SafeTeleportActions {
             if (FLY.equals(chosen)) {
                 makeFly(current);
             }
-            if (++settled < settle) {
+            if (++settleElapsed < settle) {
                 return null;
             }
             return result(true, protectionRefused == null ? "Teleported"

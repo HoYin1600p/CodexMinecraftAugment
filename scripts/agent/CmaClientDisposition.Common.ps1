@@ -2,7 +2,12 @@
 . (Join-Path $PSScriptRoot '../cma-platform.ps1')
 
 $script:CmaClientDispositions = @('none', 'closed', 'lingering-after-shutdown', 'kept-open-owner-request', 'kept-open-owner-playing')
-$script:CmaClientShutdownMarker = '[net.minecraft.client.Minecraft/]: Stopping!'
+$script:CmaClientShutdownMarkers = @(
+    '[net.minecraft.client.Minecraft/]: Stopping!',
+    '[Render thread/INFO]: Stopping!',
+    '[minecraft/Minecraft]: Stopping!'
+)
+$script:CmaClientShutdownMarker = $script:CmaClientShutdownMarkers[0]
 
 # Prism instance names referenced by this session's logged commands (-InstanceName/-Instance arguments and
 # ...\instances\<name>\ paths such as bridge token files).
@@ -75,17 +80,32 @@ function Get-CmaRunningInstanceClients {
         $JavaProcesses = Get-CmaJavaProcesses
     }
     $running = foreach ($name in $InstanceNames) {
-        $pattern = '(?i)[\\/]instances[\\/]+' + [regex]::Escape($name) + '[\\/]'
-        $rootPattern = '(?i)=([^"=]*?[\\/]instances[\\/]+' + [regex]::Escape($name) + ')[\\/]'
+        $escaped = [regex]::Escape($name)
+        $pattern = '(?i)[\\/]instances[\\/]+' + $escaped + '[\\/]'
+        $rootPatterns = @(
+            ('(?i)--gameDir\s+"([^"]+[\\/]instances[\\/]+' + $escaped + ')[\\/]'),
+            ('(?i)--gameDir\s+''([^'']+[\\/]instances[\\/]+' + $escaped + ')[\\/]'),
+            ('(?i)--gameDir\s+((?:(?!--|\s-[A-Za-z]).)+?[\\/]instances[\\/]+' + $escaped + ')[\\/]'),
+            ('(?i)="([^"]+[\\/]instances[\\/]+' + $escaped + ')[\\/]'),
+            ('(?i)=''([^'']+[\\/]instances[\\/]+' + $escaped + ')[\\/]'),
+            ('(?i)=([^"=;]*?[\\/]instances[\\/]+' + $escaped + ')[\\/]')
+        )
         foreach ($process in @($JavaProcesses)) {
             $commandLine = [string]$process.CommandLine
             if ($commandLine -match $pattern) {
-                $rootMatch = [regex]::Match($commandLine, $rootPattern)
+                $instanceRoot = ''
+                foreach ($rootPattern in $rootPatterns) {
+                    $rootMatch = [regex]::Match($commandLine, $rootPattern)
+                    if ($rootMatch.Success) {
+                        $instanceRoot = $rootMatch.Groups[1].Value.Trim()
+                        break
+                    }
+                }
                 $started = if ($process.PSObject.Properties['StartTimeUtc'] -and $null -ne $process.StartTimeUtc) { ([datetime]$process.StartTimeUtc).ToUniversalTime() } else { $null }
                 [pscustomobject]@{
                     instance = $name
                     processId = [int]$process.ProcessId
-                    instanceRoot = if ($rootMatch.Success) { $rootMatch.Groups[1].Value } else { '' }
+                    instanceRoot = $instanceRoot
                     startTimeUtc = $started
                 }
             }
@@ -101,7 +121,7 @@ function Test-CmaClientLoggedShutdown {
     foreach ($gameDirectory in 'minecraft', '.minecraft') {
         $log = Join-Path (Join-Path (Join-Path $InstanceRoot $gameDirectory) 'logs') 'latest.log'
         if ((Test-Path -LiteralPath $log -PathType Leaf) -and
-            (Select-String -LiteralPath $log -SimpleMatch -Pattern $script:CmaClientShutdownMarker -Quiet)) {
+            (Select-String -LiteralPath $log -SimpleMatch -Pattern $script:CmaClientShutdownMarkers -Quiet)) {
             return $true
         }
     }

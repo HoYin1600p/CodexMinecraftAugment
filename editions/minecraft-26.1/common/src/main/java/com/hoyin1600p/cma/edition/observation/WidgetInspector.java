@@ -40,7 +40,7 @@ public final class WidgetInspector {
                 guiX, guiY, minecraft.mouseHandler.isMouseGrabbed());
         ScreenInfo screenInfo = screen == null
                 ? new ScreenInfo("none", "", viewport.guiWidth(), viewport.guiHeight(), false)
-                : new ScreenInfo(screen.getClass().getName(), screen.getTitle().getString(), screen.width, screen.height,
+                : new ScreenInfo(screen.getClass().getName(), WidgetLabels.text(screen.getTitle()), screen.width, screen.height,
                         screen.isPauseScreen());
         List<WidgetInfo> widgets = new ArrayList<>();
         Map<String, Target> targets = new LinkedHashMap<>();

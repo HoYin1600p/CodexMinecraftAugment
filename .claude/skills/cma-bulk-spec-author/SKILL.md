@@ -82,7 +82,7 @@ Both patterns share the same rules below and pass through the exact same `cma-bu
 5. **Poll slow or random mechanics — never hardcode multi-second sleeps:**
    Raise random tick speed during growth/decay tests (using the version-appropriate gamerule!) and restore it right after. Use `retries` + `retryDelayMs` on read-only checks (`world.inspect.block`, `check`, `checkData`) instead of fixed multi-second `sleepMs`.
 6. **Attach `onFail` screenshot capture to visual/interactive checks:**
-   Add `"onFail": [{"action": {"id": "observe.capture", "args": {"name": "<id>-fail", "source": "window"}}}]` so every failure automatically preserves visual evidence for triage.
+   On `check` and `checkData` steps (note: `mc-check` does not allow `onFail` on `action` steps), add `"onFail": [{"action": {"id": "observe.capture", "args": {"reason": "<id>-fail", "source": "window"}}}]` so every failure automatically preserves visual evidence for triage.
 7. **Isolate destructive or restart tests:**
    Put client-restart persistence tests, config-reload tests, and world-altering stress tests in their own final batch (or mark `restart: true`) so they never contaminate earlier checks.
 

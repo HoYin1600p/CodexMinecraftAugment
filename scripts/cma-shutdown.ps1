@@ -6,9 +6,9 @@ function Get-CmaShutdownEvidence {
     $serverStopping = $false
     $worldSaved = $false
     foreach ($line in $LogLines) {
-        if ($line -match '\[net\.minecraft\.server\.MinecraftServer/\]: Stopping server') { $serverStopping = $true }
+        if ($line -match '(?:\[net\.minecraft\.server\.MinecraftServer/\]|\[minecraft/MinecraftServer\]|\[Server thread/INFO\](?:\s*\([^)]+\))?):\s*Stopping server') { $serverStopping = $true }
         elseif ($line -match 'All dimensions are saved') { $worldSaved = $true }
-        elseif ($line -match '\[net\.minecraft\.client\.Minecraft/\]: Stopping!') { $clientStopping = $true }
+        elseif ($line -match '\[(?:net\.minecraft\.client\.Minecraft/|Render thread/INFO|minecraft/Minecraft)\]:\s*Stopping!') { $clientStopping = $true }
     }
     return [ordered]@{
         clientStopping = $clientStopping

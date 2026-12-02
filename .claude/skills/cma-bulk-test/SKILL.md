@@ -39,7 +39,7 @@ Pick the mode before launching any client:
 
 | Mode | When to use | Concurrency | Runner flags |
 | --- | --- | --- | --- |
-| **Strict Sequential** *(default)* | Host PC is busy, testing many distinct MC versions/loaders, or owner requested 1 client at a time | **1 Minecraft JVM total** (hard-enforced) | `Invoke-BulkTarget.ps1 -SingleClientGuard` (default) |
+| **Strict Sequential** *(default)* | Host PC is busy, testing many distinct MC versions/loaders, or owner requested 1 client at a time | **1 Minecraft JVM total** (hard-enforced) | `Invoke-BulkTarget.ps1` (single-client guard is ON by default; `-AllowMultiClient` opts out) |
 | **Multi-Lane Pool** | Host has ample RAM/CPU (3–6 GB per light client, 8–10 GB per modpack) and many specs target the same version/loader | `N` separate Prism instance copies with distinct bridge ports | `Invoke-BulkTarget.ps1 -AllowMultiClient` per lane with disjoint `-Batches` or claim queue |
 | **Targeted Re-Run** | Fixing a harness bug or re-testing after a mod fix | 1 client on affected target(s) | `Invoke-BulkTarget.ps1 -Batches 02-blocks,04-items` (merges into `target_summary.json`) |
 

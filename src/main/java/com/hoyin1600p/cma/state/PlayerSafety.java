@@ -11,6 +11,7 @@ import net.minecraftforge.registries.ForgeRegistries;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.IntPredicate;
 
 /** Whether the local player is safe where they are: on the ground, falling, flying, what is below them, effects. */
 public final class PlayerSafety {
@@ -38,20 +39,36 @@ public final class PlayerSafety {
      */
     public static Map<String, Object> floorBelow(ClientLevel level, BlockPos feet) {
         int minY = level.getMinBuildHeight();
-        int open = 0;
         BlockPos.MutableBlockPos cursor = feet.mutable();
-        while (open < SafeTeleportRules.FLOOR_SEARCH_BLOCKS && cursor.getY() > minY) {
-            cursor.move(0, -1, 0);
-            if (!level.isLoaded(cursor)) {
+        return scanFloorBelow(
+                feet.getY(),
+                minY,
+                y -> {
+                    cursor.setY(y);
+                    return level.isLoaded(cursor);
+                },
+                y -> {
+                    cursor.setY(y);
+                    return !level.getBlockState(cursor).getCollisionShape(level, cursor).isEmpty();
+                }
+        );
+    }
+
+    static Map<String, Object> scanFloorBelow(int startY, int minY, IntPredicate loaded, IntPredicate solid) {
+        int open = 0;
+        int y = startY;
+        while (open < SafeTeleportRules.FLOOR_SEARCH_BLOCKS && y > minY) {
+            y--;
+            if (!loaded.test(y)) {
                 return Map.of("airBelow", open, "floorKnown", false, "overVoid", false);
             }
-            if (!level.getBlockState(cursor).getCollisionShape(level, cursor).isEmpty()) {
+            if (solid.test(y)) {
                 return Map.of("airBelow", open, "floorKnown", true, "overVoid", false);
             }
             open++;
         }
-        boolean overVoid = cursor.getY() <= minY;
-        return Map.of("airBelow", open, "floorKnown", !overVoid, "overVoid", overVoid);
+        boolean overVoid = y <= minY;
+        return Map.of("airBelow", open, "floorKnown", false, "overVoid", overVoid);
     }
 
     private static List<Map<String, Object>> effects(LocalPlayer player) {

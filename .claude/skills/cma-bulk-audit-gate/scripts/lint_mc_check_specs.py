@@ -6,7 +6,7 @@ Checks specs BEFORE launching any Minecraft client:
   2. Minecraft chat/command length cap (<= 240 chars)
   3. CMA Root (1.18.2 Forge) vs Edition response-path traps
   4. Cross-version MC command/NBT pitfalls (26.x gamerules, 1.21.5+ offhand)
-  5. scriptExpect file existence & Python syntax (py_compile)
+  5. scriptExpect file existence & Python syntax (ast.parse, no __pycache__)
   6. Optional mod JAR registry ID check (--jar + --namespace)
   7. Duplicate check name detection
   8. Optional Invoke-McCheck.ps1 -WhatIf schema & variable expansion check
@@ -16,8 +16,8 @@ Exit code 0 if no errors (warnings allowed unless --strict); 1 if errors found.
 from __future__ import annotations
 
 import argparse
+import ast
 import json
-import py_compile
 import re
 import subprocess
 import sys
@@ -66,7 +66,7 @@ def detect_mc_version_hint(spec_path: Path, spec: Dict[str, Any]) -> str:
         if vars_map.get(k):
             return str(vars_map[k])
     text = f"{spec_path.as_posix()} {spec.get('instance', '')}"
-    m = re.search(r"\b(1\.\d+(?:\.\d+)?|26\.\d+(?:\.\d+)?)\b", text)
+    m = re.search(r"(?<![0-9.])(1\.\d+(?:\.\d+)?|26\.\d+(?:\.\d+)?)(?![0-9.])", text)
     return m.group(1) if m else ""
 
 
@@ -194,6 +194,14 @@ def lint_spec(
             if "command" in cd:
                 check_command(cd["command"], f"{loc}.checkData.command")
 
+        if "capture" in step and isinstance(step["capture"], dict):
+            cap = step["capture"]
+            cap_name = str(cap.get("name") or "")
+            if cap_name.lower().endswith(".png"):
+                warnings.append(
+                    f"{spec_path.name}:{loc}: capture.name '{cap_name}' ends with .png; CMA writes .jpg files"
+                )
+
         if "action" in step and isinstance(step["action"], dict):
             act = step["action"]
             aid = str(act.get("id") or "")
@@ -202,6 +210,11 @@ def lint_spec(
                 if cname in check_names:
                     warnings.append(f"{spec_path.name}:{loc}: duplicate check name '{cname}'")
                 check_names.add(cname)
+
+            if "onFail" in act:
+                errors.append(
+                    f"{spec_path.name}:{loc}: 'onFail' is invalid on 'action' steps (allowed only on 'check' and 'checkData' per mc-check.schema.json)"
+                )
 
             # CMA Root vs Edition response-path trap checks
             for exp in act.get("expect") or []:
@@ -225,7 +238,7 @@ def lint_spec(
                         f"{spec_path.name}:{loc}: '{p}' differs between CMA root 1.18.2 and editions; prefer scriptExpect with cma_check_common.py for multi-version specs"
                     )
 
-            # scriptExpect existence & syntax
+            # scriptExpect existence & syntax (in-memory ast.parse; never writes __pycache__)
             se = act.get("scriptExpect")
             if isinstance(se, str) and se.strip():
                 se_path = Path(se)
@@ -235,9 +248,9 @@ def lint_spec(
                     errors.append(f"{spec_path.name}:{loc}: scriptExpect file not found: {se}")
                 elif compiled_scripts is not None and se_path not in compiled_scripts:
                     try:
-                        py_compile.compile(str(se_path), doraise=True)
+                        ast.parse(se_path.read_text(encoding="utf-8-sig"), filename=str(se_path))
                         compiled_scripts.add(se_path)
-                    except py_compile.PyCompileError as exc:
+                    except (SyntaxError, UnicodeDecodeError, OSError) as exc:
                         errors.append(f"{spec_path.name}:{loc}: scriptExpect syntax error in {se}: {exc}")
 
             # Capture filename assumption check
@@ -247,6 +260,11 @@ def lint_spec(
                 if cap_name.lower().endswith(".png"):
                     warnings.append(
                         f"{spec_path.name}:{loc}: observe.capture name '{cap_name}' ends with .png; CMA writes .jpg files"
+                    )
+                cap_reason = str(args.get("reason") or "")
+                if cap_reason.lower().endswith(".png"):
+                    warnings.append(
+                        f"{spec_path.name}:{loc}: observe.capture reason '{cap_reason}' ends with .png; CMA writes .jpg files"
                     )
 
     return errors, warnings
@@ -289,8 +307,14 @@ def main() -> int:
         print(f"ERROR: no spec files matching '{args.pattern}' under {specs_dir}", file=sys.stderr)
         return 2
 
+    all_errors: List[str] = []
+    all_warnings: List[str] = []
+    compiled_scripts: Set[Path] = set()
+
     known_ids: Optional[Set[str]] = None
-    if args.jar and args.namespace:
+    if args.jar and not args.namespace:
+        all_warnings.append("--jar was passed without --namespace; skipping JAR registry ID checks")
+    elif args.jar and args.namespace:
         jar_path = Path(args.jar)
         if not jar_path.is_file():
             print(f"ERROR: JAR not found: {jar_path}", file=sys.stderr)
@@ -309,10 +333,6 @@ def main() -> int:
         if not mc_check_script or not mc_check_script.is_file():
             print("ERROR: --whatif requested but Invoke-McCheck.ps1 not found (pass --mc-check).", file=sys.stderr)
             return 2
-
-    all_errors: List[str] = []
-    all_warnings: List[str] = []
-    compiled_scripts: Set[Path] = set()
 
     for sp in spec_files:
         errs, warns = lint_spec(sp, args.namespace or None, known_ids, compiled_scripts)

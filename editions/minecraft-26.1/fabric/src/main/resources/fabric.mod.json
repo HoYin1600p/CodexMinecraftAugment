@@ -3,7 +3,7 @@
   "id": "cma",
   "version": "${version}",
   "name": "Codex Minecraft Augment (Fabric 26.1 edition)",
-  "description": "Client-side automation and diagnostics bridge for controlled Minecraft testing. Block-mod QA subset of CMA for Minecraft 26.1.2.",
+  "description": "Client-side automation and diagnostics bridge for controlled Minecraft testing. Block-mod QA subset of CMA for Minecraft ${minecraft_version}.",
   "authors": ["HoYin1600p"],
   "license": "GPL-3.0-only",
   "environment": "client",

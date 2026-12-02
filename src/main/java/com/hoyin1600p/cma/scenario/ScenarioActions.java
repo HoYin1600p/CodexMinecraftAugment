@@ -5,8 +5,10 @@ import com.hoyin1600p.cma.api.ActionExecution;
 import com.hoyin1600p.cma.api.ActionOutcome;
 import com.hoyin1600p.cma.api.ControlAction;
 import com.hoyin1600p.cma.control.ControlContext;
+import com.hoyin1600p.cma.observation.WidgetLabels;
 import com.hoyin1600p.cma.state.IncidentSampler;
 import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
 import net.minecraftforge.fml.ModList;
 
 import java.util.Locale;
@@ -155,7 +157,11 @@ public final class ScenarioActions {
         if (minecraft.screen == null) {
             return "none";
         }
-        return minecraft.screen.getClass().getName() + ":" + minecraft.screen.getTitle().getString();
+        return formatScreenDescription(minecraft.screen.getClass().getName(), minecraft.screen.getTitle());
+    }
+
+    static String formatScreenDescription(String className, Component title) {
+        return className + ":" + WidgetLabels.text(title);
     }
 
     private static ControlAction immediate(String type, String description, ImmediateOperation operation) {

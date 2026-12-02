@@ -32,9 +32,10 @@ public final class SafeTeleport {
             double x, double y, double z, float yaw, float pitch, String dimension, String safety,
             int settleTicks, int timeoutTicks
     ) {
+        String targetDimension = SafeTeleportRules.validateDimension(dimension);
         int settle = SafeTeleportRules.settleTicks(settleTicks);
         int timeout = SafeTeleportRules.timeoutTicks(timeoutTicks);
-        String description = SafeTeleportRules.description(x, y, z, dimension);
+        String description = SafeTeleportRules.description(x, y, z, targetDimension);
         return new ControlAction() {
             @Override
             public String type() {
@@ -83,6 +84,13 @@ public final class SafeTeleport {
                         };
                     }
 
+                    @Override
+                    public void cancel(ControlContext cancelContext) {
+                        ActionExecution active = command;
+                        command = null;
+                        cancelCommand(active, cancelContext);
+                    }
+
                     private ActionOutcome protect(ControlContext tickContext, LocalPlayer current) throws Exception {
                         if (FLY.equals(used)) {
                             makeFly(current);
@@ -116,7 +124,7 @@ public final class SafeTeleport {
 
                     private ActionOutcome runTeleport(ControlContext tickContext) throws Exception {
                         ActionOutcome outcome = runCommand(tickContext,
-                                SafeTeleportRules.teleportCommand(dimension, x, y, z, yaw, pitch));
+                                SafeTeleportRules.teleportCommand(targetDimension, x, y, z, yaw, pitch));
                         if (outcome == null) {
                             return null;
                         }
@@ -131,7 +139,7 @@ public final class SafeTeleport {
                     private ActionOutcome arrive(Minecraft minecraft, LocalPlayer current) {
                         String currentDimension = minecraft.level.dimension().location().toString();
                         double distance = current.position().distanceTo(new net.minecraft.world.phys.Vec3(x, y, z));
-                        if (SafeTeleportRules.arrived(dimension, currentDimension, distance)) {
+                        if (SafeTeleportRules.arrived(targetDimension, currentDimension, distance)) {
                             if (FLY.equals(used)) {
                                 // a dimension change resets the client's flight
                                 makeFly(current);
@@ -171,7 +179,7 @@ public final class SafeTeleport {
                             data.put("slowFallingRefused", protectionRefused);
                         }
                         data.put("target", Map.of("x", x, "y", y, "z", z,
-                                "dimension", dimension == null ? "" : dimension.trim()));
+                                "dimension", targetDimension));
                         data.put("elapsedTicks", elapsed);
                         LocalPlayer current = minecraft.player;
                         double damage = 0.0D;
@@ -217,10 +225,16 @@ public final class SafeTeleport {
         player.onUpdateAbilities();
     }
 
+    static void cancelCommand(ActionExecution active, ControlContext context) {
+        if (active != null) {
+            active.cancel(context);
+        }
+    }
+
     // the game mode controller, not the player-list entry behind LocalPlayer#isCreative, which a server can leave out
-    private static String gameModeName(Minecraft minecraft) {
-        if (minecraft.gameMode == null) {
-            throw new IllegalStateException("No client game mode is loaded");
+    static String gameModeName(Minecraft minecraft) {
+        if (minecraft == null || minecraft.gameMode == null || minecraft.gameMode.getPlayerMode() == null) {
+            return "";
         }
         return minecraft.gameMode.getPlayerMode().getName();
     }

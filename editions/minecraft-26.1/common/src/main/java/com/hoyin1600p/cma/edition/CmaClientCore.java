@@ -47,6 +47,7 @@ public final class CmaClientCore {
     private final ChatFeed chatFeed = new ChatFeed();
     private final ShutdownScheduler shutdownScheduler = new ShutdownScheduler();
     private long incidentTick;
+    private boolean hadLevel;
 
     public CmaClientCore(EditionPlatform platform) {
         this.platform = platform;
@@ -83,9 +84,11 @@ public final class CmaClientCore {
             LOGGER.info("CMA turned off Pause on Lost Focus so the client keeps running without window focus");
         }
         bridge.setMultiplayerConnected(minecraft.getConnection() != null && !minecraft.isLocalServer());
-        if (minecraft.level == null) {
+        boolean hasLevel = minecraft.level != null;
+        if (hadLevel && !hasLevel) {
             heldKeys.releaseAll();
         }
+        hadLevel = hasLevel;
         IncidentTracker.CLIENT.observe(IncidentSampler.sample(minecraft, ++incidentTick));
         queue.tick(new ActionContext(minecraft, platform, heldKeys, chatFeed, paths.screenshotDirectory(), shutdownScheduler));
         shutdownScheduler.tick(minecraft);

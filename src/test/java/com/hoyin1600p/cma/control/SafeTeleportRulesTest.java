@@ -1,9 +1,13 @@
 package com.hoyin1600p.cma.control;
 
+import com.hoyin1600p.cma.api.ActionExecution;
+import com.hoyin1600p.cma.api.ActionOutcome;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -84,7 +88,64 @@ class SafeTeleportRulesTest {
     void theTeleportRunsInTheTargetDimensionWhenOneIsGiven() {
         assertEquals("/tp @s 1.000000 2.000000 3.000000 90.000 0.000",
                 SafeTeleportRules.teleportCommand("", 1, 2, 3, 90, 0));
+        assertEquals("/tp @s 1.000000 2.000000 3.000000 90.000 0.000",
+                SafeTeleportRules.teleportCommand(null, 1, 2, 3, 90, 0));
         assertEquals("/execute in the_vault:vault_1 run tp @s 1.000000 2.000000 3.000000 90.000 0.000",
                 SafeTeleportRules.teleportCommand("the_vault:vault_1", 1, 2, 3, 90, 0));
+        assertEquals("/execute in my-mod_1.2:sub/dim-1.0 run tp @s 1.000000 2.000000 3.000000 90.000 0.000",
+                SafeTeleportRules.teleportCommand("my-mod_1.2:sub/dim-1.0", 1, 2, 3, 90, 0));
+    }
+
+    @Test
+    void invalidOrInjectedDimensionNamesAreRejected() {
+        for (String bad : List.of(
+                " ",
+                " minecraft:overworld",
+                "minecraft:overworld ",
+                "minecraft:overworld as @a",
+                "minecraft:overworld run say hi",
+                "minecraft:overworld\n",
+                "overworld",
+                "Minecraft:overworld",
+                "minecraft:overworld;say"
+        )) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> SafeTeleportRules.teleportCommand(bad, 1, 2, 3, 0, 0),
+                    () -> "Expected rejection for dimension: " + bad);
+            assertThrows(IllegalArgumentException.class,
+                    () -> SafeTeleport.action(1, 2, 3, 0, 0, bad, SafeTeleportRules.AUTO, 20, 200),
+                    () -> "Expected SafeTeleport.action rejection for dimension: " + bad);
+        }
+    }
+
+    @Test
+    void noFloorWithinSearchRangeProducesLongDropWarning() {
+        List<String> warnings = SafeTeleportRules.warnings(
+                SafeTeleportRules.SLOW_FALLING, false, false, false, SafeTeleportRules.FLOOR_SEARCH_BLOCKS, 0.0, 0.0);
+
+        assertEquals(2, warnings.size());
+        assertTrue(warnings.get(0).contains("no floor within " + SafeTeleportRules.FLOOR_SEARCH_BLOCKS + " blocks below"));
+        assertTrue(warnings.get(1).contains(SafeTeleportRules.FLOOR_SEARCH_BLOCKS + " open blocks below"));
+    }
+
+    @Test
+    void safeTeleportHandlesNullGameModeAndForwardsCancel() {
+        assertEquals("", SafeTeleport.gameModeName(null));
+        assertDoesNotThrow(() -> SafeTeleport.cancelCommand(null, null));
+
+        AtomicBoolean cancelled = new AtomicBoolean();
+        ActionExecution active = new ActionExecution() {
+            @Override
+            public ActionOutcome tick(ControlContext context) {
+                return null;
+            }
+
+            @Override
+            public void cancel(ControlContext context) {
+                cancelled.set(true);
+            }
+        };
+        SafeTeleport.cancelCommand(active, null);
+        assertTrue(cancelled.get());
     }
 }

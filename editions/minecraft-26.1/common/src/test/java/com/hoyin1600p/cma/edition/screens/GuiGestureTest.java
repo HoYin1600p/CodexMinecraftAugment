@@ -73,4 +73,17 @@ class GuiGestureTest {
         }
         assertNull(GesturePointer.modifiers());
     }
+
+    @Test void zeroModifierGesturePointerDoesNotOverrideHeldModifierKeys() {
+        GesturePointer pointer = GesturePointer.acquire(new GuiGesture.Point(5, 6), 0, () -> true);
+        try {
+            assertEquals(new GuiGesture.Point(5, 6), GesturePointer.point());
+            assertNull(ScreenModifiers.keyDown(340));
+            assertNull(ScreenModifiers.keyDown(341));
+            assertNull(ScreenModifiers.keyDown(342));
+            assertNull(ScreenModifiers.keyDown(343));
+        } finally {
+            pointer.close();
+        }
+    }
 }

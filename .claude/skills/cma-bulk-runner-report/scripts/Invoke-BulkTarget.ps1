@@ -49,33 +49,85 @@ $mcVersion = if ($tInfo.PSObject.Properties['mc']) { [string]$tInfo.mc } else { 
 $loader = if ($tInfo.PSObject.Properties['loader']) { [string]$tInfo.loader } else { '' }
 $jarName = if ($tInfo.PSObject.Properties['jar']) { [string]$tInfo.jar } else { '' }
 
+function Expand-ConfigPath([string]$PathValue) {
+    if ([string]::IsNullOrWhiteSpace($PathValue)) { return '' }
+    $expanded = [regex]::Replace($PathValue, '\$\{env:([A-Za-z_][A-Za-z0-9_]*)\}', {
+        param($m)
+        $val = [Environment]::GetEnvironmentVariable($m.Groups[1].Value)
+        if ($null -ne $val) { $val } else { $m.Value }
+    })
+    $expanded = [regex]::Replace($expanded, '\$env:([A-Za-z_][A-Za-z0-9_]*)', {
+        param($m)
+        $val = [Environment]::GetEnvironmentVariable($m.Groups[1].Value)
+        if ($null -ne $val) { $val } else { $m.Value }
+    })
+    $expanded = [regex]::Replace($expanded, '\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)', {
+        param($m)
+        $name = if ($m.Groups[1].Success) { $m.Groups[1].Value } else { $m.Groups[2].Value }
+        $val = [Environment]::GetEnvironmentVariable($name)
+        if ($null -ne $val) { $val } else { $m.Value }
+    })
+    $expanded = [regex]::Replace($expanded, '%([A-Za-z_][A-Za-z0-9_]*)%', {
+        param($m)
+        $val = [Environment]::GetEnvironmentVariable($m.Groups[1].Value)
+        if ($null -ne $val) { $val } else { $m.Value }
+    })
+    return $expanded
+}
+
+function Resolve-PrismGameDir([string]$InstanceDir) {
+    foreach ($sub in @('minecraft', '.minecraft')) {
+        $candidate = Join-Path $InstanceDir $sub
+        if (Test-Path -LiteralPath $candidate -PathType Container) {
+            return $candidate
+        }
+    }
+    return (Join-Path $InstanceDir '.minecraft')
+}
+
 if ([string]::IsNullOrWhiteSpace($CmaRepo)) {
-    $CmaRepo = Join-Path $env:REPOS 'CodexMinecraftAugment-claude'
+    if (-not [string]::IsNullOrWhiteSpace($env:REPOS)) {
+        $CmaRepo = Join-Path $env:REPOS 'CodexMinecraftAugment-claude'
+    } else {
+        $CmaRepo = (Resolve-Path -LiteralPath (Join-Path (Join-Path (Join-Path (Join-Path $PSScriptRoot '..') '..') '..') '..')).Path
+    }
 }
 if ([string]::IsNullOrWhiteSpace($McCheckScript)) {
-    $McCheckScript = Join-Path $env:REPOS 'claude-skills/tools/mc-check/Invoke-McCheck.ps1'
+    $reposBase = if (-not [string]::IsNullOrWhiteSpace($env:REPOS)) { $env:REPOS } else { Split-Path -Parent $CmaRepo }
+    $McCheckScript = Join-Path (Join-Path (Join-Path (Join-Path $reposBase 'claude-skills') 'tools') 'mc-check') 'Invoke-McCheck.ps1'
 }
-if ([string]::IsNullOrWhiteSpace($PrismRoot)) {
+$prismRootExplicit = -not [string]::IsNullOrWhiteSpace($PrismRoot)
+if (-not $prismRootExplicit) {
     if ($IsLinux -or $IsMacOS) {
-        $xdg = if ($env:XDG_DATA_HOME) { $env:XDG_DATA_HOME } else { Join-Path $HOME '.local/share' }
-        $PrismRoot = Join-Path $xdg 'PrismLauncher'
+        $xdg = if ($env:XDG_DATA_HOME) { $env:XDG_DATA_HOME } else { Join-Path (Join-Path $HOME '.local') 'share' }
+        $native = Join-Path $xdg 'PrismLauncher'
+        $flatpak = Join-Path (Join-Path (Join-Path (Join-Path (Join-Path $HOME '.var') 'app') 'org.prismlauncher.PrismLauncher') 'data') 'PrismLauncher'
+        $PrismRoot = $native
+        foreach ($candidate in @($native, $flatpak)) {
+            if ((Test-Path -LiteralPath (Join-Path $candidate 'prismlauncher.cfg') -PathType Leaf) -or
+                (Test-Path -LiteralPath (Join-Path $candidate 'instances') -PathType Container)) {
+                $PrismRoot = $candidate
+                break
+            }
+        }
     } else {
         $PrismRoot = Join-Path $env:APPDATA 'PrismLauncher'
     }
 }
 
 $specsDir = if ($cfg.PSObject.Properties['specsDir'] -and $cfg.specsDir) {
-    Join-Path ([Environment]::ExpandEnvironmentVariables([string]$cfg.specsDir)) $Target
+    Join-Path (Expand-ConfigPath ([string]$cfg.specsDir)) $Target
 } else {
-    Join-Path $harnessRoot "specs/$Target"
+    Join-Path (Join-Path $harnessRoot 'specs') $Target
 }
 $runsBase = if ($cfg.PSObject.Properties['runsDir'] -and $cfg.runsDir) {
-    [Environment]::ExpandEnvironmentVariables([string]$cfg.runsDir)
+    Expand-ConfigPath ([string]$cfg.runsDir)
 } else {
     Join-Path $harnessRoot 'runs'
 }
 $runRoot = Join-Path $runsBase $Target
-$gameDir = Join-Path $PrismRoot "instances/$instance/.minecraft"
+$instanceDir = Join-Path (Join-Path $PrismRoot 'instances') $instance
+$gameDir = Resolve-PrismGameDir $instanceDir
 $templateWorld = if ($cfg.PSObject.Properties['templateWorld'] -and $cfg.templateWorld) {
     [string]$cfg.templateWorld
 } else {
@@ -85,19 +137,62 @@ $templateWorld = if ($cfg.PSObject.Properties['templateWorld'] -and $cfg.templat
 New-Item -ItemType Directory -Force -Path $runRoot | Out-Null
 
 function Get-RunningMinecraftJvms {
+    $mcRegex = 'PrismLauncher|org\.prismlauncher|net\.minecraft|fabricmc|neoforged|minecraftforge'
     if ($IsLinux -or $IsMacOS) {
-        return @(Get-Process -Name 'java' -ErrorAction SilentlyContinue)
+        $results = [System.Collections.ArrayList]::new()
+        if ($IsLinux -and (Test-Path -LiteralPath '/proc' -PathType Container)) {
+            foreach ($procDir in Get-ChildItem -LiteralPath '/proc' -Directory -ErrorAction SilentlyContinue) {
+                if ($procDir.Name -notmatch '^\d+$') { continue }
+                $cmdlineFile = Join-Path $procDir.FullName 'cmdline'
+                if (-not (Test-Path -LiteralPath $cmdlineFile -PathType Leaf)) { continue }
+                try {
+                    $rawBytes = [System.IO.File]::ReadAllBytes($cmdlineFile)
+                    if ($rawBytes.Length -eq 0) { continue }
+                    $parts = [System.Text.Encoding]::UTF8.GetString($rawBytes).TrimEnd([char]0) -split [char]0
+                    if ($parts.Count -eq 0) { continue }
+                    $exe = [System.IO.Path]::GetFileName($parts[0])
+                    if ($exe -notmatch '^java(\.exe)?$') { continue }
+                    $cmd = $parts -join ' '
+                    if ($cmd -match $mcRegex) {
+                        $null = $results.Add([pscustomobject]@{
+                            ProcessId   = [int]$procDir.Name
+                            CommandLine = $cmd
+                        })
+                    }
+                } catch { }
+            }
+            return @($results)
+        }
+        $psOut = & ps -eo pid=,args= 2>$null
+        foreach ($line in @($psOut)) {
+            if ($line -match '^\s*(\d+)\s+(.+)$') {
+                $procId = [int]$Matches[1]
+                $cmd = $Matches[2]
+                $firstToken = ($cmd -split '\s+', 2)[0]
+                $exe = [System.IO.Path]::GetFileName($firstToken)
+                if ($exe -match '^java$' -and $cmd -match $mcRegex) {
+                    $null = $results.Add([pscustomobject]@{
+                        ProcessId   = $procId
+                        CommandLine = $cmd
+                    })
+                }
+            }
+        }
+        return @($results)
     }
-    return @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
-        $_.Name -match '^javaw?\.exe$' -and $_.CommandLine -match 'PrismLauncher|net\.minecraft|fabricmc|neoforged|minecraftforge|org\.prismlauncher'
-    })
+    return @(Get-CimInstance Win32_Process -Filter "Name='javaw.exe' OR Name='java.exe'" -ErrorAction SilentlyContinue |
+        Where-Object { $_.CommandLine -match $mcRegex } |
+        ForEach-Object {
+            [pscustomobject]@{
+                ProcessId   = [int]$_.ProcessId
+                CommandLine = [string]$_.CommandLine
+            }
+        })
 }
 
 function Test-InstanceJvmRunning([string]$InstanceName) {
-    if ($IsLinux -or $IsMacOS) {
-        return (@(Get-RunningMinecraftJvms).Count -gt 0)
-    }
-    $hits = @(Get-RunningMinecraftJvms | Where-Object { $_.CommandLine -like "*$InstanceName*" })
+    $pattern = '(?i)[\\/]instances[\\/]+' + [regex]::Escape($InstanceName) + '[\\/]'
+    $hits = @(Get-RunningMinecraftJvms | Where-Object { $_.CommandLine -match $pattern })
     return ($hits.Count -gt 0)
 }
 
@@ -105,25 +200,36 @@ function Test-InstanceJvmRunning([string]$InstanceName) {
 if (-not $AllowMultiClient) {
     $existing = @(Get-RunningMinecraftJvms)
     if ($existing.Count -gt 0) {
-        $pids = ($existing | ForEach-Object { if ($_.PSObject.Properties['ProcessId']) { $_.ProcessId } else { $_.Id } }) -join ', '
+        $pids = ($existing | ForEach-Object { $_.ProcessId }) -join ', '
         throw "Refusing to launch '$instance': another Minecraft client is already running (PIDs: $pids). Pass -AllowMultiClient only for parallel pool lanes."
     }
 }
 
-# 2. Optional target mod JAR sync into mods/
+# 2. Optional target mod JAR sync into mods/ (compare SHA-256 so rebuilt JARs always update)
 if (-not $SkipJarSync) {
     $jarSrc = ''
     if ($tInfo.PSObject.Properties['jarPath'] -and $tInfo.jarPath) {
-        $jarSrc = [Environment]::ExpandEnvironmentVariables([string]$tInfo.jarPath)
+        $jarSrc = Expand-ConfigPath ([string]$tInfo.jarPath)
     } elseif ($jarName -and $cfg.PSObject.Properties['jarDir'] -and $cfg.jarDir) {
-        $jarSrc = Join-Path ([Environment]::ExpandEnvironmentVariables([string]$cfg.jarDir)) $jarName
+        $jarSrc = Join-Path (Expand-ConfigPath ([string]$cfg.jarDir)) (Expand-ConfigPath $jarName)
     }
     if ($jarSrc) {
         if (-not (Test-Path -LiteralPath $jarSrc)) {
             throw "Configured mod JAR not found: $jarSrc"
         }
-        $dstJar = Join-Path $gameDir "mods/$(Split-Path -Leaf $jarSrc)"
-        if (-not (Test-Path -LiteralPath $dstJar)) {
+        $modsDir = Join-Path $gameDir 'mods'
+        if (-not (Test-Path -LiteralPath $modsDir -PathType Container)) {
+            New-Item -ItemType Directory -Force -Path $modsDir | Out-Null
+        }
+        $dstJar = Join-Path $modsDir (Split-Path -Leaf $jarSrc)
+        $needsCopy = $true
+        if (Test-Path -LiteralPath $dstJar -PathType Leaf) {
+            $srcHash = (Get-FileHash -LiteralPath $jarSrc -Algorithm SHA256).Hash
+            $dstHash = (Get-FileHash -LiteralPath $dstJar -Algorithm SHA256).Hash
+            $needsCopy = ($srcHash -ne $dstHash)
+        }
+        if ($needsCopy) {
+            Write-Host "[$Target] Syncing mod JAR -> $dstJar"
             Copy-Item -LiteralPath $jarSrc -Destination $dstJar -Force
         }
     }
@@ -225,9 +331,19 @@ try {
                 Write-Warning "[$Target] Client exited unexpectedly before $batchSlug; launching fresh."
                 $clientRunning = $false
                 $sinceLaunch = 0
-            } elseif (-not $FreshClient -and $RelaunchEvery -gt 0 -and $sinceLaunch -ge $RelaunchEvery) {
+            } elseif ($FreshClient) {
+                Write-Host "[$Target] FreshClient requested while client is already running; quitting cleanly before $batchSlug..."
+                $quitArgs = @('quit', '-InstanceName', $instance)
+                if ($prismRootExplicit) { $quitArgs += @('-PrismRoot', $PrismRoot) }
+                $null = Invoke-StepScript (Join-Path (Join-Path $CmaRepo 'scripts') 'cma-instance.ps1') $quitArgs
+                Start-Sleep -Seconds 2
+                $clientRunning = $false
+                $sinceLaunch = 0
+            } elseif ($RelaunchEvery -gt 0 -and $sinceLaunch -ge $RelaunchEvery) {
                 Write-Host "[$Target] Reached RelaunchEvery=$RelaunchEvery; cycling client cleanly before $batchSlug..."
-                $null = Invoke-StepScript (Join-Path $CmaRepo 'scripts/cma-instance.ps1') @('quit', '-InstanceName', $instance)
+                $quitArgs = @('quit', '-InstanceName', $instance)
+                if ($prismRootExplicit) { $quitArgs += @('-PrismRoot', $PrismRoot) }
+                $null = Invoke-StepScript (Join-Path (Join-Path $CmaRepo 'scripts') 'cma-instance.ps1') $quitArgs
                 Start-Sleep -Seconds 2
                 $clientRunning = $false
                 $sinceLaunch = 0
@@ -235,6 +351,9 @@ try {
         }
 
         $mcArgs = @('-Spec', $specPath, '-Instance', $instance, '-CmaRepo', $CmaRepo, '-WorkDir', $workDir)
+        if ($prismRootExplicit) {
+            $mcArgs += @('-PrismRoot', $PrismRoot)
+        }
         if (-not $FreshClient) {
             $mcArgs += '-KeepClient'
             if ($clientRunning) { $mcArgs += '-NoLaunch' }
@@ -289,7 +408,9 @@ finally {
     # 6. Always quit this target's client cleanly and verify exit
     if (Test-InstanceJvmRunning $instance) {
         Write-Host "[$Target] Quitting Minecraft client cleanly..."
-        $null = Invoke-StepScript (Join-Path $CmaRepo 'scripts/cma-instance.ps1') @('quit', '-InstanceName', $instance)
+        $quitArgs = @('quit', '-InstanceName', $instance)
+        if ($prismRootExplicit) { $quitArgs += @('-PrismRoot', $PrismRoot) }
+        $null = Invoke-StepScript (Join-Path (Join-Path $CmaRepo 'scripts') 'cma-instance.ps1') $quitArgs
         Start-Sleep -Seconds 2
         if (Test-Path -LiteralPath $logSrc) {
             Copy-Item -LiteralPath $logSrc -Destination (Join-Path $runRoot 'latest.log') -Force

@@ -21,7 +21,8 @@ public final class MoveProgress {
 
     public MoveProgress(double startDistance, double blocksPerTick) {
         this.closest = startDistance;
-        this.tickBudget = (int) Math.ceil(startDistance / Math.max(0.005D, blocksPerTick)) * 2 + EXTRA_TICKS;
+        double budget = Math.ceil(Math.max(0.0D, startDistance) / Math.max(0.005D, blocksPerTick)) * 2.0D + EXTRA_TICKS;
+        this.tickBudget = (int) Math.min((double) Integer.MAX_VALUE, budget);
     }
 
     public Stop check(boolean inWorld, boolean dead, String startDimension, String dimension, double remaining) {
@@ -52,5 +53,9 @@ public final class MoveProgress {
 
     public int elapsedTicks() {
         return elapsedTicks;
+    }
+
+    int tickBudget() {
+        return tickBudget;
     }
 }

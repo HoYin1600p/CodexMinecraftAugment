@@ -371,7 +371,6 @@ public final class ScreenActions {
      * up to {@code waitForDeathTicks} for a death that is about to happen); a dead player waits for the screen.
      */
     public static ControlAction respawn(int waitForDeathTicks) {
-        int deathWait = Math.max(0, Math.min(1200, waitForDeathTicks));
         return new ControlAction() {
             @Override
             public String type() {
@@ -385,63 +384,106 @@ public final class ScreenActions {
 
             @Override
             public ActionExecution start(ControlContext context) {
+                RespawnTracker tracker = new RespawnTracker(waitForDeathTicks);
                 return new ActionExecution() {
-                    private int elapsedTicks;
-                    private boolean pressedRespawn;
-
                     @Override
                     public ActionOutcome tick(ControlContext tickContext) {
-                        elapsedTicks++;
                         Minecraft minecraft = tickContext.minecraft();
-                        if (!pressedRespawn) {
-                            return pressRespawnWhenActive(minecraft);
+                        boolean onDeathScreen = minecraft.screen instanceof DeathScreen;
+                        boolean alive = minecraft.player != null && minecraft.level != null
+                                && minecraft.player.isAlive() && !minecraft.player.isDeadOrDying();
+                        boolean respawnedAlive = minecraft.player != null && minecraft.player.isAlive();
+                        Button respawnButton = null;
+                        if (onDeathScreen && !tracker.pressedRespawn()) {
+                            DeathScreen deathScreen = (DeathScreen) minecraft.screen;
+                            respawnButton = findActiveButton(deathScreen, "deathScreen.respawn");
+                            if (respawnButton == null) {
+                                respawnButton = findActiveButton(deathScreen, "deathScreen.spectate");
+                            }
                         }
-                        if (minecraft.player != null && minecraft.player.isAlive() && !(minecraft.screen instanceof DeathScreen)) {
-                            return ActionOutcome.success("Respawned the player", Map.of(
+                        return switch (tracker.tick(alive, onDeathScreen, respawnButton != null, respawnedAlive)) {
+                            case WAIT -> null;
+                            case PRESS_RESPAWN -> {
+                                respawnButton.onPress();
+                                yield null;
+                            }
+                            case ALREADY_ALIVE -> ActionOutcome.success("The player is alive; nothing to respawn", Map.of(
+                                    "alreadyAlive", true,
+                                    "dimension", minecraft.player.level.dimension().location().toString(),
+                                    "elapsedTicks", tracker.totalTicks()
+                            ));
+                            case RESPAWNED -> ActionOutcome.success("Respawned the player", Map.of(
                                     "dimension", minecraft.player.level.dimension().location().toString(),
                                     "spectator", minecraft.player.isSpectator(),
-                                    "elapsedTicks", elapsedTicks
+                                    "elapsedTicks", tracker.totalTicks()
                             ));
-                        }
-                        if (elapsedTicks >= RESPAWN_TIMEOUT_TICKS) {
-                            return ActionOutcome.failure("Timed out waiting for the player to respawn");
-                        }
-                        return null;
-                    }
-
-                    private ActionOutcome pressRespawnWhenActive(Minecraft minecraft) {
-                        if (!(minecraft.screen instanceof DeathScreen deathScreen)) {
-                            boolean alive = minecraft.player != null && minecraft.level != null
-                                    && minecraft.player.isAlive() && !minecraft.player.isDeadOrDying();
-                            if (alive && elapsedTicks > deathWait) {
-                                return ActionOutcome.success("The player is alive; nothing to respawn", Map.of(
-                                        "alreadyAlive", true,
-                                        "dimension", minecraft.player.level.dimension().location().toString(),
-                                        "elapsedTicks", elapsedTicks
-                                ));
-                            }
-                            if (alive || elapsedTicks < RESPAWN_BUTTON_TIMEOUT_TICKS) {
-                                return null;
-                            }
-                            return ActionOutcome.failure("The player is dead but no death screen opened; found "
-                                    + screenName(minecraft.screen));
-                        }
-                        Button respawn = findActiveButton(deathScreen, "deathScreen.respawn");
-                        if (respawn == null) {
-                            respawn = findActiveButton(deathScreen, "deathScreen.spectate");
-                        }
-                        if (respawn == null) {
-                            return elapsedTicks >= RESPAWN_BUTTON_TIMEOUT_TICKS
-                                    ? ActionOutcome.failure("The death screen respawn button never became active")
-                                    : null;
-                        }
-                        respawn.onPress();
-                        pressedRespawn = true;
-                        return null;
+                            case NO_DEATH_SCREEN -> ActionOutcome.failure(
+                                    "The player is dead but no death screen opened; found " + screenName(minecraft.screen));
+                            case NO_ACTIVE_BUTTON -> ActionOutcome.failure(
+                                    "The death screen respawn button never became active");
+                            case RESPAWN_TIMEOUT -> ActionOutcome.failure(
+                                    "Timed out waiting for the player to respawn");
+                        };
                     }
                 };
             }
         };
+    }
+
+    static final class RespawnTracker {
+        enum Decision {
+            WAIT,
+            PRESS_RESPAWN,
+            ALREADY_ALIVE,
+            RESPAWNED,
+            NO_DEATH_SCREEN,
+            NO_ACTIVE_BUTTON,
+            RESPAWN_TIMEOUT
+        }
+
+        private final int deathWait;
+        private int totalTicks;
+        private int deadTicks;
+        private int deathScreenTicks;
+        private int postPressTicks;
+        private boolean pressedRespawn;
+
+        RespawnTracker(int waitForDeathTicks) {
+            this.deathWait = Math.max(0, Math.min(1200, waitForDeathTicks));
+        }
+
+        Decision tick(boolean alive, boolean onDeathScreen, boolean hasActiveRespawnButton, boolean respawnedAlive) {
+            totalTicks++;
+            if (pressedRespawn) {
+                postPressTicks++;
+                if (respawnedAlive && !onDeathScreen) {
+                    return Decision.RESPAWNED;
+                }
+                return postPressTicks >= RESPAWN_TIMEOUT_TICKS ? Decision.RESPAWN_TIMEOUT : Decision.WAIT;
+            }
+            if (!onDeathScreen) {
+                if (alive) {
+                    deadTicks = 0;
+                    return totalTicks > deathWait ? Decision.ALREADY_ALIVE : Decision.WAIT;
+                }
+                deadTicks++;
+                return deadTicks >= RESPAWN_BUTTON_TIMEOUT_TICKS ? Decision.NO_DEATH_SCREEN : Decision.WAIT;
+            }
+            deathScreenTicks++;
+            if (!hasActiveRespawnButton) {
+                return deathScreenTicks >= RESPAWN_BUTTON_TIMEOUT_TICKS ? Decision.NO_ACTIVE_BUTTON : Decision.WAIT;
+            }
+            pressedRespawn = true;
+            return Decision.PRESS_RESPAWN;
+        }
+
+        boolean pressedRespawn() {
+            return pressedRespawn;
+        }
+
+        int totalTicks() {
+            return totalTicks;
+        }
     }
 
     /** Selects a creative tab by id while the creative inventory is open and lists the items it shows. */

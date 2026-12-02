@@ -92,8 +92,12 @@ final class CommunicationActions {
             if (paced && !ServerCommandPacing.ready(System.nanoTime())) {
                 return false;
             }
+            var player = context.minecraft().player;
+            if (player == null || player.connection == null) {
+                throw new IllegalStateException("Player disconnected before paced command could be sent");
+            }
             cursor = context.chatFeed().latestSequence();
-            context.minecraft().player.connection.sendCommand(command);
+            player.connection.sendCommand(command);
             ServerCommandPacing.recordSent(System.nanoTime());
             sent = true;
             return true;

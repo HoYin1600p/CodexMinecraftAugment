@@ -11,6 +11,7 @@
     "WindowFramebufferCaptureMixin",
     "MinecraftObservationInputMixin",
     "MouseObservationInputMixin",
+    "HoverPointerMixin",
     "ActionQueueObservationMixin",
     "SoundEngineRecordingMixin",
     "ParticleEngineAccessor",

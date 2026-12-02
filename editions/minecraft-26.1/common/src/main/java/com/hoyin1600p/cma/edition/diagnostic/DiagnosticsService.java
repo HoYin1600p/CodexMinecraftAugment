@@ -112,10 +112,10 @@ public final class DiagnosticsService {
     private static Map<String, Object> clientSnapshot(Minecraft minecraft) {
         Map<String, Object> result = new LinkedHashMap<>();
         var window = minecraft.getWindow();
-        result.put("windowWidth", window.getWidth());
-        result.put("windowHeight", window.getHeight());
-        result.put("framebufferWidth", window.getScreenWidth());
-        result.put("framebufferHeight", window.getScreenHeight());
+        result.put("windowWidth", window.getScreenWidth());
+        result.put("windowHeight", window.getScreenHeight());
+        result.put("framebufferWidth", window.getWidth());
+        result.put("framebufferHeight", window.getHeight());
         result.put("fullscreen", WindowCompat.isFullscreen(minecraft));
         var screen = ClientCompat.screen(minecraft);
         result.put("screen", screen == null ? "none" : screen.getClass().getName());

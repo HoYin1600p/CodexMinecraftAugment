@@ -63,6 +63,16 @@ final class GuardedAction implements EditionAction {
             public void cancel(ActionContext cancelContext) {
                 run.cancel(cancelContext);
             }
+
+            @Override
+            public ActionOutcome cancellationTick(ActionContext cancelContext) throws Exception {
+                return run.cancellationTick(cancelContext);
+            }
+
+            @Override
+            public boolean managesTimeout() {
+                return run.managesTimeout();
+            }
         };
     }
 }

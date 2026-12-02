@@ -1,10 +1,12 @@
 package com.hoyin1600p.cma.state;
 
 import com.hoyin1600p.cma.mixin.DisconnectedScreenAccessor;
+import com.hoyin1600p.cma.observation.WidgetLabels;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.DisconnectedScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.network.chat.Component;
 import net.minecraftforge.client.gui.ModMismatchDisconnectedScreen;
 
 /** Reads the client into an {@link IncidentTracker.Sample}; runs on the client thread once per tick. */
@@ -34,7 +36,7 @@ public final class IncidentSampler {
             return screenText(disconnected);
         }
         if (screen instanceof ModMismatchDisconnectedScreen) {
-            return screen.getTitle().getString() + ": the server and client mods do not match";
+            return formatModMismatch(screen.getTitle());
         }
         return "";
     }
@@ -45,8 +47,16 @@ public final class IncidentSampler {
             return "";
         }
         if (screen instanceof DisconnectedScreen disconnected) {
-            return disconnected.getTitle().getString() + ": " + ((DisconnectedScreenAccessor) disconnected).cma$reason().getString();
+            return formatDisconnect(disconnected.getTitle(), ((DisconnectedScreenAccessor) disconnected).cma$reason());
         }
-        return screen.getTitle().getString();
+        return WidgetLabels.text(screen.getTitle());
+    }
+
+    static String formatDisconnect(Component title, Component reason) {
+        return WidgetLabels.text(title) + ": " + WidgetLabels.text(reason);
+    }
+
+    static String formatModMismatch(Component title) {
+        return WidgetLabels.text(title) + ": the server and client mods do not match";
     }
 }

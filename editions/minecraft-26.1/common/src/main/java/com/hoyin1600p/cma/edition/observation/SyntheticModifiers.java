@@ -24,6 +24,11 @@ public final class SyntheticModifiers {
         return state == null ? null : state.windowY;
     }
 
+    public static boolean active() {
+        State state = CURRENT.get();
+        return state != null && state.windowX != null && state.windowY != null;
+    }
+
     public static Scope hover(int modifiers, double windowX, double windowY) {
         return new Scope(new State(modifiers, windowX, windowY));
     }

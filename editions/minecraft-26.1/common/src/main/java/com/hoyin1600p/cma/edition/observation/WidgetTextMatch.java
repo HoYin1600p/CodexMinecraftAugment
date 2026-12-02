@@ -9,7 +9,13 @@ public final class WidgetTextMatch {
     }
 
     public static Optional<String> firstElementId(Collection<WidgetInspector.WidgetInfo> widgets, String text) {
+        if (text == null) {
+            return Optional.empty();
+        }
         String wanted = text.trim();
+        if (wanted.isEmpty()) {
+            return Optional.empty();
+        }
         return widgets.stream()
                 .filter(widget -> widget.visible() && widget.active())
                 .filter(widget -> widget.text() != null && widget.text().trim().equalsIgnoreCase(wanted))

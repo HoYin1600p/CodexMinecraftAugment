@@ -89,6 +89,9 @@ final class CommunicationActions {
         }
 
         private boolean sendWhenPaced(ActionContext context) {
+            if (context.minecraft().player == null || context.minecraft().player.connection == null) {
+                throw new IllegalStateException("Player disconnected before paced command could be sent");
+            }
             if (paced && !ServerCommandPacing.ready(System.nanoTime())) {
                 return false;
             }

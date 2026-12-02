@@ -58,7 +58,7 @@ public final class WidgetInspector {
                 ? new ScreenInfo("none", "", window.getGuiScaledWidth(), window.getGuiScaledHeight(), false)
                 : new ScreenInfo(
                         screen.getClass().getName(),
-                        screen.getTitle().getString(),
+                        WidgetLabels.text(screen.getTitle()),
                         screen.width,
                         screen.height,
                         screen.isPauseScreen()

@@ -18,7 +18,10 @@ public final class ScreenModifiers {
     /** Null means normal physical input; unrelated keys are never overridden. */
     public static Boolean keyDown(int key) {
         Integer mask = MASK.get();
-        if (mask == null) mask = GesturePointer.modifiers();
+        if (mask == null) {
+            Integer gestureMask = GesturePointer.modifiers();
+            if (gestureMask != null && gestureMask != 0) mask = gestureMask;
+        }
         if (mask == null) return null;
         int bit = switch (key) {
             case 340, 344 -> 1;

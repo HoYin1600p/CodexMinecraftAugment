@@ -31,7 +31,7 @@ What the linter checks automatically:
 4. **Cross-version command hazards:**
    - Flags 1.18–1.21 gamerule names (`doDaylightCycle`, `doMobSpawning`, `randomTickSpeed`, etc.) if the spec targets `26.x`.
    - Flags `Inventory[{Slot:-106b}]` if the spec targets `1.21.5+` or `26.x`.
-5. **`scriptExpect` integrity:** verifies every referenced Python script exists relative to the spec and compiles cleanly (`py_compile`).
+5. **`scriptExpect` integrity:** verifies every referenced Python script exists relative to the spec and parses cleanly (`ast.parse`, without creating `__pycache__`).
 6. **Optional Mod JAR registry-ID verification (`--jar` + `--namespace`):** scans `assets/<ns>/blockstates/*.json` and `assets/<ns>/models/item/*.json` (and `items/*.json` on 1.21.4+) to catch hallucinated block/item IDs.
 7. **Duplicate check names** within the same spec (which make failure triage ambiguous).
 

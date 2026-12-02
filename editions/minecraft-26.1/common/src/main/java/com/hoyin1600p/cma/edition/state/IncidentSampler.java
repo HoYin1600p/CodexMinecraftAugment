@@ -1,6 +1,7 @@
 package com.hoyin1600p.cma.edition.state;
 
 import com.hoyin1600p.cma.edition.client.ClientCompat;
+import com.hoyin1600p.cma.edition.observation.WidgetLabels;
 import com.hoyin1600p.cma.state.IncidentTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.DisconnectedScreen;
@@ -37,7 +38,7 @@ public final class IncidentSampler {
         }
         // Forge and NeoForge show their own screen when the server's mod list differs
         if (screen != null && screen.getClass().getSimpleName().equals(MOD_MISMATCH_SCREEN)) {
-            return screen.getTitle().getString() + ": the server and client mods do not match";
+            return WidgetLabels.text(screen.getTitle()) + ": the server and client mods do not match";
         }
         return "";
     }
@@ -48,8 +49,8 @@ public final class IncidentSampler {
             return "";
         }
         if (screen instanceof DisconnectedScreen disconnected) {
-            return disconnected.getTitle().getString() + ": " + PlayerCompat.disconnectReason(disconnected).getString();
+            return WidgetLabels.text(disconnected.getTitle()) + ": " + WidgetLabels.text(PlayerCompat.disconnectReason(disconnected));
         }
-        return screen.getTitle().getString();
+        return WidgetLabels.text(screen.getTitle());
     }
 }

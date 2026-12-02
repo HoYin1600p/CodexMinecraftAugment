@@ -132,7 +132,7 @@ Local commands on both loaders: `/cma bridge status|start|stop|arm|disarm|token 
 ./scripts/cma-cli.ps1 invoke -Action screen.enter_world -ArgumentsJson '{"folderId":"Testing"}' -Compact -BaseUrl ... -TokenFile ...
 ```
 
-`GET /v1/actions?index=true` is the authoritative action list (117 actions; the Forge edition has 189).
+`GET /v1/actions?index=true` is the authoritative action list (118 actions; the Forge edition has 189).
 `scripts/cma-edition-parity.ps1` lists the difference. Ported with the Forge contracts (tier 1):
 
 | Area | Actions |

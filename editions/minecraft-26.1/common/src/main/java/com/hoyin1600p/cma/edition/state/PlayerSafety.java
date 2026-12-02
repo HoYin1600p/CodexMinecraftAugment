@@ -53,7 +53,7 @@ public final class PlayerSafety {
             open++;
         }
         boolean overVoid = cursor.getY() <= minY;
-        return Map.of("airBelow", open, "floorKnown", !overVoid, "overVoid", overVoid);
+        return Map.of("airBelow", open, "floorKnown", false, "overVoid", overVoid);
     }
 
     private static List<Map<String, Object>> effects(LocalPlayer player) {

@@ -172,7 +172,7 @@ function Deploy-Cma {
     $destination = Join-Path $mods $Jar.Name
     $existing = @(Get-ChildItem -LiteralPath $mods -File -ErrorAction SilentlyContinue |
         Where-Object { $_.Name -match '^CodexMinecraftAugment-.*\.jar(?:\.disabled)?$' })
-    $backup = Join-Path $mods ('.cma-backups\' + [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ'))
+    $backup = Join-Path (Join-Path $mods '.cma-backups') ([DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ'))
     $warnings = @()
     if ((Get-CmaInstanceTarget -Instance $Instance).loader -eq 'fabric') {
         $warnings = @(Get-CmaMissingRequirements -ModsDirectory $mods -Edition ([pscustomobject]@{ loader = 'fabric'; requires = @([pscustomobject]@{ modId = 'fabric-api' }) }))
@@ -543,7 +543,7 @@ function Install-ModIntoInstance {
         if ((Test-Path -LiteralPath $destination -PathType Leaf) -and @($existing | Where-Object { $_.FullName -eq $destination }).Count -eq 0) {
             $existing += Get-Item -LiteralPath $destination
         }
-        $backup = Join-Path $mods ('.cma-backups\' + [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ'))
+        $backup = Join-Path (Join-Path $mods '.cma-backups') ([DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ'))
         $sourceHash = (Get-FileHash -LiteralPath $SourceJar.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
         if ($DryRun) {
             $out.dryRun = $true
@@ -636,7 +636,7 @@ function Restore-ModIntoInstance {
                 return $out
             }
         }
-        $aside = Join-Path $mods ('.cma-backups\' + [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ') + '-restore')
+        $aside = Join-Path (Join-Path $mods '.cma-backups') ([DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ') + '-restore')
         foreach ($n in $installedNames) {
             $path = Join-Path $mods $n
             if (Test-Path -LiteralPath $path -PathType Leaf) {

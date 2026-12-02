@@ -83,18 +83,57 @@ $running = [System.Collections.Generic.List[object]]::new()
 try {
     foreach ($edition in $groups.Keys) {
         $groupLog = Join-Path $LogDirectory "$edition.group.log"
-        $groupArguments = @('-NoProfile', '-NonInteractive', '-File', "`"$PSCommandPath`"", '-GroupWorker',
-            '-MinecraftVersion', "`"$(@($groups[$edition]) -join ',')`"", '-MaxWorkers', $perGroup,
-            '-LogDirectory', "`"$LogDirectory`"", '-RepositoryRoot', "`"$repository`"")
-        $process = Start-Process -FilePath $hostPath -ArgumentList $groupArguments -NoNewWindow -PassThru -RedirectStandardOutput $groupLog -RedirectStandardError "$groupLog.err"
-        $running.Add([pscustomobject]@{ edition = $edition; process = $process; log = $groupLog })
+        $groupErr = "$groupLog.err"
+        $startInfo = [System.Diagnostics.ProcessStartInfo]::new()
+        $startInfo.FileName = $hostPath
+        $startInfo.UseShellExecute = $false
+        $startInfo.CreateNoWindow = $true
+        $startInfo.RedirectStandardOutput = $true
+        $startInfo.RedirectStandardError = $true
+        foreach ($arg in @(
+            '-NoProfile', '-NonInteractive', '-File', $PSCommandPath, '-GroupWorker',
+            '-MinecraftVersion', (@($groups[$edition]) -join ','),
+            '-MaxWorkers', [string]$perGroup,
+            '-LogDirectory', $LogDirectory,
+            '-RepositoryRoot', $repository
+        )) {
+            $startInfo.ArgumentList.Add([string]$arg)
+        }
+        $process = [System.Diagnostics.Process]::new()
+        $process.StartInfo = $startInfo
+        if (-not $process.Start()) {
+            $process.Dispose()
+            throw "Failed to start group worker for $edition."
+        }
+        $outStream = [System.IO.File]::Create($groupLog)
+        $errStream = [System.IO.File]::Create($groupErr)
+        $outTask = $process.StandardOutput.BaseStream.CopyToAsync($outStream)
+        $errTask = $process.StandardError.BaseStream.CopyToAsync($errStream)
+        $running.Add([pscustomobject]@{
+            edition = $edition; process = $process; exitCode = $null; log = $groupLog; errLog = $groupErr
+            outStream = $outStream; errStream = $errStream; outTask = $outTask; errTask = $errTask
+        })
         Write-Host "started group $edition ($(@($groups[$edition]) -join ', ')), pid $($process.Id)"
     }
-    foreach ($item in $running) { $item.process.WaitForExit() }
+    foreach ($item in $running) {
+        $item.process.WaitForExit()
+        $item.exitCode = $item.process.ExitCode
+        if (-not $item.outTask.Wait([TimeSpan]::FromSeconds(30))) {
+            Write-Warning "Timed out waiting for group $($item.edition) stdout stream to close after exit."
+        }
+        if (-not $item.errTask.Wait([TimeSpan]::FromSeconds(30))) {
+            Write-Warning "Timed out waiting for group $($item.edition) stderr stream to close after exit."
+        }
+    }
 } finally {
     # Never leave a build behind (Ctrl-C, a thrown error): end every group's whole process tree.
     foreach ($item in $running) {
         if (-not $item.process.HasExited) { try { $item.process.Kill($true) } catch { } }
+        try { $item.outTask.Wait(2000) | Out-Null } catch { }
+        try { $item.errTask.Wait(2000) | Out-Null } catch { }
+        try { $item.outStream.Dispose() } catch { }
+        try { $item.errStream.Dispose() } catch { }
+        try { $item.process.Dispose() } catch { }
     }
 }
 
@@ -123,7 +162,14 @@ if ($failed.Count -gt 0) {
         Write-Host (Get-TailText -Path $row.Log)
     }
     foreach ($item in $running) {
-        if ($item.process.ExitCode -ne 0) { Write-Host "---- group $($item.edition) output:"; Write-Host (Get-TailText -Path $item.log -Lines 15) }
+        if ($item.exitCode -ne 0) {
+            Write-Host "---- group $($item.edition) output:"
+            Write-Host (Get-TailText -Path $item.log -Lines 15)
+            if ((Test-Path -LiteralPath $item.errLog -PathType Leaf) -and (Get-Item -LiteralPath $item.errLog).Length -gt 0) {
+                Write-Host "---- group $($item.edition) stderr:"
+                Write-Host (Get-TailText -Path $item.errLog -Lines 30)
+            }
+        }
     }
     Write-Host "FAILED: edition validation for $(@($failed | ForEach-Object Version) -join ', ')"
     exit 1

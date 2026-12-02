@@ -72,9 +72,10 @@ function Get-CmaJavaProcesses {
     $processes = if (Test-CmaWindowsPlatform) {
         @(Get-CimInstance Win32_Process -Filter "Name='javaw.exe' OR Name='java.exe'" -ErrorAction SilentlyContinue |
             ForEach-Object {
+                $started = if ($null -ne $_.CreationDate) { ([datetime]$_.CreationDate).ToUniversalTime() } else { $null }
                 [pscustomobject]@{
                     ProcessId = [int]$_.ProcessId; CommandLine = [string]$_.CommandLine
-                    Name = ([string]$_.Name -replace '\.exe$', ''); StartTimeUtc = $_.CreationDate
+                    Name = ([string]$_.Name -replace '\.exe$', ''); StartTimeUtc = $started
                 }
             })
     } else {

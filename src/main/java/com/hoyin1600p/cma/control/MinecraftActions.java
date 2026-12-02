@@ -778,8 +778,8 @@ public final class MinecraftActions {
             data.put("memoryMaxBytes", runtime.maxMemory());
             data.put("availableProcessors", runtime.availableProcessors());
             data.put("renderDistance", minecraft.options.renderDistance);
-            data.put("windowWidth", minecraft.getWindow().getWidth());
-            data.put("windowHeight", minecraft.getWindow().getHeight());
+            data.put("windowWidth", minecraft.getWindow().getScreenWidth());
+            data.put("windowHeight", minecraft.getWindow().getScreenHeight());
             data.put("screen", minecraft.screen == null ? "none" : minecraft.screen.getClass().getName());
             data.put("controlledKeys", context.inputs().controlledKeys());
 

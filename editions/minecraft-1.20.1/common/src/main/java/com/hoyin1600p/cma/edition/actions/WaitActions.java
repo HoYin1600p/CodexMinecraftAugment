@@ -5,6 +5,7 @@ import com.hoyin1600p.cma.edition.client.ClientCompat;
 import com.hoyin1600p.cma.api.ActionOutcome;
 import com.hoyin1600p.cma.edition.control.ActionContext;
 import com.hoyin1600p.cma.edition.control.ActionRun;
+import com.hoyin1600p.cma.edition.observation.WidgetLabels;
 import com.hoyin1600p.cma.edition.state.IncidentSampler;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
@@ -63,7 +64,7 @@ final class WaitActions {
         }
         String needle = contains.toLowerCase(Locale.ROOT);
         return screen.getClass().getName().toLowerCase(Locale.ROOT).contains(needle)
-                || screen.getTitle().getString().toLowerCase(Locale.ROOT).contains(needle);
+                || WidgetLabels.text(screen.getTitle()).toLowerCase(Locale.ROOT).contains(needle);
     }
 
     /** wait.world; a refused or lost connection does not turn into a world, so it fails at once with the reason. */

@@ -59,18 +59,26 @@ final class SequentialAction implements EditionAction {
                     return new ActionOutcome(outcome.success(), outcome.message(), data);
                 }
                 index++;
+                current = null;
                 current = steps.get(index).action().start(tickContext);
                 return null;
             }
 
             @Override
             public void cancel(ActionContext cancelContext) {
-                current.cancel(cancelContext);
+                if (current != null) {
+                    current.cancel(cancelContext);
+                }
             }
 
             @Override
             public ActionOutcome cancellationTick(ActionContext cancelContext) throws Exception {
-                return current.cancellationTick(cancelContext);
+                return current == null ? ActionOutcome.success("Cleanup complete") : current.cancellationTick(cancelContext);
+            }
+
+            @Override
+            public boolean managesTimeout() {
+                return current != null && current.managesTimeout();
             }
         };
     }

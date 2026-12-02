@@ -7,7 +7,7 @@ The edition directory name need not match a profile's Minecraft version:
 
 | Target | Where | Loaders | Java | Mod version | Actions |
 | --- | --- | --- | --- | --- | --- |
-| Minecraft 1.18.2 | repository root (Forge `40.3.11+`) | Forge | 17 | `0.18.3-dev` | 189+ (full catalog: Baritone, JEI, shaders, Distant Horizons, Spark, benchmarks, defense, ReplayMod `replay.*`/`actor.*`, `vault.*`, `clipboard.*`, `world.inspect.box`) |
+| Minecraft 1.18.2 | repository root (Forge `40.3.11+`) | Forge | 17 | `0.18.3-dev` | 192 (full catalog: Baritone, JEI, shaders, Distant Horizons, Spark, benchmarks, defense, ReplayMod `replay.*`/`actor.*`, `vault.*`, `clipboard.*`, `world.inspect.box`) |
 | Minecraft 1.18.2 | `editions/minecraft-1.18.2` | Fabric | 17 | `0.2.4+1.18.2` | 117 |
 | Minecraft 1.20.1 | `editions/minecraft-1.20.1` | Fabric, Forge | 17 | `0.2.4+1.20.1` | 117 |
 | Minecraft 1.21.1 | `editions/minecraft-1.21.1` | Fabric, NeoForge, Forge | 21 | `0.2.4+1.21.1` | 117 |
@@ -32,10 +32,10 @@ the `DisconnectedScreenAccessor` mixin). Edition differences: `move` also stops 
 opens and with `left_world` when the player or world object is replaced; `mayFly` on NeoForge is NeoForge's
 `Player.mayFly()` (its creative-flight attribute). Editions never reset the controller on logout, so a failed
 connection needs no special case there.
-`screen.create_world` exists on all of them: the root and the 1.18.2 edition call `createLevel` directly; the
-1.21.1 and 26.x editions drive the real Create World screen and take `confirmExperimental` (default true), which
-presses Yes on the experimental-settings warning that mod worldgen can raise and is reported as
-`experimentalConfirmed` in the result. Test instances are named `CMA <mc> - <Loader>` (for example
+`screen.create_world` exists on all of them: only root Forge calls `createLevel` directly; all six editions
+(`1.18.2`, `1.20.1`, `1.21.1`, `1.21.8`, `1.21.9`, `26.x`) drive the real `CreateWorldScreen` and take
+`confirmExperimental` (default true), which presses Yes on the experimental-settings warning that mod worldgen
+can raise and is reported as `experimentalConfirmed` in the result. Test instances are named `CMA <mc> - <Loader>` (for example
 `CMA 26.3 - Forge`); see `cma-instance.ps1 list` for versions, loaders, installed jars and bridge ports, and the
 Claude skill's `SKILL.md` for the owner's test-instance standard.
 

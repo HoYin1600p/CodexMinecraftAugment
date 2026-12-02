@@ -59,8 +59,9 @@ final class CommunicationActions {
 
     static SimpleAction command(String rawCommand, int feedbackTicks, boolean allowUnverified) {
         String command = rawCommand.startsWith("/") ? rawCommand.substring(1) : rawCommand;
-        if (command.isBlank() || command.length() > MAX_COMMAND_LENGTH) {
-            throw new IllegalArgumentException("command must contain 1 to " + MAX_COMMAND_LENGTH + " characters");
+        int maxLength = MAX_COMMAND_LENGTH - 1;
+        if (command.isBlank() || command.length() > maxLength) {
+            throw new IllegalArgumentException("command must contain 1 to " + maxLength + " characters");
         }
         return new SimpleAction("command", "Run /" + command, context -> {
             Describe.requirePlayer(context.minecraft());
@@ -92,8 +93,12 @@ final class CommunicationActions {
             if (paced && !ServerCommandPacing.ready(System.nanoTime())) {
                 return false;
             }
+            var player = context.minecraft().player;
+            if (player == null) {
+                throw new IllegalStateException("Player disconnected before paced command could be sent");
+            }
             cursor = context.chatFeed().latestSequence();
-            context.minecraft().player.chat("/" + command);
+            player.chat("/" + command);
             ServerCommandPacing.recordSent(System.nanoTime());
             sent = true;
             return true;

@@ -49,4 +49,19 @@ class MoveProgressTest {
         assertNull(stop);
         assertEquals(34, ticks);
     }
+
+    @Test
+    void extremeDistancesClampTickBudgetWithoutNegativeOverflow() {
+        MoveProgress huge = new MoveProgress(6_000_000.0, 0.005);
+        assertEquals(Integer.MAX_VALUE, huge.tickBudget());
+        assertNull(huge.check(true, false, OVERWORLD, OVERWORLD, 5_999_999.0));
+
+        MoveProgress maximal = new MoveProgress(Double.MAX_VALUE, 0.005);
+        assertEquals(Integer.MAX_VALUE, maximal.tickBudget());
+        assertNull(maximal.check(true, false, OVERWORLD, OVERWORLD, Double.MAX_VALUE / 2.0));
+
+        MoveProgress infinite = new MoveProgress(Double.POSITIVE_INFINITY, 0.005);
+        assertEquals(Integer.MAX_VALUE, infinite.tickBudget());
+        assertNull(infinite.check(true, false, OVERWORLD, OVERWORLD, 1_000_000.0));
+    }
 }

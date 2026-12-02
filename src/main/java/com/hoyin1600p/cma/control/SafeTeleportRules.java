@@ -3,6 +3,7 @@ package com.hoyin1600p.cma.control;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Pattern;
 
 /**
  * The Minecraft-independent rules of {@code teleport.safe}: which protection to use, the commands it sends, the argument
@@ -20,6 +21,8 @@ public final class SafeTeleportRules {
     public static final double FALL_TOLERANCE_BLOCKS = 2.0D;
     // how far down the floor is looked for; more open air than this counts as a long drop
     public static final int FLOOR_SEARCH_BLOCKS = 64;
+    // ResourceLocation namespace:path without surrounding whitespace or command syntax
+    private static final Pattern DIMENSION_ID = Pattern.compile("[a-z0-9_.-]+:[a-z0-9_./-]+");
 
     private SafeTeleportRules() {
     }
@@ -103,9 +106,21 @@ public final class SafeTeleportRules {
         return warnings;
     }
 
+    public static String validateDimension(String dimension) {
+        if (dimension == null || dimension.isEmpty()) {
+            return "";
+        }
+        if (!DIMENSION_ID.matcher(dimension).matches()) {
+            throw new IllegalArgumentException(
+                    "dimension must be a valid resource location (namespace:path), got " + dimension);
+        }
+        return dimension;
+    }
+
     public static String teleportCommand(String dimension, double x, double y, double z, float yaw, float pitch) {
         String tp = String.format(Locale.ROOT, "tp @s %.6f %.6f %.6f %.3f %.3f", x, y, z, yaw, pitch);
-        return dimension == null || dimension.isBlank() ? "/" + tp : "/execute in " + dimension.trim() + " run " + tp;
+        String validated = validateDimension(dimension);
+        return validated.isEmpty() ? "/" + tp : "/execute in " + validated + " run " + tp;
     }
 
     public static String slowFallingCommand() {

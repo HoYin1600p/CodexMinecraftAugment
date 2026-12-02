@@ -300,6 +300,9 @@ final class WorldActions {
             }
             Map<String, Object> before = Describe.hit(minecraft, hit);
             String heldItem = Describe.item(player.getMainHandItem()).get("item").toString();
+            if (minecraft.gameMode == null) {
+                throw new IllegalStateException("No game mode is active");
+            }
             InteractionResult result = minecraft.gameMode.useItemOn(player, InteractionHand.MAIN_HAND, hit);
             if (result.consumesAction()) {
                 ClientCompat.swingMainHand(player);
@@ -310,12 +313,16 @@ final class WorldActions {
 
                 @Override
                 public ActionOutcome tick(ActionContext tickContext) {
+                    Minecraft current = tickContext.minecraft();
+                    if (current.level == null || current.gameMode == null || current.player == null) {
+                        return ActionOutcome.failure("Disconnected while using item on block");
+                    }
                     if (elapsed++ < settleTicks) {
                         return null;
                     }
-                    ClientLevel level = tickContext.minecraft().level;
+                    ClientLevel level = current.level;
                     Map<String, Object> data = new LinkedHashMap<>();
-                    data.put("interactionResult", result.getClass().getSimpleName());
+                    data.put("interactionResult", result.name());
                     data.put("consumedAction", result.consumesAction());
                     data.put("heldItem", heldItem);
                     data.put("target", before);
@@ -342,6 +349,9 @@ final class WorldActions {
                 @Override
                 public ActionOutcome tick(ActionContext tickContext) {
                     Minecraft current = tickContext.minecraft();
+                    if (current.level == null || current.gameMode == null || current.player == null) {
+                        return ActionOutcome.failure("Disconnected while mining block");
+                    }
                     if (original == null) {
                         return startMining(current);
                     }

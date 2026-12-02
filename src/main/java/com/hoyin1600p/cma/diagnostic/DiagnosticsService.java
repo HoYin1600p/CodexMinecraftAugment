@@ -430,10 +430,10 @@ public final class DiagnosticsService {
 
     private static Map<String, Object> clientSnapshot(Minecraft minecraft) {
         Map<String, Object> result = new LinkedHashMap<>();
-        result.put("windowWidth", minecraft.getWindow().getWidth());
-        result.put("windowHeight", minecraft.getWindow().getHeight());
-        result.put("framebufferWidth", minecraft.getWindow().getScreenWidth());
-        result.put("framebufferHeight", minecraft.getWindow().getScreenHeight());
+        result.put("windowWidth", minecraft.getWindow().getScreenWidth());
+        result.put("windowHeight", minecraft.getWindow().getScreenHeight());
+        result.put("framebufferWidth", minecraft.getWindow().getWidth());
+        result.put("framebufferHeight", minecraft.getWindow().getHeight());
         result.put("fullscreen", minecraft.getWindow().isFullscreen());
         result.put("screen", minecraft.screen == null ? "none" : minecraft.screen.getClass().getName());
         result.put("renderDistance", minecraft.options.renderDistance);

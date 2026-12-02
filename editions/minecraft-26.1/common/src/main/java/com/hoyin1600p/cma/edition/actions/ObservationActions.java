@@ -182,6 +182,9 @@ public final class ObservationActions {
     }
 
     private static SimpleAction clickText(String text, int button) {
+        if (text == null || text.isBlank()) {
+            throw new IllegalArgumentException("Widget text must not be blank");
+        }
         return SimpleAction.immediate("observe.click_text", "Click the widget labelled " + text, context -> {
             ObservationService service = ObservationService.get(context.minecraft());
             var widgets = service.inspect(context.minecraft()).targets().values().stream()

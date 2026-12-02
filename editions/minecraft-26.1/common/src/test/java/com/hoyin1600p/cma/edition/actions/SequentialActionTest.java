@@ -9,10 +9,12 @@ import org.junit.jupiter.api.Test;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SequentialActionTest {
@@ -60,5 +62,58 @@ class SequentialActionTest {
         assertFalse(outcome.success());
         assertEquals("Refused", outcome.message());
         assertEquals(List.of("connect"), started);
+    }
+
+    @Test
+    void aThrowingSecondStepStartDoesNotCancelTheCompletedFirstStep() throws Exception {
+        AtomicBoolean firstCancelled = new AtomicBoolean();
+        EditionAction first = new SimpleAction("first", "first", context -> new ActionRun() {
+            @Override
+            public ActionOutcome tick(ActionContext tickContext) {
+                return ActionOutcome.success("First done");
+            }
+
+            @Override
+            public void cancel(ActionContext cancelContext) {
+                firstCancelled.set(true);
+            }
+        });
+        EditionAction second = new SimpleAction("second", "second", context -> {
+            throw new IllegalStateException("Cannot start second step");
+        });
+        SequentialAction action = new SequentialAction("seq", "Sequence", List.of(
+                new SequentialAction.Step("first", first),
+                new SequentialAction.Step("second", second)));
+
+        ActionRun run = action.start(null);
+        assertThrows(IllegalStateException.class, () -> run.tick(null));
+        assertFalse(run.managesTimeout());
+        run.cancel(null);
+        assertFalse(firstCancelled.get());
+        assertTrue(run.cancellationTick(null).success());
+    }
+
+    @Test
+    void managesTimeoutDelegatesToTheCurrentStep() throws Exception {
+        EditionAction unmanaged = step("first", ActionOutcome.success("Done"), 1);
+        EditionAction managed = new SimpleAction("second", "second", context -> new ActionRun() {
+            @Override
+            public ActionOutcome tick(ActionContext tickContext) {
+                return ActionOutcome.success("Done");
+            }
+
+            @Override
+            public boolean managesTimeout() {
+                return true;
+            }
+        });
+        SequentialAction action = new SequentialAction("seq", "Sequence", List.of(
+                new SequentialAction.Step("first", unmanaged),
+                new SequentialAction.Step("second", managed)));
+
+        ActionRun run = action.start(null);
+        assertFalse(run.managesTimeout());
+        assertNull(run.tick(null));
+        assertTrue(run.managesTimeout());
     }
 }

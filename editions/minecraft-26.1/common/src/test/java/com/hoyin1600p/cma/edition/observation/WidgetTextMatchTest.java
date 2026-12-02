@@ -31,4 +31,16 @@ class WidgetTextMatchTest {
 
         assertEquals(Optional.empty(), WidgetTextMatch.firstElementId(widgets, "Claim"));
     }
+
+    @Test
+    void blankOrNullTextNeverMatchesIconButtons() {
+        List<WidgetInspector.WidgetInfo> widgets = List.of(
+                widget("icon", "", true, true),
+                widget("spaces", "   ", true, true),
+                widget("done", "Done", true, true));
+
+        assertEquals(Optional.empty(), WidgetTextMatch.firstElementId(widgets, null));
+        assertEquals(Optional.empty(), WidgetTextMatch.firstElementId(widgets, ""));
+        assertEquals(Optional.empty(), WidgetTextMatch.firstElementId(widgets, "   "));
+    }
 }

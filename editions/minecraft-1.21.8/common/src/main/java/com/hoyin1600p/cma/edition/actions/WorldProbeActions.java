@@ -32,6 +32,12 @@ import static com.hoyin1600p.cma.edition.actions.ArgumentSchema.required;
 
 /** Test probes {@code world.pick_block} and {@code world.inspect.ticks}; the Forge 1.18.2 root has the same answers. */
 final class WorldProbeActions {
+    /**
+     * Since Minecraft 1.21.4 the pick is decided by the server (the client sends a pick packet), so the inventory
+     * changes a round trip later. Poll up to this many ticks for the change before reading the final stack.
+     */
+    private static final int PICK_SETTLE_TICKS = 10;
+
     private WorldProbeActions() {
     }
 
@@ -68,11 +74,48 @@ final class WorldProbeActions {
             }
             return new ActionRun() {
                 private int elapsedTicks;
+                private int settleTicks;
+                private boolean picked;
+                private boolean sneakReleased;
+                private boolean sneaking;
+                private String hitType;
+                private String target;
+                private int beforeSlot;
+                private ItemStack beforeItem;
+                private int settledSlot = -1;
+                private ItemStack settledStack;
 
                 @Override
                 public ActionOutcome tick(ActionContext tickContext) {
                     Minecraft current = tickContext.minecraft();
-                    LocalPlayer player = Describe.requirePlayer(current);
+                    if (current.player == null || current.level == null) {
+                        release(tickContext);
+                        return ActionOutcome.failure("No playable world is loaded");
+                    }
+                    LocalPlayer player = current.player;
+                    if (picked) {
+                        ItemStack stack = player.getInventory().getSelectedItem();
+                        int slot = player.getInventory().getSelectedSlot();
+                        boolean changed = slot != beforeSlot || !ItemStack.matches(stack, beforeItem);
+                        boolean stable = false;
+                        if (changed && !stack.isEmpty()) {
+                            if (settledStack != null && slot == settledSlot && ItemStack.matches(stack, settledStack)) {
+                                stable = true;
+                            } else {
+                                settledSlot = slot;
+                                settledStack = stack.copy();
+                            }
+                        } else {
+                            settledSlot = -1;
+                            settledStack = null;
+                        }
+                        if (stable || ++settleTicks >= PICK_SETTLE_TICKS) {
+                            return ActionOutcome.success("Picked block", GuiProbe.pickData(hitType, target, sneaking, control,
+                                    BuiltInRegistries.ITEM.getKey(stack.getItem()).toString(), stack.getCount(),
+                                    componentsSnbt(current, stack), slot));
+                        }
+                        return null;
+                    }
                     if (sneak && (++elapsedTicks < 3 || !player.isShiftKeyDown())) {
                         if (elapsedTicks < 10) {
                             return null;
@@ -82,27 +125,26 @@ final class WorldProbeActions {
                     }
                     try {
                         HitResult hit = GameTarget.current(current, player);
-                        String hitType = GuiProbe.hitTypeName(hit == null ? null : hit.getType().name());
-                        boolean sneaking = player.isShiftKeyDown();
+                        hitType = GuiProbe.hitTypeName(hit == null ? null : hit.getType().name());
+                        sneaking = player.isShiftKeyDown();
                         if (hit == null || hit.getType() == HitResult.Type.MISS) {
                             return new ActionOutcome(false, "Nothing is under the crosshair to pick",
                                     GuiProbe.pickData(hitType, null, sneaking, control, "minecraft:air", 0, "",
                                             player.getInventory().getSelectedSlot()));
                         }
-                        String target = null;
                         if (hit instanceof BlockHitResult blockHit) {
                             target = BuiltInRegistries.BLOCK.getKey(current.level.getBlockState(blockHit.getBlockPos()).getBlock()).toString();
                         } else if (hit instanceof EntityHitResult entityHit) {
                             target = BuiltInRegistries.ENTITY_TYPE.getKey(entityHit.getEntity().getType()).toString();
                         }
+                        beforeSlot = player.getInventory().getSelectedSlot();
+                        beforeItem = player.getInventory().getSelectedItem().copy();
                         SyntheticModifiers.withModifiers(control ? 2 : 0, () -> {
                             ((MinecraftPickBlockInvoker) current).cma$pickBlock();
                             return null;
                         });
-                        ItemStack stack = player.getInventory().getSelectedItem();
-                        return ActionOutcome.success("Picked block", GuiProbe.pickData(hitType, target, sneaking, control,
-                                BuiltInRegistries.ITEM.getKey(stack.getItem()).toString(), stack.getCount(),
-                                componentsSnbt(current, stack), player.getInventory().getSelectedSlot()));
+                        picked = true;
+                        return null;
                     } finally {
                         release(tickContext);
                     }
@@ -114,7 +156,8 @@ final class WorldProbeActions {
                 }
 
                 private void release(ActionContext releaseContext) {
-                    if (sneakKey != null) {
+                    if (sneakKey != null && !sneakReleased) {
+                        sneakReleased = true;
                         releaseContext.heldKeys().release(sneakKey);
                     }
                 }

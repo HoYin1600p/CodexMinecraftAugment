@@ -7,6 +7,7 @@ package com.hoyin1600p.cma.edition.screens;
  */
 public final class RespawnPolicy {
     public static final int DEATH_SCREEN_TICKS = 60;
+    public static final int RESPAWN_WAIT_TICKS = 200;
     public static final int MAXIMUM_DEATH_WAIT_TICKS = 1200;
 
     public enum Decision { ALREADY_ALIVE, WAIT, NO_DEATH_SCREEN }
@@ -18,14 +19,11 @@ public final class RespawnPolicy {
         return Math.max(0, Math.min(MAXIMUM_DEATH_WAIT_TICKS, requestedTicks));
     }
 
-    /** {@code elapsedTicks} counts this tick, starting at 1. */
-    public static Decision withoutDeathScreen(boolean alive, int elapsedTicks, int deathWaitTicks) {
-        if (alive && elapsedTicks > deathWaitTicks) {
-            return Decision.ALREADY_ALIVE;
+    /** {@code totalTicks} counts this tick starting at 1; {@code deadTicks} counts ticks spent dead without a death screen. */
+    public static Decision withoutDeathScreen(boolean alive, int totalTicks, int deadTicks, int deathWaitTicks) {
+        if (alive) {
+            return totalTicks <= deathWaitTicks ? Decision.WAIT : Decision.ALREADY_ALIVE;
         }
-        if (alive || elapsedTicks < DEATH_SCREEN_TICKS) {
-            return Decision.WAIT;
-        }
-        return Decision.NO_DEATH_SCREEN;
+        return deadTicks < DEATH_SCREEN_TICKS ? Decision.WAIT : Decision.NO_DEATH_SCREEN;
     }
 }

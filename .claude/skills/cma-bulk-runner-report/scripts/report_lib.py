@@ -38,19 +38,66 @@ def slugify(name: str) -> str:
     return re.sub(r"[^A-Za-z0-9_.-]+", "_", name).strip("_")[:80] or "check"
 
 
-def extract_shot_path(detail: str, work_dir: Path) -> Optional[Path]:
-    """Find a screenshot path mentioned in mc-check detail or shots/ directory."""
+def md_cell(text: str, max_len: int = 180) -> str:
+    """Normalize line endings, truncate safely, and escape Markdown table pipes."""
+    cleaned = text.replace("\r\n", " ").replace("\r", " ").replace("\n", " ")
+    if len(cleaned) > max_len:
+        cleaned = cleaned[:max_len]
+    return cleaned.replace("|", "\\|")
+
+
+def safe_load_json(path: Path) -> Optional[Any]:
+    """Read and parse a JSON file safely, returning None on I/O or decode errors."""
+    try:
+        return json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        print(f"report_lib: WARN: failed to parse JSON {path}: {exc}", file=sys.stderr)
+        return None
+
+
+def extract_shot_path(detail: str, work_dir: Path, check_name: str = "") -> Optional[Path]:
+    """Find a screenshot path mentioned in mc-check detail or work_dir/shots/ directory."""
     if detail:
-        m = re.search(r"([A-Za-z]:[\\/][^\s|;\"'<>]+?\.(?:jpg|jpeg|png))", detail, re.IGNORECASE)
-        if m:
-            p = Path(m.group(1))
+        # Windows absolute paths (allowing spaces and apostrophes like E:\Git Repo's\..., excluding ':' so two drive paths don't span)
+        for m in re.finditer(r"([A-Za-z]:[\\/][^|\r\n;\"<>:]+?\.(?:jpg|jpeg|png))", detail, re.IGNORECASE):
+            raw = m.group(1).strip().strip("'\"")
+            p = Path(raw)
             if p.is_file():
                 return p
-        m2 = re.search(r"(/[^\s|;\"'<>]+?\.(?:jpg|jpeg|png))", detail, re.IGNORECASE)
-        if m2:
-            p = Path(m2.group(1))
+        # POSIX absolute paths (allowing spaces)
+        for m2 in re.finditer(r"(?:^|[\s=(\"'])(/[^|\r\n;\"<>:]+?\.(?:jpg|jpeg|png))", detail, re.IGNORECASE):
+            raw = m2.group(1).strip().strip("'\"")
+            p = Path(raw)
             if p.is_file():
                 return p
+        # Relative shots/... path inside work_dir
+        for m3 in re.finditer(r"(?:^|[\s=(\"'])(shots[\\/][^|\r\n;\"<>:]+?\.(?:jpg|jpeg|png))", detail, re.IGNORECASE):
+            raw = m3.group(1).strip().strip("'\"")
+            p = work_dir / raw
+            if p.is_file():
+                return p
+
+    shots_dir = work_dir / "shots"
+    if check_name and shots_dir.is_dir():
+        slug = slugify(check_name).lower()
+        candidates = sorted(
+            p for p in shots_dir.iterdir()
+            if p.is_file() and p.suffix.lower() in (".jpg", ".jpeg", ".png")
+        )
+        for p in candidates:
+            stem_l = p.stem.lower()
+            if (
+                stem_l == slug
+                or stem_l.endswith(f"-{slug}")
+                or stem_l.endswith(f"_{slug}")
+                or stem_l.startswith(f"{slug}-")
+                or stem_l.startswith(f"{slug}_")
+            ):
+                return p
+        if len(slug) >= 4:
+            for p in candidates:
+                if slug in p.stem.lower():
+                    return p
     return None
 
 
@@ -59,7 +106,9 @@ def collect_target_results(target_run_dir: Path) -> Dict[str, Any]:
     summary_file = target_run_dir / "target_summary.json"
     meta: Dict[str, Any] = {}
     if summary_file.is_file():
-        meta = json.loads(summary_file.read_text(encoding="utf-8-sig"))
+        loaded_meta = safe_load_json(summary_file)
+        if isinstance(loaded_meta, dict):
+            meta = loaded_meta
 
     checks: List[Dict[str, Any]] = []
     batch_dirs = sorted(p for p in target_run_dir.iterdir() if p.is_dir())
@@ -67,7 +116,9 @@ def collect_target_results(target_run_dir: Path) -> Dict[str, Any]:
         last_run = bdir / "last-run.json"
         if not last_run.is_file():
             continue
-        data = json.loads(last_run.read_text(encoding="utf-8-sig"))
+        data = safe_load_json(last_run)
+        if not isinstance(data, dict):
+            continue
         raw_checks = data.get("checks") or data.get("results") or []
         for item in raw_checks:
             if not isinstance(item, dict):
@@ -75,7 +126,7 @@ def collect_target_results(target_run_dir: Path) -> Dict[str, Any]:
             status = str(item.get("status") or item.get("Status") or "UNKNOWN").upper()
             name = str(item.get("name") or item.get("Name") or "unnamed")
             detail = str(item.get("detail") or item.get("Detail") or "")
-            shot = extract_shot_path(detail, bdir)
+            shot = extract_shot_path(detail, bdir, check_name=name)
             checks.append({
                 "batch": bdir.name,
                 "name": name,
@@ -127,7 +178,7 @@ def write_target_report(
 
         sc = {
             "batch": c["batch"],
-            "name": c["name"],
+            "name": sanitize_text(c["name"], extra_redactions),
             "status": c["status"],
             "detail": sanitize_text(c["detail"], extra_redactions),
             "screenshot": rel_shot,
@@ -136,11 +187,12 @@ def write_target_report(
         if c["status"] == "FAIL":
             failed_rows.append((sc, rel_shot))
 
+    sanitized_jar = sanitize_text(str(res.get("jar") or ""), extra_redactions)
     lines = [
         f"# Bulk Test Report: `{res['target']}`",
         "",
         f"- **Minecraft / Loader:** `{res['mc']}` / `{res['loader']}`",
-        f"- **JAR:** `{res['jar']}`",
+        f"- **JAR:** `{sanitized_jar}`",
         f"- **Checks:** {res['passed']} PASS, {res['failed']} FAIL, {res['warned']} WARN (total {res['total']})",
         f"- **Crash Reports:** {len(res['crashReports'])}",
         "",
@@ -167,11 +219,13 @@ def write_target_report(
         "| --- | --- | --- | --- |",
     ])
     for sc in sanitized_checks:
-        det = sc["detail"].replace("|", "\\|").replace("\n", " ")[:180]
-        lines.append(f"| `{sc['batch']}` | **{sc['status']}** | {sc['name']} | {det} |")
+        name_cell = md_cell(sc["name"], max_len=120)
+        det = md_cell(sc["detail"], max_len=180)
+        lines.append(f"| `{sc['batch']}` | **{sc['status']}** | {name_cell} | {det} |")
 
     (t_dir / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     out_obj = dict(res)
+    out_obj["jar"] = sanitized_jar
     out_obj["checks"] = sanitized_checks
     (t_dir / "results_data.json").write_text(json.dumps(out_obj, indent=2), encoding="utf-8")
     return out_obj
@@ -194,31 +248,41 @@ def write_summary(
         )
 
     if baseline_path and baseline_path.is_file():
-        base = json.loads(baseline_path.read_text(encoding="utf-8-sig"))
-        base_map = {
-            (t["target"], c["name"]): c["status"]
-            for t in base.get("targets", [])
-            for c in t.get("checks", [])
-        }
-        regressions, fixes = [], []
-        for t in targets_out:
-            for c in t["checks"]:
-                prev = base_map.get((t["target"], c["name"]))
-                if prev == "PASS" and c["status"] == "FAIL":
-                    regressions.append(f"`{t['target']}` :: {c['name']}")
-                elif prev == "FAIL" and c["status"] == "PASS":
-                    fixes.append(f"`{t['target']}` :: {c['name']}")
-        lines.extend([
-            "",
-            "## Baseline Comparison",
-            "",
-            f"- **Regressions (PASS -> FAIL):** {len(regressions)}",
-            f"- **Fixes (FAIL -> PASS):** {len(fixes)}",
-        ])
-        for r in regressions:
-            lines.append(f"  - REGRESSION: {r}")
-        for f in fixes:
-            lines.append(f"  - FIXED: {f}")
+        base = safe_load_json(baseline_path)
+        if isinstance(base, dict):
+            base_map = {
+                (t.get("target", ""), c.get("batch", ""), c.get("name", "")): c.get("status", "")
+                for t in base.get("targets", [])
+                if isinstance(t, dict)
+                for c in t.get("checks", [])
+                if isinstance(c, dict)
+            }
+            regressions, fixes, new_failures = [], [], []
+            for t in targets_out:
+                for c in t["checks"]:
+                    key = (t["target"], c["batch"], c["name"])
+                    prev = base_map.get(key)
+                    label = f"`{t['target']}` / `{c['batch']}` :: {c['name']}"
+                    if prev == "PASS" and c["status"] == "FAIL":
+                        regressions.append(label)
+                    elif prev == "FAIL" and c["status"] == "PASS":
+                        fixes.append(label)
+                    elif prev is None and c["status"] == "FAIL":
+                        new_failures.append(label)
+            lines.extend([
+                "",
+                "## Baseline Comparison",
+                "",
+                f"- **Regressions (PASS -> FAIL):** {len(regressions)}",
+                f"- **Fixes (FAIL -> PASS):** {len(fixes)}",
+                f"- **New Failures (new check -> FAIL):** {len(new_failures)}",
+            ])
+            for r in regressions:
+                lines.append(f"  - REGRESSION: {r}")
+            for f in fixes:
+                lines.append(f"  - FIXED: {f}")
+            for nf in new_failures:
+                lines.append(f"  - NEW FAILURE: {nf}")
 
     (out_dir / "SUMMARY.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     (out_dir / "results_summary.json").write_text(
@@ -233,6 +297,12 @@ def main() -> int:
     ap.add_argument("--targets-json", default="", help="Optional targets.json to control target ordering.")
     ap.add_argument("--baseline", default="", help="Optional prior results_summary.json for A/B diff.")
     ap.add_argument("--all-shots", action="store_true", help="Copy all screenshots, not just failed checks.")
+    ap.add_argument(
+        "--redact",
+        action="append",
+        default=[],
+        help="Additional literal text to redact to <USER_HOME> (repeatable).",
+    )
     args = ap.parse_args()
 
     runs_dir = Path(args.runs_dir).resolve()
@@ -241,8 +311,9 @@ def main() -> int:
 
     target_order: List[str] = []
     if args.targets_json and Path(args.targets_json).is_file():
-        cfg = json.loads(Path(args.targets_json).read_text(encoding="utf-8-sig"))
-        target_order = list((cfg.get("targets") or {}).keys())
+        cfg = safe_load_json(Path(args.targets_json))
+        if isinstance(cfg, dict):
+            target_order = list((cfg.get("targets") or {}).keys())
 
     found = sorted(p.name for p in runs_dir.iterdir() if p.is_dir())
     ordered = [t for t in target_order if t in found] + [t for t in found if t not in target_order]
@@ -250,7 +321,14 @@ def main() -> int:
     targets_out: List[Dict[str, Any]] = []
     for tname in ordered:
         res = collect_target_results(runs_dir / tname)
-        targets_out.append(write_target_report(res, out_dir, copy_all_shots=args.all_shots))
+        targets_out.append(
+            write_target_report(
+                res,
+                out_dir,
+                copy_all_shots=args.all_shots,
+                extra_redactions=args.redact,
+            )
+        )
 
     baseline_path = Path(args.baseline) if args.baseline else None
     write_summary(targets_out, out_dir, baseline_path=baseline_path)

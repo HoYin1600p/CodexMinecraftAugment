@@ -214,8 +214,8 @@ public final class InputActions {
 
             @Override public ActionOutcome tick(ActionContext context) {
                 if (!pressed) {
-                    pressed = true;
                     if (cursor != null) cursorPointer = holdRawKeyCursor(cursor, modifiers);
+                    pressed = true;
                     press.run();
                 }
                 if (++elapsed < ticks) return null;

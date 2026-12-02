@@ -180,7 +180,8 @@ public final class WorldScreenActions {
 
     /** True for the load-time experimental-settings warning (BackupConfirmScreen, or Forge's ConfirmScreen) and only that one. */
     private static boolean isExperimentalLoadWarning(Screen screen) {
-        return screen != null && screen.getTitle().getContents() instanceof TranslatableContents contents
+        return screen != null && screen.getTitle() != null
+                && screen.getTitle().getContents() instanceof TranslatableContents contents
                 && contents.getKey().equals(EXPERIMENTAL_LOAD_TITLE_KEY);
     }
 
@@ -277,6 +278,7 @@ public final class WorldScreenActions {
     /** True for the creation-time ConfirmScreen vanilla opens for an experimental registry lifecycle (and only that one). */
     private static boolean isExperimentalWarning(Screen screen) {
         return screen instanceof ConfirmScreen confirm
+                && confirm.getTitle() != null
                 && confirm.getTitle().getContents() instanceof TranslatableContents contents
                 && contents.getKey().equals(EXPERIMENTAL_TITLE_KEY);
     }
@@ -434,33 +436,43 @@ public final class WorldScreenActions {
     private static SimpleAction respawn(int waitForDeathTicks) {
         int deathWait = RespawnPolicy.deathWait(waitForDeathTicks);
         return new SimpleAction("screen.respawn", "Respawn player", context -> new ActionRun() {
-            private int ticks;
+            private int totalTicks;
+            private int deadTicks;
+            private int deathScreenTicks;
+            private int postPressTicks;
             private boolean pressed;
             @Override public ActionOutcome tick(ActionContext current) {
                 Minecraft minecraft = current.minecraft();
-                ticks++;
+                totalTicks++;
                 if (!pressed) {
-                    if (!(ClientCompat.screen(minecraft) instanceof DeathScreen death)) return withoutDeathScreen(minecraft, ticks, deathWait);
+                    if (!(ClientCompat.screen(minecraft) instanceof DeathScreen death)) {
+                        boolean alive = minecraft.player != null && minecraft.level != null
+                                && minecraft.player.isAlive() && !minecraft.player.isDeadOrDying();
+                        deadTicks = alive ? 0 : deadTicks + 1;
+                        return withoutDeathScreen(minecraft, alive, totalTicks, deadTicks, deathWait);
+                    }
+                    deathScreenTicks++;
                     Button button = button(death, "deathScreen.respawn");
                     if (button == null) button = button(death, "deathScreen.spectate");
-                    if (button == null) return ticks < 60 ? null : ActionOutcome.failure("The death screen respawn button never became active");
+                    if (button == null) return deathScreenTicks < RespawnPolicy.DEATH_SCREEN_TICKS ? null
+                            : ActionOutcome.failure("The death screen respawn button never became active");
                     button.onPress(); pressed = true; return null;
                 }
+                postPressTicks++;
                 if (minecraft.player != null && minecraft.player.isAlive() && !(ClientCompat.screen(minecraft) instanceof DeathScreen)) {
                     return ActionOutcome.success("Respawned the player", Map.of("dimension", minecraft.player.level().dimension().location().toString(),
-                            "spectator", minecraft.player.isSpectator(), "elapsedTicks", ticks));
+                            "spectator", minecraft.player.isSpectator(), "elapsedTicks", totalTicks));
                 }
-                return ticks < 200 ? null : ActionOutcome.failure("Timed out waiting for the player to respawn");
+                return postPressTicks < RespawnPolicy.RESPAWN_WAIT_TICKS ? null
+                        : ActionOutcome.failure("Timed out waiting for the player to respawn");
             }
         });
     }
 
-    private static ActionOutcome withoutDeathScreen(Minecraft minecraft, int ticks, int deathWait) {
-        boolean alive = minecraft.player != null && minecraft.level != null
-                && minecraft.player.isAlive() && !minecraft.player.isDeadOrDying();
-        return switch (RespawnPolicy.withoutDeathScreen(alive, ticks, deathWait)) {
+    private static ActionOutcome withoutDeathScreen(Minecraft minecraft, boolean alive, int totalTicks, int deadTicks, int deathWait) {
+        return switch (RespawnPolicy.withoutDeathScreen(alive, totalTicks, deadTicks, deathWait)) {
             case ALREADY_ALIVE -> ActionOutcome.success("The player is alive; nothing to respawn", Map.of(
-                    "alreadyAlive", true, "dimension", PlayerCompat.dimensionId(minecraft.level), "elapsedTicks", ticks));
+                    "alreadyAlive", true, "dimension", PlayerCompat.dimensionId(minecraft.level), "elapsedTicks", totalTicks));
             case WAIT -> null;
             case NO_DEATH_SCREEN -> ActionOutcome.failure("The player is dead but no death screen opened; found "
                     + screenName(ClientCompat.screen(minecraft)));
