@@ -1,0 +1,47 @@
+plugins { id 'base' }
+
+allprojects {
+    group = providers.gradleProperty('mod_group_id').get()
+    version = providers.gradleProperty('mod_version').get()
+    repositories { mavenCentral() }
+}
+
+subprojects { sub ->
+    sub.ext.editionRoot = rootProject.projectDir
+    sub.plugins.withId('java') {
+        sub.apply from: rootProject.file('shared-sources.gradle')
+    }
+}
+
+// ForgeGradle 6 stays on its own Gradle 8.8 runtime, separate from Loom's runtime.
+def forgeBuild = tasks.register('buildForge', Exec) {
+    group = 'build'
+    // Finish the root build's heavy loader work before starting another Gradle runtime.
+    mustRunAfter(subprojects.collect { "${it.path}:build" })
+    workingDir = file('forge')
+    doFirst {
+        def args = ['build', '--no-daemon', '--parallel', '--max-workers=2']
+        if (gradle.startParameter.taskNames.any { it.tokenize(':').last() == 'clean' }) args.add(0, 'clean')
+        // Forward the resolved profile, including defaults, to the standalone build.
+        ['java_version', 'minecraft_version', 'forge_version', 'forgegradle_version',
+         'mod_id', 'mod_name', 'mod_version', 'mod_group_id'].each {
+            args.add("-P${it}=${providers.gradleProperty(it).get()}")
+        }
+        def outerHome = gradle.gradleUserHomeDir
+        // The outer build holds locks in its Gradle home (caches/jars-9); the nested runtime needs its own.
+        args.addAll(['--gradle-user-home', new File(outerHome.parentFile, outerHome.name + '-forge-nested').absolutePath])
+        // Start the wrapper on this build's JVM directly: cmd /c mangles paths with spaces and arguments with
+        // parentheses (the checkout lives under a folder with spaces and an apostrophe).
+        def java = new File(System.getProperty('java.home'), 'bin/java').absolutePath
+        def wrapperJar = new File(workingDir, 'gradle/wrapper/gradle-wrapper.jar').absolutePath
+        commandLine([java, '-cp', wrapperJar, 'org.gradle.wrapper.GradleWrapperMain'] + args)
+    }
+}
+
+tasks.register('buildAll') {
+    group = 'build'
+    description = 'Builds all selected 1.20.1 loader jars and shared unit tests.'
+    providers.gradleProperty('loaders').get().split(',')*.trim().each { loader ->
+        dependsOn(loader == 'forge' ? forgeBuild : ":${loader}:build")
+    }
+}

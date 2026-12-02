@@ -1,0 +1,22 @@
+plugins { id 'base' }
+
+allprojects {
+    group = providers.gradleProperty('mod_group_id').get()
+    version = providers.gradleProperty('mod_version').get()
+    repositories { mavenCentral() }
+}
+
+subprojects { sub ->
+    sub.ext.editionRoot = rootProject.projectDir
+    sub.plugins.withId('java') {
+        sub.apply from: rootProject.file('shared-sources.gradle')
+    }
+}
+
+tasks.register('buildAll') {
+    group = 'build'
+    description = 'Builds all selected 1.21.9 loader jars and shared unit tests.'
+    providers.gradleProperty('loaders').get().split(',')*.trim().each { loader ->
+        dependsOn(":${loader}:build")
+    }
+}

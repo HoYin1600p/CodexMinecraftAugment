@@ -1,0 +1,206 @@
+// Applied to each Java project, including the isolated Forge build.
+def edition = project.ext.editionRoot as File
+def forgeEditionSources = new File(edition, '../../src/main/java')
+def priorEditionSources = new File(edition, '../minecraft-26.1/common/src/main/java')
+def priorEditionTests = new File(edition, '../minecraft-26.1/common/src/test/java')
+def priorEditionCompat = new File(edition, '../minecraft-26.1/common/src/mc26.1/java')
+
+def sharedProtocolSources = [
+    'com/hoyin1600p/cma/api/ActionOutcome.java',
+    'com/hoyin1600p/cma/api/ActionStatus.java',
+    'com/hoyin1600p/cma/api/ControlResult.java',
+    'com/hoyin1600p/cma/transport/BridgeArtifactStore.java',
+    'com/hoyin1600p/cma/transport/BridgeEventLog.java',
+    'com/hoyin1600p/cma/transport/BridgeSettings.java',
+    'com/hoyin1600p/cma/transport/BridgeTokenStore.java',
+    'com/hoyin1600p/cma/observation/SoundRecorder.java',
+    'com/hoyin1600p/cma/observation/GuiProbe.java',
+    'com/hoyin1600p/cma/observation/ParticleCensus.java',
+    'com/hoyin1600p/cma/observation/RenderedTextLog.java',
+]
+def sharedEditionSources = [
+    'com/hoyin1600p/cma/edition/actions/ActionCatalog.java',
+    'com/hoyin1600p/cma/edition/actions/ActionSchema.java',
+    'com/hoyin1600p/cma/edition/actions/Arguments.java',
+    'com/hoyin1600p/cma/edition/actions/ArgumentSchema.java',
+
+    'com/hoyin1600p/cma/edition/actions/DiagnosticActions.java',
+    'com/hoyin1600p/cma/edition/actions/KeyActions.java',
+    'com/hoyin1600p/cma/edition/actions/NavigationActions.java',
+    'com/hoyin1600p/cma/edition/actions/ObservationActions.java',
+    'com/hoyin1600p/cma/edition/actions/ScreenTextInspect.java',
+    'com/hoyin1600p/cma/edition/actions/SimpleAction.java',
+
+    'com/hoyin1600p/cma/edition/actions/ViewActions.java',
+    'com/hoyin1600p/cma/edition/actions/WaitActions.java',
+    'com/hoyin1600p/cma/edition/bridge/BridgeController.java',
+    'com/hoyin1600p/cma/edition/bridge/GuardedAction.java',
+    'com/hoyin1600p/cma/edition/bridge/LoopbackBridge.java',
+    'com/hoyin1600p/cma/edition/bridge/ObservationRoutes.java',
+    'com/hoyin1600p/cma/edition/bridge/PlanRoutes.java',
+    'com/hoyin1600p/cma/edition/client/BridgeCommands.java',
+    'com/hoyin1600p/cma/edition/client/PauseOnLostFocusPolicy.java',
+    'com/hoyin1600p/cma/edition/CmaClientCore.java',
+    'com/hoyin1600p/cma/edition/config/EditionSettings.java',
+    'com/hoyin1600p/cma/edition/control/ActionContext.java',
+    'com/hoyin1600p/cma/edition/control/ActionQueue.java',
+    'com/hoyin1600p/cma/edition/control/ActionRun.java',
+    'com/hoyin1600p/cma/edition/control/AuditWriter.java',
+    'com/hoyin1600p/cma/edition/control/BridgeGateway.java',
+    'com/hoyin1600p/cma/edition/control/ChatFeed.java',
+    'com/hoyin1600p/cma/edition/control/DisplayedTextCapture.java',
+    'com/hoyin1600p/cma/edition/control/EditionAction.java',
+    'com/hoyin1600p/cma/edition/control/ShutdownScheduler.java',
+    'com/hoyin1600p/cma/edition/diagnostic/BoundedLogTail.java',
+    'com/hoyin1600p/cma/edition/diagnostic/DiagnosticBundle.java',
+    'com/hoyin1600p/cma/edition/diagnostic/FrameMetrics.java',
+    'com/hoyin1600p/cma/edition/input/InputRequests.java',
+
+    'com/hoyin1600p/cma/edition/input/MenuSnapshot.java',
+    'com/hoyin1600p/cma/edition/input/RawKeyNames.java',
+
+
+    'com/hoyin1600p/cma/edition/mixin/client/MinecraftDiagnosticsMixin.java',
+    'com/hoyin1600p/cma/edition/mixin/client/package-info.java',
+    'com/hoyin1600p/cma/edition/mixin/input/KeyMappingClicks.java',
+    'com/hoyin1600p/cma/edition/mixin/input/package-info.java',
+    'com/hoyin1600p/cma/edition/mixin/MinecraftHeldAttackMixin.java',
+    'com/hoyin1600p/cma/edition/mixin/observation/ActionQueueObservationMixin.java',
+    'com/hoyin1600p/cma/edition/mixin/observation/ContainerObservationAccessor.java',
+    'com/hoyin1600p/cma/edition/mixin/observation/MinecraftObservationMixin.java',
+    'com/hoyin1600p/cma/edition/mixin/observation/MouseObservationInputMixin.java',
+    'com/hoyin1600p/cma/edition/mixin/observation/package-info.java',
+    'com/hoyin1600p/cma/edition/mixin/observation/ScreenObservationAccessor.java',
+    'com/hoyin1600p/cma/edition/mixin/screens/package-info.java',
+    'com/hoyin1600p/cma/edition/mixin/world/package-info.java',
+    'com/hoyin1600p/cma/edition/observation/CrosshairObservation.java',
+    'com/hoyin1600p/cma/edition/observation/FrameHealth.java',
+    'com/hoyin1600p/cma/edition/observation/HoverTarget.java',
+    'com/hoyin1600p/cma/edition/observation/ObservationImageEncoder.java',
+    'com/hoyin1600p/cma/edition/observation/ObservationStore.java',
+    'com/hoyin1600p/cma/edition/observation/SecretFieldPolicy.java',
+    'com/hoyin1600p/cma/edition/observation/SyntheticModifiers.java',
+    'com/hoyin1600p/cma/edition/observation/WidgetIdentity.java',
+    'com/hoyin1600p/cma/edition/plan/PlanDefinition.java',
+    'com/hoyin1600p/cma/edition/plan/PlanEventLog.java',
+    'com/hoyin1600p/cma/edition/plan/PlanStatus.java',
+    'com/hoyin1600p/cma/edition/recipe/RecipePlanner.java',
+    'com/hoyin1600p/cma/edition/runtime/EditionRuntimePaths.java',
+    'com/hoyin1600p/cma/edition/screens/ConfigScreenProvider.java',
+    'com/hoyin1600p/cma/edition/screens/ConfigScreenTransition.java',
+    'com/hoyin1600p/cma/edition/screens/ExactSelection.java',
+    'com/hoyin1600p/cma/edition/screens/GesturePointer.java',
+    'com/hoyin1600p/cma/edition/screens/GuiGesture.java',
+    'com/hoyin1600p/cma/edition/screens/LanServerEntryBridge.java',
+    'com/hoyin1600p/cma/edition/screens/PrivateServerAddress.java',
+    'com/hoyin1600p/cma/edition/screens/ScreenEpochs.java',
+    'com/hoyin1600p/cma/edition/screens/ScreenEpochTracker.java',
+    'com/hoyin1600p/cma/edition/screens/ScreenModifiers.java',
+    'com/hoyin1600p/cma/edition/screens/TextFieldPrivacy.java',
+    'com/hoyin1600p/cma/edition/screens/TextReplacementOptions.java',
+    'com/hoyin1600p/cma/edition/screens/WorldCreationBridge.java',
+    'com/hoyin1600p/cma/edition/task/TaskContract.java',
+    'com/hoyin1600p/cma/edition/task/TaskService.java',
+    'com/hoyin1600p/cma/edition/world/BoundedCluster.java',
+    'com/hoyin1600p/cma/edition/world/CheckpointStore.java',
+    'com/hoyin1600p/cma/edition/world/MovementMath.java',
+    'com/hoyin1600p/cma/edition/world/WorldInspection.java',
+]
+def sharedEditionTests = [
+    'com/hoyin1600p/cma/edition/actions/ArgumentsTest.java',
+    'com/hoyin1600p/cma/edition/bridge/LoopbackBridgeTest.java',
+    'com/hoyin1600p/cma/edition/clientsettings/ClientSettingsSchemaTest.java',
+    'com/hoyin1600p/cma/edition/config/EditionSettingsTest.java',
+    'com/hoyin1600p/cma/edition/control/DisplayedTextCaptureTest.java',
+    'com/hoyin1600p/cma/edition/diagnostic/BoundedLogTailTest.java',
+    'com/hoyin1600p/cma/edition/diagnostic/DiagnosticLogicTest.java',
+    'com/hoyin1600p/cma/edition/input/InputRequestsTest.java',
+    'com/hoyin1600p/cma/edition/input/MenuSnapshotTest.java',
+    'com/hoyin1600p/cma/edition/input/RawKeyNamesTest.java',
+    'com/hoyin1600p/cma/edition/input/WindowInputTest.java',
+    'com/hoyin1600p/cma/edition/observation/FrameHealthTest.java',
+    'com/hoyin1600p/cma/edition/observation/HoverTargetTest.java',
+    'com/hoyin1600p/cma/edition/observation/InventoryObservationTest.java',
+    'com/hoyin1600p/cma/edition/observation/ObservationActionSchemaTest.java',
+    'com/hoyin1600p/cma/edition/observation/ObservationImageEncoderTest.java',
+    'com/hoyin1600p/cma/edition/observation/ObservationStoreTest.java',
+    'com/hoyin1600p/cma/edition/observation/SecretFieldPolicyTest.java',
+    'com/hoyin1600p/cma/edition/observation/SyntheticModifiersTest.java',
+    'com/hoyin1600p/cma/edition/observation/WidgetIdentityTest.java',
+    'com/hoyin1600p/cma/edition/plan/PlanDefinitionTest.java',
+    'com/hoyin1600p/cma/edition/plan/PlanLogicTest.java',
+    'com/hoyin1600p/cma/edition/plan/PlanServiceTest.java',
+    'com/hoyin1600p/cma/edition/recipe/RecipePlannerTest.java',
+    'com/hoyin1600p/cma/edition/recipe/RecipeSchemaTest.java',
+    'com/hoyin1600p/cma/edition/screens/ConfigScreenTransitionTest.java',
+    'com/hoyin1600p/cma/edition/screens/GuiGestureTest.java',
+    'com/hoyin1600p/cma/edition/task/TaskActionSchemaTest.java',
+    'com/hoyin1600p/cma/edition/task/TaskContractTest.java',
+    'com/hoyin1600p/cma/edition/task/TaskServiceTest.java',
+    'com/hoyin1600p/cma/edition/world/BoundedClusterTest.java',
+    'com/hoyin1600p/cma/edition/world/CheckpointStoreTest.java',
+    'com/hoyin1600p/cma/edition/world/MovementMathTest.java',
+]
+
+// These adapters also match the 1.21.1 Mojang API exactly. Compile them in place.
+def sharedCompatSources = [
+    'com/hoyin1600p/cma/edition/client/ClientCompat.java',
+    'com/hoyin1600p/cma/edition/clientsettings/ClientSettingsCompat.java',
+    'com/hoyin1600p/cma/edition/mixin/OverlayMessageCaptureMixin.java',
+    'com/hoyin1600p/cma/edition/mixin/input/AxiomImGuiGlfwPollMixin.java',
+]
+
+def verifyFiles = { String name, File directory, List<String> paths ->
+    tasks.register(name) {
+        group = 'verification'
+        def required = paths.collect { new File(directory, it) }
+        inputs.files(required)
+        doLast {
+            def missing = required.findAll { !it.isFile() }
+            if (!missing.isEmpty()) throw new GradleException("Missing ${name} files: ${missing}")
+        }
+    }
+}
+def protocolCheck = verifyFiles('verifySharedProtocolSources', forgeEditionSources, sharedProtocolSources)
+def editionCheck = verifyFiles('verifySharedEditionSources', priorEditionSources, sharedEditionSources)
+def compatCheck = verifyFiles('verifySharedCompatSources', priorEditionCompat, sharedCompatSources)
+
+// Nested source-directory sets retain their own include filters. A global edition/**
+// include would accidentally compile the entire unported 26.1 source tree.
+def selectedSources = { String name, File directory, List<String> paths ->
+    def selected = objects.sourceDirectorySet(name, name)
+    selected.srcDir(directory)
+    paths.each { selected.include(it) }
+    selected
+}
+sourceSets.main.java {
+    srcDir(new File(edition, 'common/src/main/java'))
+    source(selectedSources('sharedProtocol', forgeEditionSources, sharedProtocolSources))
+    source(selectedSources('sharedEdition', priorEditionSources, sharedEditionSources))
+    source(selectedSources('sharedCompat', priorEditionCompat, sharedCompatSources))
+}
+sourceSets.main.resources.srcDir(new File(edition, 'common/src/main/resources'))
+
+if (project.name == 'fabric') {
+    def testCheck = verifyFiles('verifySharedEditionTests', priorEditionTests, sharedEditionTests)
+    sourceSets.test.java.srcDir(new File(edition, 'common/src/test/java'))
+    sourceSets.test.java.source(selectedSources('sharedEditionTests', priorEditionTests, sharedEditionTests))
+    tasks.named('compileTestJava') { dependsOn(testCheck) }
+    tasks.named('test') { dependsOn(testCheck) }
+}
+
+dependencies {
+    compileOnly 'com.google.errorprone:error_prone_annotations:2.41.0'
+    testCompileOnly 'com.google.errorprone:error_prone_annotations:2.41.0'
+}
+java.toolchain.languageVersion = JavaLanguageVersion.of(project.property('java_version').toString().toInteger())
+tasks.withType(JavaCompile).configureEach {
+    dependsOn(protocolCheck, editionCheck, compatCheck)
+    options.encoding = 'UTF-8'
+    options.release = 21
+    options.compilerArgs.addAll(['-Xlint:all', '-Werror'])
+    // Mixin annotations are not claimed by a processor in every loader build.
+    options.compilerArgs.add('-Xlint:-processing')
+}
+// JUnit annotations have no processor; -Xlint:all would otherwise fail test compilation.
+tasks.named('compileTestJava') { options.compilerArgs.add('-Xlint:-processing') }
