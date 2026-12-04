@@ -216,10 +216,30 @@ def lint_spec(
                     f"{spec_path.name}:{loc}: 'onFail' is invalid on 'action' steps (allowed only on 'check' and 'checkData' per mc-check.schema.json)"
                 )
 
+            act_args = act.get("args") if isinstance(act.get("args"), dict) else {}
+            if aid == "world.use.block" and "settleTicks" in act_args:
+                errors.append(
+                    f"{spec_path.name}:{loc}: 'settleTicks' is forbidden on 'world.use.block'"
+                )
+            if aid == "world.pick_block" and "includeData" in act_args:
+                errors.append(
+                    f"{spec_path.name}:{loc}: use 'control', not 'includeData', on 'world.pick_block'"
+                )
+            loader_hint = str((spec.get("vars") or {}).get("loader") or "").lower()
+            is_edition_target = (mc_ver and mc_ver != "1.18.2") or loader_hint == "fabric"
+            if aid == "inventory.inspect" and "compact" in act_args and is_edition_target:
+                errors.append(
+                    f"{spec_path.name}:{loc}: 'inventory.inspect' rejects 'compact' with HTTP 400 on CMA editions (pass {{}})"
+                )
+
             # CMA Root vs Edition response-path trap checks
             for exp in act.get("expect") or []:
                 if not isinstance(exp, dict):
                     continue
+                if "eq" in exp:
+                    errors.append(
+                        f"{spec_path.name}:{loc}: invalid expect operator 'eq' — use 'equals'"
+                    )
                 p = str(exp.get("path") or "")
                 if "blockEntitySnbt" in p:
                     errors.append(

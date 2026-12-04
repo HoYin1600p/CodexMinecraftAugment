@@ -46,9 +46,20 @@ Keep this split in mind when writing static JAR scanners or verifying mod assets
 | Feature | `1.18.2` | `1.20.1+` – `26.x` |
 | --- | --- | --- |
 | `screen.creative_tab` matching | Legacy `CreativeModeTab` language/recipe keys (`GuiProbe.legacyTabMatches` strips `_`, not `.`). Check live `screen.inspect` or pass display name/tab id verified on 1.18.2. | Registry-backed `CreativeModeTab` resource locations (`modid:tab_name`) or localized title. |
-| Screen open via `key.tap` | Use exact key binding or `ui.click` / `screen.open_mod_config`; always follow with `wait.screen` or `sleepMs` + `screen.inspect`. | Same; on `1.21.6+` (`GuiRenderState`) and `26.x`, verify `data.textCapture` on `screen.inspect(includeText=true)`. |
+| Portable screen open & widget click | Use `key.raw` (`key.keyboard.e`, `key.keyboard.escape`), `mc-check` `clickWidget` (`contains`), and `sleepMs` + `screen.inspect`. (`key.tap`, `wait.screen`, and `observe.click_text` are absent on `1.20.1`–`1.21.9` editions.) | Same portable pattern works on all `1.18.2`–`26.3`; on `1.21.6+` (`GuiRenderState`) and `26.x`, verify `data.textCapture` on `screen.inspect(includeText=true)`. |
+| `PauseScreen` `"Mods"` button | **Forge `1.18.2` has NO `"Mods"` button on `PauseScreen`** — it only patches `TitleScreen`. Check `TitleScreen` at batch end (`client.disconnect`) or assert via `assert.mod`. | Present on Forge `1.20.1+`, NeoForge `1.21.1+`, and Fabric when Mod Menu is installed (`clickWidget {"contains": "Mods"}`). |
 
-## 5. Loader-Specific Notes (Forge / NeoForge / Fabric)
+## 5. Additional Cross-Version Block, Entity & NBT Shifts
+
+| Area | `1.18.2` | `1.20.1` – `1.21.1` | `1.21.5+` – `26.x` |
+| --- | --- | --- | --- |
+| Sign text NBT | `Text1:'"..."'` .. `Text4:'"..."'` | `front_text:{messages:['"..."',...]}` | `front_text:{messages:["...",...]}` *(plain SNBT strings)* |
+| Vanilla chain block/item ID | `minecraft:chain` | `minecraft:chain` | `minecraft:iron_chain` on **`1.21.9+`** (`minecraft:chain` on `<= 1.21.8`) |
+| Enderman aggro NBT | `AngerTime` | `AngerTime` | `anger_end_time` (`-1L`/`0L`) on **`26.x`** |
+| CMA `inventory.inspect` args | `{}` or `{"compact": true}` | **Must be `{}`** (`compact` returns HTTP 400 on editions) | **Must be `{}`** on editions |
+| CMA `jei.*` actions | Available on `1.18.2` Forge root | Not registered on editions | Not registered on editions |
+
+## 6. Loader-Specific Notes (Forge / NeoForge / Fabric)
 
 - **Config file locations:**
   - Forge/NeoForge mods commonly write `config/<modid>-client.toml`, `config/<modid>-common.toml`, or `saves/<world>/serverconfig/<modid>-server.toml` (or JSON under `config/`).

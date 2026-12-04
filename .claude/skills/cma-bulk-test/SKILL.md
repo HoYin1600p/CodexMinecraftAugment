@@ -57,16 +57,17 @@ pwsh -NoProfile -File .claude/skills/cma-bulk-test/scripts/Test-BulkInstances.ps
 What `Test-BulkInstances.ps1` verifies per instance:
 1. `<PrismRoot>/instances/<instance>/instance.cfg` and `.minecraft/mods` exist.
 2. A non-empty `CodexMinecraftAugment-*.jar` is installed in `.minecraft/mods`.
-3. `config/cma/cma-client.toml` has `[bridge] enabled = true` and a valid port.
+3. `config/cma/cma-client.toml` has `[bridge] enabled = true`, a valid port, and `suppressMouseGrab = true` (set automatically under `-Fix` so hidden/headless test clients never trap or warp the user's OS mouse cursor).
 4. That bridge port is **globally unique** across every Prism instance on the machine (no silent port collision).
 5. Nothing unrelated is listening on that port.
 6. A running Prism Launcher has actually discovered the instance (`Found instance ID` / `Loaded instance` in `PrismLauncher-0.log`). `-Fix` creates and removes a harmless marker directory under `instances/` to nudge Prism to rescan so `--launch` does not fail with `"resolves to nothing"`.
 7. If `jar` is configured in `targets.json`, the source JAR exists on disk.
 
-### Recommended Closed-Client Settings (for TeamViewer / Visual Review)
+### Recommended Closed-Client Settings (for TeamViewer / Visual Review & Headless Safety)
 Before launching a fresh Prism test instance:
 - `instance.cfg`: `OverrideWindow=true`, `LaunchMaximized=true` (fallback `MinecraftWinWidth=1600`, `MinecraftWinHeight=900`).
 - `.minecraft/options.txt`: `soundCategory_music:0.0`, `guiScale:3`, `pauseOnLostFocus:false`.
+- `.minecraft/config/cma/cma-client.toml`: `[bridge] suppressMouseGrab = true` (via `cma-instance.ps1 configure-bridge -Instance <name> -SuppressMouseGrab true` or `Test-BulkInstances.ps1 -Fix`; or `-Dcma.suppressMouseGrab=true` for Gradle dev runs). This blocks native OS cursor clipping (`GLFW_CURSOR_DISABLED` / Win32 `ClipCursor` / SDL relative mouse mode) and cursor warping (`glfwSetCursorPos` / `SDL_WarpMouseInWindow`) so hidden background test clients never steal or trap the user's mouse.
 
 ---
 

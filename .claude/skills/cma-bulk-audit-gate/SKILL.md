@@ -23,10 +23,11 @@ python -B .claude/skills/cma-bulk-audit-gate/scripts/lint_mc_check_specs.py `
 What the linter checks automatically:
 1. **Valid JSON & top-level `steps` array** across every `.json` spec.
 2. **Command length cap (`<= 240` chars)** on `setup`, `cmd`, `tp`, `check.execute`, and `checkData.command` (guards against Minecraft's 256-character silent truncation).
-3. **CMA Root vs Edition schema trap detection:**
+3. **CMA Root vs Edition schema & action-arg trap detection:**
    - Flags `data.blockEntitySnbt` (must be `data.blockEntity` or `scriptExpect` via `cma_check_common.get_block_entity_snbt`).
    - Flags `data.matchesFound` / `data.matched` (must assert `data.blocks` with `count: {gte: N}` or `scriptExpect`).
    - Flags raw `data.screen.className` / `data.class` / `data.inventory.slots` in multi-version specs (recommends `cma_check_common.py` normalization).
+   - Flags forbidden action arguments (`world.use.block` `settleTicks`, `world.pick_block` `includeData`, `inventory.inspect` `compact` on CMA editions) and invalid `expect` operator `eq` (must be `equals`).
    - Flags `.png` hardcoded capture path assumptions (CMA writes `.jpg`).
 4. **Cross-version command hazards:**
    - Flags 1.18–1.21 gamerule names (`doDaylightCycle`, `doMobSpawning`, `randomTickSpeed`, etc.) if the spec targets `26.x`.
@@ -68,8 +69,9 @@ Before running a multi-version matrix (e.g., 50+ checks or 3+ targets), have a s
 - [ ] **No false-positive tautologies:** Every check asserts real game state (not just command exit 0).
 - [ ] **Negative coordinates:** Center of block `(x, y, z)` is `(x+0.5, y+0.5, z+0.5)`, even when `x < 0` or `z < 0`.
 - [ ] **Arena isolation:** Each test resets its own footprint (`< 32,768` blocks per fill) and clears dropped items / stray mobs.
-- [ ] **Physics & timing guards:** Slime/piston rigs elevated `Y+1`; `inventory.select` followed by `250ms` settle; Piglin pens with golden boots + `900ms` settle; dropped-item checks stand 6+ blocks back; short redstone pulses latched.
-- [ ] **Version gates match target JARs:** Gamerules, offhand NBT, recipe/tag paths, and item count keys (`Count:Nb` vs `count:N`) match the target MC version.
-- [ ] **Clean client teardown:** Runner always quits the client in `finally` and enforces 1-client guard when required.
+- [ ] **Physics & timing guards:** Slime/piston rigs elevated `Y+1`; `inventory.select` and `/tp` before `world.aim.block` followed by `250ms` settle; floor-block aims pass `"face": "up"` from ~1 block back; no `NoAI:1b` on step/pressure-plate tests; Piglin pens with golden boots + `900ms` settle; dropped-item checks stand 6+ blocks back; short redstone pulses latched.
+- [ ] **Screen & input portability:** Nested menus unwind with `key.keyboard.escape` before `screen.close` (editions pop 1 screen per call); Forge `1.18.2` does not click `"Mods"` on `PauseScreen`; Fabric pre-`26.x` screen validators accept intermediary `class_490`/`class_481`/`class_476`; Forge/NeoForge mod middle-click hooks use `key.pickItem` (not `world.pick_block`); container `world.use.block` passes explicit `x,y,z` + retries to prevent `menuId` drift.
+- [ ] **Version gates & compat JAR metadata:** Gamerules, offhand NBT, recipe/tag paths, item count keys (`Count:Nb` vs `count:N`), and `1.21.9+` `iron_chain` / `26.x` `anger_end_time` match the target MC version. If staging 3rd-party compat mod JARs, statically check every JAR's `fabric.mod.json` / `mods.toml` / `neoforge.mods.toml` against the instance's `mmc-pack.json` before launch (catching MC version-range mismatches such as `1.21.10`-only JARs on `1.21.9` before they stall on a mod-error screen; note NeoForge `1.21.1` `VersionSupportMatrix` maps `1.21.1` -> `1.21`).
+- [ ] **Clean client teardown:** Runner always quits the client in `finally`, polls/asserts `javaw` exited before swapping/restoring `mods/`, and enforces 1-client guard when required.
 
 Only after Layers 1–4 report **0 blockers** should you hand off to `cma-bulk-runner-report` to launch a client.

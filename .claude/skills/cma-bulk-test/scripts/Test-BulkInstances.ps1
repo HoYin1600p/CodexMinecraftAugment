@@ -139,7 +139,7 @@ if ($entries.Count -eq 0) {
 }
 
 function Get-BridgeInfo([string]$TomlPath) {
-    $info = @{ Enabled = $false; Port = 0 }
+    $info = @{ Enabled = $false; Port = 0; SuppressMouseGrab = $false }
     if (-not (Test-Path -LiteralPath $TomlPath)) { return $info }
     $section = ''
     foreach ($line in Get-Content -LiteralPath $TomlPath) {
@@ -147,6 +147,7 @@ function Get-BridgeInfo([string]$TomlPath) {
         if ($section -ne 'bridge') { continue }
         if ($line -match '^\s*enabled\s*=\s*(true|false)') { $info.Enabled = ($Matches[1] -eq 'true') }
         elseif ($line -match '^\s*port\s*=\s*(\d+)') { $info.Port = [int]$Matches[1] }
+        elseif ($line -match '^\s*suppressMouseGrab\s*=\s*(true|false)') { $info.SuppressMouseGrab = ($Matches[1] -eq 'true') }
     }
     return $info
 }
@@ -284,8 +285,37 @@ foreach ($entry in $entries) {
         }
     }
 
-    $b = Get-BridgeInfo (Join-Path (Join-Path (Join-Path $gameDir 'config') 'cma') 'cma-client.toml')
+    $tomlPath = Join-Path (Join-Path (Join-Path $gameDir 'config') 'cma') 'cma-client.toml'
+    $b = Get-BridgeInfo $tomlPath
     if (-not $b.Enabled) { $null = $problems.Add('bridge not enabled in cma-client.toml') }
+    if ($b.Enabled -and -not $b.SuppressMouseGrab) {
+        if ($Fix -and (Test-Path -LiteralPath $tomlPath -PathType Leaf) -and -not (Test-InstanceJvmRunning $name)) {
+            $rawLines = [System.Collections.Generic.List[string]]::new()
+            $rawLines.AddRange([string[]]@([System.IO.File]::ReadAllLines($tomlPath)))
+            $inBridge = $false; $replaced = $false; $insertAt = $rawLines.Count
+            for ($li = 0; $li -lt $rawLines.Count; $li++) {
+                $tr = $rawLines[$li].Trim()
+                if ($tr -match '^\[(.+)\]$') {
+                    if ($inBridge) { $insertAt = $li; break }
+                    $inBridge = ($Matches[1].Trim() -eq 'bridge')
+                    continue
+                }
+                if ($inBridge -and $rawLines[$li] -match '^(\s*)suppressMouseGrab(\s*=\s*)') {
+                    $rawLines[$li] = "$($Matches[1])suppressMouseGrab$($Matches[2])true"
+                    $replaced = $true; break
+                }
+            }
+            if (-not $replaced -and $inBridge) {
+                while ($insertAt -gt 0 -and $rawLines[$insertAt - 1].Trim() -eq '') { $insertAt-- }
+                $rawLines.Insert($insertAt, "`tsuppressMouseGrab = true")
+            }
+            [System.IO.File]::WriteAllText($tomlPath, (($rawLines -join "`n") + "`n"), [System.Text.UTF8Encoding]::new($false))
+            $b = Get-BridgeInfo $tomlPath
+            $null = $notes.Add('enabled suppressMouseGrab=true')
+        } elseif (-not $b.SuppressMouseGrab) {
+            $null = $notes.Add('WARN: suppressMouseGrab is false (pass -Fix or configure-bridge -SuppressMouseGrab true to prevent hidden-window mouse capture)')
+        }
+    }
     if ($b.Port -le 0) {
         $null = $problems.Add('no bridge port in cma-client.toml')
     } else {

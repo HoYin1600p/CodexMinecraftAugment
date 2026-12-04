@@ -57,3 +57,30 @@ Every item below caused real broken batches in BuildScape or PrismCraft runs. En
 ### Screen Text Glyph Fragmentation
 - **Pitfall:** Mod screens sometimes render a single label across multiple draw calls (e.g., styled text spans or individual characters).
 - **Fix:** `cma_check_common.get_screen_text(data)` concatenates `data.text[*].text` and `data.widgets[*].text` cleanly; check substrings against the joined text rather than assuming a single array entry holds the whole label.
+
+### Nested Menus & `screen.close` (Root vs Editions)
+- **Pitfall:** Root `1.18.2` `screen.close` loops to close parent screens, whereas CMA Editions (`1.20.1`–`26.x`) call `screen.onClose()` **once** and fail if a parent screen remains open. Closing `Pause -> Options -> Controls -> Key Binds` with a single `screen.close` leaves `ControlsScreen` open (pausing singleplayer!) and breaks every remaining step in the batch.
+- **Fix:** Unwind `N`-deep menus with `N - 1` calls to `key.raw {"key": "key.keyboard.escape", "ticks": 2}` + `sleepMs: 250` before the final `screen.close`.
+
+### Floor-Block Aim Clipping & `/tp` -> `world.aim.block` Race
+- **Pitfall 1:** Calling `world.aim.block` immediately after a server `/tp` can execute before `ClientboundPlayerPositionPacket` reaches the client, aiming from the old position.
+- **Pitfall 2:** On `1.18.2`, aiming at a floor block `(x, Y_FLOOR, z)` from 2+ blocks away without `"face": "up"` aims at the block center `(x+0.5, Y_FLOOR+0.5, z+0.5)` below the floor plane, so the ray clips the closer floor block (`z - 1`) and places blocks in front of the player's face!
+- **Fix:** Sleep `200–250ms` after `/tp`, pass `retries` on `world.aim.block`, and for floor-block placements stand ~1 block back (`pitch ~58`), pass `"face": "up"` to `world.aim.block`, and pass explicit `x, y, z` to `world.use.block`.
+
+### Forge/NeoForge Input Hooks vs `world.pick_block`
+- **Pitfall:** CMA's `world.pick_block` calls `Minecraft.pickBlock()` directly, bypassing Forge `ClickInputEvent` and Forge/NeoForge `InteractionKeyMappingTriggered` in `handleKeybinds()`. Mods that hook middle-click (e.g., color-sampling brushes) never trigger under `world.pick_block` on Forge/NeoForge even though they work on Fabric (`MinecraftMixin`).
+- **Fix:** Keep `world.pick_block` for vanilla pick-block checks, and use `key.press {"key": "key.pickItem"}` + `sleepMs: 120` + `key.release_all {}` whenever testing mod middle-click hooks.
+
+### Fabric Pre-`26.x` Intermediary Screen Class Names
+- **Pitfall:** On Fabric `1.18.2`–`1.21.11`, vanilla screen classes report intermediary names (`net.minecraft.class_490` Inventory, `class_481` Creative, `class_476` Container, `class_433` Pause, `class_442` Title), whereas `26.x` Fabric is unobfuscated. Asserting only Mojmap substrings (`"inventory" in cls.lower()`) fails on all pre-`26.x` Fabric targets.
+- **Fix:** Match intermediary class IDs (`class_490`/`class_481`/`class_476`) or screen title/text alongside Mojmap names, and explicitly reject `class_433`/`class_442`/`"game menu"`.
+
+### `NoAI:1b` Mobs & Command-Bypassed BlockEntity Menu Previews
+- **Pitfall 1:** Mobs summoned with `NoAI:1b` skip `checkInsideBlocks()` and `stepOn()`, so they never trigger weighted pressure plates or block step hooks (magma/honey).
+- **Fix 1:** Use falling `minecraft:item` entities for weighted pressure plates, or AI-enabled mobs inside a 1x1 glass pen for `stepOn()` checks.
+- **Pitfall 2:** Server commands (`/item replace block`, `/data merge block`) mutate a `BlockEntity` directly without running `AbstractContainerMenu` listeners (`slotsChanged()` / constructor preview updates), leaving virtual output/preview slots empty.
+- **Fix 2:** Open the container screen (`world.use.block` with explicit `x, y, z` + `retries` so sequential `menuId`s never drift) to trigger real menu updates or click slots inside the open menu.
+
+### Deterministic Survival-Mining Drop Pickup
+- **Pitfall:** Survival-mined drops can bounce just outside player pickup radius, flaking `inventory.inspect`.
+- **Fix:** After `world.mine.block`, run `tp @e[type=minecraft:item,distance=..8] @s` + `sleepMs: 250` before `inventory.inspect`.
