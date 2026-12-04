@@ -1,0 +1,40 @@
+// Resolves the CMA mod version with deterministic Git build metadata:
+//   <mod_version>+<commitCount>.<shortSha>   (when mod_version has no '+' metadata yet)
+//   <mod_version>.<commitCount>.<shortSha>   (when mod_version already has '+<mc>')
+// Never appends a '.dirty' suffix; skips stamping when not inside a Git checkout or when -PcmaGitStamp=none.
+ext.cmaResolveVersion = { String baseVersion, File repoRoot ->
+    def explicitStamp = project.findProperty('cmaGitStamp')?.toString()?.trim()
+    if (explicitStamp == 'none') {
+        return baseVersion
+    }
+    def stamp = explicitStamp
+    if (!stamp) {
+        def gitMarker = new File(repoRoot, '.git')
+        if (gitMarker.exists()) {
+            try {
+                def runGit = { List<String> gitArgs ->
+                    def proc = new ProcessBuilder(['git'] + gitArgs)
+                            .directory(repoRoot)
+                            .redirectErrorStream(true)
+                            .start()
+                    def text = proc.inputStream.getText('UTF-8').trim()
+                    return proc.waitFor() == 0 ? text : ''
+                }
+                def count = runGit(['rev-list', '--count', 'HEAD'])
+                def sha = runGit(['rev-parse', '--short=7', 'HEAD'])
+                if (count ==~ /\d+/ && sha ==~ /[0-9a-fA-F]{7,}/) {
+                    stamp = "${count}.${sha}"
+                }
+            } catch (Exception ignored) {
+                stamp = ''
+            }
+        }
+    }
+    if (!stamp) {
+        return baseVersion
+    }
+    if (baseVersion.endsWith("+${stamp}") || baseVersion.endsWith(".${stamp}")) {
+        return baseVersion
+    }
+    return baseVersion.contains('+') ? "${baseVersion}.${stamp}" : "${baseVersion}+${stamp}"
+}

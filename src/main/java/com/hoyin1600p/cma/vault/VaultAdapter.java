@@ -460,7 +460,13 @@ public final class VaultAdapter {
             entryConsumed = lookup.key(entry, "CONSUMED", genericFieldKey);
             Class<?> context = lookup.cls("core.vault.modifier.spi.ModifierContext");
             contextTicksLeft = lookup.key(context, "TICKS_LEFT", genericFieldKey);
-            contextSetExpired = lookup.method(context, "setExpired");
+            Method setExpiredMethod = null;
+            try {
+                setExpiredMethod = lookup.method(context, "setExpired");
+            } catch (Missing ignored) {
+                // Vault Hunters 22.0.1+ removed ModifierContext.setExpired(); hasExpired() checks TICKS_LEFT <= 0.
+            }
+            contextSetExpired = setExpiredMethod;
             objectiveList = lookup.key(lookup.cls("core.vault.objective.Objectives"), "LIST", genericFieldKey);
             Class<?> objective = lookup.cls("core.vault.objective.Objective");
             objectiveId = lookup.key(objective, "ID", genericFieldKey);

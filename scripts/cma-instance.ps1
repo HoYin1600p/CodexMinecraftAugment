@@ -106,15 +106,25 @@ function Resolve-Instance {
 }
 
 function Get-CompleteJar {
+    . (Join-Path $PSScriptRoot 'CmaBuildVersion.Common.ps1')
     $properties = Get-Content -LiteralPath (Join-Path $repositoryRoot 'gradle.properties')
     $versionLine = $properties | Where-Object { $_ -match '^mod_version=' } | Select-Object -First 1
     if ($null -eq $versionLine) { throw 'mod_version is missing from gradle.properties.' }
-    $version = $versionLine.Substring($versionLine.IndexOf('=') + 1).Trim()
-    $path = Join-Path $repositoryRoot "build/libs/CodexMinecraftAugment-$version.jar"
-    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
-        throw "Complete CMA jar was not produced: $path"
+    $baseVersion = $versionLine.Substring($versionLine.IndexOf('=') + 1).Trim()
+    $mcLine = $properties | Where-Object { $_ -match '^minecraft_version=' } | Select-Object -First 1
+    $mcVersion = if ($null -ne $mcLine) { $mcLine.Substring($mcLine.IndexOf('=') + 1).Trim() } else { '1.18.2' }
+    $resolvedVersion = Format-CmaModVersion -BaseVersion $baseVersion -RepositoryRoot $repositoryRoot
+    $candidates = @(
+        (Join-Path $repositoryRoot "build/libs/CodexMinecraftAugment-forge-$mcVersion-$resolvedVersion.jar"),
+        (Join-Path $repositoryRoot "build/libs/CodexMinecraftAugment-$resolvedVersion.jar"),
+        (Join-Path $repositoryRoot "build/libs/CodexMinecraftAugment-$baseVersion.jar")
+    ) | Select-Object -Unique
+    foreach ($candidate in $candidates) {
+        if (Test-Path -LiteralPath $candidate -PathType Leaf) {
+            return Get-Item -LiteralPath $candidate
+        }
     }
-    return Get-Item -LiteralPath $path
+    throw "Complete CMA jar was not produced: $($candidates[0])"
 }
 
 function Build-Cma {

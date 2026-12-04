@@ -21,9 +21,11 @@ import java.security.MessageDigest
 import java.util.zip.ZipFile
 import groovy.json.JsonSlurper
 
-version = mod_version
+apply from: file('gradle/cma-version.gradle')
+
+version = cmaResolveVersion(mod_version.toString(), projectDir)
 group = mod_group_id
-archivesBaseName = 'CodexMinecraftAugment'
+archivesBaseName = "CodexMinecraftAugment-forge-${minecraft_version}"
 
 java.toolchain.languageVersion = JavaLanguageVersion.of(17)
 
@@ -125,7 +127,7 @@ tasks.named('processResources', ProcessResources).configure {
             mod_id: mod_id,
             mod_name: mod_name,
             mod_license: 'GPL-3.0-only',
-            mod_version: mod_version,
+            mod_version: project.version.toString(),
             mod_authors: mod_authors,
             mod_description: mod_description
     ]

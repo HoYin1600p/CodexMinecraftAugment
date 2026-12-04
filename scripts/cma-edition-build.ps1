@@ -22,6 +22,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'agent/AgentLog.Common.ps1')
 . (Join-Path $PSScriptRoot 'cma-platform.ps1')
+. (Join-Path $PSScriptRoot 'CmaBuildVersion.Common.ps1')
 
 function Get-CmaEditionProfiles {
     param([string]$Root)
@@ -106,7 +107,8 @@ $profiles = @(Get-CmaEditionProfiles -Root $repository)
 if ($List) {
     $matrix = @(foreach ($item in $profiles) {
         foreach ($name in $item.loaders) {
-            $modVersion = if ($item.properties.Contains('mod_version')) { [string]$item.properties['mod_version'] } else { '' }
+            $baseModVersion = if ($item.properties.Contains('mod_version')) { [string]$item.properties['mod_version'] } else { '' }
+            $modVersion = if ($baseModVersion) { Format-CmaModVersion -BaseVersion $baseModVersion -RepositoryRoot $repository } else { '' }
             $jarName = "CodexMinecraftAugment-$name-$($item.minecraftVersion)-$modVersion.jar"
             $outputPath = Join-Path (Get-CmaEditionOutputDirectory -Root $repository -Version $item.minecraftVersion) $jarName
             $libsPath = Join-Path $item.directory "$name/build/libs/$jarName"
@@ -162,8 +164,9 @@ try {
     $env:JAVA_HOME = $previousJava; $env:GRADLE_USER_HOME = $previousGradle
 }
 
+$resolvedModVersion = Format-CmaModVersion -BaseVersion ([string]$properties['mod_version']) -RepositoryRoot $repository
 $jars = foreach ($name in $loaders) {
-    $jarPath = Join-Path $edition "$name/build/libs/CodexMinecraftAugment-$name-$MinecraftVersion-$($properties['mod_version']).jar"
+    $jarPath = Join-Path $edition "$name/build/libs/CodexMinecraftAugment-$name-$MinecraftVersion-$resolvedModVersion.jar"
     $jar = if (Test-Path -LiteralPath $jarPath -PathType Leaf) { Get-Item -LiteralPath $jarPath } else { $null }
     if ($null -eq $jar) { throw "No $name jar for $MinecraftVersion found in $name/build/libs." }
     # The jar must declare the targeted Minecraft version (a hard-coded range made NeoForge refuse 26.2).

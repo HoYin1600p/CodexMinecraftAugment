@@ -185,7 +185,11 @@ final class VaultServerOps {
             if (ticksLeft != null && ticksLeft <= 0) {
                 continue;
             }
-            VaultAdapter.call(core.contextSetExpired, context);
+            if (core.contextSetExpired != null) {
+                VaultAdapter.call(core.contextSetExpired, context);
+            } else {
+                adapter.set(context, core.contextTicksLeft, 0);
+            }
             adapter.set(entry, core.entryContext, context);
             removed++;
         }

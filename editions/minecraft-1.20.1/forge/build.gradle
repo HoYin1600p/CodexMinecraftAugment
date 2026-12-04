@@ -17,8 +17,9 @@ apply plugin: 'org.spongepowered.mixin'
 def defaults = new Properties()
 file('../gradle.properties').withInputStream { defaults.load(it) }
 defaults.each { key, value -> if (!project.hasProperty(key.toString())) project.ext.set(key.toString(), value) }
+apply from: file('../../../gradle/cma-version.gradle')
 group = mod_group_id
-version = mod_version
+version = cmaResolveVersion(mod_version.toString(), file('../../..'))
 base.archivesName = "CodexMinecraftAugment-forge-${minecraft_version}"
 ext.editionRoot = file('..')
 repositories { mavenCentral() }

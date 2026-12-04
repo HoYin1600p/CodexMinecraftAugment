@@ -142,9 +142,12 @@ def sharedEditionTests = [
         "com/hoyin1600p/cma/edition/screens/RespawnPolicyTest.java",
 ]
 
+apply from: file("../../gradle/cma-version.gradle")
+def resolvedModVersion = cmaResolveVersion(providers.gradleProperty("mod_version").get(), file("../.."))
+
 allprojects {
     group = providers.gradleProperty("mod_group_id").get()
-    version = providers.gradleProperty("mod_version").get()
+    version = resolvedModVersion
     repositories { mavenCentral() }
 }
 

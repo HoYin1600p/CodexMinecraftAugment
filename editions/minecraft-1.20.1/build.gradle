@@ -1,8 +1,11 @@
 plugins { id 'base' }
 
+apply from: file('../../gradle/cma-version.gradle')
+def resolvedModVersion = cmaResolveVersion(providers.gradleProperty('mod_version').get(), file('../..'))
+
 allprojects {
     group = providers.gradleProperty('mod_group_id').get()
-    version = providers.gradleProperty('mod_version').get()
+    version = resolvedModVersion
     repositories { mavenCentral() }
 }
 
@@ -24,9 +27,10 @@ def forgeBuild = tasks.register('buildForge', Exec) {
         if (gradle.startParameter.taskNames.any { it.tokenize(':').last() == 'clean' }) args.add(0, 'clean')
         // Forward the resolved profile, including defaults, to the standalone build.
         ['java_version', 'minecraft_version', 'forge_version', 'forgegradle_version',
-         'mod_id', 'mod_name', 'mod_version', 'mod_group_id'].each {
+         'mod_id', 'mod_name', 'mod_group_id'].each {
             args.add("-P${it}=${providers.gradleProperty(it).get()}")
         }
+        args.add("-Pmod_version=${resolvedModVersion}")
         def outerHome = gradle.gradleUserHomeDir
         // The outer build holds locks in its Gradle home (caches/jars-9); the nested runtime needs its own.
         args.addAll(['--gradle-user-home', new File(outerHome.parentFile, outerHome.name + '-forge-nested').absolutePath])
