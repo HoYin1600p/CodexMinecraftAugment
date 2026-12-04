@@ -11,7 +11,7 @@ every document below must be corrected in the same commit as a behaviour change.
    (`.agents/skills/cma-work` for Codex, `.claude/skills/cma-work` for Claude Code).
 2. Run the skill's `Start-CmaWork.ps1` before any other inspection. It opens the mandatory evidence session,
    checks the verified package and update feed, and asks the one-time onboarding question if needed. Read every
-   unread feed entry (`Get-CmaUpdates.ps1` in the Claude skill).
+   unread feed entry (`Get-CmaUpdates.ps1` in the active `cma-work` skill).
 3. Route every later shell command through `scripts/agent/Invoke-CmaLoggedCommand.ps1`; record sources, edits,
    tests, decisions and the handoff with `Write-CmaAgentEvent.ps1`; end with the skill's `Finish-CmaWork.ps1`
    (`-GapReview`, `-ClientDisposition`).
@@ -24,9 +24,9 @@ every document below must be corrected in the same commit as a behaviour change.
 | Any in-game test or test plan (run it as scripted `mc-check` specs FIRST; never play a test list by hand) | [`SCRIPTED_TESTING.md`](SCRIPTED_TESTING.md) |
 | Edit, build, test, commit or release CMA | skill `references/repository-work.md`; `docs/agent/CHANGE_FINGERPRINTS.md` (add a top row per change) |
 | Control, observe, diagnose or benchmark a client | skill `references/client-control.md`; handbook section 9.5 (action catalog) and `docs/BRIDGE.md` (protocol) |
-| Script parameters, exit codes, one-liners | Claude skill `references/script-parameters.md` |
-| Update feed, GUI checks of mod screens, `install-mod -Restore` | Claude skill `references/gui-and-updates.md` |
-| Which Minecraft versions and loaders exist, building and installing the right jar | [`EDITIONS.md`](EDITIONS.md) and the three `editions/*/README.md` |
+| Script parameters, exit codes, one-liners | skill `references/script-parameters.md` |
+| Update feed, GUI checks of mod screens, `install-mod -Restore` | skill `references/gui-and-updates.md` |
+| Which Minecraft versions and loaders exist, building and installing the right jar | [`EDITIONS.md`](EDITIONS.md) and the six `editions/*/README.md` |
 | Visual, screenshot, chat-output, multi-instance, camera tests | [`KNOWN_PITFALLS.md`](KNOWN_PITFALLS.md) |
 | Vault Hunters (`vault.*`) | [`docs/VAULT.md`](../VAULT.md) |
 | Installation, updates, package manifest, skill sync | skill `references/updates-and-installation.md`; [`docs/AGENT_SKILL_AND_UPDATES.md`](../AGENT_SKILL_AND_UPDATES.md) |
@@ -44,8 +44,9 @@ every document below must be corrected in the same commit as a behaviour change.
 - A client-side mod with an authenticated loopback HTTP bridge (protocol v1, IPv4 `127.0.0.1` only, bearer token,
   disarmed by default, separate multiplayer gate). Actions are queued on the client thread, return structured
   results and are audited privately in the shadow workspace.
-- Targets: Forge 1.18.2 (repository root, 159 actions) and edition builds under `editions/` with the 114-action
-  base harness: Fabric 1.18.2; Fabric, NeoForge and Forge 1.21.1; Fabric, NeoForge and Forge 26.1.2, 26.2 and 26.3.
+- Targets: Forge 1.18.2 (repository root, 192 actions) and six edition projects under `editions/` with the
+  117–118 action base harness: Fabric 1.18.2; Fabric and Forge 1.20.1; Fabric, NeoForge and Forge 1.21.1;
+  Fabric and NeoForge 1.21.8; Fabric and NeoForge 1.21.9; Fabric, NeoForge and Forge 26.1.2, 26.2 and 26.3.
   See [`EDITIONS.md`](EDITIONS.md).
 - Companion: the optional Windows Minecraft Control MCP companion for the narrow cases normal CMA cannot cover.
 
@@ -54,22 +55,24 @@ every document below must be corrected in the same commit as a behaviour change.
 | Area | Actions | Where |
 | --- | --- | --- |
 | Context and state | `agent.context`, `state.full`, `state.chat`, `state.players` | all |
-| Communication and view | `message`, `chat`, `command`, `look`, `teleport`, `move` | all |
+| Communication and view | `message`, `chat`, `command`, `look`, `teleport`, `teleport.safe`, `move` | all |
 | Waits and assertions | `wait`, `wait.world`, `wait.screen`, `wait.stable_frames`, `assert.mod`, `assert.dimension`, `assert.screen`, `assert.not_frozen`; `wait.chunks` (editions only); `assert.shader`, `assert.dh` (root) | all except noted |
-| Observation | `screenshot`, `observe.capture` (`source` world or window), `observe.status`, `observe.heartbeat`, `observe.click`, `observe.click_current`, `observe.hover_capture`, `observe.sounds`, `observe.particles`, `screen.inspect` (`actionableOnly`, `includeText`, `frames`, `overlays`) | all |
+| Observation | `screenshot`, `observe.capture` (`source` world or window), `observe.status`, `observe.heartbeat`, `observe.click`, `observe.click_current`, `observe.click_text`, `observe.hover_capture`, `observe.sounds`, `observe.particles`, `screen.inspect` (`actionableOnly`, `includeText`, `frames`, `overlays`) | all |
 | Client settings and lifecycle | `client.fullscreen`, `client.resize`, `client.hud`, `client.render_distance`, `client.gui_scale`, `client.video_settings`, `client.reload_resources`, `client.disconnect`, `client.quit` | all |
-| Key and mouse input | `key.press`, `key.release`, `key.tap`, `key.raw`, `key.release_all`, `input.apply`, `input.pulse`, `mouse.scroll` | all |
+| Key and mouse input | `key.press`, `key.release`, `key.tap`, `key.raw` (with optional `cursorX`/`cursorY`), `key.release_all`, `input.apply`, `input.pulse`, `mouse.scroll` | all |
 | Window-level input | `window.pointer`, `window.button`, `window.click`, `window.scroll`, `window.key`, `window.type`, `window.release` | all |
-| Screens and GUI | `ui.click`, `ui.scroll`, `ui.key`, `ui.type`, `ui.replace_text`, `ui.gesture`, `screen.worlds`, `screen.open_world`, `screen.enter_world`, `screen.create_world`, `screen.servers`, `screen.join_server`, `screen.connect`, `screen.respawn`, `screen.close`, `screen.creative_tab`, `screen.open_pause_menu`, `screen.open_mod_config` | all |
+| Screens and GUI | `ui.click`, `ui.scroll`, `ui.key`, `ui.type`, `ui.replace_text`, `ui.gesture`, `ui.hover` (26.x editions), `screen.worlds`, `screen.open_world`, `screen.enter_world`, `screen.create_world`, `screen.servers`, `screen.join_server`, `screen.connect`, `screen.respawn`, `screen.close`, `screen.creative_tab`, `screen.open_pause_menu`, `screen.open_mod_config` | all except noted |
 | Inventory and recipes | `inventory.inspect`, `inventory.tooltip`, `inventory.select`, `inventory.click`, `recipe.search`, `recipe.plan`, `recipe.craft` | all |
 | Tasks | `task.begin`, `task.status`, `task.complete`, `task.abort` | all |
 | Input and render diagnostics | `diagnostics.snapshot`, `diagnostics.bundle`, `diagnostics.marker`, `diagnostics.threads`, `render.status`, `input.trace`, `input.bindings`, `input.recent`, `input.conflicts`, `input.catalog` | all |
-| World interaction | `world.look`, `world.turn`, `world.walk.forward`, `world.walk.cardinal`, `world.aim.point`, `world.aim.block`, `world.aim.entity`, `world.mine.block`, `world.use.block`, `world.use.entity`, `world.attack.entity`, `world.inspect.crosshair`, `world.inspect.block`, `world.inspect.blocks`, `world.inspect.entities`, `world.inspect.ticks`, `world.pick_block`, `world.find.nearest`, `world.find.connected`, `world.checkpoint.save/list/delete/clear` | all |
+| World interaction | `world.look`, `world.turn`, `world.walk.forward`, `world.walk.cardinal`, `world.aim.point`, `world.aim.block`, `world.aim.entity`, `world.mine.block`, `world.use.block`, `world.use.entity`, `world.attack.entity`, `world.inspect.crosshair`, `world.inspect.block`, `world.inspect.blocks`, `world.inspect.box` (root only), `world.inspect.entities`, `world.inspect.ticks`, `world.pick_block`, `world.find.nearest`, `world.find.connected`, `world.checkpoint.save/list/delete/clear` | all except noted |
+| Clipboard | `clipboard.set`, `clipboard.get` | root only |
 | Navigation (Baritone) | `baritone.goto`, `baritone.stop`, `baritone.policy`, `world.checkpoint.return`, `world.harvest.tree` | root only |
 | Profiling and benchmarks | `profile.start/stop/report/timed`, `benchmark.status/configure/preflight/run/abort` | root only |
 | Render mods | `shader.set/reload/select/option`, `dh.set`, `dh.rebuild` | root only |
 | JEI and defense | `jei.status/categories/recipes/filter/show`, `defense.start/status/panic/stop` | root only |
-| Vault Hunters | `vault.status`, `vault.state`, `vault.cake`, `vault.room.scan`, `vault.modifiers.available`, `vault.template_cache`, `vault.time.add/set/hold`, `vault.modifier.add/remove`, `vault.objective.complete`, `vault.exit`, `vault.teleport`, `vault.portal.enter` | root only |
+| ReplayMod and actors | `replay.status/list/open/play/pause/speed/jump/exit`, `replay.camera.get/set`, `replay.skins.list`, `replay.cast.get/set/remove`, `actor.spawn/list/remove/move/stop/look/equip/swing/use/attack/pose/chat` | root only |
+| Vault Hunters | `vault.status`, `vault.state`, `vault.cake`, `vault.room.scan`, `vault.modifiers.available`, `vault.template_cache`, `vault.time.add/set/hold`, `vault.modifier.add/remove`, `vault.objective.complete`, `vault.exit`, `vault.teleport`, `vault.portal.enter`, `vault.claim_summaries` | root only |
 
 Native plans (`/v1/plans`, `cma-native-plan.ps1`) run on every edition. Exact argument names, defaults and results:
 handbook section 9.5 and `/v1/actions/{name}` on the running client.
@@ -77,11 +80,11 @@ handbook section 9.5 and `/v1/actions/{name}` on the running client.
 ### Tooling
 
 `scripts/` holds the drivers (`cma-agent`, `cma-cli`, `cma-native-plan`, `cma-plan`, `cma-controller`,
-`cma-fast-session`, `cma-side-by-side`), instance management (`prism-codex`, `cma-instance`, `cma-new-world`,
+`cma-fast-session`, `cma-side-by-side`, `cma-join`), instance management (`prism-codex`, `cma-instance`, `cma-new-world`,
 `cma-bridge-ready`, `cma-devrun`), edition tooling (`cma-edition-build`, `-validate`, `-parity`), evidence and
 logging (`scripts/agent`), package and update tooling (`scripts/package`), private history (`scripts/history`),
 gap reporting (`scripts/limitations`), benchmark helpers, the companion build and the `scripts/tests/Test-*.ps1`
-suites. The Claude `script-parameters.md` reference lists every operation and parameter.
+suites. The skill's `script-parameters.md` reference lists every operation and parameter.
 
 ### Where private data lives
 

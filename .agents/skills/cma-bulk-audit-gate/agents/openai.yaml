@@ -1,0 +1,6 @@
+interface:
+  display_name: "CMA Bulk Audit Gate"
+  short_description: "Pre-flight lint and audit mc-check specs"
+  default_prompt: "Use $cma-bulk-audit-gate to run zero-client-time static linting, validator self-tests, -WhatIf dry runs, and independent review before launching Minecraft."
+policy:
+  allow_implicit_invocation: true

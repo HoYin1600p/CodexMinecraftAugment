@@ -56,10 +56,12 @@ foreach ($key in $allowedStringArrays.Keys) {
     if (-not $used.Contains($key)) { $failures.Add("Allowlist entry '$key' no longer matches a [string[]] parameter; remove or update it.") }
 }
 
-# The documented -File strategies are exercised by the owning scripts' tests; here only check the doc names them.
-$doc = Get-Content -LiteralPath (Join-Path $repository '.claude/skills/cma-work/references/script-parameters.md') -Raw
-foreach ($needle in @('AttemptedRoutesJson', 'EvidenceReferencesJson', 'ConvertTo-CmaBool', 'JvmArgument')) {
-    if ($doc -notmatch [regex]::Escape($needle)) { $failures.Add("script-parameters.md does not mention $needle.") }
+# The documented -File strategies are exercised by the owning scripts' tests; here only check both skill docs name them.
+foreach ($docRel in @('.agents/skills/cma-work/references/script-parameters.md', '.claude/skills/cma-work/references/script-parameters.md')) {
+    $doc = Get-Content -LiteralPath (Join-Path $repository $docRel) -Raw
+    foreach ($needle in @('AttemptedRoutesJson', 'EvidenceReferencesJson', 'ConvertTo-CmaBool', 'JvmArgument')) {
+        if ($doc -notmatch [regex]::Escape($needle)) { $failures.Add("$docRel does not mention $needle.") }
+    }
 }
 
 # --- helper behavior ---

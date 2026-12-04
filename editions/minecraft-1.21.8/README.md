@@ -1,6 +1,6 @@
-# CMA 1.21.1 edition (Fabric, NeoForge and Forge)
+# CMA 1.21.8 edition (Fabric and NeoForge)
 
-A standalone Minecraft 1.21.1 client-only edition sharing protocol v1 and the 26.1 action catalog across Fabric, NeoForge and Forge. The root 1.18.2 build does not include it.
+A standalone Minecraft 1.21.8 client-only edition sharing protocol v1 and the edition action catalog across Fabric and NeoForge. The root 1.18.2 build does not include it.
 
 ## Layout
 
@@ -8,44 +8,35 @@ A standalone Minecraft 1.21.1 client-only edition sharing protocol v1 and the 26
 - Each loader provides lifecycle forwarding, client commands, creative-tab selection and config-screen factories.
 - `shared-sources.gradle` compiles unchanged 26.1 classes, adapters and tests in place through guarded include lists. The protocol records, stores and settings also remain shared with the root edition.
 - Fabric runs the shared and version-specific common tests.
-- `versions/1.21.1.properties` records the build profile; defaults in `gradle.properties`
+- `versions/1.21.8.properties` records the build profile; defaults in `gradle.properties`
   match it. Every listed shared source and test is guarded by a verification task, so a
   moved or deleted file fails the build instead of silently disappearing from a jar.
 
 ## Build
 
-Use a Java 21 JDK (set `JAVA_HOME`); all loaders use the Java 21 toolchain, `--release 21`,
+Use a Java 21 JDK (set `JAVA_HOME_21` or `JAVA_HOME`); both loaders use the Java 21 toolchain, `--release 21`,
 `-Xlint:all` and `-Werror`, and Mojang official mappings. Fabric uses Loom's
-`officialMojangMappings()`, NeoForge uses ModDevGradle's default official mappings,
-and Forge uses ForgeGradle's `official` mapping channel. Dependencies come from public Maven.
+`officialMojangMappings()`, and NeoForge uses ModDevGradle's default official mappings. Dependencies come from public Maven.
 
 ```powershell
-cd editions/minecraft-1.21.1
+cd editions/minecraft-1.21.8
 ./gradlew.bat clean buildAll --parallel --max-workers=2
 ```
 
 On POSIX use `sh ./gradlew clean buildAll --parallel --max-workers=2`.
-`-Ploaders=fabric,neoforge` selects a subset. Profile values can be passed as
-`-P<key>=<value>`; `buildAll` forwards the resolved Forge values to the nested build.
-The wrapper does not read a profile automatically.
+`-Ploaders=fabric` or `-Ploaders=neoforge` selects a subset. Profile values can be passed as
+`-P<key>=<value>`. The wrapper does not read a profile automatically.
 
-Loom 1.11 uses Gradle 8.14; the edition wrapper pins 8.14.3. ForgeGradle 6 uses its own
-Gradle 8.8 wrapper to avoid coupling its Gradle compatibility and plugin classpath to
-Loom and ModDevGradle. The root `buildForge` task invokes that wrapper, including `clean`
-when root `clean` is requested. A direct Forge-only build uses `forge/gradlew.bat clean build`.
-The nested build inherits edition defaults and accepts the same `-P` overrides. It runs with its own
-Gradle user home, a sibling of the outer one named `<outer home>-forge-nested`, because two Gradle
-runtimes sharing one home time out on cache locks (`caches/jars-9`).
+Loom 1.11 uses Gradle 8.14; the edition wrapper pins 8.14.3.
 
 The distributable jars are:
 
-- `fabric/build/libs/CodexMinecraftAugment-fabric-1.21.1-0.2.4+1.21.1.jar`
-- `neoforge/build/libs/CodexMinecraftAugment-neoforge-1.21.1-0.2.4+1.21.1.jar`
-- `forge/build/libs/CodexMinecraftAugment-forge-1.21.1-0.2.4+1.21.1.jar`
+- `fabric/build/libs/CodexMinecraftAugment-fabric-1.21.8-0.2.4+1.21.8.jar`
+- `neoforge/build/libs/CodexMinecraftAugment-neoforge-1.21.8-0.2.4+1.21.8.jar`
 
 Use Fabric's remapped jar, not its development jar. Loom generates Fabric refmaps;
-Forge and NeoForge use Mojang names and omit the Fabric refmap field. All loaders
-register the six common mixin configurations, plus loader creative-tab accessors where needed.
+NeoForge uses Mojang names and omits the Fabric refmap field. Both loaders
+register the common mixin configurations, plus loader creative-tab accessors where needed.
 
 ## Configure an instance
 
@@ -75,17 +66,18 @@ The bridge binds IPv4 loopback and retains protocol v1 authentication, arming an
 | --- | --- |
 | State | `agent.context`, `state.full` (player `x`/`y`/`z` as on Forge, plus `position`/`blockPos`), `state.chat`, `state.players` |
 | Communication | `message`, `command`, `chat` |
-| View and movement | `look`, `teleport`, `move`, `world.look`, `world.turn`, `world.walk.cardinal`, `world.walk.forward` |
+| View and movement | `look`, `teleport`, `teleport.safe`, `move`, `world.look`, `world.turn`, `world.walk.cardinal`, `world.walk.forward` |
 | Waits and asserts | `wait`, `wait.world`, `wait.screen`, `wait.chunks`, `wait.stable_frames`, `assert.mod`, `assert.dimension`, `assert.screen`, `assert.not_frozen` |
-| Observations | `observe.capture` (`source` world or window), `observe.status`, `observe.heartbeat`, `observe.sounds`, `observe.particles`, `observe.click`, `observe.click_current`, `observe.hover_capture`, `screenshot`; `/v1/observations/latest` and `/latest/image` |
+| Observations | `observe.capture` (`source` world or window), `observe.status`, `observe.heartbeat`, `observe.sounds`, `observe.particles`, `observe.click`, `observe.click_current`, `observe.click_text`, `observe.hover_capture`, `screenshot`; `/v1/observations/latest` and `/latest/image` |
 | Native plans | `/v1/plans` submit, status, events, cancel, list (`cma-native-plan.ps1`, including `commands`) |
-| Client | `client.hud`, `client.resize`, `client.disconnect`, `client.quit`, `client.fullscreen`, `client.render_distance`, `client.video_settings`, `client.reload_resources` |
+| Client | `client.hud`, `client.resize`, `client.gui_scale`, `client.disconnect`, `client.quit`, `client.fullscreen`, `client.render_distance`, `client.video_settings`, `client.reload_resources` |
 | Input | `key.press`, `key.release`, `key.tap`, `key.release_all`, `key.raw`, `mouse.scroll`, `input.apply`, `input.pulse`, `input.catalog`, `input.bindings`, `input.conflicts`, `input.recent`, `input.trace`, `window.pointer`, `window.button`, `window.click`, `window.scroll`, `window.key`, `window.type`, `window.release` |
-| Inventory and recipes | `inventory.inspect`, `inventory.tooltip`, `inventory.select`, `inventory.click`, `recipe.search`, `recipe.plan`, `recipe.craft` (integrated-server RecipeManager in singleplayer, synchronized RecipeHolder values on servers; the result names the source) |
+| Inventory and recipes | `inventory.inspect`, `inventory.tooltip`, `inventory.select`, `inventory.click`, `recipe.search`, `recipe.plan`, `recipe.craft` |
 | World | `world.inspect.block`, `world.inspect.ticks`, `world.pick_block`, `world.inspect.blocks`, `world.inspect.crosshair`, `world.inspect.entities`, `world.aim.block`, `world.aim.point`, `world.aim.entity`, `world.use.block`, `world.use.entity`, `world.attack.entity`, `world.mine.block`, `world.find.nearest`, `world.find.connected`, `world.checkpoint.save`/`list`/`delete`/`clear` (checkpoints last for the session) |
-| Screens | `screen.enter_world`, `screen.worlds`, `screen.open_world`, `screen.create_world`, `screen.servers`, `screen.join_server`, `screen.connect`, `screen.respawn`, `screen.open_pause_menu`, `screen.open_mod_config` (NeoForge config factories; Fabric through Mod Menu when installed), `screen.close`, `screen.inspect`, `screen.creative_tab`, `ui.click`, `ui.scroll` (with `modifiers`), `ui.key`, `ui.type`, `ui.replace_text`, `ui.gesture` |
+| Screens | `screen.enter_world`, `screen.worlds`, `screen.open_world`, `screen.create_world`, `screen.servers`, `screen.join_server`, `screen.connect`, `screen.respawn`, `screen.open_pause_menu`, `screen.open_mod_config` (NeoForge `IConfigScreenFactory`; Fabric through Mod Menu when installed), `screen.close`, `screen.inspect`, `screen.creative_tab`, `ui.click`, `ui.scroll` (with `modifiers`), `ui.key`, `ui.type`, `ui.replace_text`, `ui.gesture` |
 | Tasks and diagnostics | `task.begin`, `task.status`, `task.complete`, `task.abort`, `diagnostics.snapshot`, `diagnostics.threads`, `diagnostics.marker`, `diagnostics.bundle`, `render.status` |
-## 1.21.1 differences and behavior
+
+## 1.21.8 differences and behavior
 
 - `screen.create_world` keeps the 26.1 argument names and accepts survival, creative and hardcore. `confirmExperimental`
   (default true) answers the experimental-settings warning with Yes; the result reports `experimentalConfirmed`.
@@ -107,8 +99,7 @@ The bridge binds IPv4 loopback and retains protocol v1 authentication, arming an
 - Chat keeps the latest 1024 messages with chat/game/display kinds and action-bar deduplication.
   Commands retain feedback verification; `allowUnverified` is required when no feedback arrives.
 - Native plans retain submit/status/events/cancel/list routes. Background `/v1/control` returns HTTP 503.
-- Fabric opens mod config screens through optional Mod Menu. NeoForge uses IConfigScreenFactory;
-  Forge uses ConfigScreenHandler. All three loaders select and verify creative tabs and their pages.
+- Fabric opens mod config screens through optional Mod Menu. NeoForge uses `IConfigScreenFactory`. Both loaders select and verify creative tabs and their pages.
 - Vault Hunters, Baritone, JEI, shaders, Distant Horizons and Spark integrations are not included.
 
 Build and in-game validation are performed separately after this port; source review alone does not

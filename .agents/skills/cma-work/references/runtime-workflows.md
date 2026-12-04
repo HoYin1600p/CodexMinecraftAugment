@@ -25,6 +25,15 @@ such as `shader.set` run separately with `cma-agent.ps1 do`.
   Each refuses a running instance. Do not bypass a loader/version mismatch.
 - `cma-instance.ps1 restart -Instance '<name>' -World '<world>'` quits, optionally installs, then readies
   the client; it stops at the failed phase. Restart requires authorization for that instance.
+- **Headless / hidden-window testing:** set `[bridge] suppressMouseGrab = true` via
+  `cma-instance.ps1 configure-bridge -Instance '<name>' -SuppressMouseGrab true` (or `-Dcma.suppressMouseGrab=true`
+  for Gradle dev runs) so hidden or unfocused CMA clients never grab or warp the user's OS mouse cursor.
+- **Multi-client launches & joining:** `cma-instance.ps1 ready` rebuilds and redeploys CMA before launching, so
+  running several in parallel collides in the Gradle tree (`:test` fails). Bring multiple clients into worlds with
+  `cma-fast-session.ps1 ready -InstanceName '<name>' -WorldFolderId '<id>'` per client, and start large 1.18.2 packs
+  sequentially to avoid concurrent mod-loading races. Join multiple already-running clients to a local/private server
+  with `scripts/cma-join.ps1 -InstanceName 'A,B' -Address '<host:port>'` (staggered by `-StaggerSeconds`, default 15 s,
+  for Velocity/proxy login pacing; accepts loopback and private-network addresses only).
 - Reuse existing worlds with `-WorldFolderId`. For an authorized new test world use
   `cma-new-world.ps1 '<world name>' -Instance '<name>'` or fast-session world-creation options.
   Do not launch an instance simply to inspect repository state.
@@ -38,10 +47,18 @@ Use distinct ports for simultaneous clients. These operations still need instanc
 
 ## Editions and schemas
 
-Root Forge 1.18.2 includes Baritone, JEI, shader/DH/Spark integrations, defense and Vault actions.
-The edition projects cover Fabric 1.18.2, Fabric/Forge/NeoForge 1.21.1, and Fabric/Forge/NeoForge
-26.1.2, 26.2 and 26.3. They share the base harness (observations, plans, world/screens, input,
-inventory, recipes, checkpoints, tasks and diagnostics), without those root integrations.
+Root Forge 1.18.2 exposes the full **192-action** catalog (including Baritone, JEI, shader/DH/Spark
+integrations, benchmarks, defense, `clipboard.*`, `world.inspect.box`, ReplayMod `replay.*`/`actor.*`,
+and `vault.*`). Six edition projects carry the shared **117–118 action** base harness (observations,
+plans, player safety/incidents, world/screens, input, inventory, recipes, checkpoints, tasks, and
+diagnostics; no root integrations or `/v1/control` background leases):
+
+- `editions/minecraft-1.18.2`: Fabric (Java 17, 117 actions)
+- `editions/minecraft-1.20.1`: Fabric, Forge (Java 17, 117 actions)
+- `editions/minecraft-1.21.1`: Fabric, NeoForge, Forge (Java 21, 117 actions)
+- `editions/minecraft-1.21.8`: Fabric, NeoForge (Java 21, 117 actions)
+- `editions/minecraft-1.21.9`: Fabric, NeoForge (Java 21, 117 actions; NeoForge `21.9.15-beta` avoids the upstream `21.9.16-beta` `ModListScreen` crash)
+- `editions/minecraft-26.1`: Fabric, NeoForge, Forge for `26.1.2`, `26.2`, and `26.3` (Java 25, 118 actions, adds `ui.hover`)
 
 Build a target with `cma-edition-build.ps1 -MinecraftVersion <version> -Loader <loader>`;
 `-List` reports the matrix. Common edition sources propagate automatically; copied input, screen
@@ -49,21 +66,48 @@ and world sources need an explicit port. Version 26.3 uses SDL3 through the repo
 action arguments still use translated GLFW key codes.
 
 Root Forge adds `world.inspect.box` for inclusive absolute corners, with the same selectors and
-loaded-block budget as `world.inspect.blocks`. Its volume is capped by the configured maximum scan radius.
-26.x adds `ui.hover` (`x`, `y`, or `clear=true`) for persistent GUI hover in screenshots; it releases
-on a screen/epoch change or input reset. Bounded `ui.gesture` takes priority while active.
-Root Forge uses `observe.hover_capture` for bounded hover evidence.
+loaded-block budget as `world.inspect.blocks` (volume capped by the configured maximum scan radius),
+and `clipboard.set` / `clipboard.get` (private in-game clipboard retained until the bridge disarms).
+All targets support `client.gui_scale` (live GUI scale changes) and `key.raw` with optional
+`cursorX`/`cursorY` (holds the render-time cursor on a GUI point during the hold and one tick after
+release, for mod radial menus). 26.x adds `ui.hover` (`x`, `y`, or `clear=true`) for persistent GUI
+hover in screenshots; it releases on a screen/epoch change or input reset, while bounded `ui.gesture`
+takes priority when active. Root Forge uses `observe.hover_capture` for bounded hover evidence.
 
-Optional ReplayMod playback on root Forge exposes `replay.status`, `list`, `open`, `play`, `pause`,
-`speed`, `jump` and `exit`. Read `docs/REPLAYMOD.md`; camera-path editing, recording and video-render
-controls remain planned. A missing or incompatible ReplayMod port reports unavailability.
+Optional ReplayMod integration on root Forge (`docs/REPLAYMOD.md`) covers Phase 1 playback
+(`replay.status`, `list`, `open`, `play`, `pause`, `speed`, `jump`, `exit`) and Phase 2 staging/camera
+(`replay.camera.get`, `replay.camera.set`, `replay.skins.list`, `replay.cast.get`/`set`/`remove`, and
+singleplayer/LAN `actor.*`: `actor.spawn`, `list`, `remove`, `move`, `stop`, `look`, `equip`, `swing`,
+`use`, `attack`, `pose`, `chat`). Camera-path editing, recording, and video-render controls remain planned.
+A missing or incompatible ReplayMod port reports unavailability.
 
 Root `state.full` and `inventory.inspect` accept compact inventory options. Edition
 `inventory.inspect` takes no arguments and rejects `compact`; check schemas before constructing plans.
 `screen.inspect` supports `actionableOnly`, `includeText`, `frames` and `overlays`.
-Rendered text and item icons can reveal custom UI with no normal widgets.
-For world creation on 1.21.1 and 26.x, `confirmExperimental` defaults true and the result reports
-`experimentalConfirmed`; supported game modes also differ by edition.
+Rendered text and item icons can reveal custom UI with no normal widgets, and `observe.click_text`
+clicks widgets or rendered screen text by match.
+All six editions (`1.18.2`, `1.20.1`, `1.21.1`, `1.21.8`, `1.21.9`, `26.x`) drive the real
+`CreateWorldScreen` with `confirmExperimental` (default true, result reports `experimentalConfirmed`);
+supported game modes also differ by edition.
+
+## Player safety and incidents
+
+Every target (root Forge and all six editions) shares the player-safety and incident contract:
+
+- **Incidents:** finished `GET /v1/requests/{id}` results carry `incidents` (deaths, damage, falls,
+  void, dimension changes, opened screens since the previous result) from `IncidentTracker`, and
+  `GET /v1/status` adds `player`, `latestIncidentSequence`, and `recentIncidents`. Always read them.
+- **Safety fields:** `state.full` and `agent.context` expose `PlayerSafety` fields (`onGround`,
+  `fallDistance`, `velocity`, `flying`, `mayFly`, `invulnerable`, `alive`, `airBelow`, `floorKnown`,
+  `overVoid`, `effects`).
+- **Safe teleport:** prefer `teleport.safe` over raw `teleport` or `/tp`. With `safety=auto`, survival
+  players end flight and receive Slow Falling (falling back cleanly without protection if a server
+  refuses Slow Falling); creative/spectator and `safety=fly` retain flight. Before walk/jump/collision
+  tests, verify `flying=false`, `onGround=true`, and clear residual `slow_falling`.
+- **Movement & fail-fast transitions:** `MoveProgress` stops `move` with explicit reasons
+  (`dimension_changed`, `stalled`, `died`, plus `screen_opened` and `left_world` on editions).
+  `screen.connect` (`waitForWorld` / `timeoutTicks`) and `wait.world` fail fast on disconnect with the
+  server's reason. `screen.respawn` accepts `waitForDeathTicks` and reports `alreadyAlive`.
 
 Dear ImGui/Axiom content is outside Minecraft's main framebuffer. Use
 `observe.capture source=window` and the semantic `window.*` input actions. Do not use desktop capture
@@ -71,21 +115,36 @@ merely because a framebuffer capture omitted ImGui.
 
 ## Visual and scripted testing
 
-Run test lists as mc-check specs (see `docs/agent/SCRIPTED_TESTING.md`). Use compact structured reads
-for assertions and inspect pixels for appearance. For GUI work, dot-source the Codex skill's
-`scripts/CmaGuiHelpers.ps1` inside the logged command. `PngShot` keeps a full-quality F2 PNG;
-`-KeepPointer` preserves hover evidence, and `-Crop` selects framebuffer pixels.
-For temporal render tests enable `observe.heartbeat intervalTicks=100` (shorter for flicker)
-and disable it during cleanup.
+Run test lists as `mc-check` specs (see `docs/agent/SCRIPTED_TESTING.md`). For reusable, mod-agnostic
+bulk testing across Minecraft versions, use the four modular bulk-testing skills under
+`.agents/skills/`: `cma-bulk-test`, `cma-bulk-spec-author`, `cma-bulk-audit-gate`, and
+`cma-bulk-runner-report`. Use compact structured reads for assertions and inspect pixels for appearance.
+For GUI work, dot-source the Codex skill's `scripts/CmaGuiHelpers.ps1` inside the logged command.
+`PngShot` keeps a full-quality F2 PNG (waiting for the closing `IEND` chunk); `-KeepPointer` preserves
+hover evidence, and `-Crop` selects framebuffer pixels. For temporal render tests enable
+`observe.heartbeat intervalTicks=100` (shorter for flicker) and disable it during cleanup.
 
-Keep Minecraft selectors/relative coordinates inside JSON or command files: nested shell expansion can
-alter `@s` and `~`. Commands are limited to 256 chat characters; longer authorized commands belong in
-a datapack function. Confirm asynchronous reload completion before calling it.
+Key runtime pitfalls:
 
-Use a fresh `screenEpoch` for text replacement and current widget/slot IDs for GUI interaction.
-Check for death/disconnect before and after each test case and invalidate interrupted cases.
-A login disconnect can originate in the server's command packet; inspect available logs before
-retrying. A server restart requires its owner's express authorization.
+- **`pwsh -Command` trailing file-arg trap:** `pwsh -Command '<code>' path/to/file.ps1` appends the
+  path to the command text and **executes** the file instead of passing `$args`. Put path-taking code
+  in a `.ps1` script and run `pwsh -NoProfile -File <script.ps1> <path>`.
+- **Shell expansion & command limits:** keep Minecraft selectors/relative coordinates inside quoted
+  `-ArgumentsJson` or command files (nested shell expansion alters `@s` and `~`). Commands are limited
+  to 256 chat characters; longer authorized commands belong in a datapack function, waiting for
+  asynchronous `/reload` completion before calling it.
+- **`key.tap` vs `input.pulse`:** click-based bindings (`KeyMapping.consumeClick`, such as `key.inventory`,
+  `key.swapOffhand`, Vault Hunters screens, and ability cast keys) require `key.tap` (or `key.raw`);
+  `input.pulse` only holds the binding without crediting a click and succeeds while doing nothing.
+- **Idempotent capture scripts:** `screen.enter_world` fails if a world is already loaded, and no-op
+  commands (`difficulty` already set, `kill` with no target, `clear` on an empty inventory) are rejected
+  even with `allowUnverified:true`. Handle those replies explicitly, clear plants before their supports
+  in scene functions so rebuilds drop no items, and capture in spectator mode so teleport-then-capture
+  does not fall during waits.
+- **Fresh guards & failure checks:** use a fresh `screenEpoch` for text replacement and current
+  widget/slot IDs for GUI interaction. Check for death/disconnect before and after each test case and
+  invalidate interrupted cases. A login disconnect can originate in the server's command packet;
+  inspect available logs before retrying. A server restart requires its owner's express authorization.
 
 ## Vault Hunters
 
@@ -95,13 +154,16 @@ The time, modifier, objective, exit, teleport and template-cache test aids are s
 Prefer them over commands that can apply modifiers twice.
 
 Within authorized vault entry, `vault.portal.enter` builds/uses a frame and enters the vault.
-Server use requires the action's operator permission; `build=false` uses an existing opening.
-This is world mutation, not a read-only probe.
+Server use requires operator permission; `build=false` uses an existing opening. On multiplayer
+servers, remote commands are paced 100 ms apart and `vault.portal.enter` sends its build commands
+sequentially (one at a time, waiting for server reply) so proxies such as Velocity do not drop
+back-to-back commands. This is world mutation, not a read-only probe.
 
 `vault.objective.complete` completes the top-level gate only. VH3 Remastered elixir vaults can still
 have a nested lodestone gate; read the objective tree and satisfy the in-game lodestone interaction
-within test scope. Queued summary screens can block later entry: inspect the current screen and
-use its observed Claim button until dismissed. Never reuse coordinates from a different capture.
+within test scope. Queued summary screens can block later entry and ignore Escape: run
+`vault.claim_summaries` before each new vault (handles both VH 3.x widget-button summaries and
+VH 22 / Remastered 4.x canvas summaries by drawn label). Never reuse coordinates from a different capture.
 
 Bingo completion settles board squares/lines and scavenger tiles but bypasses line rewards; the client
 board may lag integrated-server state. Inspect safe headroom/floor before an authorized vault teleport.

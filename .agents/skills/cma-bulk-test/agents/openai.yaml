@@ -1,0 +1,6 @@
+interface:
+  display_name: "CMA Bulk Test"
+  short_description: "Orchestrate multi-version CMA bulk testing"
+  default_prompt: "Use $cma-bulk-test to orchestrate modular multi-version Minecraft bulk testing, preflight Prism instances, and coordinate persistent-client test runs with CMA."
+policy:
+  allow_implicit_invocation: true

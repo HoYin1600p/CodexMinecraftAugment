@@ -2,7 +2,7 @@
 
 End-to-end automated in-game verification suite for **Codex Minecraft Augment (CMA)** across all 17 supported Minecraft version × loader targets (`1.18.2`, `1.20.1`, `1.21.1`, `1.21.8`, `1.21.9`, `26.2`, `26.3` across Fabric, Forge, and NeoForge).
 
-Built directly on the repository's modular `.claude/skills/cma-bulk-*` skill suite and `$REPOS/claude-skills/tools/mc-check/Invoke-McCheck.ps1`. All generated specs, run logs, screenshots, and reports are written to the shadow workspace (`$env:WORKSPACES/CodexMinecraftAugment/harness/cma-selftest/`), keeping the repository spotless.
+Built directly on the repository's modular bulk-testing skill suite (`.agents/skills/cma-bulk-*` for Codex; `.claude/skills/cma-bulk-*` for Claude Code) and `$REPOS/claude-skills/tools/mc-check/Invoke-McCheck.ps1`. All generated specs, run logs, screenshots, and reports are written to the shadow workspace (`$env:WORKSPACES/CodexMinecraftAugment/harness/cma-selftest/`), keeping the repository spotless.
 
 ## What Is Tested (3 Persistent-Client Batches Per Target)
 
@@ -14,32 +14,39 @@ Built directly on the repository's modular `.claude/skills/cma-bulk-*` skill sui
 
 ## Usage
 
+Set `$SkillsRoot` to `.agents/skills` in Codex or `.claude/skills` in Claude Code:
+
 ```powershell
+# Use '.agents/skills' in Codex or '.claude/skills' in Claude Code
+$SkillsRoot = '.agents/skills'
+
 # 1. Generate specs & resolved targets.json in shadow workspace
 python -B tests/cma-selftest/build_selftest_specs.py
 
 # 2. Run mandatory zero-client-time audit gate (static lint + -WhatIf)
-python -B .claude/skills/cma-bulk-audit-gate/scripts/lint_mc_check_specs.py `
+python -B "$SkillsRoot/cma-bulk-audit-gate/scripts/lint_mc_check_specs.py" `
   --specs-dir "$env:WORKSPACES/CodexMinecraftAugment/harness/cma-selftest/specs" `
   --whatif
 
 # 3. Preflight CMA Prism instances (zero client time)
-pwsh -NoProfile -File .claude/skills/cma-bulk-test/scripts/Test-BulkInstances.ps1 `
+pwsh -NoProfile -File "$SkillsRoot/cma-bulk-test/scripts/Test-BulkInstances.ps1" `
   -Config "$env:WORKSPACES/CodexMinecraftAugment/harness/cma-selftest/targets.json" -Fix
 
-# 4. Install freshly built CMA JARs into CMA* test instances (optional)
+# 4. Install freshly built CMA JARs into CMA* test instances (optional; supports -DryRun)
+#    Resolves Git-stamped (+<count>.<sha>) and unstamped builds automatically, or explicit cmaJar overrides.
 pwsh -NoProfile -File tests/cma-selftest/Install-SelfTestCmaJars.ps1 `
-  -Config "$env:WORKSPACES/CodexMinecraftAugment/harness/cma-selftest/targets.json"
+  -Config "$env:WORKSPACES/CodexMinecraftAugment/harness/cma-selftest/targets.json" -DryRun
 
 # 5. Run a target on one persistent client (strict 1-client guard enabled by default)
-pwsh -NoProfile -File .claude/skills/cma-bulk-runner-report/scripts/Invoke-BulkTarget.ps1 `
+#    In Codex sessions, CODEX_THREAD_ID is inherited automatically so -CmaSessionContext is optional.
+#    In Claude Code (or detached shells), pass: -CmaSessionContext "<active-cma-session-context>"
+pwsh -NoProfile -File "$SkillsRoot/cma-bulk-runner-report/scripts/Invoke-BulkTarget.ps1" `
   -Config "$env:WORKSPACES/CodexMinecraftAugment/harness/cma-selftest/targets.json" `
   -Target "1.21.9-neoforge" `
-  -SkipJarSync `
-  -CmaSessionContext "<active-cma-session-context>"
+  -SkipJarSync
 
 # 6. Generate privacy-sanitized multi-version report & SUMMARY.md
-python -B .claude/skills/cma-bulk-runner-report/scripts/report_lib.py `
+python -B "$SkillsRoot/cma-bulk-runner-report/scripts/report_lib.py" `
   --runs-dir "$env:WORKSPACES/CodexMinecraftAugment/harness/cma-selftest/runs" `
   --out-dir "$env:WORKSPACES/CodexMinecraftAugment/reports/cma-selftest" `
   --targets-json "$env:WORKSPACES/CodexMinecraftAugment/harness/cma-selftest/targets.json"

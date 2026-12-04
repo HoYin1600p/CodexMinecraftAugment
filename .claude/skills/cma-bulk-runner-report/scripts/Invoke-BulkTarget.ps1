@@ -86,10 +86,13 @@ function Resolve-PrismGameDir([string]$InstanceDir) {
 }
 
 if ([string]::IsNullOrWhiteSpace($CmaRepo)) {
-    if (-not [string]::IsNullOrWhiteSpace($env:REPOS)) {
+    $bundledCandidate = Join-Path (Join-Path (Join-Path (Join-Path $PSScriptRoot '..') '..') '..') '..'
+    if (Test-Path -LiteralPath (Join-Path $bundledCandidate 'scripts/cma-instance.ps1') -PathType Leaf) {
+        $CmaRepo = (Resolve-Path -LiteralPath $bundledCandidate).Path
+    } elseif (-not [string]::IsNullOrWhiteSpace($env:REPOS)) {
         $CmaRepo = Join-Path $env:REPOS 'CodexMinecraftAugment-claude'
     } else {
-        $CmaRepo = (Resolve-Path -LiteralPath (Join-Path (Join-Path (Join-Path (Join-Path $PSScriptRoot '..') '..') '..') '..')).Path
+        $CmaRepo = (Resolve-Path -LiteralPath $bundledCandidate).Path
     }
 }
 if ([string]::IsNullOrWhiteSpace($McCheckScript)) {
@@ -250,7 +253,12 @@ if (-not [string]::IsNullOrWhiteSpace($CmaSessionContext)) {
 $loggedWrapper = Join-Path $CmaRepo 'scripts/agent/Invoke-CmaLoggedCommand.ps1'
 
 function Invoke-StepScript([string]$ScriptFile, [string[]]$ScriptArgs) {
-    if (-not [string]::IsNullOrWhiteSpace($CmaSessionContext) -and (Test-Path -LiteralPath $loggedWrapper)) {
+    $hasSessionContext = (
+        -not [string]::IsNullOrWhiteSpace($CmaSessionContext) -or
+        -not [string]::IsNullOrWhiteSpace($env:CMA_SESSION_CONTEXT) -or
+        -not [string]::IsNullOrWhiteSpace($env:CODEX_THREAD_ID)
+    )
+    if ($hasSessionContext -and (Test-Path -LiteralPath $loggedWrapper)) {
         $argJson = ConvertTo-Json -Compress -InputObject $ScriptArgs
         Push-Location $CmaRepo
         try {

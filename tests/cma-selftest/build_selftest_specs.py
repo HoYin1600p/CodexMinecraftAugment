@@ -24,14 +24,28 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 SELFTEST_DIR = Path(__file__).resolve().parent
 TEMPLATE_PATH = SELFTEST_DIR / "targets.template.json"
 CHECKS_SRC_DIR = SELFTEST_DIR / "checks"
-COMMON_LIB_SRC = (
+COMMON_LIB_CANDIDATES = (
+    REPO_ROOT
+    / ".agents"
+    / "skills"
+    / "cma-bulk-spec-author"
+    / "scripts"
+    / "cma_check_common.py",
     REPO_ROOT
     / ".claude"
     / "skills"
     / "cma-bulk-spec-author"
     / "scripts"
-    / "cma_check_common.py"
+    / "cma_check_common.py",
 )
+
+
+def resolve_common_lib_src() -> Path:
+    for candidate in COMMON_LIB_CANDIDATES:
+        if candidate.is_file():
+            return candidate
+    searched = ", ".join(str(p) for p in COMMON_LIB_CANDIDATES)
+    raise SystemExit(f"Missing shared validator library (checked: {searched})")
 
 
 class TargetContext:
@@ -730,9 +744,8 @@ def main(argv: List[str] | None = None) -> int:
     specs_root.mkdir(parents=True, exist_ok=True)
 
     # Copy cma_check_common.py + all self-test check scripts into shadow workspace.
-    if not COMMON_LIB_SRC.is_file():
-        raise SystemExit(f"Missing shared validator library: {COMMON_LIB_SRC}")
-    shutil.copy2(COMMON_LIB_SRC, checks_dir / "cma_check_common.py")
+    common_lib_src = resolve_common_lib_src()
+    shutil.copy2(common_lib_src, checks_dir / "cma_check_common.py")
     for src in sorted(CHECKS_SRC_DIR.glob("*.py")):
         shutil.copy2(src, checks_dir / src.name)
 

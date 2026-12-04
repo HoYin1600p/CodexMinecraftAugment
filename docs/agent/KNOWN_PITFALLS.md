@@ -85,10 +85,11 @@ for action contracts.
   `screen.open_world` and `screen.enter_world` accept `folderId` alone
   (`docs/MINECRAFT_CONTROL.md`, "Runtime boundaries").
 
-- On 1.21.1 and 26.x, `screen.create_world` goes through the real Create World screen, and mod worldgen can raise
-  the experimental-settings warning. `confirmExperimental` (default true) presses Yes and the result reports
-  `experimentalConfirmed`; pass false to stop at the dialog. The Forge 1.18.2 root and the 1.18.2 edition never
-  show it. After the call completes, follow it with `wait.world`: the controller resets while the level loads.
+- On all six editions (`1.18.2`, `1.20.1`, `1.21.1`, `1.21.8`, `1.21.9`, and `26.x`), `screen.create_world` goes
+  through the real Create World screen, and mod worldgen can raise the experimental-settings warning.
+  `confirmExperimental` (default true) presses Yes and the result reports `experimentalConfirmed`; pass false to stop
+  at the dialog. The Forge 1.18.2 root calls `createLevel` directly and never shows it. After the call completes,
+  follow it with `wait.world`: the controller resets while the level loads.
 
 ## Mod screens and non-vanilla UI
 
@@ -114,6 +115,15 @@ for action contracts.
 
 ## Input and camera work
 
+- **Headless / hidden-window mouse grab (`suppressMouseGrab = true`):** a hidden or background CMA client
+  (`Start-CmaDetachedProcess -WindowStyle Hidden`) can trap the user's physical OS mouse cursor inside an invisible
+  window box (`GLFW_CURSOR_DISABLED` / Win32 `ClipCursor` / SDL relative mouse mode) or warp it on screen open/close
+  (`glfwSetCursorPos` / `SDL_WarpMouseInWindow`) unless mouse-grab suppression is enabled. Configure
+  `[bridge] suppressMouseGrab = true` in `config/cma/cma-client.toml`
+  (`cma-instance.ps1 configure-bridge -Instance '<name>' -SuppressMouseGrab true`, or `-Dcma.suppressMouseGrab=true`
+  for Gradle dev runs); CMA also suppresses native cursor grabs during active background isolation or while the bridge
+  is armed and the window is unfocused, keeping the user's cursor free while screenshots and synthetic inputs work inside
+  the JVM.
 - Hold-type keybinds (a key that must stay down): hold with `key.press` (or `input.apply`), and
   release explicitly with `input.apply` plus `releaseUnspecified:true` or `key.release_all`. The
   contract is in

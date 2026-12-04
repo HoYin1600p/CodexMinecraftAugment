@@ -91,7 +91,7 @@ polling settles, lint, parallel runner with instance locks, A/B comparison) is i
 `lint-specs.py`, `run-ids.ps1`, `run-behaviour.ps1`, `compare-behaviour.py`).
 
 For reusable, mod-agnostic bulk testing across any mod and Minecraft version (`1.18.2`–`26.3`), use the modular
-bulk-testing skill suite in `.claude/skills/`:
+bulk-testing skill suite in `.agents/skills/` (Codex) or `.claude/skills/` (Claude Code):
 
 - `cma-bulk-test` — orchestrator workflow, sequential vs pool selection, and `scripts/Test-BulkInstances.ps1` preflight.
 - `cma-bulk-spec-author` — `targets.json` + modular batch builder patterns, cross-version MC matrix, CMA root-vs-edition contracts, and `scripts/cma_check_common.py`.

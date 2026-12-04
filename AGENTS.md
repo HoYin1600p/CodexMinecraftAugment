@@ -25,9 +25,20 @@ tests, and handoffs with `scripts/agent/Write-CmaAgentEvent.ps1`; retain used ar
 with `scripts/agent/Add-CmaAgentArtifact.ps1`. Finish with the skill's
 `scripts/Finish-CmaWork.ps1` after the last command, with explicit
 `-GapReview no_gaps` or `-GapReview reported`, and `-ClientDisposition` after closing every Minecraft client
-the task launched or used (`client.quit`, process verified gone; keep one open only at the owner's request). File encountered CMA workflow limitations immediately using
+the task launched or used (`client.quit`, process verified gone; use `lingering-after-shutdown` with
+`-ClientNote` naming each lingering PID only when `latest.log` proves full shutdown via `Stopping!` and the
+owner was told; keep a client open only at the owner's request). File encountered CMA workflow limitations immediately using
 `scripts/limitations/Report-CmaWorkflowGap.ps1`; chat-only disclosure is insufficient.
 Private reporting never waits for a stable release or Windows-control usage.
+
+In-game tests run as scripted `mc-check` specs first (about 1-2 s per action), never as an agent playing a
+test list one action per model turn (15-30 s per action). Read
+[`docs/agent/SCRIPTED_TESTING.md`](docs/agent/SCRIPTED_TESTING.md) and the modular bulk-testing skills
+under `.agents/skills/cma-bulk-*` before any test run or test plan; drive a client by hand only for what a
+spec cannot do (investigating a reported failure, a visual judgement, an unexpected screen). Before visual,
+chat-output, multi-instance or camera tests, read [`docs/agent/KNOWN_PITFALLS.md`](docs/agent/KNOWN_PITFALLS.md);
+the skill's [`.agents/skills/cma-work/references/gui-and-updates.md`](.agents/skills/cma-work/references/gui-and-updates.md)
+covers `Get-CmaUpdates.ps1`, `CmaGuiHelpers.ps1` and `install-mod -Restore`.
 
 The source tree and Git history are authoritative. Never deploy a JAR without matching
 source, never install the `-slim` JAR, never modify a Prism instance unless requested,

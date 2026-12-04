@@ -37,7 +37,7 @@ connection needs no special case there.
 `confirmExperimental` (default true), which presses Yes on the experimental-settings warning that mod worldgen
 can raise and is reported as `experimentalConfirmed` in the result. Test instances are named `CMA <mc> - <Loader>` (for example
 `CMA 26.3 - Forge`); see `cma-instance.ps1 list` for versions, loaders, installed jars and bridge ports, and the
-Claude skill's `SKILL.md` for the owner's test-instance standard.
+`cma-work` skill references for the owner's test-instance standard.
 
 Profiles live in `editions/<edition>/versions/<minecraft version>.properties`.
 They declare `minecraft_version`, `mod_version`, loader version keys, `java_version`

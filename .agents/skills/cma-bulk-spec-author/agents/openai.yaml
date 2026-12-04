@@ -1,0 +1,6 @@
+interface:
+  display_name: "CMA Bulk Spec Author"
+  short_description: "Author cross-version mc-check bulk specs"
+  default_prompt: "Use $cma-bulk-spec-author to author modular cross-version mc-check bulk test specs and reusable scriptExpect validators for Minecraft 1.18.2 through 26.3."
+policy:
+  allow_implicit_invocation: true

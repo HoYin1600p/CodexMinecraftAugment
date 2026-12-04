@@ -2,8 +2,8 @@
 
 The repository is the canonical package. The repo skill lives at `.agents/skills/cma-work`; a managed user copy makes it available outside the repository. The skill is never embedded in the mod JAR.
 
-The manifest's `mod.editions` selects a JAR by the instance's exact Minecraft version and loader.
-Use `cma-instance.ps1 install-mod -Instance '<name>' -Auto` for that selection; do not install the
+The manifest's `mod.editions` selects a published JAR by the instance's exact Minecraft version and loader across the root Forge `1.18.2` build and published editions (`1.18.2`, `1.21.1`, `26.1.2`, `26.2`, `26.3`; editions `1.20.1`, `1.21.8`, and `1.21.9` are built locally with `cma-edition-build.ps1` and installed with `-Jar` until published into `libs/editions/` and `updates/manifest.json`).
+Use `cma-instance.ps1 install-mod -Instance '<name>' -Auto` for published editions; do not install the
 root Forge JAR into another edition. See `docs/agent/EDITIONS.md` in the resolved repository.
 Codex startup refreshes only its managed skill with `-SkillAgent codex`; a general update can
 explicitly choose `all`. GUI/feed helpers are included in the verified Codex skill tree.

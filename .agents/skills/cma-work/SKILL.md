@@ -2,8 +2,8 @@
 name: cma-work
 description: Develop or release CMA itself, install or update it, launch or ready a CMA client, or use CMA for in-game control, observation, diagnostics, and benchmarking. Do not invoke merely because a Minecraft or Vault Hunters instance contains CMA; exclude unrelated mod coding, mixin merging, assets, particles, models, and offline JAR or source inspection.
 metadata:
-  skill-version: "1.6.1"
-  package-sequence: "27"
+  skill-version: "1.6.2"
+  package-sequence: "28"
 ---
 
 # CMA work
@@ -87,10 +87,12 @@ Package policy remains machine-wide. A new disk JAR does not update a running cl
   if scoped desktop control is still necessary.
 
 For any in-game test list or test plan, read `docs/agent/SCRIPTED_TESTING.md` in the resolved repository
-and run `mc-check` specs through `"$env:REPOS/claude-skills/tools/mc-check/Invoke-McCheck.ps1"`.
-Write a missing spec first. Investigate unexpected failures or judge images interactively where needed;
-do not execute an entire test list one action per model turn. Before visual or multi-instance work read
-`docs/agent/KNOWN_PITFALLS.md`. The full handbook is for exhaustive audits or a routed section.
+and run `mc-check` specs through `"$env:REPOS/claude-skills/tools/mc-check/Invoke-McCheck.ps1"`; for
+reusable multi-version bulk testing, also use `.agents/skills/cma-bulk-*` (`cma-bulk-test`,
+`cma-bulk-spec-author`, `cma-bulk-audit-gate`, `cma-bulk-runner-report`). Write a missing spec first.
+Investigate unexpected failures or judge images interactively where needed; do not execute an entire test
+list one action per model turn. Before visual or multi-instance work read `docs/agent/KNOWN_PITFALLS.md`.
+The full handbook is for exhaustive audits or a routed section.
 
 ## Boundaries
 
@@ -165,5 +167,8 @@ then close through the skill wrapper:
 ```
 
 Use `-GapReview reported` for current-session filed gaps; use a truthful partial/blocked outcome if needed.
-`-ClientDisposition` is `none`, `closed`, or `kept-open-owner-request|kept-open-owner-playing`
-with `-ClientNote`. Finish retains the final audit sync and archives evidence. Never bypass its checks.
+`-ClientDisposition` is `none`, `closed`, `lingering-after-shutdown` (only when `latest.log` proves a full
+shutdown via `Stopping!` and `-ClientNote` names every lingering PID reported to the owner), or
+`kept-open-owner-request|kept-open-owner-playing` with `-ClientNote`. A client started after this session's
+successful `cma-instance.ps1 quit` is recorded under `startedAfterSessionQuit` and does not block finish.
+Finish retains the final audit sync and archives evidence. Never bypass its checks.
