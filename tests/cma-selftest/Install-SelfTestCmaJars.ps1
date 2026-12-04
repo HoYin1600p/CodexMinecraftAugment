@@ -3,10 +3,13 @@
     Installs freshly built CMA complete JARs into CMA* Prism test instances.
 .DESCRIPTION
     Reads targets.json (or targets.template.json), verifies every target instance name
-    begins with 'CMA', resolves each target's built complete JAR dynamically (handling
-    explicit cmaJar overrides, Git-stamped builds via cma-edition-build.ps1 -List and
-    CmaBuildVersion.Common.ps1, and wildcard fallbacks while excluding -slim/-sources),
-    then installs it using scripts/cma-instance.ps1 install-mod.
+    begins with 'CMA', resolves each target's built complete JAR dynamically (strict
+    explicit non-wildcard cmaJar overrides, exact current-HEAD Git-stamped builds first
+    via CmaBuildVersion.Common.ps1 / cma-edition-build.ps1 -List, then newest complete
+    JAR fallback ranked by LastWriteTimeUtc across both stamped and unstamped naming
+    schemes while excluding -slim/-sources/-javadoc), logs the selected artifact and
+    SHA-256 for every target, and installs it using scripts/cma-instance.ps1 install-mod.
+    Exits 1 if any requested target JAR is missing unless -AllowMissing is specified.
 #>
 [CmdletBinding(PositionalBinding = $false)]
 param(
@@ -14,7 +17,8 @@ param(
     [string]$Config,
     [string[]]$Targets = @(),
     [string]$PrismRoot = '',
-    [switch]$DryRun
+    [switch]$DryRun,
+    [switch]$AllowMissing
 )
 
 $ErrorActionPreference = 'Stop'
@@ -47,38 +51,79 @@ function Test-IsCompleteCmaJar([string]$Path) {
     return $true
 }
 
-function Select-NewestCompleteJar {
+function Get-CmaJarStamp([string]$Path) {
+    if ([string]::IsNullOrWhiteSpace($Path)) { return 'none' }
+    $leaf = Split-Path -Leaf $Path
+    if ($leaf -match '[+\.](\d+\.[0-9a-fA-F]{7,})\.jar$') {
+        return $Matches[1]
+    }
+    return 'unstamped'
+}
+
+function Get-CmaJarSha256([string]$Path) {
+    return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
+}
+
+function Select-NewestCompleteJarFromSpecs {
     param(
-        [string]$Directory,
-        [string]$Pattern,
-        [string[]]$ExcludePatterns = @()
+        [hashtable[]]$SearchSpecs = @()
     )
-    if ([string]::IsNullOrWhiteSpace($Directory) -or -not (Test-Path -LiteralPath $Directory -PathType Container)) {
-        return ''
-    }
-    $matches = @(Get-ChildItem -LiteralPath $Directory -Filter $Pattern -File -ErrorAction SilentlyContinue |
-        Where-Object {
-            if (-not (Test-IsCompleteCmaJar $_.FullName)) { return $false }
-            foreach ($ex in $ExcludePatterns) {
-                if ($_.Name -like $ex) { return $false }
+    $byPath = @{}
+    foreach ($spec in $SearchSpecs) {
+        $dir = [string]$spec.Directory
+        $pattern = [string]$spec.Pattern
+        $excludePatterns = if ($spec.ContainsKey('ExcludePatterns') -and $null -ne $spec.ExcludePatterns) { @($spec.ExcludePatterns) } else { @() }
+        $rootMcFilter = if ($spec.ContainsKey('RootMcFilter')) { [string]$spec.RootMcFilter } else { '' }
+        $priority = if ($spec.ContainsKey('Priority')) { [int]$spec.Priority } else { 0 }
+        if ([string]::IsNullOrWhiteSpace($dir) -or -not (Test-Path -LiteralPath $dir -PathType Container)) {
+            continue
+        }
+        $items = @(Get-ChildItem -LiteralPath $dir -Filter $pattern -File -ErrorAction SilentlyContinue)
+        foreach ($item in $items) {
+            if (-not (Test-IsCompleteCmaJar $item.FullName)) { continue }
+            $excluded = $false
+            foreach ($ex in $excludePatterns) {
+                if ($item.Name -like $ex) {
+                    $excluded = $true
+                    break
+                }
             }
-            return $true
-        } |
-        Sort-Object LastWriteTimeUtc -Descending)
-    if ($matches.Count -gt 0) {
-        return $matches[0].FullName
+            if ($excluded) { continue }
+            if (-not [string]::IsNullOrWhiteSpace($rootMcFilter)) {
+                if ($item.Name -match '^CodexMinecraftAugment-forge-([^-]+)-' -and $Matches[1] -ne $rootMcFilter) {
+                    continue
+                }
+            }
+            $key = $item.FullName.ToLowerInvariant()
+            if (-not $byPath.ContainsKey($key)) {
+                $byPath[$key] = [pscustomobject]@{ Item = $item; Priority = $priority }
+            } elseif ($priority -gt $byPath[$key].Priority) {
+                $byPath[$key].Priority = $priority
+            }
+        }
     }
-    return ''
+    if ($byPath.Count -eq 0) {
+        return $null
+    }
+    $ranked = @($byPath.Values | Sort-Object `
+        @{ Expression = { $_.Item.LastWriteTimeUtc }; Descending = $true }, `
+        @{ Expression = { if ((Get-CmaJarStamp $_.Item.FullName) -ne 'unstamped') { 1 } else { 0 } }; Descending = $true }, `
+        @{ Expression = { $_.Priority }; Descending = $true }, `
+        @{ Expression = { $_.Item.Name }; Descending = $true })
+    return $ranked[0].Item
 }
 
 function Get-RootForgeMetadata {
-    $meta = @{ BaseVersion = ''; StampedVersion = ''; MinecraftVersion = '1.18.2' }
+    $meta = @{ BaseVersion = ''; GitStamp = ''; StampedVersion = ''; MinecraftVersion = '1.18.2' }
     $propsPath = Join-Path $repoRoot 'gradle.properties'
     if (Test-Path -LiteralPath $propsPath -PathType Leaf) {
         foreach ($line in Get-Content -LiteralPath $propsPath) {
             if ($line -match '^\s*mod_version\s*=\s*(.+?)\s*$') { $meta.BaseVersion = $Matches[1].Trim() }
             elseif ($line -match '^\s*minecraft_version\s*=\s*(.+?)\s*$') { $meta.MinecraftVersion = $Matches[1].Trim() }
         }
+    }
+    if (Get-Command Get-CmaGitStamp -ErrorAction SilentlyContinue) {
+        $meta.GitStamp = Get-CmaGitStamp -RepositoryRoot $repoRoot
     }
     if (-not [string]::IsNullOrWhiteSpace($meta.BaseVersion)) {
         if (Get-Command Format-CmaModVersion -ErrorAction SilentlyContinue) {
@@ -126,8 +171,9 @@ function Resolve-TargetCmaJar {
     $expandedJar = Expand-PathVars $rawJar
     $hasWildcard = (-not [string]::IsNullOrWhiteSpace($expandedJar)) -and ($expandedJar.Contains('*') -or $expandedJar.Contains('?'))
     $expectedHint = $expandedJar
+    $expectedStamp = $rootMeta.GitStamp
 
-    # 1. Explicit non-wildcard cmaJar override
+    # 1. Explicit non-wildcard cmaJar override (strict: never falls back if missing)
     if (-not [string]::IsNullOrWhiteSpace($expandedJar) -and -not $hasWildcard) {
         $explicitPath = if ([System.IO.Path]::IsPathRooted($expandedJar)) {
             $expandedJar
@@ -139,82 +185,173 @@ function Resolve-TargetCmaJar {
             if (-not (Test-IsCompleteCmaJar $explicitPath)) {
                 throw "Refusing to install slim/sources/javadoc JAR: $explicitPath"
             }
-            return [pscustomobject]@{ Path = (Resolve-Path -LiteralPath $explicitPath).Path; Hint = $expectedHint }
-        }
-        return [pscustomobject]@{ Path = $null; Hint = "$explicitPath (explicit cmaJar override missing)" }
-    }
-
-    # 2. Dynamic resolution for Root Forge (1.18.2)
-    if ($isRootForge) {
-        $libsDir = Join-Path $repoRoot 'build/libs'
-        $rootMc = if ($mc) { $mc } else { $rootMeta.MinecraftVersion }
-        $candidates = @()
-        if ($rootMeta.StampedVersion) {
-            $candidates += (Join-Path $libsDir "CodexMinecraftAugment-forge-$rootMc-$($rootMeta.StampedVersion).jar")
-            $candidates += (Join-Path $libsDir "CodexMinecraftAugment-$($rootMeta.StampedVersion).jar")
-        }
-        if ($rootMeta.BaseVersion) {
-            $candidates += (Join-Path $libsDir "CodexMinecraftAugment-forge-$rootMc-$($rootMeta.BaseVersion).jar")
-            $candidates += (Join-Path $libsDir "CodexMinecraftAugment-$($rootMeta.BaseVersion).jar")
-        }
-        if ($candidates.Count -gt 0) { $expectedHint = $candidates[0] }
-        foreach ($cand in ($candidates | Select-Object -Unique)) {
-            if ((Test-Path -LiteralPath $cand -PathType Leaf) -and (Test-IsCompleteCmaJar $cand)) {
-                return [pscustomobject]@{ Path = (Resolve-Path -LiteralPath $cand).Path; Hint = $expectedHint }
+            return [pscustomobject]@{
+                Path          = (Resolve-Path -LiteralPath $explicitPath).Path
+                Hint          = $expectedHint
+                Mode          = 'explicit'
+                ExpectedStamp = ''
+                IsFallback    = $false
+                ExplicitError = ''
             }
         }
-        $found = Select-NewestCompleteJar -Directory $libsDir -Pattern "CodexMinecraftAugment-forge-$rootMc-*.jar"
-        if (-not $found) {
-            $found = Select-NewestCompleteJar -Directory $libsDir -Pattern 'CodexMinecraftAugment-*.jar' -ExcludePatterns @('*-fabric-*', '*-neoforge-*')
-        }
-        if ($found) {
-            return [pscustomobject]@{ Path = $found; Hint = $expectedHint }
-        }
-    } else {
-        # 3. Dynamic resolution for Edition targets (exact stamped path via cma-edition-build.ps1 -List first)
-        $edKey = "$mc|$loader"
-        $edEntry = if ($editionIndex.ContainsKey($edKey)) { $editionIndex[$edKey] } else { $null }
-        if ($null -ne $edEntry) {
-            $expectedHint = [string]$edEntry.outputPath
-            if ($edEntry.jarExists -and (Test-Path -LiteralPath ([string]$edEntry.jarPath) -PathType Leaf) -and (Test-IsCompleteCmaJar ([string]$edEntry.jarPath))) {
-                return [pscustomobject]@{ Path = (Resolve-Path -LiteralPath ([string]$edEntry.jarPath)).Path; Hint = $expectedHint }
-            }
-        }
-        $edOutDir = Join-Path $repoRoot "build/editions/$mc"
-        $found = Select-NewestCompleteJar -Directory $edOutDir -Pattern "CodexMinecraftAugment-$loader-$mc-*.jar"
-        if ($found) {
-            return [pscustomobject]@{ Path = $found; Hint = $expectedHint }
-        }
-        if ($null -ne $edEntry -and -not [string]::IsNullOrWhiteSpace([string]$edEntry.libsPath)) {
-            $edLibsDir = Split-Path -Parent ([string]$edEntry.libsPath)
-            $found = Select-NewestCompleteJar -Directory $edLibsDir -Pattern "CodexMinecraftAugment-$loader-$mc-*.jar"
-            if ($found) {
-                return [pscustomobject]@{ Path = $found; Hint = $expectedHint }
-            }
+        return [pscustomobject]@{
+            Path          = ''
+            Hint          = "$explicitPath (explicit cmaJar override missing)"
+            Mode          = 'explicit-missing'
+            ExpectedStamp = ''
+            IsFallback    = $false
+            ExplicitError = "Explicit cmaJar override missing on disk: $explicitPath"
         }
     }
 
-    # 4. Wildcard cmaJar fallback (if a custom wildcard path was configured)
+    $wildcardSpec = $null
     if ($hasWildcard) {
         $patternFull = if ([System.IO.Path]::IsPathRooted($expandedJar)) {
             $expandedJar
         } else {
             Join-Path $repoRoot $expandedJar
         }
-        $patDir = Split-Path -Parent $patternFull
-        $patLeaf = Split-Path -Leaf $patternFull
-        $exclude = if ($isRootForge) { @('*-fabric-*', '*-neoforge-*') } else { @() }
-        $found = Select-NewestCompleteJar -Directory $patDir -Pattern $patLeaf -ExcludePatterns $exclude
-        if ($found) {
-            return [pscustomobject]@{ Path = $found; Hint = $expectedHint }
+        $wildcardSpec = @{
+            Directory       = (Split-Path -Parent $patternFull)
+            Pattern         = (Split-Path -Leaf $patternFull)
+            ExcludePatterns = if ($isRootForge) { @('*-fabric-*', '*-neoforge-*') } else { @() }
+            RootMcFilter    = if ($isRootForge) { if ($mc) { $mc } else { $rootMeta.MinecraftVersion } } else { '' }
         }
     }
 
-    return [pscustomobject]@{ Path = ''; Hint = $expectedHint }
+    # 2. Dynamic resolution for Root Forge (1.18.2)
+    if ($isRootForge) {
+        $libsDir = Join-Path $repoRoot 'build/libs'
+        $rootMc = if ($mc) { $mc } else { $rootMeta.MinecraftVersion }
+        $exactCandidates = @()
+        if (-not [string]::IsNullOrWhiteSpace($rootMeta.GitStamp) -and -not [string]::IsNullOrWhiteSpace($rootMeta.StampedVersion)) {
+            $exactCandidates += (Join-Path $libsDir "CodexMinecraftAugment-forge-$rootMc-$($rootMeta.StampedVersion).jar")
+            $exactCandidates += (Join-Path $libsDir "CodexMinecraftAugment-$($rootMeta.StampedVersion).jar")
+        }
+        if ($exactCandidates.Count -gt 0) {
+            $expectedHint = $exactCandidates[0]
+            foreach ($cand in ($exactCandidates | Select-Object -Unique)) {
+                if ((Test-Path -LiteralPath $cand -PathType Leaf) -and (Test-IsCompleteCmaJar $cand)) {
+                    return [pscustomobject]@{
+                        Path          = (Resolve-Path -LiteralPath $cand).Path
+                        Hint          = $expectedHint
+                        Mode          = 'exact-head'
+                        ExpectedStamp = $expectedStamp
+                        IsFallback    = $false
+                        ExplicitError = ''
+                    }
+                }
+            }
+        }
+
+        # Fallback/compatibility mode: rank ALL eligible complete JARs across BOTH stamped and unstamped naming schemes by LastWriteTimeUtc
+        $searchSpecs = @(
+            @{
+                Directory       = $libsDir
+                Pattern         = "CodexMinecraftAugment-forge-$rootMc-*.jar"
+                ExcludePatterns = @()
+                RootMcFilter    = $rootMc
+            },
+            @{
+                Directory       = $libsDir
+                Pattern         = 'CodexMinecraftAugment-*.jar'
+                ExcludePatterns = @('*-fabric-*', '*-neoforge-*')
+                RootMcFilter    = $rootMc
+            }
+        )
+        if ($null -ne $wildcardSpec) {
+            $searchSpecs += $wildcardSpec
+        }
+        $fallbackItem = Select-NewestCompleteJarFromSpecs -SearchSpecs $searchSpecs
+        if ($null -ne $fallbackItem) {
+            return [pscustomobject]@{
+                Path          = $fallbackItem.FullName
+                Hint          = $expectedHint
+                Mode          = 'fallback'
+                ExpectedStamp = $expectedStamp
+                IsFallback    = $true
+                ExplicitError = ''
+            }
+        }
+    } else {
+        # 3. Dynamic resolution for Edition targets (exact current-HEAD stamped path via cma-edition-build.ps1 -List first)
+        $edKey = "$mc|$loader"
+        $edEntry = if ($editionIndex.ContainsKey($edKey)) { $editionIndex[$edKey] } else { $null }
+        if ($null -ne $edEntry) {
+            $expectedHint = [string]$edEntry.outputPath
+            if ($edEntry.jarExists -and (Test-Path -LiteralPath ([string]$edEntry.jarPath) -PathType Leaf) -and (Test-IsCompleteCmaJar ([string]$edEntry.jarPath))) {
+                $exactMode = if (-not [string]::IsNullOrWhiteSpace($expectedStamp)) { 'exact-head' } else { 'exact' }
+                return [pscustomobject]@{
+                    Path          = (Resolve-Path -LiteralPath ([string]$edEntry.jarPath)).Path
+                    Hint          = $expectedHint
+                    Mode          = $exactMode
+                    ExpectedStamp = $expectedStamp
+                    IsFallback    = $false
+                    ExplicitError = ''
+                }
+            }
+        }
+
+        # Fallback/compatibility mode: rank ALL eligible complete JARs across BOTH stamped and unstamped naming schemes by LastWriteTimeUtc
+        $searchSpecs = @(
+            @{
+                Directory       = (Join-Path $repoRoot "build/editions/$mc")
+                Pattern         = "CodexMinecraftAugment-$loader-$mc-*.jar"
+                ExcludePatterns = @()
+                RootMcFilter    = ''
+                Priority        = 2
+            }
+        )
+        if ($null -ne $edEntry -and -not [string]::IsNullOrWhiteSpace([string]$edEntry.libsPath)) {
+            $searchSpecs += @{
+                Directory       = (Split-Path -Parent ([string]$edEntry.libsPath))
+                Pattern         = "CodexMinecraftAugment-$loader-$mc-*.jar"
+                ExcludePatterns = @()
+                RootMcFilter    = ''
+                Priority        = 1
+            }
+        }
+        if ($null -ne $wildcardSpec) {
+            $searchSpecs += $wildcardSpec
+        }
+        $fallbackItem = Select-NewestCompleteJarFromSpecs -SearchSpecs $searchSpecs
+        if ($null -ne $fallbackItem) {
+            return [pscustomobject]@{
+                Path          = $fallbackItem.FullName
+                Hint          = $expectedHint
+                Mode          = 'fallback'
+                ExpectedStamp = $expectedStamp
+                IsFallback    = $true
+                ExplicitError = ''
+            }
+        }
+    }
+
+    return [pscustomobject]@{
+        Path          = ''
+        Hint          = $expectedHint
+        Mode          = 'missing'
+        ExpectedStamp = $expectedStamp
+        IsFallback    = $false
+        ExplicitError = ''
+    }
 }
 
 $cfg = Get-Content -LiteralPath $Config -Raw | ConvertFrom-Json
 $filter = @($Targets | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+
+if ($filter.Count -gt 0) {
+    $knownTargets = @($cfg.targets.PSObject.Properties.Name)
+    $unknownTargets = @($filter | Where-Object { $knownTargets -notcontains $_ })
+    if ($unknownTargets.Count -gt 0) {
+        throw "Unknown target(s) specified in -Targets: $($unknownTargets -join ', ')"
+    }
+}
+
+$selectedCount = 0
+$installedCount = 0
+$fallbackCount = 0
+$missingTargets = @()
 
 foreach ($prop in $cfg.targets.PSObject.Properties) {
     $tid = $prop.Name
@@ -227,22 +364,60 @@ foreach ($prop in $cfg.targets.PSObject.Properties) {
     $resolved = Resolve-TargetCmaJar -TargetId $tid -TargetObj $t
     $jar = $resolved.Path
     if ([string]::IsNullOrWhiteSpace($jar) -or -not (Test-Path -LiteralPath $jar -PathType Leaf)) {
-        Write-Warning "[$tid] Built CMA JAR missing, skipping: $($resolved.Hint)"
+        if (-not [string]::IsNullOrWhiteSpace($resolved.ExplicitError)) {
+            Write-Warning "[$tid] $($resolved.ExplicitError)"
+        } else {
+            Write-Warning "[$tid] Built CMA JAR missing: $($resolved.Hint)"
+        }
+        $missingTargets += [pscustomobject]@{
+            Target        = $tid
+            Hint          = $resolved.Hint
+            ExplicitError = $resolved.ExplicitError
+        }
         continue
     }
     if (-not (Test-IsCompleteCmaJar $jar)) {
         throw "Refusing to install slim/sources/javadoc JAR: $jar"
     }
+
+    $jarLeaf = Split-Path -Leaf $jar
+    $jarStamp = Get-CmaJarStamp $jar
+    $sha256 = Get-CmaJarSha256 $jar
+    $mtimeUtc = (Get-Item -LiteralPath $jar).LastWriteTimeUtc.ToString('o')
+
+    if ($resolved.IsFallback) {
+        $fallbackCount++
+        $expectedDesc = if (-not [string]::IsNullOrWhiteSpace($resolved.ExpectedStamp)) {
+            "HEAD stamp $($resolved.ExpectedStamp)"
+        } else {
+            'exact expected build'
+        }
+        Write-Warning "[$tid] Exact $expectedDesc not found ($($resolved.Hint)); using fallback artifact '$jarLeaf' (stamp=$jarStamp, sha256=$sha256, mtime=$mtimeUtc)."
+    }
+
+    $selectedCount++
     if ($DryRun) {
-        Write-Host "[$tid] DRY-RUN install $jar -> '$inst'"
+        Write-Host "[$tid] DRY-RUN install $jar -> '$inst' [mode=$($resolved.Mode), stamp=$jarStamp, sha256=$sha256]"
         continue
     }
-    Write-Host "[$tid] Installing $(Split-Path -Leaf $jar) -> '$inst'..."
+    Write-Host "[$tid] Installing $jarLeaf ($jar) -> '$inst' [mode=$($resolved.Mode), stamp=$jarStamp, sha256=$sha256]..."
     $argsList = @('install-mod', '-InstanceName', $inst, '-Jar', $jar, '-Match', 'CodexMinecraftAugment-*.jar')
     if (-not [string]::IsNullOrWhiteSpace($PrismRoot)) { $argsList += @('-PrismRoot', $PrismRoot) }
     & pwsh -NoProfile -File $cmaInstance @argsList | Out-Null
     if ($LASTEXITCODE -ne 0) {
         throw "[$tid] cma-instance.ps1 install-mod failed (exit $LASTEXITCODE)"
+    }
+    $installedCount++
+}
+
+Write-Host "Install-SelfTestCmaJars summary: selected=$selectedCount, installed=$installedCount, fallback=$fallbackCount, missing=$($missingTargets.Count)."
+if ($missingTargets.Count -gt 0) {
+    $missingList = ($missingTargets | ForEach-Object { "$($_.Target): $($_.Hint)" }) -join '; '
+    if ($AllowMissing) {
+        Write-Warning "Allowing $($missingTargets.Count) missing target(s) because -AllowMissing was specified: $missingList"
+    } else {
+        Write-Warning "Missing required CMA JAR(s) for $($missingTargets.Count) target(s) (pass -AllowMissing to permit partial installs): $missingList"
+        exit 1
     }
 }
 Write-Host "Install-SelfTestCmaJars complete."

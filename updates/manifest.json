@@ -153,13 +153,13 @@
     "name": "cma-work",
     "version": "1.6.2",
     "path": ".agents/skills/cma-work",
-    "sha256": "96e7ef03888f77c59931de8127c9f60e84ab2b7ba7f14587ea7ec4db0420564a"
+    "sha256": "4bab42dc42bc8adacf2ee223ca71b280733a396c2295a5d8707711e733bd8b8f"
   },
   "claudeSkill": {
     "name": "cma-work",
     "version": "1.5.6-claude.14",
     "path": ".claude/skills/cma-work",
-    "sha256": "1e1679c109f6351122984351f81846ffa0d5ad15317b1a85f83994869e21c606"
+    "sha256": "3afa613774bb1c9a30b8bebc690eff4d7fe279ad7c99260194a6afa81e1609b5"
   },
   "companion": {
     "version": "0.1.2",

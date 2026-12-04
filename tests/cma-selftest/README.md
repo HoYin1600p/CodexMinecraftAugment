@@ -1,6 +1,6 @@
 # CMA Multi-Version Automated Self-Test Suite
 
-End-to-end automated in-game verification suite for **Codex Minecraft Augment (CMA)** across all 17 supported Minecraft version × loader targets (`1.18.2`, `1.20.1`, `1.21.1`, `1.21.8`, `1.21.9`, `26.2`, `26.3` across Fabric, Forge, and NeoForge).
+End-to-end automated in-game verification suite for **Codex Minecraft Augment (CMA)** covering a **17-target self-test subset** from `1.18.2` through `26.3` (`1.18.2`, `1.20.1`, `1.21.1`, `1.21.8`, `1.21.9`, `26.2`, and `26.3` across Fabric, Forge, and NeoForge). The three `26.1.2` edition profiles in `docs/agent/EDITIONS.md` (`26.1.2-fabric`, `26.1.2-forge`, and `26.1.2-neoforge`) are omitted from `targets.template.json` and are not part of this 17-target subset.
 
 Built directly on the repository's modular bulk-testing skill suite (`.agents/skills/cma-bulk-*` for Codex; `.claude/skills/cma-bulk-*` for Claude Code) and `$REPOS/claude-skills/tools/mc-check/Invoke-McCheck.ps1`. All generated specs, run logs, screenshots, and reports are written to the shadow workspace (`$env:WORKSPACES/CodexMinecraftAugment/harness/cma-selftest/`), keeping the repository spotless.
 
@@ -32,8 +32,11 @@ python -B "$SkillsRoot/cma-bulk-audit-gate/scripts/lint_mc_check_specs.py" `
 pwsh -NoProfile -File "$SkillsRoot/cma-bulk-test/scripts/Test-BulkInstances.ps1" `
   -Config "$env:WORKSPACES/CodexMinecraftAugment/harness/cma-selftest/targets.json" -Fix
 
-# 4. Install freshly built CMA JARs into CMA* test instances (optional; supports -DryRun)
-#    Resolves Git-stamped (+<count>.<sha>) and unstamped builds automatically, or explicit cmaJar overrides.
+# 4. Install freshly built CMA JARs into CMA* test instances (optional; supports -DryRun, -Targets, and -AllowMissing)
+#    Prioritizes exact current-HEAD Git-stamped builds (+<count>.<sha> / .<count>.<sha>); if absent, falls back
+#    to the newest complete JAR by LastWriteTimeUtc across both stamped and unstamped naming schemes with a warning
+#    and SHA-256 logging (explicit non-wildcard cmaJar overrides remain strict with no fallback).
+#    Exits 1 by default if any requested target JAR is missing; pass -AllowMissing to warn and exit 0 on partial builds.
 pwsh -NoProfile -File tests/cma-selftest/Install-SelfTestCmaJars.ps1 `
   -Config "$env:WORKSPACES/CodexMinecraftAugment/harness/cma-selftest/targets.json" -DryRun
 

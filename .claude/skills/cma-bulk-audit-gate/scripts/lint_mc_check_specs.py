@@ -290,8 +290,33 @@ def lint_spec(
     return errors, warnings
 
 
-def run_whatif(spec_path: Path, mc_check_script: Path, instance: Optional[str]) -> Optional[str]:
+def resolve_cma_repo(explicit: str = "") -> Optional[Path]:
+    """Resolve and validate a CMA checkout root containing scripts/cma-instance.ps1."""
+    if explicit:
+        candidate = Path(explicit).resolve()
+        if (candidate / "scripts" / "cma-instance.ps1").is_file():
+            return candidate
+        return None
+    resolved_file = Path(__file__).resolve()
+    if len(resolved_file.parents) > 4:
+        bundled = resolved_file.parents[4]
+        if (bundled / "scripts" / "cma-instance.ps1").is_file():
+            return bundled
+    cwd = Path.cwd().resolve()
+    if (cwd / "scripts" / "cma-instance.ps1").is_file():
+        return cwd
+    return None
+
+
+def run_whatif(
+    spec_path: Path,
+    mc_check_script: Path,
+    instance: Optional[str],
+    cma_repo: Optional[Path] = None,
+) -> Optional[str]:
     cmd = ["pwsh", "-NoProfile", "-File", str(mc_check_script), "-Spec", str(spec_path), "-WhatIf"]
+    if cma_repo:
+        cmd.extend(["-CmaRepo", str(cma_repo)])
     if instance:
         cmd.extend(["-Instance", instance])
     proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
@@ -309,10 +334,23 @@ def main() -> int:
     ap.add_argument("--jar", default="", help="Optional mod JAR path for registry ID verification.")
     ap.add_argument("--whatif", action="store_true", help="Also run Invoke-McCheck.ps1 -WhatIf on each spec.")
     ap.add_argument("--mc-check", default="", help="Path to Invoke-McCheck.ps1 (used with --whatif).")
+    ap.add_argument(
+        "--cma-repo",
+        default="",
+        help="Optional CMA repository root passed as -CmaRepo to Invoke-McCheck.ps1 -WhatIf (auto-resolved when omitted).",
+    )
     ap.add_argument("--instance", default="", help="Optional -Instance override for -WhatIf.")
     ap.add_argument("--strict", action="store_true", help="Treat warnings as errors.")
     ap.add_argument("--json", action="store_true", help="Emit machine-readable JSON summary.")
     args = ap.parse_args()
+
+    cma_repo = resolve_cma_repo(args.cma_repo)
+    if args.cma_repo and not cma_repo:
+        print(
+            f"ERROR: invalid --cma-repo '{args.cma_repo}' (scripts/cma-instance.ps1 not found).",
+            file=sys.stderr,
+        )
+        return 2
 
     specs_dir = Path(args.specs_dir).resolve()
     if not specs_dir.exists():
@@ -350,6 +388,8 @@ def main() -> int:
             repos = os.environ.get("REPOS", "")
             if repos:
                 mc_check_script = Path(repos) / "claude-skills" / "tools" / "mc-check" / "Invoke-McCheck.ps1"
+            elif cma_repo:
+                mc_check_script = cma_repo.parent / "claude-skills" / "tools" / "mc-check" / "Invoke-McCheck.ps1"
         if not mc_check_script or not mc_check_script.is_file():
             print("ERROR: --whatif requested but Invoke-McCheck.ps1 not found (pass --mc-check).", file=sys.stderr)
             return 2
@@ -359,7 +399,7 @@ def main() -> int:
         all_errors.extend(errs)
         all_warnings.extend(warns)
         if args.whatif and not errs and mc_check_script:
-            wi_err = run_whatif(sp, mc_check_script, args.instance or None)
+            wi_err = run_whatif(sp, mc_check_script, args.instance or None, cma_repo=cma_repo)
             if wi_err:
                 all_errors.append(wi_err)
 

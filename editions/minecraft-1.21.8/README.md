@@ -29,10 +29,14 @@ On POSIX use `sh ./gradlew clean buildAll --parallel --max-workers=2`.
 
 Loom 1.11 uses Gradle 8.14; the edition wrapper pins 8.14.3.
 
-The distributable jars are:
+Inside a Git checkout, distributable jar filenames include the `.<commitCount>.<shortSha>` build stamp appended to
+`mod_version` (for example `CodexMinecraftAugment-<loader>-1.21.8-0.2.4+1.21.8.<commitCount>.<shortSha>.jar`), and
+`scripts/cma-edition-build.ps1` copies built jars to `build/editions/1.21.8/`. To inspect the exact expected `jarPath`
+and `jarExists` status for each loader (`fabric`, `neoforge`), run from the repository root:
 
-- `fabric/build/libs/CodexMinecraftAugment-fabric-1.21.8-0.2.4+1.21.8.jar`
-- `neoforge/build/libs/CodexMinecraftAugment-neoforge-1.21.8-0.2.4+1.21.8.jar`
+```powershell
+pwsh -NoProfile -File scripts/cma-edition-build.ps1 -MinecraftVersion 1.21.8 -List
+```
 
 Use Fabric's remapped jar, not its development jar. Loom generates Fabric refmaps;
 NeoForge uses Mojang names and omits the Fabric refmap field. Both loaders

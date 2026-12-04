@@ -8,6 +8,8 @@ param(
     [string]$Instance = '',
     [ValidateRange(30, 7200)]
     [int]$TimeoutSeconds = 900,
+    # Optional Prism Launcher data directory override (forwarded to cma-fast-session.ps1 and cma-agent.ps1).
+    [string]$PrismRoot = '',
     # Skip the owner's standard test-world rules (peaceful, no daylight or weather cycle, noon, clear weather).
     [switch]$NoWorldDefaults
 )
@@ -25,15 +27,34 @@ if ([string]::IsNullOrWhiteSpace($Instance)) {
 if ([string]::IsNullOrWhiteSpace($WorldName)) { throw 'WorldName must not be empty.' }
 
 $options = '{"worldType":"flat","gameMode":"creative","cheats":true}'
-& pwsh -NoProfile -File (Join-Path $PSScriptRoot 'cma-fast-session.ps1') ready -InstanceName $Instance `
-    -CreateWorldName $WorldName.Trim() -CreateWorldOptionsJson $options `
-    -LaunchTimeoutSeconds $TimeoutSeconds -WorldTimeoutSeconds $TimeoutSeconds
+$fastSessionArgs = @(
+    'ready',
+    '-InstanceName', $Instance,
+    '-CreateWorldName', $WorldName.Trim(),
+    '-CreateWorldOptionsJson', $options,
+    '-LaunchTimeoutSeconds', "$TimeoutSeconds",
+    '-WorldTimeoutSeconds', "$TimeoutSeconds"
+)
+if (-not [string]::IsNullOrWhiteSpace($PrismRoot)) {
+    $fastSessionArgs += @('-PrismRoot', $PrismRoot)
+}
+& pwsh -NoProfile -File (Join-Path $PSScriptRoot 'cma-fast-session.ps1') @fastSessionArgs
 if ($LASTEXITCODE -ne 0 -or $NoWorldDefaults) { exit $LASTEXITCODE }
 
 $agent = Join-Path $PSScriptRoot 'cma-agent.ps1'
 function Invoke-WorldCommand([string]$Command) {
     $json = ConvertTo-Json -Compress -InputObject ([ordered]@{ command = $Command })
-    $output = & pwsh -NoProfile -File $agent do -InstanceName $Instance -Action command -ArgumentsJson $json -WallTimeoutSeconds 60 2>&1 | Out-String
+    $agentArgs = @(
+        'do',
+        '-InstanceName', $Instance,
+        '-Action', 'command',
+        '-ArgumentsJson', $json,
+        '-WallTimeoutSeconds', '60'
+    )
+    if (-not [string]::IsNullOrWhiteSpace($PrismRoot)) {
+        $agentArgs += @('-PrismRoot', $PrismRoot)
+    }
+    $output = & pwsh -NoProfile -File $agent @agentArgs 2>&1 | Out-String
     return ($LASTEXITCODE -eq 0 -and $output -match '"status"\s*:\s*"SUCCEEDED"')
 }
 # Each entry lists alternatives; the first that succeeds wins. The world may still be loading right after ready.

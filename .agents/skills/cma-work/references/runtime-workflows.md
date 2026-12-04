@@ -118,7 +118,12 @@ merely because a framebuffer capture omitted ImGui.
 Run test lists as `mc-check` specs (see `docs/agent/SCRIPTED_TESTING.md`). For reusable, mod-agnostic
 bulk testing across Minecraft versions, use the four modular bulk-testing skills under
 `.agents/skills/`: `cma-bulk-test`, `cma-bulk-spec-author`, `cma-bulk-audit-gate`, and
-`cma-bulk-runner-report`. Use compact structured reads for assertions and inspect pixels for appearance.
+`cma-bulk-runner-report`. When working in another mod repository outside `CodexMinecraftAugment`,
+invoke those bundled `.agents/skills/cma-bulk-*` scripts directly via the resolved CMA checkout path
+(for example `<resolved-cma-repo>/.agents/skills/cma-bulk-runner-report/scripts/Invoke-BulkTarget.ps1`).
+Always pass `-CmaRepo <resolved-cma-repo>` on direct `Invoke-McCheck.ps1` calls (including `-WhatIf`)
+so the shared `claude-skills/tools/mc-check/McCheck.Lib.ps1` helper does not default to the sibling
+`CodexMinecraftAugment-claude` checkout. Use compact structured reads for assertions and inspect pixels for appearance.
 For GUI work, dot-source the Codex skill's `scripts/CmaGuiHelpers.ps1` inside the logged command.
 `PngShot` keeps a full-quality F2 PNG (waiting for the closing `IEND` chunk); `-KeepPointer` preserves
 hover evidence, and `-Crop` selects framebuffer pixels. For temporal render tests enable

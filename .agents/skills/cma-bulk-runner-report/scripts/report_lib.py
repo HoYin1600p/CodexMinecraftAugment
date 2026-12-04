@@ -16,6 +16,7 @@ import json
 import re
 import shutil
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -101,43 +102,240 @@ def extract_shot_path(detail: str, work_dir: Path, check_name: str = "") -> Opti
     return None
 
 
+def parse_iso_utc(raw: Any) -> Optional[datetime]:
+    """Parse an ISO-8601 timestamp (including 7-digit PowerShell fractional seconds) into UTC."""
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    text = raw.strip()
+    if text.endswith(("Z", "z")):
+        text = text[:-1] + "+00:00"
+    text = re.sub(r"(\.\d{6})\d+", r"\1", text)
+    try:
+        dt = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def make_infra_failure(batch: str, name: str, detail: str) -> Dict[str, Any]:
+    """Build an explicit FAIL/INFRA entry so incomplete or errored batches never look clean."""
+    return {
+        "batch": batch,
+        "name": name,
+        "status": "FAIL",
+        "detail": detail,
+        "shotPath": "",
+        "infra": True,
+    }
+
+
 def collect_target_results(target_run_dir: Path) -> Dict[str, Any]:
-    """Parse all batch last-run.json files for a single target."""
+    """Parse all batch last-run.json files for a single target and reconcile with target_summary.json."""
     summary_file = target_run_dir / "target_summary.json"
     meta: Dict[str, Any] = {}
+    checks: List[Dict[str, Any]] = []
+
     if summary_file.is_file():
         loaded_meta = safe_load_json(summary_file)
         if isinstance(loaded_meta, dict):
             meta = loaded_meta
+        else:
+            checks.append(
+                make_infra_failure(
+                    "_runner",
+                    "target_summary.json [INFRA]",
+                    "INFRA: target_summary.json is malformed or unreadable",
+                )
+            )
 
-    checks: List[Dict[str, Any]] = []
-    batch_dirs = sorted(p for p in target_run_dir.iterdir() if p.is_dir())
-    for bdir in batch_dirs:
-        last_run = bdir / "last-run.json"
-        if not last_run.is_file():
-            continue
-        data = safe_load_json(last_run)
-        if not isinstance(data, dict):
-            continue
-        raw_checks = data.get("checks") or data.get("results") or []
-        for item in raw_checks:
-            if not isinstance(item, dict):
+    if meta.get("teardownFailed"):
+        checks.append(
+            make_infra_failure(
+                "_runner",
+                "client teardown [INFRA]",
+                "INFRA: client teardown failed during run",
+            )
+        )
+    if meta.get("error"):
+        checks.append(
+            make_infra_failure(
+                "_runner",
+                "runner abort [INFRA]",
+                f"INFRA: runner aborted: {meta['error']}",
+            )
+        )
+
+    batch_meta: Dict[str, Dict[str, Any]] = {}
+    ordered_batches: List[str] = []
+    seen_batches: set[str] = set()
+
+    def register_batch(name: str) -> None:
+        if name and name not in seen_batches:
+            seen_batches.add(name)
+            ordered_batches.append(name)
+
+    for list_key in ("expectedBatches", "selectedBatches"):
+        raw_expected = meta.get(list_key)
+        if isinstance(raw_expected, list):
+            for entry in raw_expected:
+                if isinstance(entry, str) and entry.strip():
+                    register_batch(entry.strip())
+
+    raw_batches = meta.get("batches")
+    if isinstance(raw_batches, list):
+        for bentry in raw_batches:
+            if not isinstance(bentry, dict):
                 continue
-            status = str(item.get("status") or item.get("Status") or "UNKNOWN").upper()
-            name = str(item.get("name") or item.get("Name") or "unnamed")
-            detail = str(item.get("detail") or item.get("Detail") or "")
-            shot = extract_shot_path(detail, bdir, check_name=name)
-            checks.append({
-                "batch": bdir.name,
-                "name": name,
-                "status": status,
-                "detail": detail,
-                "shotPath": str(shot) if shot else "",
-            })
+            bname = str(bentry.get("batch") or "").strip()
+            if bname:
+                batch_meta[bname] = bentry
+                register_batch(bname)
+
+    for bdir in sorted(p for p in target_run_dir.iterdir() if p.is_dir()):
+        register_batch(bdir.name)
+
+    run_started_utc = parse_iso_utc(meta.get("startedAtUtc") or meta.get("startedAt"))
+
+    for bname in ordered_batches:
+        bmeta = batch_meta.get(bname)
+        bdir = target_run_dir / bname
+        last_run = bdir / "last-run.json"
+
+        exit_code = bmeta.get("exitCode") if isinstance(bmeta, dict) else None
+        missing_flag = bool(bmeta.get("missingResult")) if isinstance(bmeta, dict) else False
+        stale_flag = bool(bmeta.get("staleResult")) if isinstance(bmeta, dict) else False
+        unreadable_flag = bool(bmeta.get("unreadableResult")) if isinstance(bmeta, dict) else False
+        batch_started_utc = (
+            parse_iso_utc(bmeta.get("startedAtUtc") or bmeta.get("startedAt"))
+            if isinstance(bmeta, dict)
+            else None
+        )
+        if batch_started_utc is None and isinstance(bmeta, dict):
+            batch_started_utc = run_started_utc
+
+        if not last_run.is_file() or missing_flag:
+            ec_note = f" (exitCode={exit_code})" if exit_code is not None else ""
+            checks.append(
+                make_infra_failure(
+                    bname,
+                    f"{bname} result [INFRA]",
+                    f"INFRA: missing last-run.json{ec_note}",
+                )
+            )
+            continue
+
+        data = safe_load_json(last_run)
+        if not isinstance(data, dict) or unreadable_flag:
+            ec_note = f" (exitCode={exit_code})" if exit_code is not None else ""
+            checks.append(
+                make_infra_failure(
+                    bname,
+                    f"{bname} result [INFRA]",
+                    f"INFRA: malformed or unreadable last-run.json{ec_note}",
+                )
+            )
+            continue
+
+        is_stale = stale_flag
+        stale_reason = ""
+        if is_stale:
+            stale_reason = "flagged staleResult in target_summary.json"
+        elif batch_started_utc is not None:
+            data_started_utc = parse_iso_utc(data.get("startedAt") or data.get("startedAtUtc"))
+            try:
+                file_mtime_utc = datetime.fromtimestamp(last_run.stat().st_mtime, tz=timezone.utc)
+            except OSError:
+                file_mtime_utc = None
+            if data_started_utc is not None and data_started_utc < (batch_started_utc - timedelta(seconds=2)):
+                is_stale = True
+                stale_reason = f"last-run.json startedAt ({data.get('startedAt')}) predates batch start"
+            elif file_mtime_utc is not None and file_mtime_utc < (batch_started_utc - timedelta(seconds=1)):
+                is_stale = True
+                stale_reason = f"last-run.json mtime ({file_mtime_utc.isoformat()}) predates batch start"
+
+        if is_stale:
+            ec_note = f" (exitCode={exit_code})" if exit_code is not None else ""
+            checks.append(
+                make_infra_failure(
+                    bname,
+                    f"{bname} freshness [INFRA]",
+                    f"INFRA: stale last-run.json — {stale_reason}{ec_note}",
+                )
+            )
+
+        raw_checks = data.get("checks") or data.get("results") or []
+        batch_checks: List[Dict[str, Any]] = []
+        if isinstance(raw_checks, list):
+            for item in raw_checks:
+                if not isinstance(item, dict):
+                    continue
+                status = str(item.get("status") or item.get("Status") or "UNKNOWN").upper()
+                name = str(item.get("name") or item.get("Name") or "unnamed")
+                detail = str(item.get("detail") or item.get("Detail") or "")
+                shot = extract_shot_path(detail, bdir, check_name=name)
+                row = {
+                    "batch": bname,
+                    "name": name,
+                    "status": status,
+                    "detail": detail,
+                    "shotPath": str(shot) if shot else "",
+                }
+                batch_checks.append(row)
+                checks.append(row)
+
+        batch_fail_count = sum(1 for c in batch_checks if c["status"] == "FAIL")
+        if exit_code is not None and exit_code != 0:
+            if batch_fail_count == 0 and not is_stale:
+                checks.append(
+                    make_infra_failure(
+                        bname,
+                        f"{bname} exit status [INFRA]",
+                        f"INFRA: batch exited with code {exit_code} ({len(batch_checks)} check(s) recorded, 0 FAIL)",
+                    )
+                )
+        elif len(batch_checks) == 0 and not is_stale:
+            ec_note = f" (exitCode={exit_code})" if exit_code is not None else ""
+            checks.append(
+                make_infra_failure(
+                    bname,
+                    f"{bname} checks [INFRA]",
+                    f"INFRA: batch produced 0 checks in last-run.json{ec_note}",
+                )
+            )
+        elif data.get("ok") is False and batch_fail_count == 0 and not is_stale:
+            checks.append(
+                make_infra_failure(
+                    bname,
+                    f"{bname} ok flag [INFRA]",
+                    "INFRA: last-run.json reported ok=false without a FAIL check entry",
+                )
+            )
+
+    if not checks:
+        checks.append(
+            make_infra_failure(
+                "_runner",
+                "run completeness [INFRA]",
+                "INFRA: incomplete run — no batches or checks were recorded",
+            )
+        )
 
     passed = sum(1 for c in checks if c["status"] == "PASS")
     failed = sum(1 for c in checks if c["status"] == "FAIL")
     warned = sum(1 for c in checks if c["status"] == "WARN")
+    if meta.get("hadFailure") and failed == 0:
+        checks.append(
+            make_infra_failure(
+                "_runner",
+                "runner status [INFRA]",
+                "INFRA: target_summary.json reported hadFailure=true without a recorded failure entry",
+            )
+        )
+        failed = sum(1 for c in checks if c["status"] == "FAIL")
+
+    infra_failures = sum(1 for c in checks if c.get("infra"))
     return {
         "target": meta.get("target") or target_run_dir.name,
         "mc": meta.get("mc") or "",
@@ -148,6 +346,8 @@ def collect_target_results(target_run_dir: Path) -> Dict[str, Any]:
         "passed": passed,
         "failed": failed,
         "warned": warned,
+        "infraFailures": infra_failures,
+        "incomplete": bool(infra_failures > 0 or len(checks) == 0),
         "checks": checks,
     }
 
@@ -209,6 +409,8 @@ def write_target_report(
                 lines.append("")
                 lines.append(f"![{sc['name']}]({rel_shot})")
             lines.append("")
+    elif res["total"] == 0 or res.get("incomplete"):
+        lines.extend(["## Failures", "", "Incomplete run — no checks were verified.", ""])
     else:
         lines.extend(["## Failures", "", "None — all checks passed.", ""])
 
@@ -246,6 +448,14 @@ def write_summary(
         lines.append(
             f"| `{t['target']}` | {t['mc']} | {t['loader']} | {t['passed']} | {t['failed']} | {t['warned']} | {t['total']} | {len(t['crashReports'])} | [{t['target']}/report.md]({t['target']}/report.md) |"
         )
+
+    incomplete_targets = [t for t in targets_out if t.get("incomplete") or t.get("infraFailures", 0) > 0]
+    if incomplete_targets:
+        lines.extend(["", "## Infrastructure / Incomplete Runs", ""])
+        for t in incomplete_targets:
+            lines.append(
+                f"- `{t['target']}`: {t.get('infraFailures', 0)} infra/incomplete failure(s) recorded (see [{t['target']}/report.md]({t['target']}/report.md))"
+            )
 
     if baseline_path and baseline_path.is_file():
         base = safe_load_json(baseline_path)

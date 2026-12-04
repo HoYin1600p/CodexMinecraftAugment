@@ -36,10 +36,14 @@ The nested build inherits edition defaults and accepts the same `-P` overrides. 
 Gradle user home, a sibling of the outer one named `<outer home>-forge-nested`, because two Gradle
 runtimes sharing one home time out on cache locks (`caches/jars-9`).
 
-The distributable jars are:
+Inside a Git checkout, distributable jar filenames include the `.<commitCount>.<shortSha>` build stamp appended to
+`mod_version` (for example `CodexMinecraftAugment-<loader>-1.20.1-0.2.4+1.20.1.<commitCount>.<shortSha>.jar`), and
+`scripts/cma-edition-build.ps1` copies built jars to `build/editions/1.20.1/`. To inspect the exact expected `jarPath`
+and `jarExists` status for each loader (`fabric`, `forge`), run from the repository root:
 
-- `fabric/build/libs/CodexMinecraftAugment-fabric-1.20.1-0.2.4+1.20.1.jar`
-- `forge/build/libs/CodexMinecraftAugment-forge-1.20.1-0.2.4+1.20.1.jar`
+```powershell
+pwsh -NoProfile -File scripts/cma-edition-build.ps1 -MinecraftVersion 1.20.1 -List
+```
 
 Use Fabric's remapped jar, not its development jar. Loom generates Fabric refmaps;
 Forge uses Mojang names and omits the Fabric refmap field. Both loaders

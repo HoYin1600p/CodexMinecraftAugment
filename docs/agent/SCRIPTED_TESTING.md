@@ -23,10 +23,22 @@ reference in `tools/mc-check/README.md` (full spec format, every step type, `exp
 evidence session first and run it through the logged wrapper.
 
 ```powershell
+$cmaRepo = (Get-Location).Path
+$mcCheckArgs = ConvertTo-Json -Compress -InputObject @(
+  '-Spec', '<spec.json>',
+  '-Instance', '<Prism folder id>',
+  '-Jar', '<mod jar>',
+  '-CmaRepo', $cmaRepo
+)
 pwsh -NoProfile -File scripts/agent/Invoke-CmaLoggedCommand.ps1 `
   -File "$env:REPOS/claude-skills/tools/mc-check/Invoke-McCheck.ps1" `
-  -ArgumentListJson '["-Spec","<spec.json>","-Instance","<Prism folder id>","-Jar","<mod jar>"]'
+  -ArgumentListJson $mcCheckArgs
 ```
+
+Always pass `-CmaRepo (Get-Location).Path` (or the resolved canonical CMA checkout root when running from another mod
+repository) on direct `Invoke-McCheck.ps1` calls (including `-WhatIf`). Without `-CmaRepo`, the shared
+`claude-skills/tools/mc-check/McCheck.Lib.ps1` helper defaults to the sibling `CodexMinecraftAugment-claude` checkout
+instead of the active repository.
 
 Always run `-WhatIf` once first (builds everything, starts nothing). Exit code 0 = every check passed, 1 = a check or
 phase failed, 2 = bad spec. A run quits the client, copies a fresh world, installs the jar, launches, readies the world
@@ -79,7 +91,7 @@ Writing specs is parallel, read-only work, so it scales:
    tests (id, steps, expected result), the world assumptions (superflat floor, where the player starts, what the
    runner resets before each test), the step format above, the CMA action reference and real response samples. It
    returns one JSON array `{id, steps, checks, limits}` per test.
-3. Merge the arrays into one steps file; lint them (ids exist, commands valid, `Invoke-McCheck -WhatIf` passes) before
+3. Merge the arrays into one steps file; lint them (ids exist, commands valid, `Invoke-McCheck.ps1 -CmaRepo (Get-Location).Path -WhatIf` passes) before
    any client time.
 4. Build specs from the steps file in batches (one spec per ~15 tests, a per-test reset of the build area), run them
    with `-KeepClient`/`-NoLaunch` across every free test instance in parallel, and collect PASS/FAIL per test.
