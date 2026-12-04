@@ -56,6 +56,10 @@ public final class BridgeController {
         multiplayerConnected = connected;
     }
 
+    public boolean isArmed() {
+        return armed;
+    }
+
     public synchronized void start(boolean armOnStart) throws IOException {
         if (bridge != null && bridge.isRunning()) {
             return;

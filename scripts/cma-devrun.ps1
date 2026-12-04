@@ -159,7 +159,7 @@ switch ($Operation) {
         $hash = (Get-FileHash -LiteralPath $installed -Algorithm SHA256).Hash
         if ($hash -ne (Get-FileHash -LiteralPath $jarFile.FullName -Algorithm SHA256).Hash) { throw "Copied jar hash differs from $($jarFile.FullName)" }
         $config = Set-CmaBridgeConfig -GameRoot $runDirectory -Values ([ordered]@{
-            enabled = $true; port = $BridgePort; autoArmOnStart = $true; allowMultiplayerControl = $false
+            enabled = $true; port = $BridgePort; autoArmOnStart = $true; allowMultiplayerControl = $false; suppressMouseGrab = $true
         })
         Write-DevRunJson ([ordered]@{ installed = $installed; sha256 = $hash; movedToBackup = @($previous | ForEach-Object Name); bridge = $config })
     }

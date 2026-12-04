@@ -1,6 +1,7 @@
 package com.hoyin1600p.cma.edition;
 
 import com.hoyin1600p.cma.api.ControlResult;
+import com.hoyin1600p.cma.control.MouseGrabPolicy;
 import com.hoyin1600p.cma.edition.actions.ActionCatalog;
 import com.hoyin1600p.cma.edition.bridge.BridgeController;
 import com.hoyin1600p.cma.edition.bridge.RuntimeRegistry;
@@ -65,6 +66,7 @@ public final class CmaClientCore {
         this.bridge = new BridgeController(platform.edition(), settings, paths, ActionCatalog.standard(), queue, events,
                 registry::lastPhase);
         DisplayedTextCapture.attach(chatFeed);
+        MouseGrabPolicy.configure(settings.bridge().suppressMouseGrab());
         LOGGER.info("CMA {} edition initialised; runtime directory {}", platform.edition(), paths.runtimeDirectory());
     }
 
@@ -82,6 +84,12 @@ public final class CmaClientCore {
     public void onClientTick(Minecraft minecraft) {
         if (PauseOnLostFocusPolicy.enforce(new OptionsPauseSetting(minecraft.options))) {
             LOGGER.info("CMA turned off Pause on Lost Focus so the client keeps running without window focus");
+        }
+        MouseGrabPolicy.setBridgeArmed(bridge.isArmed());
+        if (MouseGrabPolicy.shouldSuppress(minecraft.isWindowActive(), false)
+                && minecraft.mouseHandler != null
+                && minecraft.mouseHandler.isMouseGrabbed()) {
+            minecraft.mouseHandler.releaseMouse();
         }
         bridge.setMultiplayerConnected(minecraft.getConnection() != null && !minecraft.isLocalServer());
         boolean hasLevel = minecraft.level != null;
@@ -113,6 +121,7 @@ public final class CmaClientCore {
     }
 
     public void onClientStopping(Minecraft minecraft) {
+        MouseGrabPolicy.setBridgeArmed(false);
         queue.cancelAll();
         heldKeys.releaseAll();
         Map<String, Object> finalStatus = bridge.status();

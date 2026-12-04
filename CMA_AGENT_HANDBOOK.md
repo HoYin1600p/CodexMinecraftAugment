@@ -4,9 +4,9 @@
 
 `scripts/cma-instance.ps1 list` also reports each instance's `minecraftVersion`, `loader`,
 `loaderVersion`, installed `cmaJars` and `bridge` settings (`configured`, `enabled`, `port`,
-`autoArmOnStart`, `allowMultiplayerControl`) from `config/cma/cma-client.toml`. The new
+`autoArmOnStart`, `allowMultiplayerControl`, `suppressMouseGrab`) from `config/cma/cma-client.toml`. The new
 `configure-bridge` operation sets those keys for one instance (`-BridgePort`, `-AutoArmOnStart true|false`,
-`-AllowMultiplayerControl true|false`, `-DisableBridge`, `-DryRun`). It leaves other keys, sections and
+`-AllowMultiplayerControl true|false`, `-SuppressMouseGrab true|false`, `-DisableBridge`, `-DryRun`). It leaves other keys, sections and
 comments alone, refuses while the client is running, refuses a port another instance has enabled, and
 never changes the arming or multiplayer keys unless they are passed. It warns (`warnings` in the JSON) when the
 port is inside the OS ephemeral range (Linux `ip_local_port_range`, normally 32768-60999; Windows 49152-65535),
@@ -2289,6 +2289,7 @@ version 0.14.0 defaults and accepted ranges.
 | `maxEventWaitMillis` | `25000` | Maximum long-poll wait, 100 through 60,000 milliseconds. |
 | `maxArtifactBytes` | `67108864` | Per-download limit, 1 MiB through 512 MiB. |
 | `allowMultiplayerControl` | `false` | Permit armed state-changing requests while connected to multiplayer. |
+| `suppressMouseGrab` | `false` | Suppress native OS mouse grab (`GLFW_CURSOR_DISABLED` / Win32 `ClipCursor` / SDL relative mouse mode) and cursor warping (`glfwSetCursorPos` / `SDL_WarpMouseInWindow`) so hidden or background test clients never trap or teleport the user's physical mouse cursor. Also automatically enforced while armed and unfocused (or overridable with `-Dcma.suppressMouseGrab=true|false`). |
 
 Changing config limits can materially increase per-tick work, file volume, or the
 blast radius of automation. Increase them only for a measured reason.

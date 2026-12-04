@@ -27,7 +27,8 @@ public record EditionSettings(
     public static final String FILE_NAME = "cma-client.toml";
 
     private static final Set<String> BOOLEAN_KEYS = Set.of(
-            "bridge.enabled", "bridge.autoArmOnStart", "bridge.allowMultiplayerControl", "control.auditLogEnabled"
+            "bridge.enabled", "bridge.autoArmOnStart", "bridge.allowMultiplayerControl",
+            "bridge.suppressMouseGrab", "control.auditLogEnabled"
     );
     private static final Map<String, int[]> INTEGER_KEYS = Map.ofEntries(
             Map.entry("bridge.port", new int[]{1024, 65535}),
@@ -70,6 +71,8 @@ public record EditionSettings(
             "\tmaxArtifactBytes = 67108864",
             "\t# Allow armed bridge actions to mutate the client while connected to multiplayer.",
             "\tallowMultiplayerControl = false",
+            "\t# Suppress native mouse grab and cursor warping so hidden or background test clients never bind the OS mouse cursor.",
+            "\tsuppressMouseGrab = false",
             ""
     ));
 
@@ -118,7 +121,8 @@ public record EditionSettings(
                         integerValue(values, "bridge.eventHistoryLimit", 2048, origin),
                         integerValue(values, "bridge.maxEventWaitMillis", 25000, origin),
                         integerValue(values, "bridge.maxArtifactBytes", 67_108_864, origin),
-                        booleanValue(values, "bridge.allowMultiplayerControl", false, origin)
+                        booleanValue(values, "bridge.allowMultiplayerControl", false, origin),
+                        booleanValue(values, "bridge.suppressMouseGrab", false, origin)
                 ),
                 booleanValue(values, "control.auditLogEnabled", true, origin),
                 integerValue(values, "control.resultHistoryLimit", 256, origin),

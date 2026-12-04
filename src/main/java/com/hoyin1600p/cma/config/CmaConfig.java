@@ -59,6 +59,7 @@ public final class CmaConfig {
     public static final ForgeConfigSpec.IntValue BRIDGE_MAX_EVENT_WAIT_MILLIS;
     public static final ForgeConfigSpec.IntValue BRIDGE_MAX_ARTIFACT_BYTES;
     public static final ForgeConfigSpec.BooleanValue BRIDGE_ALLOW_MULTIPLAYER_CONTROL;
+    public static final ForgeConfigSpec.BooleanValue BRIDGE_SUPPRESS_MOUSE_GRAB;
 
     static {
         ForgeConfigSpec.Builder builder = new ForgeConfigSpec.Builder();
@@ -121,6 +122,9 @@ public final class CmaConfig {
         BRIDGE_ALLOW_MULTIPLAYER_CONTROL = builder
                 .comment("Allow armed bridge actions to mutate the client while connected to multiplayer.")
                 .define("allowMultiplayerControl", false);
+        BRIDGE_SUPPRESS_MOUSE_GRAB = builder
+                .comment("Suppress native GLFW mouse grab and cursor warping so hidden or background test clients never bind the OS mouse cursor.")
+                .define("suppressMouseGrab", false);
         builder.pop();
 
         builder.push("spark");

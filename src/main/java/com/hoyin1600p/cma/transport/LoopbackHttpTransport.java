@@ -225,6 +225,7 @@ public final class LoopbackHttpTransport implements ControlTransport {
         result.put("armed", armed.getAsBoolean());
         result.put("multiplayerConnected", multiplayerConnected.getAsBoolean());
         result.put("allowMultiplayerControl", settings.allowMultiplayerControl());
+        result.put("suppressMouseGrab", settings.suppressMouseGrab());
         result.put("queueDepth", gateway == null ? 0 : gateway.queuedCount());
         result.put("maxQueueDepth", settings.maxQueueDepth());
         result.put("maxRequestBytes", settings.maxRequestBytes());

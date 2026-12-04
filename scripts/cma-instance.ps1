@@ -27,14 +27,16 @@ param(
     # install-mod only: a backup directory printed by an earlier install-mod (mods\.cma-backups\<UTC>). Puts the jars
     # it replaced back and moves the installed test jar aside. Needs one -Instance and no -Jar; refuses while running.
     [string]$Restore = '',
-    # configure-bridge only: loopback port, and 'true'/'false' to change autoArmOnStart or allowMultiplayerControl (left
-    # unchanged when omitted). -DisableBridge turns the bridge off instead of on.
+    # configure-bridge only: loopback port, and 'true'/'false' to change autoArmOnStart, allowMultiplayerControl, or
+    # suppressMouseGrab (left unchanged when omitted). -DisableBridge turns the bridge off instead of on.
     [ValidateRange(0, 65535)]
     [int]$BridgePort = 0,
     [ValidateSet('', 'true', 'false')]
     [string]$AutoArmOnStart = '',
     [ValidateSet('', 'true', 'false')]
     [string]$AllowMultiplayerControl = '',
+    [ValidateSet('', 'true', 'false')]
+    [string]$SuppressMouseGrab = '',
     [switch]$DisableBridge,
     # install-mod / restart: accepted for symmetry; these operations always print JSON.
     [switch]$Json,
@@ -702,6 +704,7 @@ function Set-CmaInstanceBridge {
     }
     if ($AutoArmOnStart) { $values.autoArmOnStart = ($AutoArmOnStart -eq 'true') }
     if ($AllowMultiplayerControl) { $values.allowMultiplayerControl = ($AllowMultiplayerControl -eq 'true') }
+    if ($SuppressMouseGrab) { $values.suppressMouseGrab = ($SuppressMouseGrab -eq 'true') }
     $after = if ($DryRun) { $null } else { Set-CmaBridgeConfig -GameRoot $gameRoot -Values $values }
     return [ordered]@{
         schemaVersion = 1; operation = 'configure-bridge'; instance = [string]$Instance.name; instanceId = [string]$Instance.instanceId

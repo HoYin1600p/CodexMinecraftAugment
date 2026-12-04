@@ -3,7 +3,9 @@ package com.hoyin1600p.cma.transport;
 import com.hoyin1600p.cma.api.ControlGateway;
 import com.hoyin1600p.cma.api.ControlResult;
 import com.hoyin1600p.cma.config.CmaConfig;
+import com.hoyin1600p.cma.control.BackgroundInput;
 import com.hoyin1600p.cma.control.ControlService;
+import com.hoyin1600p.cma.control.MouseGrabPolicy;
 import com.hoyin1600p.cma.observation.ObservationService;
 import com.hoyin1600p.cma.observation.ObservationSnapshot;
 import com.hoyin1600p.cma.plan.PlanService;
@@ -84,6 +86,7 @@ public final class BridgeService implements AutoCloseable {
                 "protocolVersion", LoopbackHttpTransport.PROTOCOL_VERSION,
                 "runtimeDirectory", runtimeDirectory.toString()
         ));
+        MouseGrabPolicy.configure(CmaConfig.BRIDGE_SUPPRESS_MOUSE_GRAB.get());
         if (CmaConfig.BRIDGE_ENABLED.get()) {
             attemptConfiguredStart();
         }
@@ -113,6 +116,7 @@ public final class BridgeService implements AutoCloseable {
     public synchronized int stop() {
         cancelPendingBindRetry();
         armed = false;
+        MouseGrabPolicy.setBridgeArmed(false);
         com.hoyin1600p.cma.control.PrivateClipboard.endAgentOwnership();
         LoopbackHttpTransport current = transport;
         transport = null;
@@ -131,12 +135,14 @@ public final class BridgeService implements AutoCloseable {
             throw new IllegalStateException("Bridge multiplayer control is disabled by configuration");
         }
         armed = true;
+        MouseGrabPolicy.setBridgeArmed(true);
         events.publish("bridge.armed", Map.of("multiplayerConnected", multiplayerConnected));
         return status();
     }
 
     public synchronized int disarm() {
         armed = false;
+        MouseGrabPolicy.setBridgeArmed(false);
         com.hoyin1600p.cma.control.PrivateClipboard.endAgentOwnership();
         LoopbackHttpTransport current = transport;
         int cancelled = current == null ? 0 : current.cancelOutstanding();
@@ -169,6 +175,7 @@ public final class BridgeService implements AutoCloseable {
             result.put("armed", false);
             result.put("multiplayerConnected", multiplayerConnected);
             result.put("allowMultiplayerControl", CmaConfig.BRIDGE_ALLOW_MULTIPLAYER_CONTROL.get());
+            result.put("suppressMouseGrab", CmaConfig.BRIDGE_SUPPRESS_MOUSE_GRAB.get());
             result.put("queueDepth", gateway == null ? 0 : gateway.queuedCount());
         }
         result.put("oldestEventSequence", events.oldestSequence());
@@ -189,6 +196,14 @@ public final class BridgeService implements AutoCloseable {
     }
 
     public void clientTick(Minecraft minecraft, ControlService control) {
+        MouseGrabPolicy.configure(CmaConfig.BRIDGE_SUPPRESS_MOUSE_GRAB.get());
+        MouseGrabPolicy.setBridgeArmed(armed);
+        if (minecraft != null
+                && minecraft.mouseHandler != null
+                && MouseGrabPolicy.shouldSuppress(minecraft.isWindowActive(), BackgroundInput.isolated())
+                && minecraft.mouseHandler.isMouseGrabbed()) {
+            minecraft.mouseHandler.releaseMouse();
+        }
         BridgeRuntimeRegistry registry = runtimeRegistry;
         if (registry != null) {
             registry.tick(minecraft, control, this::status);
@@ -365,7 +380,8 @@ public final class BridgeService implements AutoCloseable {
                 CmaConfig.BRIDGE_EVENT_HISTORY_LIMIT.get(),
                 CmaConfig.BRIDGE_MAX_EVENT_WAIT_MILLIS.get(),
                 CmaConfig.BRIDGE_MAX_ARTIFACT_BYTES.get(),
-                CmaConfig.BRIDGE_ALLOW_MULTIPLAYER_CONTROL.get()
+                CmaConfig.BRIDGE_ALLOW_MULTIPLAYER_CONTROL.get(),
+                CmaConfig.BRIDGE_SUPPRESS_MOUSE_GRAB.get()
         );
     }
 

@@ -147,7 +147,10 @@ Dedicated automation instances may also opt into title-screen control:
 [bridge]
 enabled = true
 autoArmOnStart = true
+suppressMouseGrab = true
 ```
+
+`suppressMouseGrab = true` (also overridable via `-Dcma.suppressMouseGrab=true|false`) prevents hidden or background automation clients from calling native OS cursor grabbing or cursor warping (`GLFW_CURSOR_DISABLED` / `glfwSetCursorPos` / SDL relative mouse mode) so the user's physical mouse cursor is never trapped in an invisible window box. Even when `suppressMouseGrab = false`, an armed client suppresses mouse grab while its window is unfocused.
 
 `autoArmOnStart` is disabled by default and should not be enabled in ordinary or
 shared instances. When enabled, anyone able to read that instance's bridge token can

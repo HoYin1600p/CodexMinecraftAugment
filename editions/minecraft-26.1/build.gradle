@@ -22,6 +22,7 @@ def sharedProtocolSources = [
         "com/hoyin1600p/cma/control/SafeTeleportRules.java",
         "com/hoyin1600p/cma/control/ServerCommandPacing.java",
         "com/hoyin1600p/cma/control/GuiScaleRules.java",
+        "com/hoyin1600p/cma/control/MouseGrabPolicy.java",
         "com/hoyin1600p/cma/state/IncidentTracker.java",
 ]
 

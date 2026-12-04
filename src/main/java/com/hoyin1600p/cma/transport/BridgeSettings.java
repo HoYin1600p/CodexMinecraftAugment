@@ -9,8 +9,34 @@ public record BridgeSettings(
         int eventHistoryLimit,
         int maxEventWaitMillis,
         int maxArtifactBytes,
-        boolean allowMultiplayerControl
+        boolean allowMultiplayerControl,
+        boolean suppressMouseGrab
 ) {
+    public BridgeSettings(
+            int port,
+            int maxRequestBytes,
+            int maxQueueDepth,
+            int requestsPerMinute,
+            int maxTimeoutTicks,
+            int eventHistoryLimit,
+            int maxEventWaitMillis,
+            int maxArtifactBytes,
+            boolean allowMultiplayerControl
+    ) {
+        this(
+                port,
+                maxRequestBytes,
+                maxQueueDepth,
+                requestsPerMinute,
+                maxTimeoutTicks,
+                eventHistoryLimit,
+                maxEventWaitMillis,
+                maxArtifactBytes,
+                allowMultiplayerControl,
+                false
+        );
+    }
+
     public BridgeSettings(
             int port,
             int maxRequestBytes,
@@ -28,7 +54,8 @@ public record BridgeSettings(
                 2048,
                 25000,
                 67_108_864,
-                allowMultiplayerControl
+                allowMultiplayerControl,
+                false
         );
     }
 

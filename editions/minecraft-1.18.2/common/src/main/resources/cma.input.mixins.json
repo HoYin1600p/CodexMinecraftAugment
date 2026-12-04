@@ -5,6 +5,7 @@
                    "KeyMappingClicks",
                    "KeyboardInput",
                    "MouseInput",
+                   "MouseGrabMixin",
                    "KeyboardTrace",
                    "VirtualKeys",
                    "AxiomImGuiGlfwPollMixin"

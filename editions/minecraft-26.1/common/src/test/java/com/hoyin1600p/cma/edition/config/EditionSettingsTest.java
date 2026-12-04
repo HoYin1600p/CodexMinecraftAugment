@@ -15,6 +15,7 @@ class EditionSettingsTest {
         assertFalse(settings.bridgeEnabled());
         assertFalse(settings.autoArmOnStart());
         assertFalse(settings.bridge().allowMultiplayerControl());
+        assertFalse(settings.bridge().suppressMouseGrab());
         assertEquals(47653, settings.bridge().port());
         assertTrue(settings.auditLogEnabled());
         assertEquals(144000, settings.maxActionTicks());
@@ -31,6 +32,7 @@ class EditionSettingsTest {
                 "\t# comment with = sign",
                 "\tenabled = true",
                 "\tautoArmOnStart = true",
+                "\tsuppressMouseGrab = true",
                 "\tport = 47700",
                 "[spark]",
                 "\tstartCommand = \"sparkc profiler start --thread *\"",
@@ -41,6 +43,7 @@ class EditionSettingsTest {
 
         assertTrue(settings.bridgeEnabled());
         assertTrue(settings.autoArmOnStart());
+        assertTrue(settings.bridge().suppressMouseGrab());
         assertEquals(47700, settings.bridge().port());
         assertFalse(settings.auditLogEnabled());
         assertEquals(64, settings.resultHistoryLimit());

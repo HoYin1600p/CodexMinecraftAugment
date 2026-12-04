@@ -1,6 +1,6 @@
 Set-StrictMode -Version Latest
 
-$script:CmaBridgeBooleanKeys = @('enabled', 'autoArmOnStart', 'allowMultiplayerControl')
+$script:CmaBridgeBooleanKeys = @('enabled', 'autoArmOnStart', 'allowMultiplayerControl', 'suppressMouseGrab')
 
 function Get-CmaBridgeConfigPath {
     param([Parameter(Mandatory = $true)][string]$GameRoot)
@@ -22,7 +22,7 @@ function Get-CmaBridgeSectionRange {
 function Get-CmaBridgeConfig {
     param([Parameter(Mandatory = $true)][string]$GameRoot)
     $path = Get-CmaBridgeConfigPath -GameRoot $GameRoot
-    $result = [ordered]@{ configured = $false; enabled = $false; port = 0; autoArmOnStart = $false; allowMultiplayerControl = $false }
+    $result = [ordered]@{ configured = $false; enabled = $false; port = 0; autoArmOnStart = $false; allowMultiplayerControl = $false; suppressMouseGrab = $false }
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $result }
     $lines = @([System.IO.File]::ReadAllLines($path))
     $range = Get-CmaBridgeSectionRange -Lines $lines

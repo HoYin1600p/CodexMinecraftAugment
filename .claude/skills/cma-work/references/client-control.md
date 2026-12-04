@@ -25,6 +25,7 @@ not prove background safety; require the compatible opt-in ownership protocol.
    waiting for the user to ask. `cma-native-plan.ps1 run` submits and waits in one call and returns
    saved `variables`.
 9. Always define input/navigation cleanup and verify completion rather than command dispatch.
+10. For headless or hidden-window automated testing (`Start-CmaDetachedProcess -WindowStyle Hidden`), set `[bridge] suppressMouseGrab = true` in `config/cma/cma-client.toml` (`cma-instance.ps1 configure-bridge -Instance <name> -SuppressMouseGrab true`, or `-Dcma.suppressMouseGrab=true` for Gradle dev runs). CMA suppresses native OS cursor grabbing (`GLFW_CURSOR_DISABLED` / Win32 `ClipCursor` / SDL relative mouse mode) and cursor warping (`glfwSetCursorPos` / `SDL_WarpMouseInWindow`) whenever `suppressMouseGrab = true`, during active background isolation, or whenever the bridge is armed and the Minecraft window is unfocused — keeping the user's physical mouse cursor free while screenshots and CMA inputs continue to work inside the JVM.
 
 For benchmarks, use CMA's native `benchmark.preflight`, `benchmark.configure`, and
 `benchmark.run` actions. No VH Benchmark mod is required. Use `flight` for ordinary

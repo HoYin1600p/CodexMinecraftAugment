@@ -205,6 +205,7 @@ public final class LoopbackBridge implements AutoCloseable {
         result.put("lifecyclePhase", lifecyclePhase.get());
         result.put("multiplayerConnected", multiplayerConnected.getAsBoolean());
         result.put("allowMultiplayerControl", settings.allowMultiplayerControl());
+        result.put("suppressMouseGrab", settings.suppressMouseGrab());
         BridgeGateway current = gateway;
         result.put("queueDepth", current == null ? 0 : current.queuedCount());
         result.put("maxQueueDepth", settings.maxQueueDepth());
