@@ -1,41 +1,46 @@
 # CMA Agent Entry Point (Claude Code)
 
-This `claude` branch is where Claude Code works on CMA. Codex works on `main`
-and follows [`AGENTS.md`](AGENTS.md); every rule in `AGENTS.md` applies to
-Claude too. Read it now:
+CMA uses a single unified `main` branch for all agents (Claude Code, Codex, and
+others); there is no permanent `claude` branch or `branch_sync.py` workflow.
+Every rule in [`AGENTS.md`](AGENTS.md) applies to Claude Code too. Read it now:
 
 @AGENTS.md
 
-The documentation map for agents, with what CMA supports today (Forge 1.18.2 root plus the Fabric, NeoForge and Forge
-editions for 1.18.2, 1.21.1 and 26.x) and which reference fits which task, is
+The documentation map for agents, with what CMA supports today (Forge 1.18.2 root
+plus all 6 editions: 1.18.2, 1.20.1, 1.21.1, 1.21.8, 1.21.9, and 26.x across
+Fabric, Forge, and NeoForge) and which reference fits which task, is
 [`docs/agent/README.md`](docs/agent/README.md).
 
 For Claude Code, use the Claude edition of the repository-owned skill at
 [`.claude/skills/cma-work/SKILL.md`](.claude/skills/cma-work/SKILL.md) for every
 CMA development, testing, client-control, release, update, or limitation-reporting
-task. It is a copy of `.agents/skills/cma-work` with Claude Code adaptations;
-invoke `/cma-work` explicitly if it was not loaded automatically.
+task, and the modular bulk-testing skills under `.claude/skills/cma-bulk-*`
+(`cma-bulk-test`, `cma-bulk-spec-author`, `cma-bulk-audit-gate`,
+`cma-bulk-runner-report`) for reusable multi-version scripted test suites.
+`.claude/skills/cma-work` is a copy of `.agents/skills/cma-work` with Claude Code
+adaptations; invoke `/cma-work` explicitly if it was not loaded automatically.
 
 Claude-specific requirements (details in the skill):
 
-- Work only from the Claude worktree on branch `claude`, natively on Windows.
-  Never commit to or check out `main` here; never push, merge into `main` or
-  publish without explicit user authorization.
+- Work on the unified `main` branch in `$env:REPOS/CodexMinecraftAugment`
+  (`$REPOS/CodexMinecraftAugment` on Linux), natively on the host that runs
+  Minecraft. When another agent is editing CMA concurrently, use a short-lived
+  task branch/worktree branched from `main` and merge back when done; never push
+  or publish without explicit user authorization.
 - The package installs this skill to `%USERPROFILE%\.claude\skills\cma-work` (verified copy, kept
   current by startup; manual: `scripts/package/Install-CmaSkill.ps1 -Agent claude`).
-- Complete the skill's branch preflight, then run the startup command with
+- Complete the skill's preflight, then run the startup command with
   `pwsh -NoProfile -File .\.claude\skills\cma-work\scripts\Start-CmaWork.ps1 -Agent 'Claude Code' -Purpose '<specific task>'`.
-- After startup, route every Bash tool command through
+- After startup, route every Bash/PowerShell command through
   `scripts/agent/Invoke-CmaLoggedCommand.ps1`, and record Read/Grep sources, Edit/Write
   changes, tests, decisions and the handoff with `scripts/agent/Write-CmaAgentEvent.ps1`.
 - Keep all Claude-created support material (logs, transcripts, scratch, reports,
-  captures) in the shared shadow workspace, never in this repository.
-- Check and update the shared cross-agent branch-sync log in the shadow workspace
-  at the start and after each commit, so Codex and Claude can import each other's features.
-- Keep `.agents/skills/cma-work`, `updates/` and `libs/` identical to `main` unless the
-  user authorizes a Claude-side package release.
+  captures) in the shared shadow workspace (`$env:WORKSPACES/CodexMinecraftAugment`),
+  never in this repository.
+- Leave `.agents/skills/cma-work`, `updates/`, and `libs/` untouched unless the
+  task explicitly covers them or the user authorizes a package release.
 - Finish with `.claude/skills/cma-work/scripts/Finish-CmaWork.ps1` and an explicit
-  `-GapReview`.
+  `-GapReview` and `-ClientDisposition`.
 - Never delete files in this shared repository or in its shadow workspace that Claude did not create
   in the current work. Report leftovers (stray files, old backups, other agents' output) to the user instead.
 - In-game tests run as scripted `mc-check` specs first (about 1-2 s per action), never as an agent playing a test

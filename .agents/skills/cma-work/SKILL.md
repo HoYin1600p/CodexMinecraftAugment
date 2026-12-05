@@ -51,8 +51,9 @@ Package policy remains machine-wide. A new disk JAR does not update a running cl
 
 ## Codex execution and evidence
 
-- Work on `main` in its checkout. Preserve the other branch/worktree unless the user expressly
-  authorizes changing it. A task to import its changes does not require editing its checkout.
+- Work on the unified `main` branch in the canonical `CodexMinecraftAugment` checkout. Use a
+  short-lived task branch/worktree only when two agents edit concurrently, and merge back into `main`
+  when done. Preserve any existing user worktree unless the user expressly authorizes changing it.
 - For client control, run on the host that owns Minecraft; another host's loopback is unrelated.
   Use native PowerShell on Windows and `pwsh` on Linux.
 - `CODEX_THREAD_ID` scopes evidence automatically. Do not set a legacy selector or reuse another
@@ -119,19 +120,12 @@ The full handbook is for exhaustive audits or a routed section.
 - Preserve dirty files, local commits and existing evidence. Never publish private runtime history,
   captures or support files.
 
-## Branch synchronization
+## Branch workflow
 
-Right after startup, read the shared branch-sync README once per session and run through the wrapper:
-
-```powershell
-python "$env:WORKSPACES/CodexMinecraftAugment/artifacts/branch-sync/branch_sync.py" pending --agent codex
-python "$env:WORKSPACES/CodexMinecraftAugment/artifacts/branch-sync/branch_sync.py" drift --repo . --mine main --theirs claude
-```
-
-Tell the user what landed on the other branch that main lacks. Import only within current authorization;
-record imports with `port`, or `decline` with a reason. Record each behavioral/script/skill/contract/package
-commit on main through the tool; use `--not-portable` for the Codex adapter. Mention pending and newly
-recorded items in the handoff. This private feature log is append-only and is never hand-edited.
+CMA uses a single unified `main` branch for all agents (Codex, Claude Code, and others). The former
+permanent `claude` branch and `branch_sync.py` cross-branch workflow are retired. Work directly on
+`main` in the canonical checkout, or use a short-lived task branch/worktree only when two agents edit
+concurrently (and merge back into `main` when the task finishes).
 
 ## Gaps and updates
 

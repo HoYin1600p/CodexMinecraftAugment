@@ -29,7 +29,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$defaultFallbackRepoName = 'CodexMinecraftAugment-claude'
+$defaultFallbackRepoName = 'CodexMinecraftAugment'
 
 if (-not (Test-Path -LiteralPath $Config)) {
     throw "Config file not found: $Config"
@@ -114,6 +114,13 @@ function Resolve-ValidatedCmaRepo([string]$ExplicitRepo, [string]$FallbackName) 
             if ($stateObj -and $stateObj.PSObject.Properties['repositoryRoot']) {
                 $savedRoot = [string]$stateObj.repositoryRoot
                 if (Test-ValidCmaRepo $savedRoot) {
+                    $common = & git -C $savedRoot rev-parse --path-format=absolute --git-common-dir 2>$null
+                    if ($LASTEXITCODE -eq 0 -and $common) {
+                        $canonical = [System.IO.Path]::GetDirectoryName(([string]$common).TrimEnd('/', '\'))
+                        if (Test-ValidCmaRepo $canonical) {
+                            return (Resolve-Path -LiteralPath $canonical).Path
+                        }
+                    }
                     return (Resolve-Path -LiteralPath $savedRoot).Path
                 }
             }

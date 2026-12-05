@@ -1,6 +1,6 @@
 # Scripted in-game testing (use this first)
 
-**Rule for every agent (Claude Code, Codex, workers):** in-game tests run as scripted `mc-check` specs. An agent does
+**Rule for every agent (Codex, Claude Code, Antigravity, Cursor, workers, and any other host):** in-game tests run as scripted `mc-check` specs. An agent does
 not play a test list by hand, one action per model turn. Scripted specs run at about 1-2 s per action (settles of
 250-300 ms, polling checks); an agent driving the client step by step takes 15-30 s per action, because every action
 costs a model turn. A 300-test plan is hours by script and days by hand.
@@ -36,17 +36,22 @@ pwsh -NoProfile -File scripts/agent/Invoke-CmaLoggedCommand.ps1 `
 ```
 
 Always pass `-CmaRepo (Get-Location).Path` (or the resolved canonical CMA checkout root when running from another mod
-repository) on direct `Invoke-McCheck.ps1` calls (including `-WhatIf`). Without `-CmaRepo`, the shared
-`claude-skills/tools/mc-check/McCheck.Lib.ps1` helper defaults to the sibling `CodexMinecraftAugment-claude` checkout
-instead of the active repository.
+repository or a short-lived task worktree) on direct `Invoke-McCheck.ps1` calls (including `-WhatIf`). On the unified
+`main` branch, `claude-skills/tools/mc-check/McCheck.Lib.ps1` now defaults to `CodexMinecraftAugment` (there is no
+separate `CodexMinecraftAugment-claude` checkout), while passing `-CmaRepo` explicitly remains best practice for
+portability across worktrees and external clones.
 
 Always run `-WhatIf` once first (builds everything, starts nothing). Exit code 0 = every check passed, 1 = a check or
-phase failed, 2 = bad spec. A run quits the client, copies a fresh world, installs the jar, launches, readies the world
-(answering the Experimental Settings dialog, with a launch watchdog), runs `setup` and `steps`, quits, then scans the
-log and crash reports.
+phase failed, 2 = bad spec. A run quits the client (unless `-NoPreQuit` is passed), copies a fresh world, installs the
+jar, launches, readies the world (answering the Experimental Settings dialog, with a launch watchdog), runs `setup` and
+`steps`, quits (unless `-KeepClient` is passed), then scans the log and crash reports.
 
-Many specs on one client: the first run with `-KeepClient`, every further spec with `-NoLaunch -KeepClient` (fresh world
-copy, no relaunch), then `scripts/cma-instance.ps1 quit`. This is the fast path for a large suite.
+Many specs on one client: run the first batch with `-KeepClient` (and `-NoPreQuit` when the caller has already verified
+no foreign JVM is running so launch never touches an unrelated process), every further spec with `-NoLaunch -KeepClient`
+and `-ExpectedProcessId <pid>` (plus `-ExpectedProcessStartTimeUtc <utc>` when available, binding action dispatch and
+cleanup strictly to the acquired JVM), then `scripts/cma-instance.ps1 quit -Instance <id> -ExpectedProcessId <pid>`.
+The bulk runner (`cma-bulk-runner-report/scripts/Invoke-BulkTarget.ps1`) applies these guards automatically when the
+installed `Invoke-McCheck.ps1` exposes `-NoPreQuit` and `-ExpectedProcessId`. This is the fast path for a large suite.
 
 ## What a test looks like
 
@@ -103,12 +108,15 @@ polling settles, lint, parallel runner with instance locks, A/B comparison) is i
 `lint-specs.py`, `run-ids.ps1`, `run-behaviour.ps1`, `compare-behaviour.py`).
 
 For reusable, mod-agnostic bulk testing across any mod and Minecraft version (`1.18.2`–`26.3`), use the modular
-bulk-testing skill suite in `.agents/skills/` (Codex) or `.claude/skills/` (Claude Code):
+bulk-testing skill suite on unified `main` in `.agents/skills/` (Codex) or `.claude/skills/` (Claude Code):
 
 - `cma-bulk-test` — orchestrator workflow, sequential vs pool selection, and `scripts/Test-BulkInstances.ps1` preflight.
 - `cma-bulk-spec-author` — `targets.json` + modular batch builder patterns, cross-version MC matrix, CMA root-vs-edition contracts, and `scripts/cma_check_common.py`.
 - `cma-bulk-audit-gate` — mandatory zero-client-time static lint (`scripts/lint_mc_check_specs.py`), `-WhatIf` dry run, and review checklist.
-- `cma-bulk-runner-report` — persistent-client runner (`scripts/Invoke-BulkTarget.ps1`) and privacy-sanitized reporter (`scripts/report_lib.py`).
+- `cma-bulk-runner-report` — persistent-client runner (`scripts/Invoke-BulkTarget.ps1`, with strict single-client guard, `-NoPreQuit`, and `-ExpectedProcessId` ownership binding) and privacy-sanitized reporter (`scripts/report_lib.py`).
+
+For an end-to-end CMA reference implementation across 17 targets (`1.18.2`–`26.3`), see
+[`tests/cma-selftest/README.md`](../../tests/cma-selftest/README.md).
 
 ## Running in parallel
 

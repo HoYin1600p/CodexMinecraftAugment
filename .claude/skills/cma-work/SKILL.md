@@ -13,7 +13,7 @@ metadata:
 This is the Claude Code copy of the repository-owned Codex skill
 `.agents/skills/cma-work`. Every rule of the Codex skill applies unchanged; the
 sections marked **Claude Code** only explain how to satisfy those rules with
-Claude Code's tools and on the `claude` branch. Where they seem to conflict,
+Claude Code's tools. Where they seem to conflict,
 the stricter reading wins.
 
 Use the repository and the running client's live schema as authority. Keep work reconstructable without loading the entire handbook for ordinary tasks.
@@ -28,54 +28,49 @@ Invoke this skill only when at least one of these is the requested task:
 
 CMA being installed in an instance is incidental, not a trigger. Vault Hunters work is not automatically CMA work. Ordinary development in another mod—including mixin merging, particles, textures, models, source or JAR inspection, build fixes, and offline data analysis—does not use this skill unless the user also asks to launch or control the client through CMA. Do not start an evidence session, update check, local-history sync, or CMA reference load for an out-of-scope task. If CMA becomes necessary later, invoke the skill at that point.
 
-## Claude Code: environment and branch preflight
+## Claude Code: environment and preflight
 
 Claude Code must run natively on the host that runs Minecraft (Windows or Linux)
-with the CMA **Claude worktree** as the project directory (on Windows normally
-`E:\Git Repo's\CodexMinecraftAugment-claude`; on Linux a `CodexMinecraftAugment-claude`
-worktree beside the main clone), branch `claude`. WSL, a VM or a cloud sandbox
+with the unified CMA repository (`$env:REPOS/CodexMinecraftAugment` on Windows;
+`$REPOS/CodexMinecraftAugment` on Linux) on branch `main` as the project directory,
+or a short-lived task worktree branched from `main` when editing concurrently with
+another agent. WSL, a VM or a cloud sandbox
 cannot reach the host's loopback bridge or launch its Prism; do not attempt CMA
 work there. Linux needs PowerShell 7 (`pwsh`) and util-linux `setsid`.
 
 Claude Code's Bash tool is Git Bash on Windows and the login shell on Linux. Run every CMA PowerShell script as
 `pwsh -NoProfile -File <script> ...` (fall back to `powershell` only if `pwsh`
-is missing), from the worktree root. When the session also offers a native
+is missing), from the repository root. When the session also offers a native
 PowerShell tool, prefer it: CMA commands are PowerShell and the repository path
-contains an apostrophe (`Git Repo's`), which is easy to mis-quote in Bash.
+may contain spaces or an apostrophe, which is easy to mis-quote in Bash.
 Each tool call starts in the session's project directory, so prefix commands with
-`Set-Location -LiteralPath '<worktree>'` (PowerShell) or `cd "<worktree>"` (Bash)
-when the session was not opened in the worktree.
+`Set-Location -LiteralPath '<repo>'` (PowerShell) or `cd "<repo>"` (Bash)
+when the session was not opened in the checkout.
 
 Before the startup command, and without other inspection:
 
-1. `git branch --show-current` must print `claude`. Never commit to `main`,
-   never switch this worktree to `main`, and never push, merge into `main`,
-   or publish without explicit user authorization.
-2. `git diff --quiet main -- .agents/skills/cma-work updates/manifest.json updates/feed.jsonl`
-   must succeed, unless the user authorized a Claude-side package release (the
-   manifest then also binds `claudeSkill`). The package updater run by startup installs this
-   branch's `.agents` skill into the managed user skill shared with Codex, so a
-   stale or divergent copy here would overwrite Codex's installation. If it
-   differs without that authorization, stop and ask the user to authorize merging
-   `main` into `claude` first.
-3. Read `.claude/skills/cma-work/UPSTREAM.json`. If its `skillSha256` differs from
+1. Confirm `git branch --show-current` is `main` (or your short-lived task
+   branch/worktree when collaborating concurrently with another agent). Never
+   push, force-reset, or publish without explicit user authorization. The
+   former permanent `claude` branch is retired.
+2. Read `.claude/skills/cma-work/UPSTREAM.json`. If its `skillSha256` differs from
    `skill.sha256` in `updates/manifest.json`, the Codex skill changed: after
    startup, review and port shared contracts into this adapter before other work,
-   preserving its conversation IDs, branch, managed-copy destination and feed acknowledgement.
+   preserving its conversation IDs, managed-copy destination and feed acknowledgement.
    Do not copy the other adapter's startup scripts wholesale. Record the update as a `change` event.
-4. Evidence sessions are scoped per checkout and conversation
+3. Evidence sessions are scoped per checkout and conversation
    (`docs/agent/EVIDENCE_CONCURRENCY.md`): Claude Code sets
-   `CLAUDE_CODE_SESSION_ID`, so each conversation gets its own context even in a
-   shared worktree. Run `pwsh -NoProfile -File scripts/agent/Get-CmaAgentSession.ps1`
+   `CLAUDE_CODE_SESSION_ID`, so each conversation gets its own context even when
+   sharing the `main` checkout with Codex or another agent. Run
+   `pwsh -NoProfile -File scripts/agent/Get-CmaAgentSession.ps1`
    (an error saying there is no active session means none is open for this
    conversation). If it reports a session whose `Purpose` is not your task, stop:
    never log into another conversation's session.
 
-Keep `.agents/skills/cma-work`, `updates/manifest.json`, `updates/feed.jsonl`
-and `libs/` identical to `main` unless the user explicitly authorizes a
-Claude-side package release. Skill-only changes for Claude go in
-`.claude/skills/cma-work`; package, skill and JAR releases are made from `main`
-after Codex imports the feature through the branch-sync log.
+Claude-only adapter changes go in `.claude/skills/cma-work`. Leave
+`.agents/skills/cma-work`, `updates/manifest.json`, `updates/feed.jsonl`, and
+`libs/` untouched unless the user explicitly authorizes changing them or a
+package release.
 
 ## Claude Code: managed user copy
 
@@ -96,10 +91,11 @@ another agent's selector. For legacy-session recovery or concurrency details, re
 [`docs/agent/EVIDENCE_CONCURRENCY.md`](../../../docs/agent/EVIDENCE_CONCURRENCY.md)
 in the resolved repository; an installed skill copy must use that repository path.
 
-**Claude Code:** the Claude worktree is its own checkout, so its evidence never
-mixes with Codex's `main` checkout. If Claude ever works in a checkout another
-agent also uses, set `CMA_SESSION_CONTEXT` to a unique value such as
-`claude-code-<task>` before startup and keep it for every command of that task.
+**Claude Code:** because all agents share the unified `main` checkout (unless
+working in a short-lived task worktree), rely on `CLAUDE_CODE_SESSION_ID` (set
+automatically by Claude Code) or set a unique, stable `CMA_SESSION_CONTEXT` such
+as `claude-code-<task>` before startup and keep it for every command of that task
+so evidence never mixes with another agent's session.
 
 Before inspecting or changing anything except this file, the repository root `CLAUDE.md`
 and `AGENTS.md`, and the preflight above, run:
@@ -118,10 +114,10 @@ wrapper), read every unread entry in full before launching or controlling a clie
 `Start-CmaWork` output. Run it with `-Acknowledge` only after acting on the entries. Details:
 [gui-and-updates.md](references/gui-and-updates.md).
 
-**Claude Code:** on the `claude` branch a development-channel update performs
-`git merge --ff-only origin/main`. If it reports that the update did not
-fast-forward, `main` has moved ahead: do not force anything; report it and use
-the branch-sync procedure below (merge `main` into `claude` only with user approval).
+**Claude Code:** a development-channel update performs `git merge --ff-only origin/main`.
+If it reports that the update did not fast-forward, local commits or a task branch
+diverged from `origin/main`: do not force anything; report it to the user before
+reconciling.
 The package state and learned feed sequence are machine-wide and shared with
 Codex; mention any `learnedEntries` in the handoff so they are not lost to the user.
 
@@ -183,8 +179,8 @@ workspace, including action audits, screenshots, benchmarks, agent evidence and
 archives. Nothing private is retained inside the source repository.
 
 **Claude Code:** the shadow workspace is shared with Codex and resolved by the
-repository scripts from the `origin` remote name, so both worktrees use
-`E:\Git Repo's\Codex Workspaces\CodexMinecraftAugment` on Windows,
+repository scripts from the `origin` remote name, so the `main` checkout and any
+task worktrees use `$env:WORKSPACES/CodexMinecraftAugment` on Windows,
 `$XDG_DATA_HOME/codex-workspaces/CodexMinecraftAugment` (or
 `~/.local/share/codex-workspaces/...`) on Linux, or
 `$env:CMA_CODEX_WORKSPACES_ROOT`. Write any Claude-created notes, transcripts,
@@ -397,8 +393,10 @@ Lessons from long runtime sweeps; check these before scripting a test loop:
 - Never replace a JAR used by a running client. A disk update does not change the version already loaded in memory.
 - Keep CMA audits and runtime artifacts under `<shadow-workspace>/logs/client-runtime/`. Never stage, commit, package, publish, or submit private history or evidence.
 - Do not discard a dirty tree, local commits, user files, or unreviewed evidence.
-- **Claude Code:** work only on the `claude` branch in the Claude worktree;
-  never modify the `main` checkout, Codex's configuration, or Codex's managed skill directly.
+- **Claude Code:** work on the unified `main` branch in `CodexMinecraftAugment`
+  (or a short-lived task worktree branched from `main` when editing concurrently
+  with another agent); never modify Codex's configuration or Codex's managed skill
+  copy directly.
 
 ## Capability and update rule
 
@@ -424,29 +422,15 @@ All reports stay in the CMA shadow workspace, never Git. Public issue submission
 still needs explicit approval. If filing fails, disclose the reporting blocker;
 do not claim a report was filed or a gap-bearing task is fully complete.
 
-## Claude Code: cross-agent branch sync
+## Claude Code: unified `main` workflow
 
-Codex develops on `main`; Claude develops on `claude`. Both use one append-only
-log in the shared shadow workspace (`logs/branch-sync/feature-log.jsonl`) through
-`<shadow>/artifacts/branch-sync/branch_sync.py`; read its `README.md` once per session.
+CMA uses a single unified `main` branch for all agents (Codex, Claude Code, and others).
+The former permanent `claude` branch and `branch_sync.py` cross-branch workflow are retired.
 
-```powershell
-$bs = Join-Path (& { . .\scripts\agent\AgentLog.Common.ps1; Get-CmaShadowWorkspace }) 'artifacts\branch-sync\branch_sync.py'
-python $bs pending --agent claude
-python $bs drift --repo . --mine claude --theirs main
-```
-
-1. Right after startup, run `pending` and `drift` (through the logged-command
-   wrapper) and tell the user what Codex landed on `main` that `claude` lacks.
-   Import it only when the current task covers it or the user asks, preferring
-   `git merge main` (with approval) over re-implementation.
-2. After each commit on `claude` that adds or changes behaviour, scripts, skill
-   rules, documented contracts or packaging, `record` it (`--agent claude
-   --branch claude --commit <sha> --repo . --title --summary --path ...
-   --evidence-session <id>`). Use `--not-portable` for Claude-only adapter work.
-3. After importing a Codex feature, `port --feature <id>` with the new commit;
-   if it should not be imported, `decline` it with a reason.
-4. List pending and newly recorded items in the final handoff.
+- Work directly on `main` in `$env:REPOS/CodexMinecraftAugment` (`$REPOS/CodexMinecraftAugment` on Linux).
+- When collaborating concurrently with another agent that is also editing CMA, create a
+  short-lived task branch/worktree from `main` so edits and Gradle builds do not collide,
+  then merge back into `main` when done (with user approval before pushing).
 
 ## Finish
 
@@ -481,11 +465,10 @@ pwsh -NoProfile -File .\.claude\skills\cma-work\scripts\Finish-CmaWork.ps1 `
   -Outcome complete `
   -GapReview no_gaps `
   -ClientDisposition closed `
-  -Summary '<changes, tests, commit/push, JAR, deployment state, and branch-sync records>'
+  -Summary '<changes, tests, commit/push, JAR, and deployment state>'
 ```
 
-**Claude Code:** fingerprint rows use the agent name `Claude Code`. Before the
-finish script, complete the branch-sync step for every commit made in this session.
+**Claude Code:** fingerprint rows use the agent name `Claude Code`.
 
 **Claude Code: never leave a session half-closed.** Claude tools kill the logged-command wrapper when a
 call times out (2 min by default, 10 min at most), is interrupted, or is stopped with TaskStop. The

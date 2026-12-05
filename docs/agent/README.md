@@ -1,17 +1,25 @@
 # CMA agent documentation index (start here)
 
-This is the single entry point for agents working on or with Codex Minecraft Augment (CMA). The source
-tree, the running client's live schema (`GET /v1/actions?index=true`) and Git history are authoritative;
-every document below must be corrected in the same commit as a behaviour change.
+> **External agents & contributors (Antigravity, Cursor, Gemini CLI, Codex, Claude Code, or generic HTTP/CLI agents):**
+> start with the standalone [**`AGENT_QUICKSTART.md`**](AGENT_QUICKSTART.md) for prerequisites, shadow-workspace
+> portability (`CMA_CODEX_WORKSPACES_ROOT`), installing/configuring CMA, PowerShell CLI + raw HTTP examples, and
+> safety/shutdown rules.
+
+This is the single entry point for agents working on or with Codex Minecraft Augment (CMA) on the unified `main`
+branch (`0.18.3-dev`). The source tree, the running client's live schema (`GET /v1/actions?index=true`) and Git
+history are authoritative; every document below must be corrected in the same commit as a behaviour change.
 
 ## 1. Where to start
 
-1. Read [`AGENTS.md`](../../AGENTS.md) (Codex, branch `main`) or [`CLAUDE.md`](../../CLAUDE.md) (Claude Code,
-   branch `claude`). Both route every CMA task to the repository-owned `cma-work` skill
-   (`.agents/skills/cma-work` for Codex, `.claude/skills/cma-work` for Claude Code).
-2. Run the skill's `Start-CmaWork.ps1` before any other inspection. It opens the mandatory evidence session,
-   checks the verified package and update feed, and asks the one-time onboarding question if needed. Read every
-   unread feed entry (`Get-CmaUpdates.ps1` in the active `cma-work` skill).
+1. Choose your entry point on unified `main` (there is no separate permanent `claude` branch; Codex and Claude Code
+   skills live side by side on `main`):
+   - **Codex**: read [`AGENTS.md`](../../AGENTS.md) and use `.agents/skills/cma-work`.
+   - **Claude Code**: read [`CLAUDE.md`](../../CLAUDE.md) and use `.claude/skills/cma-work`.
+   - **Antigravity, Cursor, Gemini CLI, or generic HTTP/PowerShell/Python agents**: follow
+     [`AGENT_QUICKSTART.md`](AGENT_QUICKSTART.md) and use `scripts/` or the loopback HTTP bridge directly.
+2. When working inside the `cma-work` skill, run its `Start-CmaWork.ps1` before any other inspection. It opens the
+   mandatory evidence session, checks the verified package and update feed, and asks the one-time onboarding question
+   if needed. Read every unread feed entry (`Get-CmaUpdates.ps1` in the active `cma-work` skill).
 3. Route every later shell command through `scripts/agent/Invoke-CmaLoggedCommand.ps1`; record sources, edits,
    tests, decisions and the handoff with `Write-CmaAgentEvent.ps1`; end with the skill's `Finish-CmaWork.ps1`
    (`-GapReview`, `-ClientDisposition`).
@@ -21,13 +29,15 @@ every document below must be corrected in the same commit as a behaviour change.
 
 | Task | Read |
 | --- | --- |
-| Any in-game test or test plan (run it as scripted `mc-check` specs FIRST; never play a test list by hand) | [`SCRIPTED_TESTING.md`](SCRIPTED_TESTING.md) |
+| External-agent onboarding, first-time setup, raw HTTP (`curl`/Python), shadow workspace portability | [`AGENT_QUICKSTART.md`](AGENT_QUICKSTART.md) |
+| Any in-game test or test plan (run it as scripted `mc-check` specs FIRST; never play a test list by hand) | [`SCRIPTED_TESTING.md`](SCRIPTED_TESTING.md), modular `.agents/skills/cma-bulk-*` / `.claude/skills/cma-bulk-*`, and [`tests/cma-selftest/README.md`](../../tests/cma-selftest/README.md) |
 | Edit, build, test, commit or release CMA | skill `references/repository-work.md`; `docs/agent/CHANGE_FINGERPRINTS.md` (add a top row per change) |
 | Control, observe, diagnose or benchmark a client | skill `references/client-control.md`; handbook section 9.5 (action catalog) and `docs/BRIDGE.md` (protocol) |
 | Script parameters, exit codes, one-liners | skill `references/script-parameters.md` |
 | Update feed, GUI checks of mod screens, `install-mod -Restore` | skill `references/gui-and-updates.md` |
 | Which Minecraft versions and loaders exist, building and installing the right jar | [`EDITIONS.md`](EDITIONS.md) and the six `editions/*/README.md` |
 | Visual, screenshot, chat-output, multi-instance, camera tests | [`KNOWN_PITFALLS.md`](KNOWN_PITFALLS.md) |
+| ReplayMod playback, camera/skins/cast, and singleplayer/LAN scripted actors (`replay.*`, `actor.*`) | [`docs/REPLAYMOD.md`](../REPLAYMOD.md) |
 | Vault Hunters (`vault.*`) | [`docs/VAULT.md`](../VAULT.md) |
 | Installation, updates, package manifest, skill sync | skill `references/updates-and-installation.md`; [`docs/AGENT_SKILL_AND_UPDATES.md`](../AGENT_SKILL_AND_UPDATES.md) |
 | Evidence sessions, concurrency, stale sessions | [`EVIDENCE_CONCURRENCY.md`](EVIDENCE_CONCURRENCY.md), [`ARCHIVE_RETENTION.md`](ARCHIVE_RETENTION.md) |
@@ -41,13 +51,30 @@ every document below must be corrected in the same commit as a behaviour change.
 
 ## 3. What CMA is today
 
-- A client-side mod with an authenticated loopback HTTP bridge (protocol v1, IPv4 `127.0.0.1` only, bearer token,
-  disarmed by default, separate multiplayer gate). Actions are queued on the client thread, return structured
-  results and are audited privately in the shadow workspace.
-- Targets: Forge 1.18.2 (repository root, 192 actions) and six edition projects under `editions/` with the
-  117–118 action base harness: Fabric 1.18.2; Fabric and Forge 1.20.1; Fabric, NeoForge and Forge 1.21.1;
-  Fabric and NeoForge 1.21.8; Fabric and NeoForge 1.21.9; Fabric, NeoForge and Forge 26.1.2, 26.2 and 26.3.
+- A client-side mod (`0.18.3-dev`) with an authenticated loopback HTTP bridge (protocol v1, IPv4 `127.0.0.1` only,
+  bearer token, disarmed by default, separate multiplayer gate, plus `suppressMouseGrab = true` /
+  `-Dcma.suppressMouseGrab=true` for headless and hidden-window automated testing). Actions are queued on the client
+  thread, return structured results and are audited privately in the shadow workspace.
+- Targets: Forge 1.18.2 (repository root, **192 actions**) and six standalone edition projects under `editions/` with
+  the **117–118 action** base harness:
+  - `1.18.2` Fabric (`editions/minecraft-1.18.2`, 117 actions)
+  - `1.20.1` Fabric and Forge (`editions/minecraft-1.20.1`, 117 actions)
+  - `1.21.1` Fabric, NeoForge and Forge (`editions/minecraft-1.21.1`, 117 actions)
+  - `1.21.8` Fabric and NeoForge (`editions/minecraft-1.21.8`, 117 actions)
+  - `1.21.9` Fabric and NeoForge (`editions/minecraft-1.21.9`, 117 actions)
+  - `26.1.2`, `26.2` and `26.3` Fabric, NeoForge and Forge (`editions/minecraft-26.1`, 118 actions with `ui.hover`;
+    `26.3` runs on SDL3)
   See [`EDITIONS.md`](EDITIONS.md).
+- Shared Player Safety & incident contract across root and all six editions: `IncidentTracker` attaches newly observed
+  player incidents to terminal `GET /v1/requests/{id}` responses; `GET /v1/status` exposes `player`,
+  `latestIncidentSequence`, and `recentIncidents`; `state.full` and `agent.context` expose `PlayerSafety` fields
+  (`onGround`, `fallDistance`, `velocity`, `flying`, `mayFly`, `invulnerable`, `alive`, `airBelow`, `floorKnown`,
+  `overVoid`, `effects`); `teleport.safe` and fail-fast `MoveProgress` share the same rules across every target.
+- ReplayMod Phase 1 & Phase 2 (root Forge 1.18.2): `replay.*` playback, camera, skin library, and cast actions plus
+  singleplayer/LAN scripted `actor.*` players ([`docs/REPLAYMOD.md`](../REPLAYMOD.md)).
+- Multi-client joining (`scripts/cma-join.ps1`), modular bulk-testing skills (`cma-bulk-test`,
+  `cma-bulk-spec-author`, `cma-bulk-audit-gate`, `cma-bulk-runner-report` under both `.agents/skills/` and
+  `.claude/skills/`), and the 17-target self-test suite in [`tests/cma-selftest/`](../../tests/cma-selftest/README.md).
 - Companion: the optional Windows Minecraft Control MCP companion for the narrow cases normal CMA cannot cover.
 
 ### Action areas (Forge 1.18.2 root; "all" = also in every edition)
@@ -89,8 +116,9 @@ suites. The skill's `script-parameters.md` reference lists every operation and p
 ### Where private data lives
 
 Nothing private is kept in the repository. Logs, evidence sessions, captures, benchmark output, reports and agent
-scratch live in the Codex shadow workspace (`E:\Git Repo's\Codex Workspaces\CodexMinecraftAugment` on the
-maintainer's Windows PC; resolved by the scripts). Never stage or publish it.
+scratch live in the per-repository shadow workspace (`<shadow-workspace>/`, configured via
+`CMA_CODEX_WORKSPACES_ROOT` on Windows or defaulting to `${XDG_DATA_HOME:-$HOME/.local/share}/codex-workspaces` on
+POSIX, resolved by `scripts/agent/AgentLog.Common.ps1`). Never stage or publish it.
 
 ## 4. Safety boundaries (all agents)
 
@@ -98,9 +126,11 @@ maintainer's Windows PC; resolved by the scripts). Never stage or publish it.
   for a demonstrated gap; Windows control last, with scoped user authority.
 - State-changing actions need local arming; multiplayer mutation needs `allowMultiplayerControl` and is off by
   default. `screen.connect` accepts only loopback and private-network addresses.
-- No arbitrary shell, file or reflection access in the bridge or action catalog; never expose the bridge token.
+- No arbitrary shell, file or reflection access in the bridge or action catalog; never expose the bridge token or
+  masked/secret text fields (`screen.inspect` redacts masked inputs as `<redacted>`).
 - Baritone's destructive capabilities stay off unless explicitly, narrowly enabled and cleaned up.
 - Do not modify, launch, stop or update a Prism instance without authorization, never replace the jar of a running
-  client, install only the complete (non-`-slim`) jar, and close every client the task launched before finishing.
+  client, install only the complete (non-`-slim`) jar, and cleanly close every client the task launched before
+  finishing (`client.quit` / `scripts/cma-instance.ps1 quit` + verify process exit; never force-kill).
 - Vault Hunters write aids (`vault.time.*`, `vault.modifier.*`, `vault.objective.complete`, `vault.exit`,
   `vault.teleport`, `vault.template_cache`) work only in singleplayer worlds.

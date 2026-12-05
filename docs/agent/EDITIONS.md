@@ -8,18 +8,29 @@ The edition directory name need not match a profile's Minecraft version:
 | Target | Where | Loaders | Java | Mod version | Actions |
 | --- | --- | --- | --- | --- | --- |
 | Minecraft 1.18.2 | repository root (Forge `40.3.11+`) | Forge | 17 | `0.18.3-dev` | 192 (full catalog: Baritone, JEI, shaders, Distant Horizons, Spark, benchmarks, defense, ReplayMod `replay.*`/`actor.*`, `vault.*`, `clipboard.*`, `world.inspect.box`) |
-| Minecraft 1.18.2 | `editions/minecraft-1.18.2` | Fabric | 17 | `0.2.4+1.18.2` | 117 |
-| Minecraft 1.20.1 | `editions/minecraft-1.20.1` | Fabric, Forge | 17 | `0.2.4+1.20.1` | 117 |
-| Minecraft 1.21.1 | `editions/minecraft-1.21.1` | Fabric, NeoForge, Forge | 21 | `0.2.4+1.21.1` | 117 |
-| Minecraft 1.21.8 | `editions/minecraft-1.21.8` | Fabric, NeoForge | 21 | `0.2.4+1.21.8` | 117 |
-| Minecraft 1.21.9 | `editions/minecraft-1.21.9` | Fabric, NeoForge | 21 | `0.2.4+1.21.9` | 117 |
-| Minecraft 26.1.2, 26.2, 26.3 | `editions/minecraft-26.1` | Fabric, NeoForge, Forge | 25 | `0.2.5+<version>` | 118 |
+| Minecraft 1.18.2 | [`editions/minecraft-1.18.2`](../../editions/minecraft-1.18.2/README.md) | Fabric | 17 | `0.2.4+1.18.2` | 117 |
+| Minecraft 1.20.1 | [`editions/minecraft-1.20.1`](../../editions/minecraft-1.20.1/README.md) | Fabric, Forge | 17 | `0.2.4+1.20.1` | 117 |
+| Minecraft 1.21.1 | [`editions/minecraft-1.21.1`](../../editions/minecraft-1.21.1/README.md) | Fabric, NeoForge, Forge | 21 | `0.2.4+1.21.1` | 117 |
+| Minecraft 1.21.8 | [`editions/minecraft-1.21.8`](../../editions/minecraft-1.21.8/README.md) | Fabric, NeoForge | 21 | `0.2.4+1.21.8` | 117 |
+| Minecraft 1.21.9 | [`editions/minecraft-1.21.9`](../../editions/minecraft-1.21.9/README.md) | Fabric, NeoForge (compiles `21.9.16-beta`; runs `21.9.15-beta`) | 21 | `0.2.4+1.21.9` | 117 |
+| Minecraft 26.1.2, 26.2, 26.3 | [`editions/minecraft-26.1`](../../editions/minecraft-26.1/README.md) | Fabric, NeoForge, Forge (`26.3` uses SDL3) | 25 | `0.2.5+<version>` | 118 |
 
 The edition actions are the root actions that `cma-edition-parity.ps1` reports as `shared` plus the
 edition-only `wait.chunks` (and `ui.hover` on 26.x). The root-only actions are `baritone.*`,
 `world.checkpoint.return`, `world.harvest.tree`, `world.inspect.box`, `jei.*`, `shader.*`, `dh.*`, `assert.shader`,
 `assert.dh`, `profile.*`, `benchmark.*`, `defense.*`, `replay.*`, `actor.*`, `clipboard.*` and `vault.*`. Editions have no
 background control leases (`/v1/control` returns HTTP 503).
+
+Version-specific runtime notes:
+
+- **1.21.9 NeoForge (`21.9.15-beta`)**: `editions/minecraft-1.21.9/versions/1.21.9.properties` compiles against
+  NeoForge `21.9.16-beta`, while `neoforge.mods.toml` allows `[21.9.0-beta,)` so Prism and runtime instances can run
+  NeoForge `21.9.15-beta` to avoid the upstream `21.9.16-beta` `ModListScreen` crash.
+- **26.3 SDL3**: Minecraft `26.3` replaced GLFW with SDL3 (`WindowCompat` maps GLFW key/button codes to SDL3);
+  `26.x` also adds `ui.hover` (118 actions total).
+- **Headless / hidden-window cursor control**: every edition and the root support `suppressMouseGrab = true` in
+  `config/cma/cma-client.toml` (via `cma-instance.ps1 configure-bridge -SuppressMouseGrab true` or
+  `-Dcma.suppressMouseGrab=true`).
 
 Player safety is on every edition and loader with the root contract: finished `GET /v1/requests/{id}` results carry
 `incidents`, `GET /v1/status` adds `player`, `latestIncidentSequence` and `recentIncidents`, `state.full` and
@@ -52,11 +63,14 @@ They declare `minecraft_version`, `mod_version`, loader version keys, `java_vers
 ./scripts/cma-edition-parity.ps1 -CommitRange '<base>..<head>'
 ```
 
-`-List` prints a JSON row per edition, version and loader, including Java version
-and whether its expected JAR exists. It does not require Java or run Gradle.
-`-Loader all` runs `clean buildAll`; a single loader runs its `clean` and `build`
-tasks; both run Gradle with `--no-daemon`. `-DryRun` prints the build plan.
-Build results include JAR paths and SHA-256 values.
+`-List` prints a JSON row per edition, version and loader, including Java version, the Git-stamped `modVersion`,
+expected `jarName`, `jarPath`, `outputPath`, `libsPath`, and whether its expected JAR exists (`jarExists`). It does
+not require Java or run Gradle. Inside a Git checkout, `scripts/CmaBuildVersion.Common.ps1` and
+`gradle/cma-version.gradle` append `.<commitCount>.<shortSha>` to edition versions that already contain `+<mc>` (for
+example `0.2.4+1.21.9.<commitCount>.<shortSha>`) and `+<commitCount>.<shortSha>` to root versions (`0.18.3-dev+<commitCount>.<shortSha>`),
+so `-List` always reports the exact current-HEAD stamped path. `-Loader all` runs `clean buildAll`; a single loader runs
+its `clean` and `build` tasks; both run Gradle with `--no-daemon`. `-DryRun` prints the build plan. Build results
+include JAR paths and SHA-256 values.
 
 Every build starts with `clean`, and the versions of one edition project (26.1.2,
 26.2, 26.3 in `editions/minecraft-26.1`) share its `build/libs`, so each build also
@@ -81,7 +95,8 @@ Gradle itself uses Java 21 or newer. Discovered JDK paths are passed to Gradle f
 local toolchain resolution. The default Gradle user home is
 `<shadow>/temp/gradle-home-editions`; `-SharedGradleHome` uses the shared home.
 JARs land in `<edition>/<loader>/build/libs/` and are copied to `build/editions/<minecraft version>/` as
-`CodexMinecraftAugment-<loader>-<minecraft version>-<mod_version>.jar`.
+`CodexMinecraftAugment-<loader>-<minecraft version>-<stamped_mod_version>.jar` (with `.<commitCount>.<shortSha>`
+appended inside a Git checkout; use `cma-edition-build.ps1 -List` to read the exact path without hardcoding it).
 
 Parity compares root Forge action schemas with every edition, reporting missing
 and extra actions in `editions`. The existing top-level fields still describe
@@ -99,12 +114,12 @@ entry per Minecraft version and loader:
 
 ```json
 "mod": {
-  "version": "0.18.2-dev",
-  "jarPath": "libs/CodexMinecraftAugment-0.18.2-dev.jar",
+  "version": "0.18.3-dev",
+  "jarPath": "libs/CodexMinecraftAugment-0.18.3-dev.jar",
   "sha256": "...",
   "editions": [
-    { "minecraftVersion": "1.18.2", "loader": "forge", "modVersion": "0.18.2-dev",
-      "jarPath": "libs/CodexMinecraftAugment-0.18.2-dev.jar", "sha256": "...", "requires": [] },
+    { "minecraftVersion": "1.18.2", "loader": "forge", "modVersion": "0.18.3-dev",
+      "jarPath": "libs/CodexMinecraftAugment-0.18.3-dev.jar", "sha256": "...", "requires": [] },
     { "minecraftVersion": "1.21.1", "loader": "fabric", "modVersion": "0.2.4+1.21.1",
       "jarPath": "libs/editions/1.21.1/fabric/CodexMinecraftAugment-fabric-1.21.1-0.2.4+1.21.1.jar",
       "sha256": "...", "requires": [ { "modId": "fabric-api" } ] }

@@ -2,6 +2,12 @@
 
 For a map of every agent document (what CMA supports today, which reference fits which task, action areas,
 tooling and safety boundaries) read [`docs/agent/README.md`](docs/agent/README.md).
+External or third-party agents (Cursor, Windsurf, Copilot, Gemini, Antigravity, etc.) should start with
+[`docs/agent/AGENT_QUICKSTART.md`](docs/agent/AGENT_QUICKSTART.md).
+
+CMA uses a single unified `main` branch for all agents (Codex, Claude Code, and others). Work directly on
+`main` in the canonical checkout, or create a short-lived task branch/worktree when two agents edit
+concurrently and merge back into `main` when done.
 
 Use the repository-owned skill at [`.agents/skills/cma-work/SKILL.md`](.agents/skills/cma-work/SKILL.md)
 for every CMA development, testing, client-control, release, update, or limitation-reporting task.

@@ -22,6 +22,14 @@ After `Start-CmaWork.ps1`, inspect `git status`, the current commit, and only th
 
 For a release, preserve the complete non-slim artifact, verify SHA-256, run the current public-identity procedure, and use the repository release workflow. Never push or publish without user authorization.
 
+## Unified `main` and concurrent worktrees
+
+Both `.agents/skills/*` and `.claude/skills/*` live together on `main`. The former permanent `claude` branch, dedicated `CodexMinecraftAugment-claude` worktree, and `branch_sync.py` cross-branch log are retired.
+
+- When a single agent edits the repository, work on `main` (or a task branch when preferred).
+- When two or more agents edit concurrently, isolate each task in a short-lived feature/task branch and temporary Git worktree (for example `git worktree add ../<task-worktree> -b <task-branch> main`), land changes onto `main` through normal Git review/merge with user authorization, and remove the temporary worktree afterward.
+- Keep all private logs, evidence, scratch notes, and runtime outputs in the verified external shadow workspace (`CMA_CODEX_WORKSPACES_ROOT` overrides the root on machines outside the default layout), never inside the repository. Evidence sessions isolate automatically per checkout and conversation context (`CODEX_THREAD_ID`, `CMA_SESSION_CONTEXT`, or checkout hash; see `docs/agent/EVIDENCE_CONCURRENCY.md`).
+
 ## Useful source documents
 
 - Architecture: `docs/ARCHITECTURE.md`
@@ -29,6 +37,9 @@ For a release, preserve the complete non-slim artifact, verify SHA-256, run the 
 - Plans: `docs/ORCHESTRATION.md`
 - Runtime control: `docs/AGENT_LIGHTWEIGHT_CONTROL.md`
 - Prism: `docs/PRISM_CONTROL.md`
+- Editions: `docs/agent/EDITIONS.md`
+- Evidence concurrency: `docs/agent/EVIDENCE_CONCURRENCY.md`
+- External-agent quickstart: `docs/agent/AGENT_QUICKSTART.md`
 - Full operator reference: `CMA_AGENT_HANDBOOK.md`
 
 ## Multi-edition validation and local load
@@ -39,7 +50,4 @@ Use the owner’s local worker/load policy; do not run a second heavy build conc
 running use the shared throttled Gradle helper or a small worker count. Fixture tests must run with
 `pwsh -NoProfile -NonInteractive -File`; the live companion fixture requires an authorized instance.
 
-For the Codex skill, install only `Install-CmaSkill.ps1 -Agent codex`. A source adapter change needs a
-new `skill.version`, fingerprint, package sequence and feed entry; retain the untouched counterpart's
-binding and packaged mod artifacts. A skill-only package does not certify that older distributed JARs
-include all current source commits. Builds verify the source; publishing rebuilt JARs is separate work.
+For the Codex skill, install only `Install-CmaSkill.ps1 -Agent codex` (or `-Agent all` when updating both adapters). A Codex adapter change needs a new `skill.version`, `skill.sha256` fingerprint, package sequence (currently 28) and feed entry; retain the untouched counterpart's `claudeSkill` binding and packaged mod artifacts. Modular `.agents/skills/cma-bulk-*` skills are repo-scoped and do not require `Install-CmaSkill.ps1`. A skill-only package does not certify that older distributed JARs include all current source commits. Builds verify the source; publishing rebuilt JARs is separate work.
