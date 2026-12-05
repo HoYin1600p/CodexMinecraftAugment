@@ -90,6 +90,8 @@ public final class LoopbackBridge implements AutoCloseable {
     private final BooleanSupplier armed;
     private final BooleanSupplier multiplayerConnected;
     private final Supplier<String> lifecyclePhase;
+    private final Runnable armHandler;
+    private final Runnable disarmHandler;
     private final AtomicLong authorizationEpoch = new AtomicLong();
     private final Map<UUID, Submission> submissions = new LinkedHashMap<>();
     private final FixedWindowRateLimiter rateLimiter;
@@ -113,6 +115,22 @@ public final class LoopbackBridge implements AutoCloseable {
             BooleanSupplier multiplayerConnected,
             Supplier<String> lifecyclePhase
     ) {
+        this(edition, settings, token, catalog, events, artifacts, armed, multiplayerConnected, lifecyclePhase, null, null);
+    }
+
+    public LoopbackBridge(
+            String edition,
+            BridgeSettings settings,
+            String token,
+            ActionCatalog catalog,
+            BridgeEventLog events,
+            BridgeArtifactStore artifacts,
+            BooleanSupplier armed,
+            BooleanSupplier multiplayerConnected,
+            Supplier<String> lifecyclePhase,
+            Runnable armHandler,
+            Runnable disarmHandler
+    ) {
         this.edition = Objects.requireNonNull(edition, "edition");
         this.settings = Objects.requireNonNull(settings, "settings");
         this.lifecyclePhase = Objects.requireNonNull(lifecyclePhase, "lifecyclePhase");
@@ -122,6 +140,8 @@ public final class LoopbackBridge implements AutoCloseable {
         this.artifacts = artifacts;
         this.armed = Objects.requireNonNull(armed, "armed");
         this.multiplayerConnected = Objects.requireNonNull(multiplayerConnected, "multiplayerConnected");
+        this.armHandler = armHandler;
+        this.disarmHandler = disarmHandler;
         this.rateLimiter = new FixedWindowRateLimiter(settings.requestsPerMinute());
     }
 
@@ -369,6 +389,9 @@ public final class LoopbackBridge implements AutoCloseable {
         if (method.equals("GET") && path.equals("/v1/status")) {
             return json(200, status());
         }
+        if (path.equals("/v1/auth/arm") || path.equals("/v1/auth/disarm")) {
+            return authRoute(request);
+        }
         if (method.equals("GET") && path.equals("/v1/actions")) {
             return actions(request.query());
         }
@@ -422,6 +445,34 @@ public final class LoopbackBridge implements AutoCloseable {
             return ObservationRoutes.handle(this, request, edition);
         }
         throw new HttpFailure(404, "Unknown bridge endpoint");
+    }
+
+    private HttpResponse authRoute(HttpRequest request) throws HttpFailure {
+        if (!request.method().equals("POST")) {
+            throw new HttpFailure(405, "Bridge auth endpoints require POST");
+        }
+        boolean arming = request.path().equals("/v1/auth/arm");
+        Runnable handler = arming ? armHandler : disarmHandler;
+        if (handler == null) {
+            throw new HttpFailure(503, "Bridge arming over HTTP is unavailable");
+        }
+        try {
+            handler.run();
+        } catch (IllegalStateException exception) {
+            if (arming && multiplayerConnected.getAsBoolean() && !settings.allowMultiplayerControl()) {
+                throw new HttpFailure(403, exception.getMessage());
+            }
+            if (!running) {
+                throw new HttpFailure(503, exception.getMessage());
+            }
+            throw new HttpFailure(409, exception.getMessage());
+        }
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("protocolVersion", PROTOCOL_VERSION);
+        response.put("armed", armed.getAsBoolean());
+        response.put("allowMultiplayerControl", settings.allowMultiplayerControl());
+        response.put("message", arming ? "Bridge armed" : "Bridge disarmed");
+        return json(200, response);
     }
 
     private HttpResponse actions(String query) throws HttpFailure {
@@ -487,7 +538,7 @@ public final class LoopbackBridge implements AutoCloseable {
             throw new HttpFailure(409, "Client reset cleanup is pending");
         }
         if (!readOnly && !armed.getAsBoolean()) {
-            throw new HttpFailure(423, "Bridge is disarmed; arm it locally with /cma bridge arm");
+            throw new HttpFailure(423, "Bridge is disarmed; arm it with POST /v1/auth/arm or /cma bridge arm");
         }
         if (!readOnly && multiplayerConnected.getAsBoolean() && !settings.allowMultiplayerControl()) {
             throw new HttpFailure(403, "Bridge multiplayer control is disabled by configuration");
@@ -1047,7 +1098,7 @@ public final class LoopbackBridge implements AutoCloseable {
     void checkPlanAdmission() throws HttpFailure {
         BridgeGateway current = requireGateway();
         if (current.resetPending()) throw new HttpFailure(409, "Client reset cleanup is pending");
-        if (!armed.getAsBoolean()) throw new HttpFailure(423, "Bridge is disarmed; arm it locally with /cma bridge arm");
+        if (!armed.getAsBoolean()) throw new HttpFailure(423, "Bridge is disarmed; arm it with POST /v1/auth/arm or /cma bridge arm");
         if (multiplayerConnected.getAsBoolean() && !settings.allowMultiplayerControl()) {
             throw new HttpFailure(403, "Bridge multiplayer control is disabled by configuration");
         }

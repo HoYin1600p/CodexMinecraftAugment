@@ -408,7 +408,9 @@ public final class BridgeService implements AutoCloseable {
                 artifactStore,
                 planService,
                 () -> armed,
-                () -> multiplayerConnected
+                () -> multiplayerConnected,
+                this::arm,
+                this::disarm
         );
     }
 

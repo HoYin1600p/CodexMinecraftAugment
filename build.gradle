@@ -82,7 +82,19 @@ dependencies {
 }
 
 tasks.named('test').configure {
+    def updateSchemasFlag = providers.gradleProperty('updateSchemas')
+            .map { !'false'.equalsIgnoreCase(it.toString().trim()) }
+            .orElse(providers.systemProperty('cma.updateSchemas')
+                    .map { 'true'.equalsIgnoreCase(it.toString().trim()) })
+            .getOrElse(false)
+    def protocolDir = file('protocol')
     systemProperty 'log4j.configurationFile', file('src/test/resources/log4j2-test.xml').absolutePath
+    systemProperty 'cma.protocolDir', protocolDir.absolutePath
+    systemProperty 'cma.updateSchemas', updateSchemasFlag.toString()
+    inputs.files(new File(protocolDir, 'actions-root-1.18.2.json'))
+    if (updateSchemasFlag) {
+        outputs.upToDateWhen { false }
+    }
     useJUnitPlatform()
     testLogging {
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL

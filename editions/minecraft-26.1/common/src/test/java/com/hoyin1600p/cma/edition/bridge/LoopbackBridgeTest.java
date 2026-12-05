@@ -28,6 +28,7 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class LoopbackBridgeTest {
@@ -35,14 +36,26 @@ class LoopbackBridgeTest {
 
     private final HttpClient client = HttpClient.newHttpClient();
     private final AtomicBoolean armed = new AtomicBoolean();
+    private final AtomicBoolean multiplayer = new AtomicBoolean();
     private final RecordingGateway gateway = new RecordingGateway();
+    private BridgeEventLog events;
     private LoopbackBridge bridge;
 
     @BeforeEach
     void startBridge() throws IOException {
         BridgeSettings settings = new BridgeSettings(0, 65536, 16, 10000, 1000, 64, 1000, 1_048_576, false);
-        bridge = new LoopbackBridge("test-26.1.2", settings, TOKEN, ActionCatalog.standard(), new BridgeEventLog(64), null,
-                armed::get, () -> false, () -> "title_screen");
+        events = new BridgeEventLog(64);
+        bridge = new LoopbackBridge("test-26.1.2", settings, TOKEN, ActionCatalog.standard(), events, null,
+                armed::get, multiplayer::get, () -> "title_screen",
+                () -> {
+                    armed.set(true);
+                    events.publish("bridge.armed", Map.of("automatic", false));
+                },
+                () -> {
+                    armed.set(false);
+                    int cancelled = bridge == null ? 0 : bridge.revokeAuthorization();
+                    events.publish("bridge.disarmed", Map.of("cancelled", cancelled));
+                });
         bridge.start(gateway);
     }
 
@@ -86,6 +99,64 @@ class LoopbackBridgeTest {
         armed.set(true);
         assertEquals(202, post("/v1/actions", submission(UUID.randomUUID().toString(), "client.hud", "{\"hidden\": true}"))
                 .statusCode());
+    }
+
+    @Test
+    void authEndpointsRequireAuthenticationAndPostMethod() throws Exception {
+        assertEquals(401, post("/v1/auth/arm", "", null).statusCode());
+        assertEquals(401, post("/v1/auth/arm", "", "B".repeat(43)).statusCode());
+        assertEquals(401, post("/v1/auth/disarm", "", null).statusCode());
+        assertEquals(405, get("/v1/auth/arm", TOKEN).statusCode());
+        assertEquals(405, get("/v1/auth/disarm", TOKEN).statusCode());
+        assertFalse(armed.get());
+    }
+
+    @Test
+    void httpAuthArmAndDisarmControlMutationsAndPreserveMultiplayerGate() throws Exception {
+        assertFalse(json(get("/v1/status", TOKEN)).get("armed").getAsBoolean());
+        assertEquals(423, post("/v1/actions", submission(UUID.randomUUID().toString(), "client.hud", "{\"hidden\": true}"))
+                .statusCode());
+
+        HttpResponse<String> disarmInitial = post("/v1/auth/disarm", "");
+        assertEquals(200, disarmInitial.statusCode());
+        JsonObject disarmedInitial = json(disarmInitial);
+        assertEquals(1, disarmedInitial.get("protocolVersion").getAsInt());
+        assertFalse(disarmedInitial.get("armed").getAsBoolean());
+        assertFalse(disarmedInitial.get("allowMultiplayerControl").getAsBoolean());
+        assertEquals("Bridge disarmed", disarmedInitial.get("message").getAsString());
+
+        HttpResponse<String> armResponse = post("/v1/auth/arm", "");
+        assertEquals(200, armResponse.statusCode());
+        JsonObject armedJson = json(armResponse);
+        assertEquals(1, armedJson.get("protocolVersion").getAsInt());
+        assertTrue(armedJson.get("armed").getAsBoolean());
+        assertFalse(armedJson.get("allowMultiplayerControl").getAsBoolean());
+        assertEquals("Bridge armed", armedJson.get("message").getAsString());
+        assertTrue(json(get("/v1/status", TOKEN)).get("armed").getAsBoolean());
+
+        assertEquals(202, post("/v1/actions", submission(UUID.randomUUID().toString(), "client.hud", "{\"hidden\": true}"))
+                .statusCode());
+
+        multiplayer.set(true);
+        assertEquals(403, post("/v1/actions", submission(UUID.randomUUID().toString(), "client.hud", "{\"hidden\": false}"))
+                .statusCode());
+        multiplayer.set(false);
+
+        HttpResponse<String> disarmResponse = post("/v1/auth/disarm", "");
+        assertEquals(200, disarmResponse.statusCode());
+        JsonObject disarmedJson = json(disarmResponse);
+        assertEquals(1, disarmedJson.get("protocolVersion").getAsInt());
+        assertFalse(disarmedJson.get("armed").getAsBoolean());
+        assertFalse(disarmedJson.get("allowMultiplayerControl").getAsBoolean());
+        assertEquals("Bridge disarmed", disarmedJson.get("message").getAsString());
+        assertFalse(json(get("/v1/status", TOKEN)).get("armed").getAsBoolean());
+
+        assertEquals(423, post("/v1/actions", submission(UUID.randomUUID().toString(), "client.hud", "{\"hidden\": true}"))
+                .statusCode());
+
+        String eventsBody = get("/v1/events?after=0&limit=64&waitMillis=0", TOKEN).body();
+        assertTrue(eventsBody.contains("\"type\":\"bridge.armed\""), eventsBody);
+        assertTrue(eventsBody.contains("\"type\":\"bridge.disarmed\""), eventsBody);
     }
 
     @Test
@@ -202,12 +273,17 @@ class LoopbackBridgeTest {
     }
 
     private HttpResponse<String> post(String path, String body) throws Exception {
-        HttpRequest request = HttpRequest.newBuilder(uri(path))
-                .header("Authorization", "Bearer " + TOKEN)
+        return post(path, body, TOKEN);
+    }
+
+    private HttpResponse<String> post(String path, String body, String token) throws Exception {
+        HttpRequest.Builder request = HttpRequest.newBuilder(uri(path))
                 .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(body))
-                .build();
-        return client.send(request, HttpResponse.BodyHandlers.ofString());
+                .POST(HttpRequest.BodyPublishers.ofString(body));
+        if (token != null) {
+            request.header("Authorization", "Bearer " + token);
+        }
+        return client.send(request.build(), HttpResponse.BodyHandlers.ofString());
     }
 
     private URI uri(String path) {

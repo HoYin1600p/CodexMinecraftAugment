@@ -1,0 +1,971 @@
+{
+  "protocolVersion": 1,
+  "transport": {
+    "name": "loopback-http-v1",
+    "bindAddress": "127.0.0.1",
+    "loopbackOnly": true,
+    "httpVersions": [
+      "HTTP/1.1",
+      "HTTP/1.0"
+    ],
+    "supportedMethods": [
+      "GET",
+      "POST"
+    ],
+    "authentication": {
+      "scheme": "Bearer",
+      "header": "Authorization",
+      "format": "Authorization: Bearer <256-bit-hex-token>",
+      "comparison": "constant-time (MessageDigest.isEqual)",
+      "missingOrInvalidStatus": 401,
+      "requiredOnAllRoutes": true
+    },
+    "limits": {
+      "maxHeaderBytes": 16384,
+      "maxHeaderBytesStatus": 431,
+      "maxRequestTargetLength": 2048,
+      "maxRequestBytesRange": [
+        1024,
+        1048576
+      ],
+      "maxRequestBytesStatus": 413,
+      "editionMaxPlanRequestBytes": 65536,
+      "requestsPerMinuteRange": [
+        1,
+        10000
+      ],
+      "rateLimitScope": "POST requests only, fixed 60-second window checked before authentication",
+      "rateLimitStatus": 429,
+      "maxQueueDepthRange": [
+        1,
+        4096
+      ],
+      "maxTimeoutTicksRange": [
+        1,
+        1728000
+      ],
+      "eventHistoryLimitRange": [
+        1,
+        65536
+      ],
+      "maxEventWaitMillisRange": [
+        0,
+        60000
+      ],
+      "maxArtifactBytesRange": [
+        1,
+        536870912
+      ],
+      "maxIdempotencyRecords": 4096,
+      "workerThreads": 8,
+      "workerQueueCapacity": 32,
+      "socketReadTimeoutMillis": 5000,
+      "rejectedFeatures": {
+        "Transfer-Encoding": 400,
+        "Expect": 417,
+        "duplicateHeaders": 400,
+        "nonAsciiHeaders": 400,
+        "bareLfLineEndings": 400,
+        "invalidUtf8Body": 400
+      }
+    },
+    "responseHeaders": {
+      "Connection": "close",
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff"
+    },
+    "errorResponseShape": {
+      "protocolVersion": 1,
+      "error": "HTTP reason phrase",
+      "message": "Human-readable error detail",
+      "status": 400
+    }
+  },
+  "endpoints": [
+    {
+      "method": "GET",
+      "path": "/v1/health",
+      "category": "lifecycle",
+      "summary": "Check bridge liveness and server timestamp.",
+      "requiresAuth": true,
+      "requiresArmed": false,
+      "rateLimited": false,
+      "queryParams": [],
+      "statusCodes": [
+        200,
+        401
+      ],
+      "responseContentType": "application/json; charset=utf-8",
+      "support": {
+        "root": true,
+        "editions": true,
+        "notes": "Editions add an 'edition' field (e.g. 'fabric-26.1.2')."
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/status",
+      "category": "lifecycle",
+      "summary": "Read bridge configuration limits, arming state, multiplayer flag, active action, control session, and recent player incidents.",
+      "requiresAuth": true,
+      "requiresArmed": false,
+      "rateLimited": false,
+      "queryParams": [],
+      "statusCodes": [
+        200,
+        401
+      ],
+      "responseContentType": "application/json; charset=utf-8",
+      "support": {
+        "root": true,
+        "editions": true,
+        "notes": "Editions add 'edition', 'lifecyclePhase', and 'plans' capabilities, and report controlSession.supported=false."
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/v1/auth/arm",
+      "category": "auth",
+      "summary": "Arm the bridge for mutating actions over authenticated loopback HTTP (equivalent to local /cma bridge arm).",
+      "requiresAuth": true,
+      "requiresArmed": false,
+      "rateLimited": true,
+      "queryParams": [],
+      "statusCodes": [
+        200,
+        401,
+        403,
+        405,
+        409,
+        429,
+        503
+      ],
+      "responseContentType": "application/json; charset=utf-8",
+      "responseFields": [
+        "protocolVersion",
+        "armed",
+        "allowMultiplayerControl",
+        "message"
+      ],
+      "support": {
+        "root": true,
+        "editions": true,
+        "notes": "Works while disarmed; idempotent. Returns 403 if arming is rejected on multiplayer when allowMultiplayerControl=false, 409 on state conflict, and 503 if arming over HTTP is unavailable."
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/v1/auth/disarm",
+      "category": "auth",
+      "summary": "Disarm the bridge over authenticated loopback HTTP (equivalent to local /cma bridge disarm), blocking subsequent mutations with 423.",
+      "requiresAuth": true,
+      "requiresArmed": false,
+      "rateLimited": true,
+      "queryParams": [],
+      "statusCodes": [
+        200,
+        401,
+        405,
+        409,
+        429,
+        503
+      ],
+      "responseContentType": "application/json; charset=utf-8",
+      "responseFields": [
+        "protocolVersion",
+        "armed",
+        "allowMultiplayerControl",
+        "message"
+      ],
+      "support": {
+        "root": true,
+        "editions": true,
+        "notes": "Works in either armed or disarmed state; idempotent."
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/actions",
+      "category": "actions",
+      "summary": "List all allowed action names, readOnlyActions, and full ActionSchema definitions (or compact index with ?index=true).",
+      "requiresAuth": true,
+      "requiresArmed": false,
+      "rateLimited": false,
+      "queryParams": [
+        {
+          "name": "index",
+          "type": "boolean",
+          "required": false,
+          "default": false,
+          "description": "When true, returns compact action summaries (name, category, readOnly, required, summary) without full argument schemas."
+        }
+      ],
+      "statusCodes": [
+        200,
+        400,
+        401
+      ],
+      "responseContentType": "application/json; charset=utf-8",
+      "support": {
+        "root": true,
+        "editions": true,
+        "notes": "Root omits null schema fields (192 actions). Editions include 'edition' and serialize null schema fields (110 actions on 1.18.2-1.21.9, 111 on 26.1+)."
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/actions/{name}",
+      "category": "actions",
+      "summary": "Read the full ActionSchema for one action by case-insensitive name.",
+      "requiresAuth": true,
+      "requiresArmed": false,
+      "rateLimited": false,
+      "pathParams": [
+        {
+          "name": "name",
+          "type": "string",
+          "description": "Action name (lowercased before lookup)."
+        }
+      ],
+      "queryParams": [],
+      "statusCodes": [
+        200,
+        401,
+        404
+      ],
+      "responseContentType": "application/json; charset=utf-8",
+      "support": {
+        "root": true,
+        "editions": true,
+        "notes": "Returns 404 for unknown action names."
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/v1/actions",
+      "category": "actions",
+      "summary": "Submit one idempotent control or read-only action for execution on the client thread.",
+      "requiresAuth": true,
+      "requiresArmed": "mutations-only",
+      "rateLimited": true,
+      "queryParams": [],
+      "requestBodyFields": [
+        {
+          "name": "protocolVersion",
+          "type": "integer",
+          "required": true,
+          "value": 1
+        },
+        {
+          "name": "requestId",
+          "type": "uuid",
+          "required": true,
+          "description": "Client-generated idempotency UUID."
+        },
+        {
+          "name": "action",
+          "type": "string",
+          "required": true,
+          "description": "Allowlisted action name."
+        },
+        {
+          "name": "arguments",
+          "type": "object",
+          "required": false,
+          "default": {}
+        },
+        {
+          "name": "timeoutTicks",
+          "type": "integer",
+          "required": false,
+          "description": "1..maxTimeoutTicks; defaults to maxTimeoutTicks."
+        },
+        {
+          "name": "leaseToken",
+          "type": "string",
+          "required": false,
+          "rootOnly": true,
+          "description": "Exclusive background-control lease token (rejected with 400 on editions)."
+        },
+        {
+          "name": "expectedScreenEpoch",
+          "type": "integer",
+          "required": false,
+          "rootOnly": true,
+          "description": "Required on root for ui.* actions when leaseToken is set (rejected with 400 on editions)."
+        }
+      ],
+      "statusCodes": [
+        202,
+        400,
+        401,
+        403,
+        409,
+        413,
+        423,
+        429,
+        503
+      ],
+      "responseContentType": "application/json; charset=utf-8",
+      "support": {
+        "root": true,
+        "editions": true,
+        "notes": "Read-only actions run even while disarmed or on multiplayer. Mutating actions return 423 when disarmed, 403 on multiplayer when allowMultiplayerControl=false, 409 on idempotency mismatch/reset pending/lease conflict, and 429 on queue full or rate limit."
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/requests/{requestId}",
+      "category": "actions",
+      "summary": "Poll or long-poll for the status and result of a submitted action request.",
+      "requiresAuth": true,
+      "requiresArmed": false,
+      "rateLimited": false,
+      "pathParams": [
+        {
+          "name": "requestId",
+          "type": "uuid",
+          "description": "Submitted bridge request UUID."
+        }
+      ],
+      "queryParams": [
+        {
+          "name": "waitMillis",
+          "type": "integer",
+          "required": false,
+          "default": 0,
+          "minimum": 0,
+          "maximum": "maxEventWaitMillis",
+          "description": "Optional long-poll duration in milliseconds waiting for a terminal status."
+        }
+      ],
+      "statusCodes": [
+        200,
+        400,
+        401,
+        404,
+        405,
+        410,
+        503
+      ],
+      "responseContentType": "application/json; charset=utf-8",
+      "support": {
+        "root": true,
+        "editions": true,
+        "notes": "Returns 410 if the action result was evicted from retained history. Terminal results attach unreported player incidents."
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/v1/requests/{requestId}/cancel",
+      "category": "actions",
+      "summary": "Request cancellation of a queued or running action.",
+      "requiresAuth": true,
+      "requiresArmed": false,
+      "rateLimited": true,
+      "pathParams": [
+        {
+          "name": "requestId",
+          "type": "uuid",
+          "description": "Submitted bridge request UUID."
+        }
+      ],
+      "queryParams": [],
+      "statusCodes": [
+        200,
+        400,
+        401,
+        404,
+        405,
+        429,
+        503
+      ],
+      "responseContentType": "application/json; charset=utf-8",
+      "support": {
+        "root": true,
+        "editions": true,
+        "notes": "Publishes a control.cancel_requested event."
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/results",
+      "category": "actions",
+      "summary": "List recent action results retained by the gateway.",
+      "requiresAuth": true,
+      "requiresArmed": false,
+      "rateLimited": false,
+      "queryParams": [
+        {
+          "name": "limit",
+          "type": "integer",
+          "required": false,
+          "default": 64,
+          "minimum": 1,
+          "maximum": 256
+        }
+      ],
+      "statusCodes": [
+        200,
+        400,
+        401,
+        503
+      ],
+      "responseContentType": "application/json; charset=utf-8",
+      "support": {
+        "root": true,
+        "editions": true,
+        "notes": "Identical contract across root and all 6 editions."
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/v1/reset",
+      "category": "lifecycle",
+      "summary": "Emergency reset: revoke in-flight authorization epoch, cancel active actions and plans, and schedule client-thread input/state cleanup.",
+      "requiresAuth": true,
+      "requiresArmed": false,
+      "rateLimited": true,
+      "queryParams": [],
+      "statusCodes": [
+        202,
+        401,
+        429,
+        503
+      ],
+      "responseContentType": "application/json; charset=utf-8",
+      "support": {
+        "root": true,
+        "editions": true,
+        "notes": "Always returns 202 (cleanup runs asynchronously on the client thread; mutations return 409 while reset cleanup is pending)."
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/events",
+      "category": "events",
+      "summary": "Read or long-poll structured bridge lifecycle events after a sequence cursor.",
+      "requiresAuth": true,
+      "requiresArmed": false,
+      "rateLimited": false,
+      "queryParams": [
+        {
+          "name": "after",
+          "type": "integer",
+          "required": false,
+          "default": 0,
+          "minimum": 0
+        },
+        {
+          "name": "limit",
+          "type": "integer",
+          "required": false,
+          "default": 64,
+          "minimum": 1,
+          "maximum": 512
+        },
+        {
+          "name": "waitMillis",
+          "type": "integer",
+          "required": false,
+          "default": 0,
+          "minimum": 0,
+          "maximum": "maxEventWaitMillis"
+        }
+      ],
+      "statusCodes": [
+        200,
+        400,
+        401
+      ],
+      "responseContentType": "application/json; charset=utf-8",
+      "support": {
+        "root": true,
+        "editions": true,
+        "notes": "Identical contract across root and all 6 editions."
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/plans",
+      "category": "plans",
+      "summary": "List recent native plan snapshots and plan-engine capabilities.",
+      "requiresAuth": true,
+      "requiresArmed": false,
+      "rateLimited": false,
+      "queryParams": [
+        {
+          "name": "limit",
+          "type": "integer",
+          "required": false,
+          "default": 32,
+          "minimum": 1,
+          "maximum": 256
+        }
+      ],
+      "statusCodes": [
+        200,
+        400,
+        401,
+        405,
+        503
+      ],
+      "responseContentType": "application/json; charset=utf-8",
+      "support": {
+        "root": true,
+        "editions": true,
+        "notes": "Returns 503 if native plan execution is unavailable."
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/v1/plans",
+      "category": "plans",
+      "summary": "Submit an idempotent native multi-step execution plan.",
+      "requiresAuth": true,
+      "requiresArmed": true,
+      "rateLimited": true,
+      "queryParams": [],
+      "requestBodyFields": [
+        {
+          "name": "protocolVersion",
+          "type": "integer",
+          "required": true,
+          "value": 1
+        },
+        {
+          "name": "planId",
+          "type": "uuid",
+          "required": true
+        },
+        {
+          "name": "plan",
+          "type": "object",
+          "required": false,
+          "default": {}
+        },
+        {
+          "name": "leaseToken",
+          "type": "string",
+          "required": false,
+          "rootOnly": true,
+          "description": "Rejected with 400 on editions."
+        }
+      ],
+      "statusCodes": [
+        202,
+        400,
+        401,
+        403,
+        405,
+        409,
+        413,
+        423,
+        429,
+        503
+      ],
+      "responseContentType": "application/json; charset=utf-8",
+      "support": {
+        "root": true,
+        "editions": true,
+        "notes": "Editions enforce a 64 KiB body cap (413) in addition to maxRequestBytes."
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/plans/{planId}",
+      "category": "plans",
+      "summary": "Read or long-poll the snapshot of one native plan.",
+      "requiresAuth": true,
+      "requiresArmed": false,
+      "rateLimited": false,
+      "pathParams": [
+        {
+          "name": "planId",
+          "type": "uuid"
+        }
+      ],
+      "queryParams": [
+        {
+          "name": "waitMillis",
+          "type": "integer",
+          "required": false,
+          "default": 0,
+          "minimum": 0,
+          "maximum": "maxEventWaitMillis"
+        }
+      ],
+      "statusCodes": [
+        200,
+        400,
+        401,
+        404,
+        405,
+        503
+      ],
+      "responseContentType": "application/json; charset=utf-8",
+      "support": {
+        "root": true,
+        "editions": true,
+        "notes": "Identical contract across root and all 6 editions."
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/plans/{planId}/events",
+      "category": "plans",
+      "summary": "Read or long-poll per-plan execution events after a sequence cursor.",
+      "requiresAuth": true,
+      "requiresArmed": false,
+      "rateLimited": false,
+      "pathParams": [
+        {
+          "name": "planId",
+          "type": "uuid"
+        }
+      ],
+      "queryParams": [
+        {
+          "name": "after",
+          "type": "integer",
+          "required": false,
+          "default": 0,
+          "minimum": 0
+        },
+        {
+          "name": "afterSequence",
+          "type": "integer",
+          "required": false,
+          "minimum": 0,
+          "editionsOnly": true,
+          "description": "Edition alias for 'after' (mutually exclusive with 'after'; rejected with 400 on root)."
+        },
+        {
+          "name": "limit",
+          "type": "integer",
+          "required": false,
+          "default": 64,
+          "minimum": 1,
+          "maximum": 512
+        },
+        {
+          "name": "waitMillis",
+          "type": "integer",
+          "required": false,
+          "default": 0,
+          "minimum": 0,
+          "maximum": "maxEventWaitMillis"
+        }
+      ],
+      "statusCodes": [
+        200,
+        400,
+        401,
+        404,
+        405,
+        503
+      ],
+      "responseContentType": "application/json; charset=utf-8",
+      "support": {
+        "root": true,
+        "editions": true,
+        "notes": "Editions accept 'afterSequence' as an alias for 'after'; use 'after' for cross-edition portability."
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/v1/plans/{planId}/cancel",
+      "category": "plans",
+      "summary": "Request cancellation of an active native plan.",
+      "requiresAuth": true,
+      "requiresArmed": false,
+      "rateLimited": true,
+      "pathParams": [
+        {
+          "name": "planId",
+          "type": "uuid"
+        }
+      ],
+      "queryParams": [],
+      "statusCodes": [
+        200,
+        400,
+        401,
+        405,
+        429,
+        503
+      ],
+      "responseContentType": "application/json; charset=utf-8",
+      "support": {
+        "root": true,
+        "editions": true,
+        "notes": "Identical contract across root and all 6 editions."
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/observations/latest",
+      "category": "observations",
+      "summary": "Read the latest completed observation metadata snapshot (widgets, frame ID, dimensions, timestamps).",
+      "requiresAuth": true,
+      "requiresArmed": false,
+      "rateLimited": false,
+      "queryParams": [],
+      "statusCodes": [
+        200,
+        401,
+        404,
+        503
+      ],
+      "responseContentType": "application/json; charset=utf-8",
+      "support": {
+        "root": true,
+        "editions": true,
+        "notes": "Served via ObservationRoutes on editions; returns 503 if observation store is uninitialized, 404 before any capture."
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/observations/latest/image",
+      "category": "observations",
+      "summary": "Download the JPEG framebuffer image of the latest completed observation.",
+      "requiresAuth": true,
+      "requiresArmed": false,
+      "rateLimited": false,
+      "queryParams": [],
+      "statusCodes": [
+        200,
+        401,
+        404,
+        413,
+        500,
+        503
+      ],
+      "responseContentType": "image/jpeg",
+      "responseHeaders": [
+        "ETag",
+        "X-CMA-Frame-ID",
+        "X-CMA-Image-SHA256"
+      ],
+      "support": {
+        "root": true,
+        "editions": true,
+        "notes": "Returns 413 if the image exceeds maxArtifactBytes."
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/artifacts",
+      "category": "artifacts",
+      "summary": "List approved artifact categories (when category is omitted) or list artifacts within one category.",
+      "requiresAuth": true,
+      "requiresArmed": false,
+      "rateLimited": false,
+      "queryParams": [
+        {
+          "name": "category",
+          "type": "string",
+          "required": false,
+          "default": "",
+          "description": "Artifact category; omit to list available categories."
+        },
+        {
+          "name": "limit",
+          "type": "integer",
+          "required": false,
+          "default": 128,
+          "minimum": 1,
+          "maximum": 512,
+          "description": "Used when category is non-blank."
+        }
+      ],
+      "statusCodes": [
+        200,
+        400,
+        401,
+        500,
+        503
+      ],
+      "responseContentType": "application/json; charset=utf-8",
+      "support": {
+        "root": true,
+        "editions": true,
+        "notes": "Returns 503 when artifact transfer is disabled."
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/artifacts/{artifactId}",
+      "category": "artifacts",
+      "summary": "Download one approved artifact by opaque artifact ID.",
+      "requiresAuth": true,
+      "requiresArmed": false,
+      "rateLimited": false,
+      "pathParams": [
+        {
+          "name": "artifactId",
+          "type": "string"
+        }
+      ],
+      "queryParams": [],
+      "statusCodes": [
+        200,
+        400,
+        401,
+        404,
+        413,
+        500,
+        503
+      ],
+      "responseContentType": "varies (artifact metadata contentType)",
+      "responseHeaders": [
+        "X-CMA-Artifact-ID",
+        "X-CMA-Artifact-Category"
+      ],
+      "support": {
+        "root": true,
+        "editions": true,
+        "notes": "Returns 413 if the artifact exceeds maxArtifactBytes."
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/control",
+      "category": "control",
+      "summary": "Read background exclusive controller lease status and capabilities.",
+      "requiresAuth": true,
+      "requiresArmed": false,
+      "rateLimited": false,
+      "queryParams": [],
+      "statusCodes": [
+        200,
+        401,
+        503
+      ],
+      "responseContentType": "application/json; charset=utf-8",
+      "support": {
+        "root": true,
+        "editions": false,
+        "notes": "Root Forge 1.18.2 only. All 6 editions return 503 ('Background control sessions are not available in the <edition> edition')."
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/v1/control/claim",
+      "category": "control",
+      "summary": "Claim an exclusive background controller lease.",
+      "requiresAuth": true,
+      "requiresArmed": true,
+      "rateLimited": true,
+      "queryParams": [],
+      "requestBodyFields": [
+        {
+          "name": "protocolVersion",
+          "type": "integer",
+          "required": true,
+          "value": 1
+        },
+        {
+          "name": "ownerId",
+          "type": "uuid",
+          "required": true
+        },
+        {
+          "name": "requestId",
+          "type": "uuid",
+          "required": true
+        }
+      ],
+      "statusCodes": [
+        200,
+        400,
+        401,
+        409,
+        423,
+        429,
+        503
+      ],
+      "responseContentType": "application/json; charset=utf-8",
+      "support": {
+        "root": true,
+        "editions": false,
+        "notes": "Root Forge 1.18.2 only (requires allowBackgroundControl=true in [control]; returns 409 if disabled or already claimed, 423 when disarmed/multiplayer/reset pending; editions return 503)."
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/v1/control/renew",
+      "category": "control",
+      "summary": "Renew an active exclusive background controller lease.",
+      "requiresAuth": true,
+      "requiresArmed": true,
+      "rateLimited": true,
+      "queryParams": [],
+      "requestBodyFields": [
+        {
+          "name": "protocolVersion",
+          "type": "integer",
+          "required": true,
+          "value": 1
+        },
+        {
+          "name": "leaseToken",
+          "type": "string",
+          "required": true
+        }
+      ],
+      "statusCodes": [
+        200,
+        400,
+        401,
+        409,
+        423,
+        429,
+        503
+      ],
+      "responseContentType": "application/json; charset=utf-8",
+      "support": {
+        "root": true,
+        "editions": false,
+        "notes": "Root Forge 1.18.2 only (editions return 503)."
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/v1/control/release",
+      "category": "control",
+      "summary": "Release an active exclusive background controller lease.",
+      "requiresAuth": true,
+      "requiresArmed": false,
+      "rateLimited": true,
+      "queryParams": [],
+      "requestBodyFields": [
+        {
+          "name": "protocolVersion",
+          "type": "integer",
+          "required": true,
+          "value": 1
+        },
+        {
+          "name": "leaseToken",
+          "type": "string",
+          "required": true
+        }
+      ],
+      "statusCodes": [
+        202,
+        400,
+        401,
+        409,
+        429,
+        503
+      ],
+      "responseContentType": "application/json; charset=utf-8",
+      "support": {
+        "root": true,
+        "editions": false,
+        "notes": "Root Forge 1.18.2 only; works even while disarmed and returns 202 (editions return 503)."
+      }
+    }
+  ]
+}

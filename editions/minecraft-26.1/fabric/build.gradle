@@ -52,6 +52,19 @@ processResources {
 }
 
 tasks.named("test") {
+    def updateSchemasFlag = providers.gradleProperty("updateSchemas")
+            .map { !"false".equalsIgnoreCase(it.toString().trim()) }
+            .orElse(providers.systemProperty("cma.updateSchemas")
+                    .map { "true".equalsIgnoreCase(it.toString().trim()) })
+            .getOrElse(false)
+    def protocolDir = rootProject.file("../../protocol")
+    systemProperty "cma.schemaEdition", "26.1"
+    systemProperty "cma.protocolDir", protocolDir.absolutePath
+    systemProperty "cma.updateSchemas", updateSchemasFlag.toString()
+    inputs.files(new File(protocolDir, "actions-26.1.json"))
+    if (updateSchemasFlag) {
+        outputs.upToDateWhen { false }
+    }
     useJUnitPlatform()
     // Tests that touch Minecraft classes write logs/latest.log into the working directory; keep it under build/.
     def testRunDirectory = layout.buildDirectory.dir("test-run").get().asFile

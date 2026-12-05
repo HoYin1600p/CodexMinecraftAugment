@@ -66,7 +66,7 @@ public final class BridgeController {
         }
         armed = false;
         LoopbackBridge created = new LoopbackBridge(edition, settings.bridge(), tokenStore.loadOrCreate(), catalog, events,
-                artifacts, () -> armed, () -> multiplayerConnected, lifecyclePhase);
+                artifacts, () -> armed, () -> multiplayerConnected, lifecyclePhase, this::arm, this::disarm);
         created.start(queue);
         bridge = created;
         events.publish("bridge.started", Map.of("port", created.boundPort()));

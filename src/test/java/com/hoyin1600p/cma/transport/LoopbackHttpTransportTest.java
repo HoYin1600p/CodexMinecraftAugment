@@ -49,19 +49,44 @@ class LoopbackHttpTransportTest {
     @TempDir
     Path gameDirectory;
     private LoopbackHttpTransport transport;
+    private BridgeEventLog events;
     private String baseUrl;
 
     @BeforeEach
     void startTransport() throws Exception {
+        startTransport(new BridgeSettings(0, 65536, 16, 1000, 1200, false));
+    }
+
+    private void startTransport(BridgeSettings settings) throws Exception {
+        ActionCatalog catalog = new ActionCatalog();
+        events = new BridgeEventLog(settings.eventHistoryLimit());
         transport = new LoopbackHttpTransport(
-                new BridgeSettings(0, 65536, 16, 1000, 1200, false),
+                settings,
                 TOKEN,
-                new ActionCatalog(),
+                catalog,
+                new BridgeActionSchemas(catalog),
+                events,
+                null,
+                null,
+                null,
                 armed::get,
-                multiplayer::get
+                multiplayer::get,
+                this::armFromHttp,
+                this::disarmFromHttp
         );
         transport.start(gateway);
         baseUrl = "http://127.0.0.1:" + transport.boundPort();
+    }
+
+    private void armFromHttp() {
+        armed.set(true);
+        events.publish("bridge.armed", Map.of("multiplayerConnected", multiplayer.get()));
+    }
+
+    private void disarmFromHttp() {
+        armed.set(false);
+        int cancelled = transport == null ? 0 : transport.cancelOutstanding();
+        events.publish("bridge.disarmed", Map.of("cancelled", cancelled));
     }
 
     @AfterEach
@@ -178,6 +203,73 @@ class LoopbackHttpTransportTest {
 
         assertEquals(403, response.statusCode());
         assertEquals(0, gateway.submissionCount());
+    }
+
+    @Test
+    void authEndpointsRequireAuthenticationAndPostMethod() throws Exception {
+        assertEquals(401, send("POST", "/v1/auth/arm", "", false).statusCode());
+        assertEquals(401, send("POST", "/v1/auth/disarm", "", false).statusCode());
+        HttpRequest wrongToken = HttpRequest.newBuilder(URI.create(baseUrl + "/v1/auth/arm"))
+                .header("Authorization", "Bearer BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB")
+                .POST(HttpRequest.BodyPublishers.ofString(""))
+                .build();
+        assertEquals(401, client.send(wrongToken, HttpResponse.BodyHandlers.ofString()).statusCode());
+
+        assertEquals(405, send("GET", "/v1/auth/arm", null, true).statusCode());
+        assertEquals(405, send("GET", "/v1/auth/disarm", null, true).statusCode());
+        assertFalse(armed.get());
+    }
+
+    @Test
+    void httpAuthArmAndDisarmControlMutationsAndPreserveMultiplayerGate() throws Exception {
+        assertFalse(json(send("GET", "/v1/status", null, true)).get("armed").getAsBoolean());
+        assertEquals(423, send(
+                "POST", "/v1/actions", actionBody(UUID.randomUUID(), "look", "{\"yaw\":45,\"pitch\":0}"), true
+        ).statusCode());
+
+        HttpResponse<String> disarmWhileDisarmed = send("POST", "/v1/auth/disarm", "", true);
+        assertEquals(200, disarmWhileDisarmed.statusCode());
+        JsonObject disarmedInitial = json(disarmWhileDisarmed);
+        assertEquals(1, disarmedInitial.get("protocolVersion").getAsInt());
+        assertFalse(disarmedInitial.get("armed").getAsBoolean());
+        assertFalse(disarmedInitial.get("allowMultiplayerControl").getAsBoolean());
+        assertEquals("Bridge disarmed", disarmedInitial.get("message").getAsString());
+
+        HttpResponse<String> armResponse = send("POST", "/v1/auth/arm", "", true);
+        assertEquals(200, armResponse.statusCode());
+        JsonObject armedJson = json(armResponse);
+        assertEquals(1, armedJson.get("protocolVersion").getAsInt());
+        assertTrue(armedJson.get("armed").getAsBoolean());
+        assertFalse(armedJson.get("allowMultiplayerControl").getAsBoolean());
+        assertEquals("Bridge armed", armedJson.get("message").getAsString());
+        assertTrue(json(send("GET", "/v1/status", null, true)).get("armed").getAsBoolean());
+
+        assertEquals(202, send(
+                "POST", "/v1/actions", actionBody(UUID.randomUUID(), "look", "{\"yaw\":45,\"pitch\":0}"), true
+        ).statusCode());
+
+        multiplayer.set(true);
+        assertEquals(403, send(
+                "POST", "/v1/actions", actionBody(UUID.randomUUID(), "look", "{\"yaw\":90,\"pitch\":10}"), true
+        ).statusCode());
+        multiplayer.set(false);
+
+        HttpResponse<String> disarmResponse = send("POST", "/v1/auth/disarm", "", true);
+        assertEquals(200, disarmResponse.statusCode());
+        JsonObject disarmedJson = json(disarmResponse);
+        assertEquals(1, disarmedJson.get("protocolVersion").getAsInt());
+        assertFalse(disarmedJson.get("armed").getAsBoolean());
+        assertFalse(disarmedJson.get("allowMultiplayerControl").getAsBoolean());
+        assertEquals("Bridge disarmed", disarmedJson.get("message").getAsString());
+        assertFalse(json(send("GET", "/v1/status", null, true)).get("armed").getAsBoolean());
+
+        assertEquals(423, send(
+                "POST", "/v1/actions", actionBody(UUID.randomUUID(), "look", "{\"yaw\":15,\"pitch\":0}"), true
+        ).statusCode());
+
+        String eventsBody = send("GET", "/v1/events?after=0&limit=64&waitMillis=0", null, true).body();
+        assertTrue(eventsBody.contains("\"type\":\"bridge.armed\""), eventsBody);
+        assertTrue(eventsBody.contains("\"type\":\"bridge.disarmed\""), eventsBody);
     }
 
     @Test
@@ -436,9 +528,7 @@ class LoopbackHttpTransportTest {
 
     private void restart(BridgeSettings settings) throws Exception {
         transport.close();
-        transport = new LoopbackHttpTransport(settings, TOKEN, new ActionCatalog(), armed::get, multiplayer::get);
-        transport.start(gateway);
-        baseUrl = "http://127.0.0.1:" + transport.boundPort();
+        startTransport(settings);
     }
 
     private HttpResponse<byte[]> sendBytes(String path) throws Exception {
