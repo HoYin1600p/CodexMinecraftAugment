@@ -1028,6 +1028,126 @@ exit 0
             if ($quitLinesH.Count -ge 1) {
                 Assert-True ($quitLinesH[0] -match '-ExpectedProcessId\s+42001' -and $quitLinesH[0] -match [regex]::Escape($t1H)) "[$adapter][h] Teardown quit must pass -ExpectedProcessId 42001 and startTimeUtc; got: $($quitLinesH[0])"
             }
+
+            # ------------------------------------------------------------------
+            # (h2) Real 2-batch Invoke-McCheck with a restart step in Batch 2:
+            #      Batch 1 launches PID 42001 (T1) -> Batch 2 (-NoLaunch) passes
+            #      owned 42001|T1 to restart quit -> relaunches PID 42002 (T2) ->
+            #      runner transfers ownership to 42002|T2 -> teardown quits 42002|T2.
+            # ------------------------------------------------------------------
+            $caseH2 = Join-Path $adapterDir 'case-h2-real-mccheck-restart'
+            $fakeRepoH2 = Join-Path $caseH2 'fake-cma'
+            $fakeScriptsH2 = Join-Path $fakeRepoH2 'scripts'
+            New-Item -ItemType Directory -Path $fakeScriptsH2 -Force | Out-Null
+            $prismH2 = Join-Path $caseH2 'prism'
+            $instDirH2 = Join-Path $prismH2 'instances/CMA-Test-RealRestart'
+            $gameDirH2 = Join-Path $instDirH2 '.minecraft'
+            New-Item -ItemType Directory -Path (Join-Path $gameDirH2 'logs') -Force | Out-Null
+            Set-Content -LiteralPath (Join-Path $gameDirH2 'logs/latest.log') -Value '[00:00:01] [main/INFO]: Ready' -Encoding utf8
+            New-Item -ItemType Directory -Path (Join-Path $caseH2 'specs/probe') -Force | Out-Null
+
+            Set-Content -LiteralPath (Join-Path $caseH2 'specs/probe/01-first.json') -Value $specTemplate -Encoding utf8
+            $restartSpec = @{
+                world   = @{ name = 'TestWorld' }
+                options = @{ settleMs = 0; quitTimeoutSec = 5 }
+                steps   = @(
+                    @{ restart = @{ world = 'TestWorld' } }
+                    @{ action = @{ id = 'state.full'; args = @{} } }
+                )
+            } | ConvertTo-Json -Depth 6
+            Set-Content -LiteralPath (Join-Path $caseH2 'specs/probe/02-second.json') -Value $restartSpec -Encoding utf8
+
+            $quitLogH2 = Join-Path $caseH2 'quit-calls.log'
+            $launchCounterH2 = Join-Path $caseH2 'launch-count.txt'
+            Set-Content -LiteralPath $launchCounterH2 -Value '0' -Encoding utf8
+            $probeFileH2 = Join-Path $caseH2 'jvm-probe.json'
+            Set-Content -LiteralPath $probeFileH2 -Value '[]' -Encoding utf8
+
+            Set-Content -LiteralPath (Join-Path $fakeScriptsH2 'cma-instance.ps1') -Encoding utf8 -Value @'
+param([Parameter(ValueFromRemainingArguments = $true)]$Rest)
+if ($env:CMA_TEST_QUIT_LOG) {
+    Add-Content -LiteralPath $env:CMA_TEST_QUIT_LOG -Value ($Rest -join ' ') -Encoding utf8
+}
+if ($env:CMA_BULK_JVM_PROBE_FILE) {
+    Set-Content -LiteralPath $env:CMA_BULK_JVM_PROBE_FILE -Value '[]' -Encoding utf8
+}
+'{"exited":true,"reason":"exited"}'
+exit 0
+'@
+            Set-Content -LiteralPath (Join-Path $fakeScriptsH2 'cma-fast-session.ps1') -Encoding utf8 -Value @'
+param([Parameter(ValueFromRemainingArguments = $true)]$Rest)
+$isMenuOnly = ($Rest -contains '-MenuOnly')
+$launchedPid = 0
+$launchedStart = ''
+if ($isMenuOnly) {
+    $n = [int](Get-Content -LiteralPath $env:CMA_TEST_LAUNCH_COUNTER -Raw).Trim() + 1
+    Set-Content -LiteralPath $env:CMA_TEST_LAUNCH_COUNTER -Value ([string]$n) -Encoding utf8
+    $launchedPid = if ($n -eq 1) { 42001 } else { 42002 }
+    $launchedStart = if ($n -eq 1) { $env:CMA_TEST_JVM_T1 } else { $env:CMA_TEST_JVM_T2 }
+    if ($env:CMA_BULK_JVM_PROBE_FILE -and $env:CMA_TEST_JVM_CMDLINE) {
+        @([ordered]@{ ProcessId = $launchedPid; StartTimeUtc = $launchedStart; CommandLine = $env:CMA_TEST_JVM_CMDLINE }) |
+            ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $env:CMA_BULK_JVM_PROBE_FILE -Encoding utf8
+    }
+}
+[ordered]@{
+    status          = 'SUCCEEDED'
+    launched        = $isMenuOnly
+    launchedProcess = $(if ($isMenuOnly) { [ordered]@{ processId = $launchedPid; startTimeUtc = $launchedStart } } else { $null })
+} | ConvertTo-Json -Compress -Depth 5
+exit 0
+'@
+            Set-Content -LiteralPath (Join-Path $fakeScriptsH2 'cma-agent.ps1') -Encoding utf8 -Value @'
+param([Parameter(ValueFromRemainingArguments = $true)]$Rest)
+'{"status":"SUCCEEDED","data":{"ok":true}}'
+exit 0
+'@
+            Set-Content -LiteralPath (Join-Path $fakeScriptsH2 'cma-native-plan.ps1') -Encoding utf8 -Value @'
+param([Parameter(ValueFromRemainingArguments = $true)]$Rest)
+'{"status":"SUCCEEDED"}'
+exit 0
+'@
+
+            $cfgH2 = Join-Path $caseH2 'targets.json'
+            @{ targets = @{ probe = @{ instance = 'CMA-Test-RealRestart' } }; batches = @('01-first.json', '02-second.json') } |
+                ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $cfgH2 -Encoding utf8
+
+            $t1H2 = [DateTime]::UtcNow.AddSeconds(1).ToString('o')
+            $t2H2 = [DateTime]::UtcNow.AddSeconds(3).ToString('o')
+            $envH2 = @{}
+            foreach ($k in $cleanSessionEnv.Keys) { $envH2[$k] = $cleanSessionEnv[$k] }
+            $envH2['MCCHECK_TRANSPORT'] = 'process'
+            $envH2['CMA_BULK_JVM_PROBE_FILE'] = $probeFileH2
+            $envH2['CMA_TEST_JVM_CMDLINE'] = "javaw.exe -Dorg.prismlauncher.instance=""$instDirH2"" net.minecraft.client.main.Main"
+            $envH2['CMA_TEST_JVM_T1'] = $t1H2
+            $envH2['CMA_TEST_JVM_T2'] = $t2H2
+            $envH2['CMA_TEST_QUIT_LOG'] = $quitLogH2
+            $envH2['CMA_TEST_LAUNCH_COUNTER'] = $launchCounterH2
+
+            $resH2 = Invoke-IsolatedProcess -FilePath $pwsh -WorkingDirectory $caseH2 -EnvOverrides $envH2 -Arguments @(
+                '-NoProfile', '-NonInteractive', '-File', $runnerPath,
+                '-Config', $cfgH2, '-Target', 'probe',
+                '-CmaRepo', $fakeRepoH2,
+                '-PrismRoot', $prismH2,
+                '-McCheckScript', $realMcCheck,
+                '-SkipJarSync', '-AllowMultiClient'
+            )
+            Assert-True ($resH2.ExitCode -eq 0) "[$adapter][h2] Real 2-batch Invoke-McCheck with restart step must succeed (exit $($resH2.ExitCode)): $($resH2.Output)"
+            $lr2PathH2 = Join-Path $caseH2 'runs/probe/02-second/last-run.json'
+            $sumPathH2 = Join-Path $caseH2 'runs/probe/target_summary.json'
+            if (Test-Path -LiteralPath $lr2PathH2 -PathType Leaf) {
+                $lr2H2 = Get-Content -LiteralPath $lr2PathH2 -Raw | ConvertFrom-Json
+                Assert-True ($lr2H2.restarted -eq $true -and $lr2H2.launched -eq $true -and [int]$lr2H2.launchedProcess.processId -eq 42002) "[$adapter][h2] Batch 2 last-run.json must report restarted=true and successor PID 42002"
+            }
+            if (Test-Path -LiteralPath $sumPathH2 -PathType Leaf) {
+                $sumH2 = Get-Content -LiteralPath $sumPathH2 -Raw | ConvertFrom-Json
+                Assert-True ($sumH2.hadFailure -eq $false -and $sumH2.teardownFailed -eq $false) "[$adapter][h2] Summary must be clean after restart ownership transfer"
+            }
+            $quitLinesH2 = @(if (Test-Path -LiteralPath $quitLogH2 -PathType Leaf) { Get-Content -LiteralPath $quitLogH2 })
+            Assert-True ($quitLinesH2.Count -eq 2) "[$adapter][h2] Expected exactly 2 identity-guarded quits (restart of 42001 + teardown of 42002); got $($quitLinesH2.Count): $($quitLinesH2 -join '; ')"
+            if ($quitLinesH2.Count -ge 2) {
+                Assert-True ($quitLinesH2[0] -match '-ExpectedProcessId\s+42001' -and $quitLinesH2[0] -match [regex]::Escape($t1H2)) "[$adapter][h2] Restart quit must guard original PID 42001; got: $($quitLinesH2[0])"
+                Assert-True ($quitLinesH2[1] -match '-ExpectedProcessId\s+42002' -and $quitLinesH2[1] -match [regex]::Escape($t2H2)) "[$adapter][h2] Teardown quit must guard successor PID 42002; got: $($quitLinesH2[1])"
+            }
         }
     }
 

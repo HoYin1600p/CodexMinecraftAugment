@@ -715,7 +715,7 @@ function Get-ConfirmedLaunchIdentity($ReportObj) {
     }
 }
 
-function Sync-AcquiredJvm($ConfirmedLaunchIdentity = $null) {
+function Sync-AcquiredJvm($ConfirmedLaunchIdentity = $null, [switch]$AllowRestartTransfer) {
     $live = @(Get-TargetInstanceJvmSnapshot)
     if ($live.Count -eq 0) {
         $script:acquiredJvm = $null
@@ -754,6 +754,15 @@ function Sync-AcquiredJvm($ConfirmedLaunchIdentity = $null) {
 
     if ((Get-JvmIdentityKey $cur) -eq (Get-JvmIdentityKey $script:acquiredJvm)) {
         return [pscustomobject]@{ State = 'owned'; Live = $live; Reason = '' }
+    }
+    if ($AllowRestartTransfer -and $null -ne $ConfirmedLaunchIdentity) {
+        if ((Get-JvmIdentityKey $cur) -eq (Get-JvmIdentityKey $ConfirmedLaunchIdentity)) {
+            $script:acquiredJvm = [pscustomobject]@{
+                ProcessId    = [int]$ConfirmedLaunchIdentity.ProcessId
+                StartTimeUtc = [string]$ConfirmedLaunchIdentity.StartTimeUtc
+            }
+            return [pscustomobject]@{ State = 'owned'; Live = $live; Reason = '' }
+        }
     }
     return [pscustomobject]@{
         State  = 'replaced'
@@ -1102,13 +1111,18 @@ try {
                 $mcArgs += '-KeepClient'
                 if ($clientRunning) { $mcArgs += '-NoLaunch' }
             }
+            $mcCmdInfo = $null
+            try { $mcCmdInfo = Get-Command -Name $McCheckScript -ErrorAction SilentlyContinue } catch { }
             if ($batchCanLaunch) {
-                try {
-                    $mcCmdInfo = Get-Command -Name $McCheckScript -ErrorAction SilentlyContinue
-                    if ($null -ne $mcCmdInfo -and $mcCmdInfo.Parameters.ContainsKey('NoPreQuit')) {
-                        $mcArgs += '-NoPreQuit'
-                    }
-                } catch { }
+                if ($null -ne $mcCmdInfo -and $mcCmdInfo.Parameters.ContainsKey('NoPreQuit')) {
+                    $mcArgs += '-NoPreQuit'
+                }
+            }
+            if ($clientRunning -and $null -ne $script:acquiredJvm -and $null -ne $mcCmdInfo -and $mcCmdInfo.Parameters.ContainsKey('ExpectedProcessId')) {
+                $mcArgs += @('-ExpectedProcessId', [string]$script:acquiredJvm.ProcessId)
+                if (-not [string]::IsNullOrWhiteSpace($script:acquiredJvm.StartTimeUtc) -and $mcCmdInfo.Parameters.ContainsKey('ExpectedProcessStartTimeUtc')) {
+                    $mcArgs += @('-ExpectedProcessStartTimeUtc', [string]$script:acquiredJvm.StartTimeUtc)
+                }
             }
 
             $lastRunPath = Join-Path $workDir 'last-run.json'
@@ -1193,14 +1207,30 @@ try {
                 }
             }
 
-            # Only acquire a new JVM when the launch helper succeeded and returned its exact launchedProcess identity.
+            # Only acquire a new JVM when the launch helper succeeded and returned its exact launchedProcess identity,
+            # or transfer ownership when a batch performed a confirmed restart of the owned JVM.
             # Failed launches, reused clients (launched=false), or unconfirmed clients remain unowned and are never quit.
             $confirmedBatchJvm = $null
-            if ($batchCanLaunch -and $null -eq $script:acquiredJvm -and $rc -eq 0 -and
-                -not $missingResult -and -not $staleResult -and -not $unreadableResult -and $null -ne $parsedResult) {
-                $confirmedBatchJvm = Get-ConfirmedLaunchIdentity $parsedResult
+            $allowRestartTransfer = $false
+            if ($rc -eq 0 -and -not $missingResult -and -not $staleResult -and -not $unreadableResult -and $null -ne $parsedResult) {
+                if ($batchCanLaunch -and $null -eq $script:acquiredJvm) {
+                    $confirmedBatchJvm = Get-ConfirmedLaunchIdentity $parsedResult
+                } elseif ($null -ne $script:acquiredJvm -and $parsedResult.PSObject.Properties['restarted'] -and [bool]$parsedResult.restarted) {
+                    $prevMatches = $true
+                    if ($parsedResult.PSObject.Properties['previousProcess'] -and $null -ne $parsedResult.previousProcess) {
+                        $pp = $parsedResult.previousProcess
+                        $ppKey = "$([int]$pp.processId)|$(ConvertTo-IsoUtcString $pp.startTimeUtc)"
+                        $prevMatches = ($ppKey -eq (Get-JvmIdentityKey $script:acquiredJvm))
+                    }
+                    if ($prevMatches) {
+                        $confirmedBatchJvm = Get-ConfirmedLaunchIdentity $parsedResult
+                        if ($null -ne $confirmedBatchJvm) {
+                            $allowRestartTransfer = $true
+                        }
+                    }
+                }
             }
-            $postBatchSync = Sync-AcquiredJvm -ConfirmedLaunchIdentity $confirmedBatchJvm
+            $postBatchSync = Sync-AcquiredJvm -ConfirmedLaunchIdentity $confirmedBatchJvm -AllowRestartTransfer:$allowRestartTransfer
             if ($postBatchSync.State -in @('replaced', 'ambiguous')) {
                 $script:ownershipViolation = $true
                 $script:ownershipReason = $postBatchSync.Reason
