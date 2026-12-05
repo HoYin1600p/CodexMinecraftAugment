@@ -24,7 +24,7 @@ function Get-CmaSessionInstanceNames {
 function Get-CmaCommandInstanceNames {
     param([string]$CommandText = '')
     $names = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-    foreach ($match in [regex]::Matches($CommandText, '(?i)-Instance(?:Name)?\s+(?:''((?:[^'']|'''')+)''|"([^"]+)"|([^\s''"`]+))')) {
+    foreach ($match in [regex]::Matches($CommandText, '(?i)(?:^|[\s''"])-Instance(?:Name)?[''"]?\s+(?:''((?:[^'']|'''')+)''|"([^"]+)"|([^\s''"`]+))')) {
         $value = @($match.Groups[1].Value.Replace("''", "'"), $match.Groups[2].Value, $match.Groups[3].Value) |
             Where-Object { $_ } | Select-Object -First 1
         if ($value -and $value -notmatch '^\$') { [void]$names.Add($value) }
@@ -46,7 +46,7 @@ function Get-CmaSessionQuitCutoffs {
         $data = if ($event.PSObject.Properties['data']) { $event.data } else { $null }
         $commandId = if ($data -and $data.PSObject.Properties['commandId']) { [string]$data.commandId } else { '' }
         if ($event.type -eq 'command.start') {
-            $isQuit = ([string]$event.message) -match '(?i)cma-instance\.ps1[''"]?\s+quit\b'
+            $isQuit = ([string]$event.message) -match '(?i)cma-instance\.ps1[''"]?\s+[''"]?quit[''"]?(?:\s|$)'
             foreach ($name in Get-CmaCommandInstanceNames -CommandText ([string]$event.message)) {
                 $key = $name.ToLowerInvariant()
                 $latestCommand[$key] = @{ commandId = $commandId; isQuit = $isQuit }

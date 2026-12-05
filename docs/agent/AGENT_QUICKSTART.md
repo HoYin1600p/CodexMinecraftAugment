@@ -24,10 +24,16 @@ the complete HTTP/1.1 protocol v1 specification.
 
 ## 2. Prerequisites
 
-- **PowerShell 7 (`pwsh`)** — required for all `scripts/*.ps1` helpers across Windows, Linux, and macOS. (Raw HTTP
-  agents that talk directly to the loopback bridge only need an HTTP client such as `curl` or Python 3.)
-- **Python 3** — required for scripted bulk-test spec builders, static linting, the multi-version self-test suite
-  (`tests/cma-selftest/`), or standalone `urllib` HTTP clients.
+- **PowerShell 7 (`pwsh`)** — required for all `scripts/*.ps1` helpers on Windows and Linux (macOS is untested and
+  requires passing `-PrismRoot <path>` explicitly). Raw HTTP agents that talk directly to the loopback bridge only need
+  an HTTP client such as `curl` or Python 3.
+- **Python 3** (`3.10+` for the inline `urllib` type annotations below) — required for scripted bulk-test spec builders,
+  static linting, the multi-version self-test suite (`tests/cma-selftest/`), or standalone `urllib` HTTP clients.
+- **Scripted / bulk testing (`mc-check`, optional)** — direct PowerShell CLI, `cma-native-plan.ps1`, and raw HTTP work
+  standalone from this repository alone. Scripted `mc-check` specs, `cma-bulk-*`, and `tests/cma-selftest/` additionally
+  require the separate `mc-check` tool (`claude-skills` repository, private / access on request): clone it beside this
+  checkout or set `REPOS` to their common parent folder, and set `WORKSPACES` to the same root as
+  `CMA_CODEX_WORKSPACES_ROOT` (or pass `--out-dir` when generating specs).
 - **Prism Launcher** (recommended for multi-version instance management) **or** a Gradle dev-run:
   - `scripts/cma-platform.ps1` auto-detects default Prism roots (`%APPDATA%\PrismLauncher` on Windows;
     `${XDG_DATA_HOME:-$HOME/.local/share}/PrismLauncher` or the Flatpak data root on Linux). Override anytime with
@@ -94,6 +100,11 @@ pwsh -NoProfile -File scripts/cma-instance.ps1 list
 
 Reads `updates/manifest.json` (`mod.editions`), matches the instance's exact Minecraft version and loader, verifies
 SHA-256, and backs up any replaced CMA JAR into `mods/.cma-backups/<UTC>/`:
+
+> **Binary-release caveat:** Until the next binary release publishes freshly stamped JARs into `libs/`, `-Auto` installs
+> the sequence-28 published JARs — which predate `suppressMouseGrab`, shared `PlayerSafety`/incidents, and `actor.*`,
+> and do not yet include `1.20.1`, `1.21.8`, or `1.21.9` builds. Build from source (Option B below) and install via
+> `-Jar` for the full `0.18.3-dev` / `0.2.4+` / `0.2.5+` feature set.
 
 ```powershell
 pwsh -NoProfile -File scripts/cma-instance.ps1 install-mod -Instance "<instance-id>" -Auto
@@ -330,6 +341,13 @@ Agents developing or testing CMA itself use the evidence workflow (`scripts/agen
 
 Never click through a large in-game test checklist one action per model turn (15–30 s/action). Run scripted
 `mc-check` specs first (~1–2 s/action):
+
+> **Prerequisite for scripted / bulk / self-test runs:** Scripted `mc-check` specs, `cma-bulk-*`, and
+> `tests/cma-selftest/` require the separate `mc-check` tool from the private `claude-skills` repository (access on
+> request). Clone `claude-skills` beside this checkout (or set `REPOS` to their common parent folder), and set
+> `WORKSPACES` to the same root as `CMA_CODEX_WORKSPACES_ROOT` (or pass `--out-dir` to `build_selftest_specs.py`).
+> Without `mc-check`, direct PowerShell CLI control (`scripts/cma-agent.ps1`, `scripts/cma-native-plan.ps1`) and raw
+> loopback HTTP work standalone.
 
 - **Full scripted-testing guide**: [`docs/agent/SCRIPTED_TESTING.md`](SCRIPTED_TESTING.md).
 - **Modular bulk-testing skills** (available identically under `.agents/skills/` and `.claude/skills/`):

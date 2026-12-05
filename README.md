@@ -82,23 +82,31 @@ and [Native CMA benchmark suite](docs/NATIVE_BENCHMARK.md).
 ## Quick Start for External Agents & Contributors
 
 Whether you are using **Codex**, **Claude Code**, **Antigravity**, **Cursor**, **Gemini CLI**, or a plain
-HTTP/PowerShell/Python script on your own machine, you can drive CMA without any maintainer-specific setup.
+HTTP/PowerShell/Python script on your own machine, you can drive CMA directly over PowerShell CLI or loopback HTTP
+without any maintainer-specific setup. (Scripted `mc-check` / bulk testing additionally requires the separate private
+`claude-skills` repository; see [`docs/agent/AGENT_QUICKSTART.md`](docs/agent/AGENT_QUICKSTART.md) Section 9.)
 For the full self-contained walkthrough (including `curl`/Python HTTP examples and portable
 `CMA_CODEX_WORKSPACES_ROOT` configuration), read
 [`docs/agent/AGENT_QUICKSTART.md`](docs/agent/AGENT_QUICKSTART.md) and
 [`docs/agent/README.md`](docs/agent/README.md).
 
 1. **Clone `main` and check prerequisites**
-   - Required to run the tooling: **PowerShell 7** (`pwsh`), **Python 3** (for scripted/bulk test helpers),
-     and **Prism Launcher** (or Gradle dev-run via `scripts/cma-devrun.ps1`).
+   - Required to run the tooling: **PowerShell 7** (`pwsh`), **Python 3** (`3.10+` for the inline quickstart HTTP snippet
+     and scripted/bulk helpers), and **Prism Launcher** (or Gradle dev-run via `scripts/cma-devrun.ps1`).
    - Required only if building JARs from source: **JDK 17** (`1.18.2`, `1.20.1`), **JDK 21** (`1.21.1`,
      `1.21.8`, `1.21.9`), and/or **JDK 25** (`26.1.2`, `26.2`, `26.3`).
-   - Optional: set `CMA_CODEX_WORKSPACES_ROOT` if you want CMA's shadow workspace (logs, captures, evidence)
-     in a custom directory outside the repository.
+   - **Required on Windows** (optional on Linux/macOS, where it defaults to `${XDG_DATA_HOME:-$HOME/.local/share}/codex-workspaces`):
+     set `CMA_CODEX_WORKSPACES_ROOT` to an existing local directory outside any Git repository before running
+     `scripts/cma-instance.ps1` or other repo scripts (see [`docs/agent/AGENT_QUICKSTART.md`](docs/agent/AGENT_QUICKSTART.md) Section 3).
+   - **Optional (only for scripted `mc-check` / bulk / self-test runs):** requires the separate `mc-check` tool from
+     the private `claude-skills` repository (access on request). Clone it beside this checkout or set `REPOS` to their
+     common parent folder, and set `WORKSPACES` to the same root as `CMA_CODEX_WORKSPACES_ROOT` (or pass `--out-dir`).
 
    ```powershell
    git clone https://github.com/HoYin1600p/CodexMinecraftAugment.git
    cd CodexMinecraftAugment
+   $env:CMA_CODEX_WORKSPACES_ROOT = Join-Path $env:LOCALAPPDATA 'cma-workspaces'
+   New-Item -ItemType Directory -Path $env:CMA_CODEX_WORKSPACES_ROOT -Force | Out-Null
    pwsh --version
    python --version
    ```
@@ -106,6 +114,10 @@ For the full self-contained walkthrough (including `curl`/Python HTTP examples a
 2. **Install the mod JAR and enable/arm the loopback bridge** (while the instance is stopped)
    - `-Auto` selects and hash-verifies the matching JAR from `updates/manifest.json` for your Prism instance's
      Minecraft version and loader (or pass `-Jar <path-to-complete-jar>`; never install a `-slim.jar`).
+     **Note:** until the next binary release publishes freshly built JARs, `-Auto` installs the sequence-28 published
+     JARs — which predate `suppressMouseGrab`, shared `PlayerSafety`/incidents, and `actor.*`, and do not yet include
+     `1.20.1`, `1.21.8`, or `1.21.9` builds. Build from source (see [Build](#build) / `AGENT_QUICKSTART.md` Option B)
+     and install via `-Jar` for the full current feature set.
    - `configure-bridge` enables the IPv4 loopback bridge (`127.0.0.1`), arms local control, and sets
      `suppressMouseGrab = true` for unfocused/hidden-window testing (you can also pass
      `-Dcma.suppressMouseGrab=true` as a JVM argument).
@@ -503,13 +515,15 @@ features are documented in [the audit](docs/CODEX_CLIENT_CONTROL_AUDIT.md).
 
 On Linux, run `./gradlew build`.
 
-The complete reobfuscated JAR is written to:
+The complete reobfuscated JAR is written to `build/libs/` (inside a Git checkout, Gradle stamps the filename with the
+commit count and short SHA, e.g. `build/libs/CodexMinecraftAugment-forge-1.18.2-0.18.3-dev+<commitCount>.<shortSha>.jar`):
 
 ```text
-build/libs/CodexMinecraftAugment-0.18.3-dev.jar
+build/libs/CodexMinecraftAugment-forge-1.18.2-0.18.3-dev+<commitCount>.<shortSha>.jar
 ```
 
-`CodexMinecraftAugment-0.18.3-dev-slim.jar` omits the embedded Baritone runtime and is not the JAR to install.
+Always install the complete (non-`-slim`) JAR from `build/libs/`; the `*-slim.jar` omits the embedded Baritone runtime
+and is not the JAR to install.
 
 Editions build separately: `pwsh -NoProfile -File scripts/cma-edition-build.ps1 -MinecraftVersion <mc> [-Loader fabric|forge|neoforge|all]`
 (`-List` shows the matrix across all six editions). Their JARs are `CodexMinecraftAugment-<loader>-<mc>-<version>.jar`

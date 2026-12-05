@@ -5,7 +5,7 @@
 > earlier fingerprints and evidence procedures are not rewritten or lost.
 
 Before operating, testing, changing, building, or deploying this repository, read
-[`CMA_AGENT_HANDBOOK.md`](CMA_AGENT_HANDBOOK.md) in full. It is the authoritative
+[`CMA_AGENT_HANDBOOK.md`](../../CMA_AGENT_HANDBOOK.md) in full. It is the authoritative
 human and agent operating manual for the current CMA release.
 
 Important repository rules:
@@ -141,7 +141,8 @@ archive must be removed, add a new row explaining why and identifying its SHA-25
 
 | UTC time | Agent | Purpose/change | Evidence session | Commit |
 | --- | --- | --- | --- | --- |
-| 2026-12-05T03:30:00Z | HoY | Consolidate CMA onto unified main (retiring permanent claude branch and branch_sync.py ceremony), refresh README/AGENTS/CLAUDE/skill/agent docs for 0.18.3-dev (192 root / 117-118 edition actions, all 6 editions, ReplayMod Phase 1-2, PlayerSafety, suppressMouseGrab, cma-join, cma-bulk-*), add docs/agent/AGENT_QUICKSTART.md for external agents, and rebind skill manifest hashes | External shadow workspace | This commit |
+| 2026-12-05T04:10:00Z | HoY | Address Opus whole-repo review fixes: clarify external-agent docs (private mc-check/claude-skills prerequisite, required Windows CMA_CODEX_WORKSPACES_ROOT, mc-check paired PID+startTimeUtc requirement, sequence-28 -Auto binary caveat, stamped build/libs path, macOS/Python notes, CHANGE_FINGERPRINTS handbook link) and fix CmaClientDisposition file-mode quote regex with regression tests | External shadow workspace | This commit |
+| 2026-12-05T03:30:00Z | HoY | Consolidate CMA onto unified main (retiring permanent claude branch and branch_sync.py ceremony), refresh README/AGENTS/CLAUDE/skill/agent docs for 0.18.3-dev (192 root / 117-118 edition actions, all 6 editions, ReplayMod Phase 1-2, PlayerSafety, suppressMouseGrab, cma-join, cma-bulk-*), add docs/agent/AGENT_QUICKSTART.md for external agents, and rebind skill manifest hashes | External shadow workspace | ce734d3 |
 | 2026-12-04T22:50:56Z | HoY | Bring main (Codex) skills, modular bulk-testing skills, self-test tooling, docs, and package sequence 28 manifests to parity with claude | External shadow workspace | f18a238 (and follow-up review fixes) |
 | 2026-11-30T22:30:28Z | Claude Code | Slim cma-work SKILL.md into references and update cross-agent Linux guidance (1.5.6-claude.11-linux.14) | `2026-11-30T22-27-22.392Z-antigravity-slim-cma-work-skill.md-into-references-and-updat-fe23533a` | This commit (branch `linux`) |
 | 2026-11-27T16:10:52Z | Claude Code | cma-edition-build finds Gradle-provisioned JDKs (gap e899f662) | `2026-11-27T16-01-50.777Z-claude-code-crossserver-worker-thread-trigger-qa-spec-mini-m-abb3d99e` | dc26e83 |

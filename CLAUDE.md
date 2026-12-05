@@ -35,7 +35,8 @@ Claude-specific requirements (details in the skill):
   `scripts/agent/Invoke-CmaLoggedCommand.ps1`, and record Read/Grep sources, Edit/Write
   changes, tests, decisions and the handoff with `scripts/agent/Write-CmaAgentEvent.ps1`.
 - Keep all Claude-created support material (logs, transcripts, scratch, reports,
-  captures) in the shared shadow workspace (`$env:WORKSPACES/CodexMinecraftAugment`),
+  captures) in the shared shadow workspace (`$env:WORKSPACES/CodexMinecraftAugment`,
+  or the portable override `CMA_CODEX_WORKSPACES_ROOT` on other machines),
   never in this repository.
 - Leave `.agents/skills/cma-work`, `updates/`, and `libs/` untouched unless the
   task explicitly covers them or the user authorizes a package release.

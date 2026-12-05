@@ -16,8 +16,11 @@ Even then, batch: build scenes with `cma-native-plan.ps1 commands -File <cmds.tx
 
 ## The runner
 
-`mc-check` lives in the `claude-skills` repository: `$REPOS/claude-skills/tools/mc-check/Invoke-McCheck.ps1`, with its
-reference in `tools/mc-check/README.md` (full spec format, every step type, `expect` operators, response paths) and
+`mc-check` lives in the separate private `claude-skills` repository (access on request):
+`$REPOS/claude-skills/tools/mc-check/Invoke-McCheck.ps1` (clone `claude-skills` beside this checkout or set `REPOS` to
+their common parent folder; external agents without `mc-check` can still batch setup/control via
+`scripts/cma-native-plan.ps1`, `scripts/cma-agent.ps1`, or raw loopback HTTP). Its reference lives in
+`tools/mc-check/README.md` (full spec format, every step type, `expect` operators, response paths) and
 `mc-check.schema.json`. It talks to the client only through this repository's scripts (`cma-instance`,
 `cma-fast-session`, `cma-native-plan`, `cma-agent`) over the CMA HTTP bridge, so the normal CMA rules apply: start the
 evidence session first and run it through the logged wrapper.
@@ -47,9 +50,11 @@ jar, launches, readies the world (answering the Experimental Settings dialog, wi
 `steps`, quits (unless `-KeepClient` is passed), then scans the log and crash reports.
 
 Many specs on one client: run the first batch with `-KeepClient` (and `-NoPreQuit` when the caller has already verified
-no foreign JVM is running so launch never touches an unrelated process), every further spec with `-NoLaunch -KeepClient`
-and `-ExpectedProcessId <pid>` (plus `-ExpectedProcessStartTimeUtc <utc>` when available, binding action dispatch and
-cleanup strictly to the acquired JVM), then `scripts/cma-instance.ps1 quit -Instance <id> -ExpectedProcessId <pid>`.
+no foreign JVM is running so launch never touches an unrelated process), every further spec with
+`-NoLaunch -KeepClient -ExpectedProcessId <pid> -ExpectedProcessStartTimeUtc <utc>` (`Invoke-McCheck.ps1` requires
+**both** parameters together and exits 2 if either is omitted, binding action dispatch and cleanup strictly to the
+acquired JVM), then `scripts/cma-instance.ps1 quit -Instance <id> -ExpectedProcessId <pid>` (or also pass
+`-ExpectedProcessStartTimeUtc <utc>`; `cma-instance.ps1 quit` accepts `-ExpectedProcessId` alone).
 The bulk runner (`cma-bulk-runner-report/scripts/Invoke-BulkTarget.ps1`) applies these guards automatically when the
 installed `Invoke-McCheck.ps1` exposes `-NoPreQuit` and `-ExpectedProcessId`. This is the fast path for a large suite.
 

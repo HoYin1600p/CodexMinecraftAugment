@@ -4,6 +4,8 @@ End-to-end automated in-game verification suite for **Codex Minecraft Augment (C
 
 Built directly on the repository's modular bulk-testing skill suite (`.agents/skills/cma-bulk-*` for Codex; `.claude/skills/cma-bulk-*` for Claude Code) and `$REPOS/claude-skills/tools/mc-check/Invoke-McCheck.ps1`. All generated specs, run logs, screenshots, and reports are written to the shadow workspace (`$env:WORKSPACES/CodexMinecraftAugment/harness/cma-selftest/`), keeping the repository spotless.
 
+> **Prerequisites (external machines):** Scripted/bulk testing requires the separate `mc-check` tool (`claude-skills` repository, private — access on request). Clone `claude-skills` beside this checkout or set `REPOS` to their common parent folder, and set `WORKSPACES` to the same root as `CMA_CODEX_WORKSPACES_ROOT` (or pass `--out-dir` to `build_selftest_specs.py`).
+
 ## What Is Tested (3 Persistent-Client Batches Per Target)
 
 | Batch | Coverage |

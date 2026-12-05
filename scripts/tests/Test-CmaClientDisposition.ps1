@@ -94,6 +94,18 @@ try {
     Write-CmaAgentEventInternal -Type 'command.start' -Message "pwsh -File scripts/cma-agent.ps1 do -InstanceName '$relaunchName' -Action status" -Data @{ commandId = 'q3' }
     Assert-ClientThrows { Assert-CmaClientDisposition -ClientDisposition closed -Session $session -JavaProcesses @($laterClient) } 'using the instance again after the quit makes a running client the session''s again'
 
+    # File-mode logged commands (Invoke-CmaLoggedCommand.ps1 -File / -ArgumentListJson) quote every argument.
+    $fileModeName = 'CMA 26 FileMode'
+    $fileModeClient = [pscustomobject]@{ ProcessId = 4201; StartTimeUtc = $now.AddMinutes(10); CommandLine = "/usr/bin/java -Djava.library.path=/p/instances/$fileModeName/natives -cp x net.minecraft.client.main.Main" }
+    Write-CmaAgentEventInternal -Type 'command.start' -Message "& 'C:\Tools\Invoke-McCheck.ps1' '-Spec' 'batch.json' '-Instance' '$fileModeName'" -Data @{ commandId = 'fm1' }
+    $fileModeInstances = @(Get-CmaSessionInstanceNames -Session $session)
+    Assert-Client ($fileModeInstances -contains $fileModeName) "file-mode single-quoted -Instance is detected (got $($fileModeInstances -join '|'))"
+    Assert-ClientThrows { Assert-CmaClientDisposition -ClientDisposition closed -Session $session -JavaProcesses @($fileModeClient) } 'a running client launched via file-mode logged command blocks closed'
+    Write-CmaAgentEventInternal -Type 'command.start' -Message "& 'C:\Repo\scripts\cma-instance.ps1' 'quit' '-Instance' '$fileModeName' '-TimeoutSec' '90'" -Data @{ commandId = 'fm2' }
+    Write-CmaAgentEventInternal -Type 'command.end' -Message 'quit' -Data @{ commandId = 'fm2'; succeeded = $true; exitCode = 0 }
+    $fileModeAfterQuit = Assert-CmaClientDisposition -ClientDisposition closed -Session $session -JavaProcesses @($fileModeClient)
+    Assert-Client ($fileModeAfterQuit.runningClients.Count -eq 0 -and $fileModeAfterQuit.startedAfterSessionQuit.Count -eq 1 -and $fileModeAfterQuit.startedAfterSessionQuit[0].processId -eq 4201) 'file-mode single-quoted cma-instance.ps1 quit records a valid quit cutoff'
+
     Assert-ClientThrows {
         & (Join-Path $repository '.agents\skills\cma-work\scripts\Finish-CmaWork.ps1') -RepositoryRoot $repository -Outcome complete -Summary test -GapReview no_gaps
     } 'finish rejects a missing client disposition'
