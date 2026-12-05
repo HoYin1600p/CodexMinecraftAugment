@@ -21,7 +21,7 @@
       "editions": [
         "1.18.2-fabric"
       ],
-      "actionCount": 110,
+      "actionCount": 117,
       "nullFieldsSerialized": true,
       "summary": "Fabric 1.18.2 edition catalog. Compared to 26.1: omits ui.hover; screen.create_world uses gameMode enum [survival, creative, adventure, hardcore] without confirmExperimental; inventory.tooltip item description uses 1.18.2 SNBT syntax; screen.creative_tab notes language-key matching."
     },
@@ -32,7 +32,7 @@
         "1.21.8",
         "1.21.9"
       ],
-      "actionCount": 110,
+      "actionCount": 117,
       "nullFieldsSerialized": true,
       "summary": "Multi-loader 1.20.1 through 1.21.9 edition catalogs share identical action names, summaries, and argument schemas (only runtime Minecraft API implementations differ across loaders/versions). Compared to 26.1: omits ui.hover; screen.create_world uses gameMode enum [survival, creative, hardcore]."
     },
@@ -40,7 +40,7 @@
       "editions": [
         "26.1"
       ],
-      "actionCount": 111,
+      "actionCount": 118,
       "nullFieldsSerialized": true,
       "summary": "Multi-loader 26.1.2 / 26.2 / 26.3 edition catalog. Adds ui.hover and uses gameMode enum [survival, creative, adventure, spectator] on screen.create_world."
     }
@@ -69,7 +69,7 @@
         "fabric"
       ],
       "javaVersion": 17,
-      "actionCount": 110,
+      "actionCount": 117,
       "nullFieldsSerialized": true,
       "sourceRoot": "editions/minecraft-1.18.2",
       "gradleProjectDir": "editions/minecraft-1.18.2",
@@ -91,7 +91,7 @@
         "forge"
       ],
       "javaVersion": 17,
-      "actionCount": 110,
+      "actionCount": 117,
       "nullFieldsSerialized": true,
       "sourceRoot": "editions/minecraft-1.20.1",
       "gradleProjectDir": "editions/minecraft-1.20.1",
@@ -118,7 +118,7 @@
         "neoforge"
       ],
       "javaVersion": 21,
-      "actionCount": 110,
+      "actionCount": 117,
       "nullFieldsSerialized": true,
       "sourceRoot": "editions/minecraft-1.21.1",
       "gradleProjectDir": "editions/minecraft-1.21.1",
@@ -144,7 +144,7 @@
         "neoforge"
       ],
       "javaVersion": 21,
-      "actionCount": 110,
+      "actionCount": 117,
       "nullFieldsSerialized": true,
       "sourceRoot": "editions/minecraft-1.21.8",
       "gradleProjectDir": "editions/minecraft-1.21.8",
@@ -170,7 +170,7 @@
         "neoforge"
       ],
       "javaVersion": 21,
-      "actionCount": 110,
+      "actionCount": 117,
       "nullFieldsSerialized": true,
       "sourceRoot": "editions/minecraft-1.21.9",
       "gradleProjectDir": "editions/minecraft-1.21.9",
@@ -202,7 +202,7 @@
         "neoforge"
       ],
       "javaVersion": 25,
-      "actionCount": 111,
+      "actionCount": 118,
       "nullFieldsSerialized": true,
       "sourceRoot": "editions/minecraft-26.1",
       "gradleProjectDir": "editions/minecraft-26.1",

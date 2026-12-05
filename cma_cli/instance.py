@@ -94,12 +94,10 @@ _ALLOWED_IPV4_NETWORKS = (
     ipaddress.IPv4Network("10.0.0.0/8"),
     ipaddress.IPv4Network("172.16.0.0/12"),
     ipaddress.IPv4Network("192.168.0.0/16"),
-    ipaddress.IPv4Network("169.254.0.0/16"),
 )
 _ALLOWED_IPV6_NETWORKS = (
     ipaddress.IPv6Network("::1/128"),
     ipaddress.IPv6Network("fc00::/7"),
-    ipaddress.IPv6Network("fe80::/10"),
 )
 
 _CREATE_WORLD_GAME_MODES = frozenset({"survival", "creative", "adventure", "spectator"})

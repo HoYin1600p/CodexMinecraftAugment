@@ -837,7 +837,7 @@ class TestOfflineActionsCatalog(unittest.TestCase):
                 self.assertEqual(data["source"], "offline")
                 self.assertEqual(data["edition"], edition_key)
                 self.assertEqual(data["count"], expected_count)
-                self.assertGreaterEqual(data["count"], entry["actionCount"])
+                self.assertEqual(data["count"], entry["actionCount"])
                 counts_by_edition[edition_key] = data["count"]
 
             with self.subTest(edition=edition_key, op="schema"):

@@ -160,8 +160,8 @@ GUIDES: dict[str, GuideCard] = {
 - If `onboardingQuestion` is non-empty, ask the user verbatim before any JAR deployment and persist their choice via `cma package preference`; NEVER choose `automatic` or `ask` yourself.
 - Development-channel repo updates run `git merge --ff-only origin/main`. If the branch cannot fast-forward, STOP and report to the user — never force-reset or rewrite history.
 
-## Published JAR Caveat (`-Auto` / Seq 27-29) & Safe Installs
-- Package sequences 28 and 29 updated skills, tools, and portability while leaving distributed `libs/` JARs pinned to the seq-27 binary release until a separate binary release is published.
+## Published JAR Caveat (`-Auto` / Seq 27-30) & Safe Installs
+- Package sequences 28-30 updated skills, CLI, tools, and portability while leaving distributed `libs/` JARs pinned to the seq-27 binary release until a separate binary release is published.
 - Therefore `cma instance install --id <name> --auto` installs the manifest-pinned (seq-27) JARs — when testing newer uncommitted/post-seq-27 Java changes, build once with `cma targets build` and install that explicit JAR verified by SHA-256.
 - NEVER hot-swap a JAR used by a running client (disk edits do not reload a live JVM and break classloading). Always quit first (`cma instance quit`), verify PID exit, then install (backs up existing CMA JARs to `mods/.cma-backups/<UTC>`, checks loader/MC metadata, verifies SHA-256).""",
     ),

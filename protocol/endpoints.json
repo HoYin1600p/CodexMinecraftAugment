@@ -209,7 +209,7 @@
       "support": {
         "root": true,
         "editions": true,
-        "notes": "Root omits null schema fields (192 actions). Editions include 'edition' and serialize null schema fields (110 actions on 1.18.2-1.21.9, 111 on 26.1+)."
+        "notes": "Root omits null schema fields (192 actions). Editions include 'edition' and serialize null schema fields (117 actions on 1.18.2-1.21.9, 118 on 26.1+)."
       }
     },
     {
