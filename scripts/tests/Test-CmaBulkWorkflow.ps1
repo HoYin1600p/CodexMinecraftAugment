@@ -910,6 +910,125 @@ exit 1
         )
         Assert-True ($resG7.ExitCode -ne 0) "[$adapter][g7] Failed cma-new-world.ps1 must exit non-zero"
         Assert-True (-not (Test-Path -LiteralPath $quitSentinelG7)) "[$adapter][g7] Teardown must NOT quit an unconfirmed JVM after cma-new-world.ps1 failed"
+
+        # ------------------------------------------------------------------
+        # (h) Real 2-batch offline test through claude-skills/tools/mc-check/Invoke-McCheck.ps1:
+        #     Batch 1 launches via stub cma-fast-session.ps1 -> real Invoke-McCheck.ps1 preserves
+        #     launched + launchedProcess in last-run.json -> runner acquires identity -> Batch 2
+        #     reuses owned client with -NoLaunch -> teardown quits with -ExpectedProcessId/StartTimeUtc.
+        # ------------------------------------------------------------------
+        $realMcCheck = if (-not [string]::IsNullOrWhiteSpace($env:REPOS)) {
+            Join-Path $env:REPOS 'claude-skills/tools/mc-check/Invoke-McCheck.ps1'
+        } else {
+            Join-Path (Split-Path -Parent $repoRoot) 'claude-skills/tools/mc-check/Invoke-McCheck.ps1'
+        }
+        if (Test-Path -LiteralPath $realMcCheck -PathType Leaf) {
+            $caseH = Join-Path $adapterDir 'case-h-real-mccheck-2batch'
+            $fakeRepoH = Join-Path $caseH 'fake-cma'
+            $fakeScriptsH = Join-Path $fakeRepoH 'scripts'
+            New-Item -ItemType Directory -Path $fakeScriptsH -Force | Out-Null
+            $prismH = Join-Path $caseH 'prism'
+            $instDirH = Join-Path $prismH 'instances/CMA-Test-Real2Batch'
+            $gameDirH = Join-Path $instDirH '.minecraft'
+            New-Item -ItemType Directory -Path (Join-Path $gameDirH 'logs') -Force | Out-Null
+            Set-Content -LiteralPath (Join-Path $gameDirH 'logs/latest.log') -Value '[00:00:01] [main/INFO]: Ready' -Encoding utf8
+            New-Item -ItemType Directory -Path (Join-Path $caseH 'specs/probe') -Force | Out-Null
+
+            $specTemplate = @{
+                world   = @{ name = 'TestWorld' }
+                options = @{ settleMs = 0; quitTimeoutSec = 5 }
+                steps   = @(
+                    @{ action = @{ id = 'state.full'; args = @{} } }
+                )
+            } | ConvertTo-Json -Depth 6
+            Set-Content -LiteralPath (Join-Path $caseH 'specs/probe/01-first.json') -Value $specTemplate -Encoding utf8
+            Set-Content -LiteralPath (Join-Path $caseH 'specs/probe/02-second.json') -Value $specTemplate -Encoding utf8
+
+            $quitLogH = Join-Path $caseH 'quit-calls.log'
+            $probeFileH = Join-Path $caseH 'jvm-probe.json'
+            Set-Content -LiteralPath $probeFileH -Value '[]' -Encoding utf8
+
+            Set-Content -LiteralPath (Join-Path $fakeScriptsH 'cma-instance.ps1') -Encoding utf8 -Value @'
+param([Parameter(ValueFromRemainingArguments = $true)]$Rest)
+if ($env:CMA_TEST_QUIT_LOG) {
+    Add-Content -LiteralPath $env:CMA_TEST_QUIT_LOG -Value ($Rest -join ' ') -Encoding utf8
+}
+if ($env:CMA_BULK_JVM_PROBE_FILE) {
+    Set-Content -LiteralPath $env:CMA_BULK_JVM_PROBE_FILE -Value '[]' -Encoding utf8
+}
+'{"exited":true,"reason":"exited"}'
+exit 0
+'@
+            Set-Content -LiteralPath (Join-Path $fakeScriptsH 'cma-fast-session.ps1') -Encoding utf8 -Value @'
+param([Parameter(ValueFromRemainingArguments = $true)]$Rest)
+$isMenuOnly = ($Rest -contains '-MenuOnly')
+if ($isMenuOnly -and $env:CMA_BULK_JVM_PROBE_FILE -and $env:CMA_TEST_JVM_CMDLINE) {
+    @([ordered]@{ ProcessId = 42001; StartTimeUtc = $env:CMA_TEST_JVM_T1; CommandLine = $env:CMA_TEST_JVM_CMDLINE }) |
+        ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $env:CMA_BULK_JVM_PROBE_FILE -Encoding utf8
+}
+[ordered]@{
+    status          = 'SUCCEEDED'
+    launched        = $isMenuOnly
+    launchedProcess = $(if ($isMenuOnly) { [ordered]@{ processId = 42001; startTimeUtc = $env:CMA_TEST_JVM_T1 } } else { $null })
+} | ConvertTo-Json -Compress -Depth 5
+exit 0
+'@
+            Set-Content -LiteralPath (Join-Path $fakeScriptsH 'cma-agent.ps1') -Encoding utf8 -Value @'
+param([Parameter(ValueFromRemainingArguments = $true)]$Rest)
+'{"status":"SUCCEEDED","data":{"ok":true}}'
+exit 0
+'@
+            Set-Content -LiteralPath (Join-Path $fakeScriptsH 'cma-native-plan.ps1') -Encoding utf8 -Value @'
+param([Parameter(ValueFromRemainingArguments = $true)]$Rest)
+'{"status":"SUCCEEDED"}'
+exit 0
+'@
+
+            $cfgH = Join-Path $caseH 'targets.json'
+            @{ targets = @{ probe = @{ instance = 'CMA-Test-Real2Batch' } }; batches = @('01-first.json', '02-second.json') } |
+                ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $cfgH -Encoding utf8
+
+            $t1H = [DateTime]::UtcNow.AddSeconds(1).ToString('o')
+            $envH = @{}
+            foreach ($k in $cleanSessionEnv.Keys) { $envH[$k] = $cleanSessionEnv[$k] }
+            $envH['MCCHECK_TRANSPORT'] = 'process'
+            $envH['CMA_BULK_JVM_PROBE_FILE'] = $probeFileH
+            $envH['CMA_TEST_JVM_CMDLINE'] = "javaw.exe -Dorg.prismlauncher.instance=""$instDirH"" net.minecraft.client.main.Main"
+            $envH['CMA_TEST_JVM_T1'] = $t1H
+            $envH['CMA_TEST_QUIT_LOG'] = $quitLogH
+
+            $resH = Invoke-IsolatedProcess -FilePath $pwsh -WorkingDirectory $caseH -EnvOverrides $envH -Arguments @(
+                '-NoProfile', '-NonInteractive', '-File', $runnerPath,
+                '-Config', $cfgH, '-Target', 'probe',
+                '-CmaRepo', $fakeRepoH,
+                '-PrismRoot', $prismH,
+                '-McCheckScript', $realMcCheck,
+                '-SkipJarSync', '-AllowMultiClient'
+            )
+            Assert-True ($resH.ExitCode -eq 0) "[$adapter][h] Real 2-batch Invoke-McCheck run must succeed (exit $($resH.ExitCode)): $($resH.Output)"
+            $lr1PathH = Join-Path $caseH 'runs/probe/01-first/last-run.json'
+            $lr2PathH = Join-Path $caseH 'runs/probe/02-second/last-run.json'
+            $sumPathH = Join-Path $caseH 'runs/probe/target_summary.json'
+            Assert-True (Test-Path -LiteralPath $lr1PathH -PathType Leaf) "[$adapter][h] Batch 1 last-run.json must exist"
+            Assert-True (Test-Path -LiteralPath $lr2PathH -PathType Leaf) "[$adapter][h] Batch 2 last-run.json must exist"
+            if (Test-Path -LiteralPath $lr1PathH -PathType Leaf) {
+                $lr1H = Get-Content -LiteralPath $lr1PathH -Raw | ConvertFrom-Json
+                Assert-True ($lr1H.launched -eq $true -and [int]$lr1H.launchedProcess.processId -eq 42001) "[$adapter][h] Batch 1 last-run.json must carry launched=true and launchedProcess.processId=42001"
+            }
+            if (Test-Path -LiteralPath $lr2PathH -PathType Leaf) {
+                $lr2H = Get-Content -LiteralPath $lr2PathH -Raw | ConvertFrom-Json
+                Assert-True ($lr2H.noLaunch -eq $true -and $lr2H.ok -eq $true) "[$adapter][h] Batch 2 must reuse owned client with -NoLaunch and pass"
+            }
+            if (Test-Path -LiteralPath $sumPathH -PathType Leaf) {
+                $sumH = Get-Content -LiteralPath $sumPathH -Raw | ConvertFrom-Json
+                Assert-True ($sumH.hadFailure -eq $false -and $sumH.teardownFailed -eq $false) "[$adapter][h] Summary must be clean"
+            }
+            $quitLinesH = @(if (Test-Path -LiteralPath $quitLogH -PathType Leaf) { Get-Content -LiteralPath $quitLogH })
+            Assert-True ($quitLinesH.Count -eq 1) "[$adapter][h] cma-instance.ps1 quit must run exactly once (teardown only, no unguarded pre-quit); got $($quitLinesH.Count): $($quitLinesH -join '; ')"
+            if ($quitLinesH.Count -ge 1) {
+                Assert-True ($quitLinesH[0] -match '-ExpectedProcessId\s+42001' -and $quitLinesH[0] -match [regex]::Escape($t1H)) "[$adapter][h] Teardown quit must pass -ExpectedProcessId 42001 and startTimeUtc; got: $($quitLinesH[0])"
+            }
+        }
     }
 
     # ------------------------------------------------------------------

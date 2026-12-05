@@ -720,6 +720,39 @@ try {
     $script:waitingForBridge = $true
     $status = Wait-Bridge $LaunchTimeoutSeconds
     $script:waitingForBridge = $false
+
+    # Capture the launched JVM identity immediately when the bridge becomes ready (before world setup or sequence
+    # actions run) so a later same-instance replacement can never be misreported as the launched process.
+    $launchedProcess = $null
+    $launchedStartTicks = $null
+    if ($launched) {
+        $lp = $null
+        $regPath = Get-CmaRuntimeRegistryPath -GameRoot $GameRoot
+        if (Test-Path -LiteralPath $regPath -PathType Leaf) {
+            try {
+                $reg = Get-Content -LiteralPath $regPath -Raw | ConvertFrom-Json
+                if ([int]$reg.processId -gt 0) {
+                    $lp = Get-Process -Id ([int]$reg.processId) -ErrorAction SilentlyContinue
+                }
+            } catch { }
+        }
+        if ($null -eq $lp) {
+            $lp = Get-MinecraftProcess
+        }
+        if ($null -ne $lp) {
+            try {
+                $lpStartUtc = $lp.StartTime.ToUniversalTime()
+                if ($null -eq $script:attemptStartedUtc -or $lpStartUtc -ge $script:attemptStartedUtc.UtcDateTime.AddSeconds(-5)) {
+                    $launchedStartTicks = $lpStartUtc.Ticks
+                    $launchedProcess = [ordered]@{
+                        processId    = [int]$lp.Id
+                        startTimeUtc = $lpStartUtc.ToString('o')
+                    }
+                }
+            } catch { }
+        }
+    }
+
     Initialize-ActionMetadata
     Set-MinecraftForeground
     $observation = if ($createWorld) { New-CreatedWorld } elseif ($enterWorld) { Enter-OnlyWorld } else { Get-FreshObservation 'fast-session-ready' }
@@ -731,25 +764,18 @@ try {
         $sequenceResults = Invoke-Sequence (Read-Sequence) $observation
     }
 
-    $launchedProcess = $null
-    if ($launched) {
-        $lp = Get-MinecraftProcess
-        if ($null -eq $lp) {
-            $regPath = Get-CmaRuntimeRegistryPath -GameRoot $GameRoot
-            if (Test-Path -LiteralPath $regPath -PathType Leaf) {
-                try {
-                    $reg = Get-Content -LiteralPath $regPath -Raw | ConvertFrom-Json
-                    if ([int]$reg.processId -gt 0) { $lp = Get-Process -Id ([int]$reg.processId) -ErrorAction SilentlyContinue }
-                } catch { }
+    # Verify the launched process captured at bridge startup is still the same process at completion;
+    # if it exited or was replaced mid-session, clear launchedProcess rather than reporting a replacement.
+    if ($null -ne $launchedProcess) {
+        $stillSame = $false
+        try {
+            $checkProc = Get-Process -Id ([int]$launchedProcess.processId) -ErrorAction SilentlyContinue
+            if ($null -ne $checkProc -and $checkProc.StartTime.ToUniversalTime().Ticks -eq $launchedStartTicks) {
+                $stillSame = $true
             }
-        }
-        if ($null -ne $lp) {
-            try {
-                $launchedProcess = [ordered]@{
-                    processId    = [int]$lp.Id
-                    startTimeUtc = $lp.StartTime.ToUniversalTime().ToString('o')
-                }
-            } catch { }
+        } catch { }
+        if (-not $stillSame) {
+            $launchedProcess = $null
         }
     }
 

@@ -1102,6 +1102,14 @@ try {
                 $mcArgs += '-KeepClient'
                 if ($clientRunning) { $mcArgs += '-NoLaunch' }
             }
+            if ($batchCanLaunch) {
+                try {
+                    $mcCmdInfo = Get-Command -Name $McCheckScript -ErrorAction SilentlyContinue
+                    if ($null -ne $mcCmdInfo -and $mcCmdInfo.Parameters.ContainsKey('NoPreQuit')) {
+                        $mcArgs += '-NoPreQuit'
+                    }
+                } catch { }
+            }
 
             $lastRunPath = Join-Path $workDir 'last-run.json'
             $hadPriorResult = Test-Path -LiteralPath $lastRunPath -PathType Leaf
