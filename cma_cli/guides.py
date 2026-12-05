@@ -229,7 +229,7 @@ GUIDES: dict[str, GuideCard] = {
         summary="Forge 1.18.2 root (192 actions) + 6 editions (1.18.2 to 26.3, 117-118 actions), Java/Loom/SDL3 caveats.",
         body="""# Multi-Version Editions Matrix & Build Tooling
 
-## Supported Targets (`docs/agent/EDITIONS.md`)
+## Supported Targets (`cma targets list`)
 | Target | Path | Loaders | Java | Actions | Key Notes |
 | --- | --- | --- | --- | --- | --- |
 | 1.18.2 (root) | repo root | Forge 40.3.11+ | JDK 17 | 192 | Full catalog: Baritone, JEI, shaders, DH, Spark, benchmarks, defense, `replay.*`/`actor.*`, `vault.*`, `clipboard.*`, `world.inspect.box` |

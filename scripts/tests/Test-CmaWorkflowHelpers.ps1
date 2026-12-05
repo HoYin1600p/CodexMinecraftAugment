@@ -40,8 +40,8 @@ try {
     Assert-HelperThrows { Set-CmaBridgeConfig -GameRoot $forgeRoot -Values @{ token = 'x' } } 'Unsupported bridge keys must be refused.'
 
     $fingerprintRoot = Join-Path $fixture 'repository'
-    [System.IO.Directory]::CreateDirectory((Join-Path $fingerprintRoot 'docs/agent')) | Out-Null
-    $fingerprintFile = Join-Path $fingerprintRoot 'docs/agent/CHANGE_FINGERPRINTS.md'
+    [System.IO.Directory]::CreateDirectory((Join-Path $fingerprintRoot 'history')) | Out-Null
+    $fingerprintFile = Join-Path $fingerprintRoot 'history/CHANGE_FINGERPRINTS.md'
     [System.IO.File]::WriteAllText($fingerprintFile, "# Fingerprints`n`n| UTC time | Agent | Purpose/change | Evidence session | Commit |`n| --- | --- | --- | --- | --- |`n| old | x | y | z | w |`n")
     $added = & (Join-Path $repository 'scripts/agent/Add-CmaChangeFingerprint.ps1') -RepositoryRoot $fingerprintRoot -Purpose "Pipe | and`nnewline" -Commit 'abc1234' -EvidenceSession 'session-1' | ConvertFrom-Json
     $lines = [System.IO.File]::ReadAllLines($fingerprintFile)

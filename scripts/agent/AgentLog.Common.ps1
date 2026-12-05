@@ -71,7 +71,7 @@ function Get-CmaCheckoutSha256 {
     return Get-CmaSha256Hex -Text ([IO.Path]::GetFullPath($root).Replace('\', '/').TrimEnd('/').ToLowerInvariant())
 }
 
-# Evidence context selection (docs/agent/EVIDENCE_CONCURRENCY.md): CMA_SESSION_CONTEXT, else
+# Evidence context selection (cma guide architecture): CMA_SESSION_CONTEXT, else
 # CODEX_THREAD_ID, else CLAUDE_CODE_SESSION_ID, else the checkout alone. The checkout is always part
 # of the key, so worktrees never share a context. Only a bounded hash of the selector is stored or used in paths.
 function Get-CmaSessionContext {

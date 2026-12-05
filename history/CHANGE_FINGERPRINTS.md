@@ -5,7 +5,7 @@
 > earlier fingerprints and evidence procedures are not rewritten or lost.
 
 Before operating, testing, changing, building, or deploying this repository, read
-[`CMA_AGENT_HANDBOOK.md`](../../CMA_AGENT_HANDBOOK.md) in full. It is the authoritative
+`AGENTS.md` and `cma guide` in full. It is the authoritative
 human and agent operating manual for the current CMA release.
 
 Important repository rules:
@@ -141,6 +141,7 @@ archive must be removed, add a new row explaining why and identifying its SHA-25
 
 | UTC time | Agent | Purpose/change | Evidence session | Commit |
 | --- | --- | --- | --- | --- |
+| 2026-12-05T18:30:39Z | HoY | CLI-first refactor on Refactor branch: add zero-dependency Python cma CLI + install-cli.ps1, authenticated loopback HTTP /v1/auth/arm\|disarm with multiplayer guard, golden protocol/*.json schemas, 12 cma guide cards, 79-test cma_cli suite, slim <=4 KB AGENTS.md/CLAUDE.md/SKILL.md bootstrap, relocate audit/fingerprints, purge 60 legacy Markdown files, and rebind skill package seq 30 | `Private verification retained externally` | Refactor |
 | 2026-12-05T10:31:00Z | HoY | Public-release hygiene scrub: replace hardcoded local Windows paths and maintainer env vars with portable OS defaults (%LOCALAPPDATA%\codex-workspaces / XDG / CMA_CODEX_WORKSPACES_ROOT), generalize personal Prism instance names, campaign defaults, private project/server/host references across skills, scripts, tools, docs, Java comments/tests, and historical logs, and rebind skill manifest hashes | External shadow workspace | This commit |
 | 2026-12-05T06:28:00Z | HoY | Make CMA fully self-contained: bundle tools/mc-check, tools/cma-drive, tools/mc-logscan, tools/mcworld, tools/cma-cake-soak, and tools/tests directly in-repo; add cma-cake-soak skill under .agents/skills and .claude/skills; point bulk runners, linter, selftest, and docs to in-repo tools; remove external skill-repo references; rebind skill hashes | External shadow workspace | 325dfc9 |
 | 2026-12-05T04:10:00Z | HoY | Address Opus whole-repo review fixes: clarify external-agent docs (mc-check prerequisite, Windows CMA_CODEX_WORKSPACES_ROOT guidance, mc-check paired PID+startTimeUtc requirement, sequence-28 -Auto binary caveat, stamped build/libs path, macOS/Python notes, CHANGE_FINGERPRINTS handbook link) and fix CmaClientDisposition file-mode quote regex with regression tests | External shadow workspace | b110089 |

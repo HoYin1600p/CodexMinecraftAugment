@@ -1,30 +1,20 @@
 {
   "schemaVersion": 1,
   "upstreamSkillPath": ".agents/skills/cma-work",
-  "skillVersion": "1.6.3",
-  "packageSequence": 29,
-  "skillSha256": "430ba404612a9538e757430dc70e7fb9dd5d78a4d90154ac684f85b30e8c0e48",
+  "skillVersion": "2.0.0",
+  "packageSequence": 30,
+  "skillSha256": "2901fe593615c7372377c447448a73ea04f31d87cb2abd0494cdec1dbef69ee8",
   "verbatimCopies": [
-    "references/minecraft-control.md",
-    "references/runtime-workflows.md",
-    "references/windows-control.md",
     "scripts/Finish-CmaWork.ps1"
   ],
   "adaptedFiles": [
     "SKILL.md",
-    "references/client-control.md",
-    "references/gui-and-updates.md",
-    "references/repository-work.md",
-    "references/script-parameters.md",
-    "references/updates-and-installation.md",
     "scripts/CmaGuiHelpers.ps1",
     "scripts/CmaSkillCommon.ps1",
     "scripts/Get-CmaUpdates.ps1",
     "scripts/Remove-SecretFromLogs.ps1",
     "scripts/Start-CmaWork.ps1"
   ],
-  "adapterOnlyFiles": [
-    "references/claude-adapter.md"
-  ],
+  "adapterOnlyFiles": [],
   "notes": "Records the reviewed shared skill version and fingerprint. Review shared contract changes when it changes; preserve each adapter identity, branch, evidence context, managed destination and feed state. File lists describe this snapshot, not permission to overwrite adapter scripts."
 }
