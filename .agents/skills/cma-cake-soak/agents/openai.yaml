@@ -1,0 +1,6 @@
+interface:
+  display_name: "CMA Cake Soak"
+  short_description: "Run and analyze Vault Hunters cake-vault memory and lag soaks"
+  default_prompt: "Use $cma-cake-soak to run or analyze a Vault Hunters Cake Vault memory, stability, and lag soak test through CMA."
+policy:
+  allow_implicit_invocation: true

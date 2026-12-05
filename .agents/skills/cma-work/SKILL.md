@@ -88,9 +88,11 @@ Package policy remains machine-wide. A new disk JAR does not update a running cl
   if scoped desktop control is still necessary.
 
 For any in-game test list or test plan, read `docs/agent/SCRIPTED_TESTING.md` in the resolved repository
-and run `mc-check` specs through `"$env:REPOS/claude-skills/tools/mc-check/Invoke-McCheck.ps1"`; for
-reusable multi-version bulk testing, also use `.agents/skills/cma-bulk-*` (`cma-bulk-test`,
-`cma-bulk-spec-author`, `cma-bulk-audit-gate`, `cma-bulk-runner-report`). Write a missing spec first.
+and run `mc-check` specs through `tools/mc-check/Invoke-McCheck.ps1` (bundled directly in this repo); for
+reusable multi-version bulk testing, use `.agents/skills/cma-bulk-*` (`cma-bulk-test`, `cma-bulk-spec-author`,
+`cma-bulk-audit-gate`, `cma-bulk-runner-report`), and for multi-hour Vault Hunters Cake Vault memory/lag soaks,
+use `.agents/skills/cma-cake-soak` (`tools/cma-cake-soak/`). Additional bundled utilities live under
+`tools/cma-drive/`, `tools/mc-logscan/`, and `tools/mcworld/`. Write a missing spec first.
 Investigate unexpected failures or judge images interactively where needed; do not execute an entire test
 list one action per model turn. Before visual or multi-instance work read `docs/agent/KNOWN_PITFALLS.md`.
 The full handbook is for exhaustive audits or a routed section.

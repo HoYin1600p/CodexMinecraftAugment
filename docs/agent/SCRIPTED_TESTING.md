@@ -16,14 +16,12 @@ Even then, batch: build scenes with `cma-native-plan.ps1 commands -File <cmds.tx
 
 ## The runner
 
-`mc-check` lives in the separate private `claude-skills` repository (access on request):
-`$REPOS/claude-skills/tools/mc-check/Invoke-McCheck.ps1` (clone `claude-skills` beside this checkout or set `REPOS` to
-their common parent folder; external agents without `mc-check` can still batch setup/control via
-`scripts/cma-native-plan.ps1`, `scripts/cma-agent.ps1`, or raw loopback HTTP). Its reference lives in
-`tools/mc-check/README.md` (full spec format, every step type, `expect` operators, response paths) and
-`mc-check.schema.json`. It talks to the client only through this repository's scripts (`cma-instance`,
-`cma-fast-session`, `cma-native-plan`, `cma-agent`) over the CMA HTTP bridge, so the normal CMA rules apply: start the
-evidence session first and run it through the logged wrapper.
+`mc-check` is bundled directly in this repository at [`tools/mc-check/Invoke-McCheck.ps1`](../../tools/mc-check/Invoke-McCheck.ps1),
+with its full reference in [`tools/mc-check/README.md`](../../tools/mc-check/README.md) (spec format, every step type,
+`expect` operators, response paths) and [`tools/mc-check/mc-check.schema.json`](../../tools/mc-check/mc-check.schema.json).
+It talks to the client only through this repository's scripts (`cma-instance`, `cma-fast-session`, `cma-native-plan`,
+`cma-agent`) over the CMA HTTP bridge, so the normal CMA rules apply: start the evidence session first and run it
+through the logged wrapper.
 
 ```powershell
 $cmaRepo = (Get-Location).Path
@@ -34,15 +32,14 @@ $mcCheckArgs = ConvertTo-Json -Compress -InputObject @(
   '-CmaRepo', $cmaRepo
 )
 pwsh -NoProfile -File scripts/agent/Invoke-CmaLoggedCommand.ps1 `
-  -File "$env:REPOS/claude-skills/tools/mc-check/Invoke-McCheck.ps1" `
+  -File "tools/mc-check/Invoke-McCheck.ps1" `
   -ArgumentListJson $mcCheckArgs
 ```
 
 Always pass `-CmaRepo (Get-Location).Path` (or the resolved canonical CMA checkout root when running from another mod
-repository or a short-lived task worktree) on direct `Invoke-McCheck.ps1` calls (including `-WhatIf`). On the unified
-`main` branch, `claude-skills/tools/mc-check/McCheck.Lib.ps1` now defaults to `CodexMinecraftAugment` (there is no
-separate `CodexMinecraftAugment-claude` checkout), while passing `-CmaRepo` explicitly remains best practice for
-portability across worktrees and external clones.
+repository or a short-lived task worktree) on direct `Invoke-McCheck.ps1` calls (including `-WhatIf`). By default,
+`tools/mc-check/McCheck.Lib.ps1` resolves its own enclosing CMA checkout automatically (and resolves `-WorkDir` via
+`CMA_CODEX_WORKSPACES_ROOT`, `WORKSPACES`, or the POSIX XDG default).
 
 Always run `-WhatIf` once first (builds everything, starts nothing). Exit code 0 = every check passed, 1 = a check or
 phase failed, 2 = bad spec. A run quits the client (unless `-NoPreQuit` is passed), copies a fresh world, installs the

@@ -724,15 +724,24 @@ def build_batch_03(ctx: TargetContext, template_world: str) -> Dict[str, Any]:
 def resolve_harness_dir(cli_out: str | None) -> Path:
     if cli_out:
         return Path(cli_out).resolve()
-    workspaces = os.environ.get("WORKSPACES")
+    workspaces = os.environ.get("CMA_CODEX_WORKSPACES_ROOT") or os.environ.get("WORKSPACES")
+    if not workspaces and os.name != "nt":
+        xdg = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
+        workspaces = str(Path(xdg) / "codex-workspaces")
     if not workspaces:
-        raise SystemExit("WORKSPACES environment variable is not set and --out-dir was not given.")
+        raise SystemExit(
+            "CMA_CODEX_WORKSPACES_ROOT (or WORKSPACES) environment variable is not set and --out-dir was not given."
+        )
     return (Path(workspaces) / "CodexMinecraftAugment" / "harness" / "cma-selftest").resolve()
 
 
 def main(argv: List[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Generate CMA multi-version mc-check self-test specs.")
-    parser.add_argument("--out-dir", default=None, help="Output harness dir (default: $WORKSPACES/CodexMinecraftAugment/harness/cma-selftest).")
+    parser.add_argument(
+        "--out-dir",
+        default=None,
+        help="Output harness dir (default: <CMA_CODEX_WORKSPACES_ROOT>/CodexMinecraftAugment/harness/cma-selftest).",
+    )
     parser.add_argument("--targets", default="", help="Optional comma-separated subset of target IDs.")
     args = parser.parse_args(argv)
 

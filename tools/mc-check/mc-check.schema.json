@@ -1,0 +1,323 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "mc-check.schema.json",
+  "title": "mc-check spec",
+  "description": "Spec for Invoke-McCheck.ps1. Strings may use ${var}, ${a.b}, ${env:NAME}, ${var+2} and $${ for a literal ${. Fields typed as integer or number also accept such a string.",
+  "type": "object",
+  "required": ["world", "steps"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "description": { "type": "string" },
+    "instance": { "type": "string", "description": "Prism instance name or folder id. -Instance overrides it." },
+    "jar": { "type": "string", "description": "Jar to install. -Jar overrides it; jars[instance] beats it." },
+    "jars": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Jar per instance name." },
+    "installMatch": { "type": "string", "description": "Glob of the installed jars to replace (cma-instance install-mod -Match)." },
+    "vars": {
+      "type": "object",
+      "propertyNames": { "pattern": "^[A-Za-z_]\\w*$" },
+      "additionalProperties": { "type": ["string", "number", "boolean"] },
+      "description": "Default variables; -Var / -VarJson override them. Built in: instance, world, jar, gameDir, workDir, specDir; i and n inside repeat/forEach."
+    },
+    "world": {
+      "type": "object",
+      "required": ["name"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "description": "World display name passed to cma-fast-session ready." },
+        "folder": { "type": "string", "description": "Save folder name when it differs from name (passed as -WorldFolderId)." },
+        "copyFrom": { "type": "string", "description": "Save folder copied fresh into saves/ every run (absolute, or relative to the instance's saves folder). Needs a marker file so only runner-made copies are replaced." },
+        "renameLevel": { "type": "boolean", "description": "Set level.dat LevelName to name in the copy. Default true with copyFrom." },
+        "marker": { "type": "string", "description": "Marker file name written into the copy. Default mc-check-copy.txt." }
+      }
+    },
+    "cleanBefore": { "type": "array", "items": { "type": "string" }, "description": "Files to delete (relative to the game folder; must stay inside it) before the client starts." },
+    "copyBefore": {
+      "type": "array",
+      "description": "Files or folders copied into the game folder after the world copy and before the client starts (a resource pack into resourcepacks/, a datapack into saves/<world>/datapacks/). The target must stay inside the game folder.",
+      "items": { "$ref": "#/definitions/fromTo" }
+    },
+    "ready": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "launchTimeoutSeconds": { "type": ["integer", "string"], "minimum": 1 },
+        "worldTimeoutSeconds": { "type": ["integer", "string"], "minimum": 1 }
+      }
+    },
+    "setup": { "type": "array", "items": { "type": "string" }, "description": "Commands run once after the world is ready (batched through cma-native-plan commands)." },
+    "steps": { "type": "array", "items": { "$ref": "#/definitions/step" } },
+    "options": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "settleMs": { "type": ["integer", "string"], "minimum": 0, "default": 3000, "description": "Wait after ready before the first action (the first action right after world load can flake)." },
+        "checkRetries": { "type": ["integer", "string"], "minimum": 0, "default": 1, "description": "Default retries of a failing check." },
+        "retryDelayMs": { "type": ["integer", "string"], "minimum": 0, "default": 1000 },
+        "feedbackTicks": { "type": ["integer", "string"], "minimum": 0, "default": 4 },
+        "batchCommands": { "type": "boolean", "default": true, "description": "Send adjacent cmd/tp steps as one native plan." },
+        "strictCommands": { "type": "boolean", "default": false, "description": "A failing cmd/tp fails the run instead of warning." },
+        "quitTimeoutSec": { "type": ["integer", "string"], "minimum": 0, "default": 120 },
+        "chunk": { "type": ["integer", "string"], "minimum": 0, "default": 150 }
+      }
+    },
+    "log": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "path": { "type": "string", "default": "logs/latest.log", "description": "Relative to the game folder." },
+        "errorPatterns": { "type": "array", "items": { "type": "string" }, "default": ["/ERROR\\]", "Exception"], "description": "Regexes (case-insensitive); a line matching any is an error candidate." },
+        "mustMatch": { "oneOf": [{ "type": "string" }, { "type": "array", "items": { "type": "string" } }], "description": "A candidate must also match one of these (for example the mod id)." },
+        "ignorePatterns": { "type": "array", "items": { "type": "string" } },
+        "showPatterns": { "type": "array", "items": { "type": "string" }, "description": "Lines to print for information (not errors)." },
+        "maxGroups": { "type": ["integer", "string"], "minimum": 0, "default": 15 },
+        "maxShow": { "type": ["integer", "string"], "minimum": 0, "default": 6 },
+        "failOnErrors": { "type": "boolean", "default": true },
+        "failOnCrash": { "type": "boolean", "default": true },
+        "includeStackFrames": { "type": "boolean", "default": false },
+        "groupBy": { "type": "array", "items": { "enum": ["timestamp", "uuid", "hex", "numbers", "whitespace"] }, "default": ["timestamp", "uuid", "numbers"] },
+        "normalize": {
+          "type": "array",
+          "items": { "type": "object", "required": ["pattern", "replacement"], "additionalProperties": false, "properties": { "pattern": { "type": "string" }, "replacement": { "type": "string" } } },
+          "description": "Custom regex rules applied to a line before grouping."
+        }
+      }
+    },
+    "collect": {
+      "type": "array",
+      "description": "Files copied after the client has exited.",
+      "items": {
+        "type": "object",
+        "required": ["from", "to"],
+        "additionalProperties": false,
+        "properties": {
+          "from": { "type": "string", "description": "Relative to the game folder." },
+          "to": { "type": "string", "description": "Relative to the work folder, or absolute." },
+          "required": { "type": "boolean", "default": false }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "number": { "type": ["number", "string"] },
+    "fromTo": {
+      "type": "object",
+      "required": ["from", "to"],
+      "additionalProperties": false,
+      "properties": {
+        "from": { "type": "string", "description": "Source file or folder: absolute, or relative to the spec's folder." },
+        "to": { "type": "string", "description": "Target: relative to the game folder (or absolute inside it). A folder source is merged into the target folder." }
+      }
+    },
+    "click_button": { "type": ["integer", "string"], "minimum": 0, "maximum": 7, "default": 0, "description": "Mouse button (0 left, 1 right, 2 middle)." },
+    "click_modifiers": { "type": ["integer", "string"], "minimum": 0, "maximum": 15, "default": 0, "description": "GLFW modifier mask: Shift=1, Control=2, Alt=4, Super=8." },
+    "click_index": { "type": ["integer", "string"], "minimum": 0, "default": 0, "description": "Which match to click when several match (0-based, screen order)." },
+    "click_name": { "type": "string", "description": "Report the click as a PASS/FAIL check; unnamed, a failed lookup is only a WARN." },
+    "click_retries": { "type": ["integer", "string"], "minimum": 0, "description": "Look the target up again (default options.checkRetries) while the screen is still opening." },
+    "click_retryDelayMs": { "type": ["integer", "string"], "minimum": 0 },
+    "click_settleMs": { "type": ["integer", "string"], "minimum": 0, "default": 400, "description": "Wait after the click." },
+    "steps": { "type": "array", "items": { "$ref": "#/definitions/step" } },
+    "actionBody": {
+      "type": "object",
+      "required": ["id"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "description": "CMA action name, for example world.inspect.blocks." },
+        "args": { "type": "object" },
+        "name": { "type": "string", "description": "When set the call is reported as a PASS/FAIL check." },
+        "expect": {
+          "type": "array", "minItems": 1,
+          "description": "Expectations on the action's response JSON ({status, message, data}); all must hold. Also makes the call a PASS/FAIL check.",
+          "items": { "$ref": "#/definitions/expectation" }
+        },
+        "scriptExpect": { "type": "string", "description": "Python file (relative to the spec, or absolute). The response JSON is piped to `python -B <file>` on stdin; exit 0 is a PASS and stdout is the detail. Runs after expect, once per retry attempt." },
+        "retries": { "type": ["integer", "string"], "minimum": 0, "default": 0, "description": "Re-run the action until status is SUCCEEDED and every expectation holds." },
+        "retryDelayMs": { "type": ["integer", "string"], "minimum": 0, "description": "Wait between attempts (default options.retryDelayMs)." }
+      }
+    },
+    "expectation": {
+      "type": "object",
+      "required": ["path"],
+      "description": "A path plus exactly one operator.",
+      "additionalProperties": false,
+      "properties": {
+        "path": { "type": "string", "description": "Dot and index notation into the response: data.screen.title, data.widgets[0].text, data.sounds[*].id ([*] collects every element; contains/matches/equals/gte/lte then pass if any value does)." },
+        "equals": { "type": ["string", "number", "boolean"] },
+        "contains": { "type": "string", "description": "Substring of a string; for an array, of any element's JSON text." },
+        "matches": { "type": "string", "description": "Regular expression (.NET, case-sensitive; use (?i) to ignore case)." },
+        "exists": { "type": "boolean" },
+        "gte": { "type": ["number", "string"] },
+        "lte": { "type": ["number", "string"] },
+        "count": {
+          "type": "object", "minProperties": 1, "additionalProperties": false,
+          "description": "Length of the array at path (or number of [*] values).",
+          "properties": { "gte": { "type": ["integer", "string"] }, "lte": { "type": ["integer", "string"] }, "equals": { "type": ["integer", "string"] } }
+        }
+      },
+      "oneOf": [
+        { "required": ["equals"] }, { "required": ["contains"] }, { "required": ["matches"] }, { "required": ["exists"] },
+        { "required": ["gte"] }, { "required": ["lte"] }, { "required": ["count"] }
+      ]
+    },
+    "step": {
+      "type": "object",
+      "description": "Exactly one of the kind keys.",
+      "oneOf": [
+        { "required": ["cmd"], "additionalProperties": false, "properties": { "cmd": { "type": "string", "description": "A slash command (leading / optional)." }, "ticks": { "type": ["integer", "string"], "minimum": 1 }, "required": { "type": "boolean" } } },
+        { "required": ["tp"], "additionalProperties": false, "properties": { "tp": { "type": "string", "description": "x y z [yaw pitch]; runs tp @s ..." }, "required": { "type": "boolean" } } },
+        {
+          "required": ["check"], "additionalProperties": false,
+          "properties": {
+            "check": {
+              "type": "object", "required": ["name", "execute"], "additionalProperties": false,
+              "properties": {
+                "name": { "type": "string" },
+                "execute": { "type": "string", "description": "Text after 'execute', for example 'if block 1 2 3 minecraft:stone'. Passes when the command succeeded and was not rejected." },
+                "retries": { "type": ["integer", "string"], "minimum": 0 },
+                "retryDelayMs": { "type": ["integer", "string"], "minimum": 0 },
+                "onFail": { "$ref": "#/definitions/steps", "description": "cmd/action steps run after the last failed attempt; their answers are added to the detail." }
+              }
+            }
+          }
+        },
+        {
+          "required": ["checkData"], "additionalProperties": false,
+          "properties": {
+            "checkData": {
+              "type": "object", "required": ["name", "command"], "additionalProperties": false,
+              "properties": {
+                "name": { "type": "string" },
+                "command": { "type": "string", "description": "For example 'data get entity @s Inventory'." },
+                "expectContains": { "oneOf": [{ "type": "string" }, { "type": "array", "items": { "type": "string" } }] },
+                "expectNotContains": { "oneOf": [{ "type": "string" }, { "type": "array", "items": { "type": "string" } }] },
+                "expectMatches": { "oneOf": [{ "type": "string" }, { "type": "array", "items": { "type": "string" } }] },
+                "retries": { "type": ["integer", "string"], "minimum": 0 },
+                "retryDelayMs": { "type": ["integer", "string"], "minimum": 0 },
+                "onFail": { "$ref": "#/definitions/steps" }
+              }
+            }
+          }
+        },
+        {
+          "required": ["use"], "additionalProperties": false,
+          "properties": {
+            "use": {
+              "type": "object", "required": ["aim"], "additionalProperties": false,
+              "properties": {
+                "item": { "type": "string", "description": "Put in the main hand first (item replace entity @s weapon.mainhand with ...)." },
+                "aim": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "$ref": "#/definitions/number" }, "description": "Block [x, y, z] for world.aim.block then world.use.block." },
+                "expectedId": { "type": "string", "description": "Block id the click must hit (guards against a wrong aim)." },
+                "name": { "type": "string", "description": "Report the click itself as a check." },
+                "settleMs": { "type": ["integer", "string"], "minimum": 0, "default": 800 }
+              }
+            }
+          }
+        },
+        {
+          "required": ["capture"], "additionalProperties": false,
+          "properties": { "capture": { "type": "object", "required": ["name"], "additionalProperties": false, "properties": { "name": { "type": "string" }, "reason": { "type": "string" } } } }
+        },
+        { "required": ["sleepMs"], "additionalProperties": false, "properties": { "sleepMs": { "type": ["integer", "string"], "minimum": 0 } } },
+        {
+          "required": ["repeat"], "additionalProperties": false,
+          "properties": { "repeat": { "type": "object", "required": ["times", "steps"], "additionalProperties": false, "properties": { "times": { "type": ["integer", "string"], "minimum": 1 }, "steps": { "$ref": "#/definitions/steps" } } } }
+        },
+        {
+          "required": ["forEach"], "additionalProperties": false,
+          "properties": {
+            "forEach": {
+              "type": "object", "required": ["as", "steps"], "additionalProperties": false,
+              "properties": {
+                "file": { "type": "string", "description": "JSON file holding a list (relative to the spec). Use file or items." },
+                "items": { "type": "array" },
+                "as": { "type": "string", "pattern": "^[A-Za-z_]\\w*$" },
+                "steps": { "$ref": "#/definitions/steps" }
+              }
+            }
+          }
+        },
+        { "required": ["action"], "additionalProperties": false, "properties": { "action": { "$ref": "#/definitions/actionBody" } } },
+        {
+          "required": ["clickWidget"], "additionalProperties": false,
+          "properties": {
+            "clickWidget": {
+              "type": "object", "additionalProperties": false,
+              "description": "screen.inspect, find a clickable widget (all given selectors must match), ui.click its centre.",
+              "anyOf": [{ "required": ["text"] }, { "required": ["contains"] }, { "required": ["matches"] }, { "required": ["idPrefix"] }],
+              "properties": {
+                "text": { "type": "string", "description": "Widget text, exact (ignoring case and surrounding spaces)." },
+                "contains": { "type": "string", "description": "Substring of the widget text (ignoring case)." },
+                "matches": { "type": "string", "description": "Regular expression on the widget text." },
+                "idPrefix": { "type": "string", "description": "Start of the widget id (ids embed the label, so use a prefix)." },
+                "button": { "$ref": "#/definitions/click_button" }, "modifiers": { "$ref": "#/definitions/click_modifiers" },
+                "index": { "$ref": "#/definitions/click_index" }, "name": { "$ref": "#/definitions/click_name" },
+                "retries": { "$ref": "#/definitions/click_retries" }, "retryDelayMs": { "$ref": "#/definitions/click_retryDelayMs" },
+                "settleMs": { "$ref": "#/definitions/click_settleMs" }
+              }
+            }
+          }
+        },
+        {
+          "required": ["clickText"], "additionalProperties": false,
+          "properties": {
+            "clickText": {
+              "type": "object", "additionalProperties": false,
+              "description": "screen.inspect includeText, find drawn text (font or item entries, not tooltips), ui.click its centre.",
+              "anyOf": [{ "required": ["text"] }, { "required": ["contains"] }, { "required": ["matches"] }],
+              "properties": {
+                "text": { "type": "string" }, "contains": { "type": "string" },
+                "matches": { "type": "string", "description": "Regular expression, for example ^S-P\\d+$." },
+                "button": { "$ref": "#/definitions/click_button" }, "modifiers": { "$ref": "#/definitions/click_modifiers" },
+                "index": { "$ref": "#/definitions/click_index" }, "name": { "$ref": "#/definitions/click_name" },
+                "retries": { "$ref": "#/definitions/click_retries" }, "retryDelayMs": { "$ref": "#/definitions/click_retryDelayMs" },
+                "settleMs": { "$ref": "#/definitions/click_settleMs" }
+              }
+            }
+          }
+        },
+        {
+          "required": ["captureDiff"], "additionalProperties": false,
+          "properties": {
+            "captureDiff": {
+              "type": "object", "required": ["name", "a", "b"], "additionalProperties": false,
+              "description": "Compares two earlier capture steps of this run (Pillow, via capture_diff.py).",
+              "anyOf": [{ "required": ["minChangedFraction"] }, { "required": ["maxChangedFraction"] }],
+              "properties": {
+                "name": { "type": "string" },
+                "a": { "type": "string", "description": "Name of an earlier capture step." },
+                "b": { "type": "string", "description": "Name of an earlier capture step." },
+                "region": { "type": "array", "minItems": 4, "maxItems": 4, "items": { "type": ["integer", "string"], "minimum": 0 }, "description": "[x, y, width, height] in captured-image pixels (clipped to the image). Default: the whole image." },
+                "minChangedFraction": { "type": ["number", "string"], "minimum": 0, "maximum": 1, "description": "At least this fraction of the region's pixels must differ." },
+                "maxChangedFraction": { "type": ["number", "string"], "minimum": 0, "maximum": 1, "description": "At most this fraction may differ." },
+                "threshold": { "type": ["integer", "string"], "minimum": 0, "maximum": 255, "default": 16, "description": "A pixel counts as changed when a colour channel differs by more than this." }
+              }
+            }
+          }
+        },
+        {
+          "required": ["restart"], "additionalProperties": false,
+          "properties": {
+            "restart": {
+              "type": "object", "additionalProperties": false,
+              "description": "Quit the client, apply the file operations (game folder only), launch and enter the world again.",
+              "properties": {
+                "world": { "type": "string", "description": "World to enter again. Default: the spec's world." },
+                "files": {
+                  "type": "array",
+                  "items": {
+                    "type": "object", "additionalProperties": false,
+                    "properties": {
+                      "delete": { "type": "string", "description": "File or folder to delete, relative to the game folder." },
+                      "copy": { "$ref": "#/definitions/fromTo" }
+                    },
+                    "oneOf": [{ "required": ["delete"] }, { "required": ["copy"] }]
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

@@ -37,13 +37,15 @@ owner was told; keep a client open only at the owner's request). File encountere
 `scripts/limitations/Report-CmaWorkflowGap.ps1`; chat-only disclosure is insufficient.
 Private reporting never waits for a stable release or Windows-control usage.
 
-In-game tests run as scripted `mc-check` specs first (about 1-2 s per action), never as an agent playing a
-test list one action per model turn (15-30 s per action). Read
-[`docs/agent/SCRIPTED_TESTING.md`](docs/agent/SCRIPTED_TESTING.md) and the modular bulk-testing skills
-under `.agents/skills/cma-bulk-*` before any test run or test plan; drive a client by hand only for what a
-spec cannot do (investigating a reported failure, a visual judgement, an unexpected screen). Before visual,
-chat-output, multi-instance or camera tests, read [`docs/agent/KNOWN_PITFALLS.md`](docs/agent/KNOWN_PITFALLS.md);
-the skill's [`.agents/skills/cma-work/references/gui-and-updates.md`](.agents/skills/cma-work/references/gui-and-updates.md)
+In-game tests run as scripted `mc-check` specs first (bundled at `tools/mc-check/Invoke-McCheck.ps1`, about 1-2 s per
+action), never as an agent playing a test list one action per model turn (15-30 s per action). Read
+[`docs/agent/SCRIPTED_TESTING.md`](docs/agent/SCRIPTED_TESTING.md) and the modular skills under `.agents/skills/`
+(`cma-bulk-test`, `cma-bulk-spec-author`, `cma-bulk-audit-gate`, `cma-bulk-runner-report`, and `cma-cake-soak`) plus
+bundled utilities under `tools/` (`mc-check`, `cma-drive`, `mc-logscan`, `mcworld`, `cma-cake-soak`) before any test
+run or test plan; drive a client by hand only for what a spec cannot do (investigating a reported failure, a visual
+judgement, an unexpected screen). Before visual, chat-output, multi-instance or camera tests, read
+[`docs/agent/KNOWN_PITFALLS.md`](docs/agent/KNOWN_PITFALLS.md); the skill's
+[`.agents/skills/cma-work/references/gui-and-updates.md`](.agents/skills/cma-work/references/gui-and-updates.md)
 covers `Get-CmaUpdates.ps1`, `CmaGuiHelpers.ps1` and `install-mod -Restore`.
 
 The source tree and Git history are authoritative. Never deploy a JAR without matching

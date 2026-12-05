@@ -351,8 +351,7 @@ function Assert-SafeTemplatePhysicalChain($TplInfo) {
 $CmaRepo = Resolve-ValidatedCmaRepo -ExplicitRepo $CmaRepo -FallbackName $defaultFallbackRepoName
 
 if ([string]::IsNullOrWhiteSpace($McCheckScript)) {
-    $reposBase = if (-not [string]::IsNullOrWhiteSpace($env:REPOS)) { $env:REPOS } else { Split-Path -Parent $CmaRepo }
-    $McCheckScript = Join-Path (Join-Path (Join-Path (Join-Path $reposBase 'claude-skills') 'tools') 'mc-check') 'Invoke-McCheck.ps1'
+    $McCheckScript = Join-Path (Join-Path (Join-Path $CmaRepo 'tools') 'mc-check') 'Invoke-McCheck.ps1'
 }
 
 $prismRootExplicit = -not [string]::IsNullOrWhiteSpace($PrismRoot)

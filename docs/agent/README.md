@@ -30,7 +30,8 @@ history are authoritative; every document below must be corrected in the same co
 | Task | Read |
 | --- | --- |
 | External-agent onboarding, first-time setup, raw HTTP (`curl`/Python), shadow workspace portability | [`AGENT_QUICKSTART.md`](AGENT_QUICKSTART.md) |
-| Any in-game test or test plan (run it as scripted `mc-check` specs FIRST; never play a test list by hand) | [`SCRIPTED_TESTING.md`](SCRIPTED_TESTING.md), modular `.agents/skills/cma-bulk-*` / `.claude/skills/cma-bulk-*`, and [`tests/cma-selftest/README.md`](../../tests/cma-selftest/README.md) |
+| Any in-game test or test plan (run it as scripted `mc-check` specs FIRST; never play a test list by hand) | [`SCRIPTED_TESTING.md`](SCRIPTED_TESTING.md), [`tools/mc-check/README.md`](../../tools/mc-check/README.md), modular `.agents/skills/cma-bulk-*` / `.claude/skills/cma-bulk-*`, and [`tests/cma-selftest/README.md`](../../tests/cma-selftest/README.md) |
+| Bundled PowerShell driver, log scanner, offline world editor, and Vault Hunters cake-vault soak tests | [`tools/cma-drive/README.md`](../../tools/cma-drive/README.md), [`tools/mc-logscan/README.md`](../../tools/mc-logscan/README.md), [`tools/mcworld/README.md`](../../tools/mcworld/README.md), and `.agents/skills/cma-cake-soak` / `.claude/skills/cma-cake-soak` (`tools/cma-cake-soak/`) |
 | Edit, build, test, commit or release CMA | skill `references/repository-work.md`; `docs/agent/CHANGE_FINGERPRINTS.md` (add a top row per change) |
 | Control, observe, diagnose or benchmark a client | skill `references/client-control.md`; handbook section 9.5 (action catalog) and `docs/BRIDGE.md` (protocol) |
 | Script parameters, exit codes, one-liners | skill `references/script-parameters.md` |
@@ -72,9 +73,11 @@ history are authoritative; every document below must be corrected in the same co
   `overVoid`, `effects`); `teleport.safe` and fail-fast `MoveProgress` share the same rules across every target.
 - ReplayMod Phase 1 & Phase 2 (root Forge 1.18.2): `replay.*` playback, camera, skin library, and cast actions plus
   singleplayer/LAN scripted `actor.*` players ([`docs/REPLAYMOD.md`](../REPLAYMOD.md)).
-- Multi-client joining (`scripts/cma-join.ps1`), modular bulk-testing skills (`cma-bulk-test`,
-  `cma-bulk-spec-author`, `cma-bulk-audit-gate`, `cma-bulk-runner-report` under both `.agents/skills/` and
-  `.claude/skills/`), and the 17-target self-test suite in [`tests/cma-selftest/`](../../tests/cma-selftest/README.md).
+- Multi-client joining (`scripts/cma-join.ps1`), six bundled skills under both `.agents/skills/` and
+  `.claude/skills/` (`cma-work`, `cma-bulk-test`, `cma-bulk-spec-author`, `cma-bulk-audit-gate`,
+  `cma-bulk-runner-report`, and `cma-cake-soak`), self-contained utilities under `tools/` (`mc-check`, `cma-drive`,
+  `mc-logscan`, `mcworld`, `cma-cake-soak`, `tools/tests/`), and the 17-target self-test suite in
+  [`tests/cma-selftest/`](../../tests/cma-selftest/README.md).
 - Companion: the optional Windows Minecraft Control MCP companion for the narrow cases normal CMA cannot cover.
 
 ### Action areas (Forge 1.18.2 root; "all" = also in every edition)
@@ -111,7 +114,9 @@ handbook section 9.5 and `/v1/actions/{name}` on the running client.
 `cma-bridge-ready`, `cma-devrun`), edition tooling (`cma-edition-build`, `-validate`, `-parity`), evidence and
 logging (`scripts/agent`), package and update tooling (`scripts/package`), private history (`scripts/history`),
 gap reporting (`scripts/limitations`), benchmark helpers, the companion build and the `scripts/tests/Test-*.ps1`
-suites. The skill's `script-parameters.md` reference lists every operation and parameter.
+suites. `tools/` bundles the self-contained test and Minecraft helpers (`tools/mc-check`, `tools/cma-drive`,
+`tools/mc-logscan`, `tools/mcworld`, `tools/cma-cake-soak`, and `tools/tests`). The skill's `script-parameters.md`
+reference lists every operation and parameter.
 
 ### Where private data lives
 

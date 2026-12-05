@@ -912,16 +912,13 @@ exit 1
         Assert-True (-not (Test-Path -LiteralPath $quitSentinelG7)) "[$adapter][g7] Teardown must NOT quit an unconfirmed JVM after cma-new-world.ps1 failed"
 
         # ------------------------------------------------------------------
-        # (h) Real 2-batch offline test through claude-skills/tools/mc-check/Invoke-McCheck.ps1:
+        # (h) Real 2-batch offline test through in-repo tools/mc-check/Invoke-McCheck.ps1:
         #     Batch 1 launches via stub cma-fast-session.ps1 -> real Invoke-McCheck.ps1 preserves
         #     launched + launchedProcess in last-run.json -> runner acquires identity -> Batch 2
         #     reuses owned client with -NoLaunch -> teardown quits with -ExpectedProcessId/StartTimeUtc.
         # ------------------------------------------------------------------
-        $realMcCheck = if (-not [string]::IsNullOrWhiteSpace($env:REPOS)) {
-            Join-Path $env:REPOS 'claude-skills/tools/mc-check/Invoke-McCheck.ps1'
-        } else {
-            Join-Path (Split-Path -Parent $repoRoot) 'claude-skills/tools/mc-check/Invoke-McCheck.ps1'
-        }
+        $realMcCheck = Join-Path $repoRoot 'tools/mc-check/Invoke-McCheck.ps1'
+        Assert-True (Test-Path -LiteralPath $realMcCheck -PathType Leaf) "[$adapter][h] In-repo tools/mc-check/Invoke-McCheck.ps1 must exist"
         if (Test-Path -LiteralPath $realMcCheck -PathType Leaf) {
             $caseH = Join-Path $adapterDir 'case-h-real-mccheck-2batch'
             $fakeRepoH = Join-Path $caseH 'fake-cma'

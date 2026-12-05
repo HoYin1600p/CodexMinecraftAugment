@@ -13,9 +13,9 @@ CMA runs on a single unified `main` branch (`0.18.3-dev` root Forge 1.18.2 plus 
 
 | Agent host | Start here | Skill / tooling path |
 | --- | --- | --- |
-| **Codex** | [`AGENTS.md`](../../AGENTS.md) | Repository-owned `.agents/skills/cma-work` and `.agents/skills/cma-bulk-*`. Optional user install: `pwsh -NoProfile -File scripts/package/Install-CmaSkill.ps1 -Agent codex` (or `-Agent all`). |
-| **Claude Code** | [`CLAUDE.md`](../../CLAUDE.md) | Repository-owned `.claude/skills/cma-work` and `.claude/skills/cma-bulk-*`. Optional user install: `pwsh -NoProfile -File scripts/package/Install-CmaSkill.ps1 -Agent claude` (or `-Agent all`). |
-| **Antigravity, Cursor, Gemini CLI, or generic agents** | This guide + [`docs/agent/README.md`](README.md) | Drive CMA directly via the PowerShell scripts under `scripts/` (`cma-instance.ps1`, `cma-fast-session.ps1`, `cma-agent.ps1`, `cma-native-plan.ps1`, `cma-join.ps1`, `cma-cli.ps1`) or raw HTTP against `http://127.0.0.1:<port>/v1/*`. |
+| **Codex** | [`AGENTS.md`](../../AGENTS.md) | Repository-owned `.agents/skills/cma-work`, `.agents/skills/cma-bulk-*`, and `.agents/skills/cma-cake-soak`. Optional user install: `pwsh -NoProfile -File scripts/package/Install-CmaSkill.ps1 -Agent codex` (or `-Agent all`). |
+| **Claude Code** | [`CLAUDE.md`](../../CLAUDE.md) | Repository-owned `.claude/skills/cma-work`, `.claude/skills/cma-bulk-*`, and `.claude/skills/cma-cake-soak`. Optional user install: `pwsh -NoProfile -File scripts/package/Install-CmaSkill.ps1 -Agent claude` (or `-Agent all`). |
+| **Antigravity, Cursor, Gemini CLI, or generic agents** | This guide + [`docs/agent/README.md`](README.md) | Drive CMA directly via `scripts/` (`cma-instance.ps1`, `cma-fast-session.ps1`, `cma-agent.ps1`, `cma-native-plan.ps1`, `cma-join.ps1`, `cma-cli.ps1`), bundled `tools/` (`mc-check`, `cma-drive`, `mc-logscan`, `mcworld`, `cma-cake-soak`), or raw HTTP against `http://127.0.0.1:<port>/v1/*`. |
 
 Read [`docs/agent/README.md`](README.md) for the full task-to-document index and [`docs/BRIDGE.md`](../BRIDGE.md) for
 the complete HTTP/1.1 protocol v1 specification.
@@ -24,16 +24,15 @@ the complete HTTP/1.1 protocol v1 specification.
 
 ## 2. Prerequisites
 
-- **PowerShell 7 (`pwsh`)** — required for all `scripts/*.ps1` helpers on Windows and Linux (macOS is untested and
-  requires passing `-PrismRoot <path>` explicitly). Raw HTTP agents that talk directly to the loopback bridge only need
-  an HTTP client such as `curl` or Python 3.
-- **Python 3** (`3.10+` for the inline `urllib` type annotations below) — required for scripted bulk-test spec builders,
-  static linting, the multi-version self-test suite (`tests/cma-selftest/`), or standalone `urllib` HTTP clients.
-- **Scripted / bulk testing (`mc-check`, optional)** — direct PowerShell CLI, `cma-native-plan.ps1`, and raw HTTP work
-  standalone from this repository alone. Scripted `mc-check` specs, `cma-bulk-*`, and `tests/cma-selftest/` additionally
-  require the separate `mc-check` tool (`claude-skills` repository, private / access on request): clone it beside this
-  checkout or set `REPOS` to their common parent folder, and set `WORKSPACES` to the same root as
-  `CMA_CODEX_WORKSPACES_ROOT` (or pass `--out-dir` when generating specs).
+- **PowerShell 7 (`pwsh`)** — required for all `scripts/*.ps1` and `tools/mc-check/` / `tools/cma-drive/` helpers on
+  Windows and Linux (macOS is untested and requires passing `-PrismRoot <path>` explicitly and installing `setsid`). Raw
+  HTTP agents that talk directly to the loopback bridge only need an HTTP client such as `curl` or Python 3.
+- **Python 3** (`3.10+` for the inline `urllib` type annotations below; `3.11+` for `tools/mcworld/`) — required for
+  scripted bulk-test spec builders, static linting, `tools/mc-logscan/`, `tools/mcworld/`, `tools/cma-cake-soak/`, the
+  multi-version self-test suite (`tests/cma-selftest/`), or standalone `urllib` HTTP clients.
+- **Self-contained tooling (`tools/`)** — no external helper repository is needed: `tools/mc-check/`,
+  `tools/cma-drive/`, `tools/mc-logscan/`, `tools/mcworld/`, `tools/cma-cake-soak/`, and `tools/tests/` are all bundled
+  directly inside this checkout.
 - **Prism Launcher** (recommended for multi-version instance management) **or** a Gradle dev-run:
   - `scripts/cma-platform.ps1` auto-detects default Prism roots (`%APPDATA%\PrismLauncher` on Windows;
     `${XDG_DATA_HOME:-$HOME/.local/share}/PrismLauncher` or the Flatpak data root on Linux). Override anytime with
@@ -103,8 +102,8 @@ SHA-256, and backs up any replaced CMA JAR into `mods/.cma-backups/<UTC>/`:
 
 > **Binary-release caveat:** Until the next binary release publishes freshly stamped JARs into `libs/`, `-Auto` installs
 > the sequence-28 published JARs — which predate `suppressMouseGrab`, shared `PlayerSafety`/incidents, and `actor.*`,
-> and do not yet include `1.20.1`, `1.21.8`, or `1.21.9` builds. Build from source (Option B below) and install via
-> `-Jar` for the full `0.18.3-dev` / `0.2.4+` / `0.2.5+` feature set.
+> and do not yet include `1.20.1`, `1.21.8`, or `1.21.9` builds. Build from source (Option B below, producing Git-stamped
+> `+<count>.<sha>` / `.<count>.<sha>` JARs) and install via `-Jar` for the current source feature set.
 
 ```powershell
 pwsh -NoProfile -File scripts/cma-instance.ps1 install-mod -Instance "<instance-id>" -Auto
@@ -337,25 +336,25 @@ Agents developing or testing CMA itself use the evidence workflow (`scripts/agen
 
 ---
 
-## 9. Scripted & bulk testing overview
+## 9. Scripted testing, bulk suites & bundled tools
 
 Never click through a large in-game test checklist one action per model turn (15–30 s/action). Run scripted
-`mc-check` specs first (~1–2 s/action):
+`mc-check` specs first (~1–2 s/action) using the runner bundled directly in this repository:
 
-> **Prerequisite for scripted / bulk / self-test runs:** Scripted `mc-check` specs, `cma-bulk-*`, and
-> `tests/cma-selftest/` require the separate `mc-check` tool from the private `claude-skills` repository (access on
-> request). Clone `claude-skills` beside this checkout (or set `REPOS` to their common parent folder), and set
-> `WORKSPACES` to the same root as `CMA_CODEX_WORKSPACES_ROOT` (or pass `--out-dir` to `build_selftest_specs.py`).
-> Without `mc-check`, direct PowerShell CLI control (`scripts/cma-agent.ps1`, `scripts/cma-native-plan.ps1`) and raw
-> loopback HTTP work standalone.
-
+- **Bundled tools under `tools/`** (100% self-contained — no external repo required):
+  - [`tools/mc-check/`](../../tools/mc-check/README.md) — data-driven `Invoke-McCheck.ps1` spec runner, schema, and helpers (`tools/tests/mc-check.tests.ps1`).
+  - [`tools/cma-drive/`](../../tools/cma-drive/README.md) — `CmaDrive.psm1` in-process PowerShell HTTP driver (`Connect-Cma`, `Invoke-CmaAction`, `Wait-CmaWorld`, `Stop-CmaClient`, offline `selftest.ps1`).
+  - [`tools/mc-logscan/`](../../tools/mc-logscan/README.md) — standard-library Python Minecraft/Forge log & crash scanner (`tools/tests/test_mc_logscan.py`).
+  - [`tools/mcworld/`](../../tools/mcworld/README.md) — offline Python NBT, Anvil region, `level.dat`, and comment-preserving JSON config inspector/editor (`tools/tests/test_mcworld*.py`).
+  - `tools/cma-cake-soak/` — Vault Hunters Cake Vault memory/lag soak runner (`Invoke-CmaVaultCakeSoak.ps1`) and class-histogram analyzer (`analyze_cake_soak.py`).
 - **Full scripted-testing guide**: [`docs/agent/SCRIPTED_TESTING.md`](SCRIPTED_TESTING.md).
-- **Modular bulk-testing skills** (available identically under `.agents/skills/` and `.claude/skills/`):
+- **Bundled repo-scoped skills** (available identically under `.agents/skills/` and `.claude/skills/`):
   - `cma-bulk-test` — orchestration and `scripts/Test-BulkInstances.ps1` preflight.
   - `cma-bulk-spec-author` — `targets.json` + modular batch builders, version matrix, and `scripts/cma_check_common.py`.
   - `cma-bulk-audit-gate` — zero-client-time static lint (`scripts/lint_mc_check_specs.py`) and `-WhatIf` dry runs.
   - `cma-bulk-runner-report` — persistent-client runner (`scripts/Invoke-BulkTarget.ps1`) and sanitized reporter
     (`scripts/report_lib.py`).
+  - `cma-cake-soak` — multi-hour Vault Hunters Cake Vault memory, stability, and lag soak workflow.
 - **Built-in 17-target CMA self-test suite**: [`tests/cma-selftest/README.md`](../../tests/cma-selftest/README.md)
   (covers `1.18.2`, `1.20.1`, `1.21.1`, `1.21.8`, `1.21.9`, `26.2`, and `26.3` across Fabric, Forge, and NeoForge).
 

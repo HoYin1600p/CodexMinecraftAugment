@@ -39,14 +39,17 @@ profiling, benchmarking, diagnostics and player automation.
   `editions/` for `1.18.2` Fabric, `1.20.1` Fabric/Forge, `1.21.1` Fabric/NeoForge/Forge, `1.21.8`
   Fabric/NeoForge, `1.21.9` Fabric/NeoForge, and `26.1.2`/`26.2`/`26.3` Fabric/NeoForge/Forge (see
   [Editions](#editions)).
-- **Unified `main` branch & agent workflow**: Codex (`.agents/skills/*` + `AGENTS.md`) and Claude Code
-  (`.claude/skills/*` + `CLAUDE.md`) live side by side on `main` — no permanent second branch or cross-branch
-  sync is needed (use short-lived task branches or Git worktrees for concurrent edits). Includes modular
-  bulk-testing skills (`cma-bulk-test`, `cma-bulk-spec-author`, `cma-bulk-audit-gate`,
-  `cma-bulk-runner-report`), the 17-target self-test suite ([`tests/cma-selftest/`](tests/cma-selftest/README.md)),
-  mandatory per-task evidence sessions, a private shadow workspace for logs/captures/reports, private audit
-  history, verified package updates (`sequence 28`), and workflow-gap reporting. External agents and contributors
-  start at [`docs/agent/AGENT_QUICKSTART.md`](docs/agent/AGENT_QUICKSTART.md) and
+- **Unified `main` branch, self-contained tools & agent workflow**: Codex (`.agents/skills/*` + `AGENTS.md`)
+  and Claude Code (`.claude/skills/*` + `CLAUDE.md`) live side by side on `main` — no permanent second branch,
+  cross-branch sync, or external helper repository is needed (use short-lived task branches or Git worktrees for
+  concurrent edits). Bundles six skills under both `.agents/skills/` and `.claude/skills/` (`cma-work`,
+  `cma-bulk-test`, `cma-bulk-spec-author`, `cma-bulk-audit-gate`, `cma-bulk-runner-report`, and `cma-cake-soak`),
+  self-contained testing and Minecraft tools under `tools/` (`tools/mc-check/`, `tools/cma-drive/`,
+  `tools/mc-logscan/`, `tools/mcworld/`, `tools/cma-cake-soak/`, and `tools/tests/`), the 17-target self-test
+  suite ([`tests/cma-selftest/`](tests/cma-selftest/README.md)), mandatory per-task evidence sessions, a private
+  shadow workspace for logs/captures/reports, private audit history, verified package updates (`sequence 28`),
+  and workflow-gap reporting. External agents and contributors start at
+  [`docs/agent/AGENT_QUICKSTART.md`](docs/agent/AGENT_QUICKSTART.md) and
   [`docs/agent/README.md`](docs/agent/README.md).
 - **Safety**: the bridge is off by default, binds to `127.0.0.1`, needs a random bearer token and starts
   disarmed; every state-changing action needs local arming; multiplayer mutation has its own default-off gate;
@@ -63,12 +66,12 @@ and agent handoff instructions, read the
 Repository work on unified `main` uses the discoverable `cma-work` skill
 ([`.agents/skills/cma-work/SKILL.md`](.agents/skills/cma-work/SKILL.md) for Codex;
 [`.claude/skills/cma-work/SKILL.md`](.claude/skills/cma-work/SKILL.md) for Claude Code),
-alongside the modular bulk-testing skills (`cma-bulk-test`, `cma-bulk-spec-author`,
-`cma-bulk-audit-gate`, `cma-bulk-runner-report`) under both `.agents/skills/` and
-`.claude/skills/`. The package installer copies `cma-work` into user skill folders
-(`%USERPROFILE%\.agents\skills` and/or `%USERPROFILE%\.claude\skills`):
-`pwsh -NoProfile -File scripts/package/Install-CmaSkill.ps1 -Agent all`; the update
-workflow keeps them current without requiring every agent to load the entire handbook.
+alongside the repo-scoped skills (`cma-bulk-test`, `cma-bulk-spec-author`, `cma-bulk-audit-gate`,
+`cma-bulk-runner-report`, and `cma-cake-soak`) under both `.agents/skills/` and `.claude/skills/`, and
+bundled tools under `tools/` (`mc-check`, `cma-drive`, `mc-logscan`, `mcworld`, `cma-cake-soak`). The package
+installer copies `cma-work` into user skill folders (`%USERPROFILE%\.agents\skills` and/or
+`%USERPROFILE%\.claude\skills`): `pwsh -NoProfile -File scripts/package/Install-CmaSkill.ps1 -Agent all`;
+the update workflow keeps them current without requiring every agent to load the entire handbook.
 
 Version `0.18.3-dev` (package sequence `28`, unified `main` branch) expands Forge 1.18.2 to **192 actions**
 and six standalone editions to **117–118 actions**, adding ReplayMod Phase 1 & Phase 2 (`replay.*` and
@@ -82,9 +85,10 @@ and [Native CMA benchmark suite](docs/NATIVE_BENCHMARK.md).
 ## Quick Start for External Agents & Contributors
 
 Whether you are using **Codex**, **Claude Code**, **Antigravity**, **Cursor**, **Gemini CLI**, or a plain
-HTTP/PowerShell/Python script on your own machine, you can drive CMA directly over PowerShell CLI or loopback HTTP
-without any maintainer-specific setup. (Scripted `mc-check` / bulk testing additionally requires the separate private
-`claude-skills` repository; see [`docs/agent/AGENT_QUICKSTART.md`](docs/agent/AGENT_QUICKSTART.md) Section 9.)
+HTTP/PowerShell/Python script on your own machine, this repository is **self-contained** — PowerShell CLI,
+loopback HTTP, scripted `mc-check` specs, modular `cma-bulk-*` / `cma-cake-soak` skills, `cma-drive`,
+`mc-logscan`, `mcworld`, and `tests/cma-selftest/` all run directly from this checkout without any external
+helper repository.
 For the full self-contained walkthrough (including `curl`/Python HTTP examples and portable
 `CMA_CODEX_WORKSPACES_ROOT` configuration), read
 [`docs/agent/AGENT_QUICKSTART.md`](docs/agent/AGENT_QUICKSTART.md) and
@@ -92,21 +96,22 @@ For the full self-contained walkthrough (including `curl`/Python HTTP examples a
 
 1. **Clone `main` and check prerequisites**
    - Required to run the tooling: **PowerShell 7** (`pwsh`), **Python 3** (`3.10+` for the inline quickstart HTTP snippet
-     and scripted/bulk helpers), and **Prism Launcher** (or Gradle dev-run via `scripts/cma-devrun.ps1`).
+     and scripted/bulk helpers; `3.11+` for `tools/mcworld/`), and **Prism Launcher** (or Gradle dev-run via
+     `scripts/cma-devrun.ps1`).
    - Required only if building JARs from source: **JDK 17** (`1.18.2`, `1.20.1`), **JDK 21** (`1.21.1`,
      `1.21.8`, `1.21.9`), and/or **JDK 25** (`26.1.2`, `26.2`, `26.3`).
    - **Required on Windows** (optional on Linux/macOS, where it defaults to `${XDG_DATA_HOME:-$HOME/.local/share}/codex-workspaces`):
      set `CMA_CODEX_WORKSPACES_ROOT` to an existing local directory outside any Git repository before running
-     `scripts/cma-instance.ps1` or other repo scripts (see [`docs/agent/AGENT_QUICKSTART.md`](docs/agent/AGENT_QUICKSTART.md) Section 3).
-   - **Optional (only for scripted `mc-check` / bulk / self-test runs):** requires the separate `mc-check` tool from
-     the private `claude-skills` repository (access on request). Clone it beside this checkout or set `REPOS` to their
-     common parent folder, and set `WORKSPACES` to the same root as `CMA_CODEX_WORKSPACES_ROOT` (or pass `--out-dir`).
+     `scripts/cma-instance.ps1`, `tools/mc-check/Invoke-McCheck.ps1`, or other repo scripts (see
+     [`docs/agent/AGENT_QUICKSTART.md`](docs/agent/AGENT_QUICKSTART.md) Section 3).
 
    ```powershell
    git clone https://github.com/HoYin1600p/CodexMinecraftAugment.git
    cd CodexMinecraftAugment
-   $env:CMA_CODEX_WORKSPACES_ROOT = Join-Path $env:LOCALAPPDATA 'cma-workspaces'
-   New-Item -ItemType Directory -Path $env:CMA_CODEX_WORKSPACES_ROOT -Force | Out-Null
+   if ($IsWindows) {
+     $env:CMA_CODEX_WORKSPACES_ROOT = Join-Path $env:LOCALAPPDATA 'cma-workspaces'
+     New-Item -ItemType Directory -Path $env:CMA_CODEX_WORKSPACES_ROOT -Force | Out-Null
+   }
    pwsh --version
    python --version
    ```

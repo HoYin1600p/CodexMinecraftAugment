@@ -8,11 +8,18 @@ The Git repository is the single canonical package:
 - `.claude/skills/cma-work/` contains the Claude Code edition of `cma-work` (see its
   `UPSTREAM.json` for how it tracks `.agents/skills/cma-work`, currently pinned at package
   sequence 28).
-- `.agents/skills/cma-bulk-*` and `.claude/skills/cma-bulk-*` (`cma-bulk-test`,
-  `cma-bulk-spec-author`, `cma-bulk-audit-gate`, `cma-bulk-runner-report`) are
-  **repo-scoped** modular bulk-testing skills that live alongside `cma-work` on `main`.
+- `.agents/skills/cma-bulk-*`, `.claude/skills/cma-bulk-*` (`cma-bulk-test`,
+  `cma-bulk-spec-author`, `cma-bulk-audit-gate`, `cma-bulk-runner-report`), and
+  `cma-cake-soak` (under both `.agents/skills/` and `.claude/skills/`) are
+  **repo-scoped** skills that live alongside `cma-work` on `main`.
   They are discovered directly from the checkout and are not installed into user skill
   directories by `Install-CmaSkill.ps1` or bound in `updates/manifest.json`.
+- `tools/` bundles CMA's self-contained testing and Minecraft utilities directly in the
+  repository so no external companion repo is required: `tools/mc-check/` (data-driven
+  scripted test runner), `tools/cma-drive/` (`CmaDrive.psm1` in-process PowerShell
+  client driver), `tools/mc-logscan/` (Minecraft/Forge log scanner), `tools/mcworld/`
+  (offline NBT/Anvil/JSON world inspector & editor), `tools/cma-cake-soak/` (Vault
+  Hunters Cake Vault soak runner & analyzer), and `tools/tests/` (offline unit tests).
 - `updates/manifest.json` binds package metadata (currently sequence 28, `defaultBranch: "main"`),
   mod (`mod` and `mod.editions`), JAR, Codex skill (`skill`), Claude skill (`claudeSkill`),
   compatibility, and official remotes.

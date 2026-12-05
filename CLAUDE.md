@@ -14,9 +14,13 @@ Fabric, Forge, and NeoForge) and which reference fits which task, is
 For Claude Code, use the Claude edition of the repository-owned skill at
 [`.claude/skills/cma-work/SKILL.md`](.claude/skills/cma-work/SKILL.md) for every
 CMA development, testing, client-control, release, update, or limitation-reporting
-task, and the modular bulk-testing skills under `.claude/skills/cma-bulk-*`
+task, the modular bulk-testing skills under `.claude/skills/cma-bulk-*`
 (`cma-bulk-test`, `cma-bulk-spec-author`, `cma-bulk-audit-gate`,
-`cma-bulk-runner-report`) for reusable multi-version scripted test suites.
+`cma-bulk-runner-report`) for reusable multi-version scripted test suites (driven by
+the bundled `tools/mc-check/Invoke-McCheck.ps1`), and `.claude/skills/cma-cake-soak`
+(`tools/cma-cake-soak/`) for Vault Hunters Cake Vault memory/lag soak runs. Additional
+bundled tools live under `tools/` (`mc-check`, `cma-drive`, `mc-logscan`, `mcworld`,
+`cma-cake-soak`).
 `.claude/skills/cma-work` is a copy of `.agents/skills/cma-work` with Claude Code
 adaptations; invoke `/cma-work` explicitly if it was not loaded automatically.
 

@@ -389,13 +389,8 @@ def main() -> int:
             return 2
         if args.mc_check:
             mc_check_script = Path(args.mc_check)
-        else:
-            import os
-            repos = os.environ.get("REPOS", "")
-            if repos:
-                mc_check_script = Path(repos) / "claude-skills" / "tools" / "mc-check" / "Invoke-McCheck.ps1"
-            elif cma_repo:
-                mc_check_script = cma_repo.parent / "claude-skills" / "tools" / "mc-check" / "Invoke-McCheck.ps1"
+        elif cma_repo:
+            mc_check_script = cma_repo / "tools" / "mc-check" / "Invoke-McCheck.ps1"
         if not mc_check_script or not mc_check_script.is_file():
             print("ERROR: --whatif requested but Invoke-McCheck.ps1 not found (pass --mc-check).", file=sys.stderr)
             return 2

@@ -54,8 +54,8 @@ Run `Invoke-McCheck.ps1 -WhatIf` against every generated spec (either directly o
 
 ```powershell
 python -B .agents/skills/cma-bulk-audit-gate/scripts/lint_mc_check_specs.py `
-  --specs-dir "$env:WORKSPACES/<project>/harness/specs" `
-  --whatif --mc-check "$env:REPOS/claude-skills/tools/mc-check/Invoke-McCheck.ps1"
+  --specs-dir "<shadow-workspace>/harness/specs" `
+  --whatif --mc-check "tools/mc-check/Invoke-McCheck.ps1"
 ```
 
 Every spec must exit `0` under `-WhatIf`.

@@ -1,0 +1,102 @@
+{
+  "$schema": "../mc-check.schema.json",
+  "description": "Port of verify-262-final.ps1: old world with removed blocks loads, day/night flips, placement clicks, spawn egg in a pillar, tint and confetti screenshots, log errors, recipe-cache save. Per version: -Instance 'CMA 26 Fabric' -Var loader=fabric.",
+
+  "vars": {
+    "loader": "neoforge",
+    "modVersion": "4.0.0",
+    "mcVersion": "26.2",
+    "worldName": "Showcase Alias Test",
+    "sourceWorld": "Buildscape Showcase",
+    "sourceInstance": "CMA 26 Neo",
+    "removals": "${env:WORKSPACES}/Buildscape-26/scratch/removals"
+  },
+
+  "instance": "CMA 26 Neo",
+  "jar": "${env:REPOS}/BuildScape-${mcVersion}/build/libs/buildscape-${loader}-${mcVersion}-${modVersion}.jar",
+  "installMatch": "buildscape-*.jar",
+
+  "world": {
+    "name": "${worldName}",
+    "copyFrom": "${env:APPDATA}/PrismLauncher/instances/${sourceInstance}/.minecraft/saves/${sourceWorld}",
+    "renameLevel": true
+  },
+
+  "cleanBefore": ["buildscape/cache/recipes.bscb"],
+
+  "steps": [
+    {
+      "forEach": {
+        "file": "${removals}/alias-checks-all.json",
+        "as": "c",
+        "steps": [
+          { "tp": "${c.x} ${c.y+2} ${c.z}" },
+          { "sleepMs": 1500 },
+          {
+            "check": {
+              "name": "${c.id} -> ${c.vanilla}",
+              "execute": "if block ${c.x} ${c.y} ${c.z} ${c.vanilla}",
+              "onFail": [
+                { "action": { "id": "world.inspect.blocks", "args": { "selector": "*", "radius": 2, "limit": 64 } } }
+              ]
+            }
+          }
+        ]
+      }
+    },
+
+    { "repeat": { "times": 2, "steps": [
+      { "cmd": "time set midnight", "ticks": 20 },
+      { "sleepMs": 2000 },
+      { "cmd": "time set noon", "ticks": 20 },
+      { "sleepMs": 2000 }
+    ] } },
+
+    { "tp": "300.5 -60 300.5 0 30" },
+    { "sleepMs": 3000 },
+    { "cmd": "fill 290 -61 290 315 -61 315 minecraft:grass_block" },
+    { "cmd": "fill 290 -60 290 315 -50 315 minecraft:air" },
+
+    {
+      "forEach": {
+        "items": [
+          { "item": "buildscape:poplar_planks", "tp": "300.5 -60 300.5 0 40", "x": 300, "z": 302 },
+          { "item": "buildscape:amethyst_pillar", "tp": "302.5 -60 300.5 0 40", "x": 302, "z": 302 }
+        ],
+        "as": "t",
+        "steps": [
+          { "tp": "${t.tp}" },
+          { "sleepMs": 500 },
+          { "use": { "item": "${t.item}", "aim": ["${t.x}", -61, "${t.z}"], "expectedId": "minecraft:grass_block", "settleMs": 800 } },
+          { "check": { "name": "single click places ${t.item}", "execute": "if block ${t.x} -60 ${t.z} ${t.item}" } }
+        ]
+      }
+    },
+    { "use": { "item": "minecraft:pig_spawn_egg", "aim": [302, -60, 302], "expectedId": "buildscape:amethyst_pillar", "settleMs": 800 } },
+    { "check": { "name": "pillar holds the spawn egg", "execute": "if data block 302 -60 302 DisplayedItem{id:\"minecraft:pig_spawn_egg\"}" } },
+
+    { "cmd": "setblock 305 -60 304 buildscape:cascade_block" },
+    { "cmd": "setblock 306 -60 304 minecraft:water" },
+    { "cmd": "setblock 304 -60 304 minecraft:white_wool" },
+    { "cmd": "setblock 303 -60 304 buildscape:cascade_block_no_mist" },
+    { "cmd": "weather clear" },
+    { "tp": "304.5 -59 298.5 0 15" },
+    { "sleepMs": 3000 },
+    { "capture": { "name": "cascade-shot", "reason": "cascade tint" } },
+    { "cmd": "particle buildscape:confetti 305.5 -57 303.5 1 1 1 0.05 300" },
+    { "sleepMs": 700 },
+    { "capture": { "name": "confetti-shot", "reason": "confetti variants" } }
+  ],
+
+  "log": {
+    "errorPatterns": ["/ERROR\\]", "Exception"],
+    "mustMatch": ["buildscape"],
+    "showPatterns": ["BDRE"],
+    "maxShow": 6,
+    "failOnErrors": false
+  },
+
+  "collect": [
+    { "from": "buildscape/cache/recipes.bscb", "to": "${removals}/recipes-${loader}.bscb" }
+  ]
+}
