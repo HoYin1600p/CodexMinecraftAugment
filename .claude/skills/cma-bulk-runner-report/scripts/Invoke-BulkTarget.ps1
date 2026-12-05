@@ -131,27 +131,121 @@ function Resolve-ValidatedCmaRepo([string]$ExplicitRepo, [string]$FallbackName) 
     throw "Cannot locate a valid CMA checkout (missing scripts/cma-instance.ps1). Pass -CmaRepo <path> to specify your CMA repository root."
 }
 
-function Resolve-PrismInstanceDir([string]$PrismRootPath, [string]$InstanceIdentifier) {
-    $instancesRoot = Join-Path $PrismRootPath 'instances'
-    $direct = Join-Path $instancesRoot $InstanceIdentifier
-    if (Test-Path -LiteralPath $direct -PathType Container) {
-        return $direct
+function Assert-ValidSingleFolderName([string]$FolderName, [string]$Label) {
+    if ([string]::IsNullOrWhiteSpace($FolderName)) {
+        throw "$Label must not be empty."
     }
-    if (Test-Path -LiteralPath $instancesRoot -PathType Container) {
-        foreach ($dir in Get-ChildItem -LiteralPath $instancesRoot -Directory -ErrorAction SilentlyContinue) {
+    if ($FolderName.Trim() -ne $FolderName) {
+        throw "Refusing unsafe $Label '$FolderName': leading or trailing whitespace is not allowed."
+    }
+    if ($FolderName -eq '.' -or $FolderName -eq '..' -or $FolderName.Contains('..') -or
+        $FolderName.Contains('/') -or $FolderName.Contains('\') -or $FolderName.Contains(':')) {
+        throw "Refusing unsafe $Label '$FolderName': path traversal and path separators are forbidden."
+    }
+}
+
+function Get-PathComparison {
+    if ($IsLinux -or $IsMacOS) { return [System.StringComparison]::Ordinal }
+    return [System.StringComparison]::OrdinalIgnoreCase
+}
+
+function Test-IsReparsePoint([string]$PathValue) {
+    if ([string]::IsNullOrWhiteSpace($PathValue) -or -not (Test-Path -LiteralPath $PathValue)) { return $false }
+    $item = Get-Item -LiteralPath $PathValue -Force
+    if (($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) { return $true }
+    if ($item.PSObject.Properties['LinkTarget'] -and -not [string]::IsNullOrWhiteSpace([string]$item.LinkTarget)) { return $true }
+    return $false
+}
+
+function Resolve-PhysicalPath([string]$PathValue) {
+    $full = [System.IO.Path]::GetFullPath($PathValue).TrimEnd('\', '/')
+    $segments = [System.Collections.Generic.List[string]]::new()
+    $probe = $full
+    while ($probe -and -not (Test-Path -LiteralPath $probe)) {
+        $parent = Split-Path -Parent $probe
+        if ([string]::IsNullOrWhiteSpace($parent) -or $parent -eq $probe) { break }
+        $segments.Add((Split-Path -Leaf $probe))
+        $probe = $parent.TrimEnd('\', '/')
+    }
+
+    $resolved = $probe
+    if ($probe -and (Test-Path -LiteralPath $probe)) {
+        # Walk existing ancestors from root down so symlinks/junctions at any ancestor resolve physically
+        $root = [System.IO.Path]::GetPathRoot($probe)
+        $rest = $probe.Substring($root.Length).TrimStart('\', '/')
+        $current = $root
+        if (-not [string]::IsNullOrWhiteSpace($rest)) {
+            foreach ($part in ($rest -split '[\\/]')) {
+                if ([string]::IsNullOrWhiteSpace($part)) { continue }
+                $next = Join-Path $current $part
+                if (Test-Path -LiteralPath $next) {
+                    $info = if (Test-Path -LiteralPath $next -PathType Container) {
+                        [System.IO.DirectoryInfo]::new($next)
+                    } else {
+                        [System.IO.FileInfo]::new($next)
+                    }
+                    $target = $info.ResolveLinkTarget($true)
+                    if ($null -ne $target) {
+                        $current = [System.IO.Path]::GetFullPath($target.FullName)
+                    } else {
+                        $current = [System.IO.Path]::GetFullPath($next)
+                    }
+                } else {
+                    $current = [System.IO.Path]::GetFullPath($next)
+                }
+            }
+        }
+        $resolved = $current.TrimEnd('\', '/')
+    }
+
+    for ($i = $segments.Count - 1; $i -ge 0; $i--) {
+        $resolved = [System.IO.Path]::GetFullPath((Join-Path $resolved $segments[$i])).TrimEnd('\', '/')
+    }
+    return $resolved
+}
+
+function Resolve-PrismInstanceDir([string]$PrismRootPath, [string]$InstanceIdentifier) {
+    $cmp = Get-PathComparison
+    $instancesRootFull = [System.IO.Path]::GetFullPath((Join-Path $PrismRootPath 'instances')).TrimEnd('\', '/')
+    $resolvedDir = $null
+
+    $isSafeDirect = $true
+    try { Assert-ValidSingleFolderName -FolderName $InstanceIdentifier -Label 'instance' } catch { $isSafeDirect = $false }
+
+    if ($isSafeDirect) {
+        $direct = [System.IO.Path]::GetFullPath((Join-Path $instancesRootFull $InstanceIdentifier)).TrimEnd('\', '/')
+        if (Test-Path -LiteralPath $direct -PathType Container) {
+            $resolvedDir = $direct
+        }
+    }
+
+    if (-not $resolvedDir -and (Test-Path -LiteralPath $instancesRootFull -PathType Container)) {
+        foreach ($dir in Get-ChildItem -LiteralPath $instancesRootFull -Directory -ErrorAction SilentlyContinue) {
             $cfgFile = Join-Path $dir.FullName 'instance.cfg'
             if (-not (Test-Path -LiteralPath $cfgFile -PathType Leaf)) { continue }
             foreach ($line in Get-Content -LiteralPath $cfgFile -ErrorAction SilentlyContinue) {
                 if ($line -match '^\s*name\s*=\s*(.+)$') {
                     if ($Matches[1].Trim() -eq $InstanceIdentifier) {
-                        return $dir.FullName
+                        $resolvedDir = [System.IO.Path]::GetFullPath($dir.FullName).TrimEnd('\', '/')
+                        break
                     }
                     break
                 }
             }
+            if ($resolvedDir) { break }
         }
     }
-    return $direct
+
+    if (-not $resolvedDir) {
+        Assert-ValidSingleFolderName -FolderName $InstanceIdentifier -Label 'instance'
+        $resolvedDir = [System.IO.Path]::GetFullPath((Join-Path $instancesRootFull $InstanceIdentifier)).TrimEnd('\', '/')
+    }
+
+    $resolvedParent = [System.IO.Path]::GetFullPath((Split-Path -Parent $resolvedDir)).TrimEnd('\', '/')
+    if (-not [string]::Equals($resolvedParent, $instancesRootFull, $cmp)) {
+        throw "Refusing Prism instance '$InstanceIdentifier': resolved path '$resolvedDir' escapes Prism instances root '$instancesRootFull'."
+    }
+    return $resolvedDir
 }
 
 function Resolve-PrismGameDir([string]$InstanceDir) {
@@ -164,42 +258,85 @@ function Resolve-PrismGameDir([string]$InstanceDir) {
     return (Join-Path $InstanceDir '.minecraft')
 }
 
-function Test-IsReparsePoint([string]$PathValue) {
-    if (-not (Test-Path -LiteralPath $PathValue)) { return $false }
-    $item = Get-Item -LiteralPath $PathValue -Force
-    return (($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0)
-}
-
 function Assert-ValidTemplateWorldName([string]$WorldName) {
-    if ([string]::IsNullOrWhiteSpace($WorldName)) {
-        throw 'Template world name must not be empty.'
-    }
-    if ($WorldName.Trim() -ne $WorldName) {
-        throw "Refusing unsafe templateWorld '$WorldName': leading or trailing whitespace is not allowed."
-    }
-    if ($WorldName -eq '.' -or $WorldName -eq '..' -or $WorldName.Contains('..') -or
-        $WorldName.Contains('/') -or $WorldName.Contains('\') -or $WorldName.Contains(':')) {
-        throw "Refusing unsafe templateWorld '$WorldName': path traversal and path separators are forbidden."
-    }
+    Assert-ValidSingleFolderName -FolderName $WorldName -Label 'templateWorld'
     if ($WorldName -notmatch '^[A-Za-z0-9 ._()\-]+$') {
         throw "Refusing unsafe templateWorld '$WorldName': must match ^[A-Za-z0-9 ._()\-]+$."
     }
 }
 
-function Resolve-SafeTemplatePaths([string]$GameDirPath, [string]$WorldName) {
+function Resolve-SafeTemplatePaths([string]$PrismRootPath, [string]$InstanceDirPath, [string]$GameDirPath, [string]$WorldName) {
     Assert-ValidTemplateWorldName $WorldName
+    $cmp = Get-PathComparison
+    $prismFull = [System.IO.Path]::GetFullPath($PrismRootPath).TrimEnd('\', '/')
+    $instancesRootFull = [System.IO.Path]::GetFullPath((Join-Path $prismFull 'instances')).TrimEnd('\', '/')
+    $instanceFull = [System.IO.Path]::GetFullPath($InstanceDirPath).TrimEnd('\', '/')
     $gameFull = [System.IO.Path]::GetFullPath($GameDirPath).TrimEnd('\', '/')
     $savesFull = [System.IO.Path]::GetFullPath((Join-Path $gameFull 'saves')).TrimEnd('\', '/')
     $tplFull = [System.IO.Path]::GetFullPath((Join-Path $savesFull $WorldName)).TrimEnd('\', '/')
-    $tplParent = [System.IO.Path]::GetFullPath((Split-Path -Parent $tplFull)).TrimEnd('\', '/')
-    $cmp = if ($IsLinux -or $IsMacOS) { [System.StringComparison]::Ordinal } else { [System.StringComparison]::OrdinalIgnoreCase }
-    if (-not [string]::Equals($tplParent, $savesFull, $cmp)) {
-        throw "Refusing templateWorld '$WorldName': resolved path '$tplFull' escapes saves directory '$savesFull'."
+
+    $checks = @(
+        @{ Child = $instancesRootFull; Parent = $prismFull;         Label = 'Prism instances root' }
+        @{ Child = $instanceFull;      Parent = $instancesRootFull; Label = 'Prism instance directory' }
+        @{ Child = $gameFull;          Parent = $instanceFull;      Label = 'instance game directory' }
+        @{ Child = $savesFull;         Parent = $gameFull;          Label = 'saves directory' }
+        @{ Child = $tplFull;           Parent = $savesFull;         Label = "templateWorld '$WorldName'" }
+    )
+    foreach ($pair in $checks) {
+        $actualParent = [System.IO.Path]::GetFullPath((Split-Path -Parent $pair.Child)).TrimEnd('\', '/')
+        if (-not [string]::Equals($actualParent, $pair.Parent, $cmp)) {
+            throw "Refusing $($pair.Label): resolved path '$($pair.Child)' escapes expected parent '$($pair.Parent)'."
+        }
     }
+
     return [pscustomobject]@{
-        GameDirFull  = $gameFull
-        SavesDirFull = $savesFull
-        TemplateFull = $tplFull
+        PrismRootFull     = $prismFull
+        InstancesRootFull = $instancesRootFull
+        InstanceDirFull   = $instanceFull
+        GameDirFull       = $gameFull
+        SavesDirFull      = $savesFull
+        TemplateFull      = $tplFull
+    }
+}
+
+function Assert-SafeTemplatePhysicalChain($TplInfo) {
+    $cmp = Get-PathComparison
+    $ordered = @(
+        @{ Path = $TplInfo.PrismRootFull;     Label = 'Prism root' }
+        @{ Path = $TplInfo.InstancesRootFull; Label = 'Prism instances root' }
+        @{ Path = $TplInfo.InstanceDirFull;   Label = 'instance directory' }
+        @{ Path = $TplInfo.GameDirFull;       Label = 'game directory' }
+        @{ Path = $TplInfo.SavesDirFull;      Label = 'saves directory' }
+        @{ Path = $TplInfo.TemplateFull;      Label = 'template directory' }
+    )
+
+    foreach ($node in $ordered) {
+        if (-not (Test-Path -LiteralPath $node.Path)) { continue }
+        if (Test-IsReparsePoint $node.Path) {
+            throw "Refusing -FreshTemplate: $($node.Label) '$($node.Path)' is a symlink/junction/reparse point."
+        }
+        if (-not (Test-Path -LiteralPath $node.Path -PathType Container)) {
+            throw "Refusing -FreshTemplate: $($node.Label) '$($node.Path)' is not a directory."
+        }
+    }
+
+    $physInstances = Resolve-PhysicalPath $TplInfo.InstancesRootFull
+    $physInstance  = Resolve-PhysicalPath $TplInfo.InstanceDirFull
+    $physGame      = Resolve-PhysicalPath $TplInfo.GameDirFull
+    $physSaves     = Resolve-PhysicalPath $TplInfo.SavesDirFull
+    $physTpl       = Resolve-PhysicalPath $TplInfo.TemplateFull
+
+    $physPairs = @(
+        @{ Child = $physInstance; Parent = $physInstances; Label = 'instance directory' }
+        @{ Child = $physGame;     Parent = $physInstance;  Label = 'game directory' }
+        @{ Child = $physSaves;    Parent = $physGame;      Label = 'saves directory' }
+        @{ Child = $physTpl;      Parent = $physSaves;     Label = 'template directory' }
+    )
+    foreach ($pair in $physPairs) {
+        $actualParent = [System.IO.Path]::GetFullPath((Split-Path -Parent $pair.Child)).TrimEnd('\', '/')
+        if (-not [string]::Equals($actualParent, $pair.Parent, $cmp)) {
+            throw "Refusing -FreshTemplate: physical $($pair.Label) '$($pair.Child)' escapes physical parent '$($pair.Parent)'."
+        }
     }
 }
 
@@ -262,7 +399,10 @@ $templateWorld = if ($cfg.PSObject.Properties['templateWorld'] -and $cfg.templat
 
 # Pre-flight validate templateWorld boundary before mutating run dirs, mods/, or launching
 if (-not [string]::IsNullOrWhiteSpace($templateWorld)) {
-    $null = Resolve-SafeTemplatePaths -GameDirPath $gameDirFull -WorldName $templateWorld
+    $preflightTplInfo = Resolve-SafeTemplatePaths -PrismRootPath $PrismRoot -InstanceDirPath $instanceDirFull -GameDirPath $gameDirFull -WorldName $templateWorld
+    if ($FreshTemplate) {
+        Assert-SafeTemplatePhysicalChain $preflightTplInfo
+    }
 }
 
 # Strict Codex / CMA evidence session validation BEFORE any run-dir, mod, or client mutation
@@ -299,6 +439,20 @@ if ($hasSessionContext) {
 
 function Get-RunningMinecraftJvms {
     $mcRegex = 'PrismLauncher|org\.prismlauncher|net\.minecraft|fabricmc|neoforged|minecraftforge'
+    if (-not [string]::IsNullOrWhiteSpace($env:CMA_BULK_JVM_PROBE_FILE) -and (Test-Path -LiteralPath $env:CMA_BULK_JVM_PROBE_FILE -PathType Leaf)) {
+        $probeRaw = Get-Content -LiteralPath $env:CMA_BULK_JVM_PROBE_FILE -Raw
+        if ([string]::IsNullOrWhiteSpace($probeRaw)) { return @() }
+        $probeItems = @($probeRaw | ConvertFrom-Json)
+        return @($probeItems | Where-Object {
+            $null -ne $_ -and [string]$_.CommandLine -match $mcRegex
+        } | ForEach-Object {
+            [pscustomobject]@{
+                ProcessId    = [int]$_.ProcessId
+                StartTimeUtc = [string]$_.StartTimeUtc
+                CommandLine  = [string]$_.CommandLine
+            }
+        })
+    }
     if ($IsLinux -or $IsMacOS) {
         $results = [System.Collections.ArrayList]::new()
         if ($IsLinux -and (Test-Path -LiteralPath '/proc' -PathType Container)) {
@@ -315,26 +469,43 @@ function Get-RunningMinecraftJvms {
                     if ($exe -notmatch '^java(\.exe)?$') { continue }
                     $cmd = $parts -join ' '
                     if ($cmd -match $mcRegex) {
+                        $startToken = ''
+                        $statFile = Join-Path $procDir.FullName 'stat'
+                        if (Test-Path -LiteralPath $statFile -PathType Leaf) {
+                            $statText = [System.IO.File]::ReadAllText($statFile)
+                            $closeParen = $statText.LastIndexOf(')')
+                            if ($closeParen -ge 0) {
+                                $fields = $statText.Substring($closeParen + 1).Trim() -split '\s+'
+                                if ($fields.Count -ge 20) {
+                                    $startToken = "ticks:$($fields[19])"
+                                }
+                            }
+                        }
                         $null = $results.Add([pscustomobject]@{
-                            ProcessId   = [int]$procDir.Name
-                            CommandLine = $cmd
+                            ProcessId    = [int]$procDir.Name
+                            StartTimeUtc = $startToken
+                            CommandLine  = $cmd
                         })
                     }
                 } catch { }
             }
             return @($results)
         }
-        $psOut = & ps -eo pid=,args= 2>$null
+        $psOut = & ps -eo pid=,lstart=,args= 2>$null
         foreach ($line in @($psOut)) {
-            if ($line -match '^\s*(\d+)\s+(.+)$') {
+            if ($line -match '^\s*(\d+)\s+([A-Z][a-z]{2}\s+[A-Z][a-z]{2}\s+\d+\s+\d{2}:\d{2}:\d{2}\s+\d{4})\s+(.+)$') {
                 $procId = [int]$Matches[1]
-                $cmd = $Matches[2]
+                $lstart = $Matches[2].Trim()
+                $cmd = $Matches[3]
                 $firstToken = ($cmd -split '\s+', 2)[0]
                 $exe = [System.IO.Path]::GetFileName($firstToken)
                 if ($exe -match '^java$' -and $cmd -match $mcRegex) {
+                    $startUtc = $lstart
+                    try { $startUtc = [DateTime]::Parse($lstart).ToUniversalTime().ToString('o') } catch { }
                     $null = $results.Add([pscustomobject]@{
-                        ProcessId   = $procId
-                        CommandLine = $cmd
+                        ProcessId    = $procId
+                        StartTimeUtc = $startUtc
+                        CommandLine  = $cmd
                     })
                 }
             }
@@ -344,11 +515,18 @@ function Get-RunningMinecraftJvms {
     return @(Get-CimInstance Win32_Process -Filter "Name='javaw.exe' OR Name='java.exe'" -ErrorAction SilentlyContinue |
         Where-Object { $_.CommandLine -match $mcRegex } |
         ForEach-Object {
+            $startUtc = if ($_.CreationDate) { ([DateTime]$_.CreationDate).ToUniversalTime().ToString('o') } else { '' }
             [pscustomobject]@{
-                ProcessId   = [int]$_.ProcessId
-                CommandLine = [string]$_.CommandLine
+                ProcessId    = [int]$_.ProcessId
+                StartTimeUtc = $startUtc
+                CommandLine  = [string]$_.CommandLine
             }
         })
+}
+
+function Get-JvmIdentityKey($Jvm) {
+    if ($null -eq $Jvm) { return '' }
+    return "$($Jvm.ProcessId)|$($Jvm.StartTimeUtc)"
 }
 
 function ConvertTo-PathMatchPattern([string]$FullPath) {
@@ -361,12 +539,13 @@ function ConvertTo-PathMatchPattern([string]$FullPath) {
 
 function Get-TargetInstanceJvms([string]$InstanceDirPath, [string]$GameDirPath) {
     $patterns = [System.Collections.Generic.List[string]]::new()
-    if (-not [string]::IsNullOrWhiteSpace($InstanceDirPath)) {
-        $patterns.Add((ConvertTo-PathMatchPattern $InstanceDirPath))
-    }
-    if (-not [string]::IsNullOrWhiteSpace($GameDirPath)) {
-        $gp = ConvertTo-PathMatchPattern $GameDirPath
-        if (-not $patterns.Contains($gp)) { $patterns.Add($gp) }
+    foreach ($candidatePath in @($InstanceDirPath, $GameDirPath)) {
+        if ([string]::IsNullOrWhiteSpace($candidatePath)) { continue }
+        foreach ($variant in @($candidatePath, (Resolve-PhysicalPath $candidatePath))) {
+            if ([string]::IsNullOrWhiteSpace($variant)) { continue }
+            $pat = ConvertTo-PathMatchPattern $variant
+            if (-not $patterns.Contains($pat)) { $patterns.Add($pat) }
+        }
     }
     $jvms = @(Get-RunningMinecraftJvms)
     return @($jvms | Where-Object {
@@ -379,27 +558,124 @@ function Get-TargetInstanceJvms([string]$InstanceDirPath, [string]$GameDirPath) 
     })
 }
 
-function Test-TargetInstanceJvmRunning {
-    return (@(Get-TargetInstanceJvms -InstanceDirPath $instanceDirFull -GameDirPath $gameDirFull).Count -gt 0)
+function Get-TargetInstanceJvmSnapshot {
+    return @(Get-TargetInstanceJvms -InstanceDirPath $instanceDirFull -GameDirPath $gameDirFull)
 }
 
-# 1. Target instance ownership guard (ALWAYS active, even with -AllowMultiClient)
-$targetExisting = @(Get-TargetInstanceJvms -InstanceDirPath $instanceDirFull -GameDirPath $gameDirFull)
-if ($targetExisting.Count -gt 0) {
-    $pids = ($targetExisting | ForEach-Object { $_.ProcessId }) -join ', '
-    throw "Refusing to run target '$Target' ('$instanceDirFull'): target Prism instance already has a running Minecraft client (PIDs: $pids). Quit it first; this run will not hijack or mutate an occupied instance."
+function Get-InstanceReservationLockPath([string]$PrismRootPath, [string]$InstanceDirPath) {
+    $lockDir = if (-not [string]::IsNullOrWhiteSpace($env:CMA_BULK_LOCK_DIR)) {
+        $env:CMA_BULK_LOCK_DIR
+    } else {
+        Join-Path ([System.IO.Path]::GetTempPath()) 'cma-bulk-instance-locks'
+    }
+    if (-not (Test-Path -LiteralPath $lockDir -PathType Container)) {
+        New-Item -ItemType Directory -Force -Path $lockDir | Out-Null
+    }
+    $physInstances = Resolve-PhysicalPath (Join-Path $PrismRootPath 'instances')
+    $physInstance = Resolve-PhysicalPath $InstanceDirPath
+    $keyText = "$physInstances|$physInstance"
+    if (-not ($IsLinux -or $IsMacOS)) {
+        $keyText = $keyText.ToLowerInvariant()
+    }
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $hashBytes = $sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($keyText))
+        $hashHex = ([System.BitConverter]::ToString($hashBytes) -replace '-', '').ToLowerInvariant()
+    } finally {
+        $sha.Dispose()
+    }
+    return (Join-Path $lockDir "$hashHex.lock")
 }
 
-# Strict 1-client-at-a-time guard (default ON unless -AllowMultiClient)
-if (-not $AllowMultiClient) {
-    $existing = @(Get-RunningMinecraftJvms)
-    if ($existing.Count -gt 0) {
-        $pids = ($existing | ForEach-Object { $_.ProcessId }) -join ', '
-        throw "Refusing to launch '$instance': another Minecraft client is already running (PIDs: $pids). Pass -AllowMultiClient only for parallel pool lanes."
+function Enter-InstanceReservationLock([string]$LockPath) {
+    try {
+        $stream = [System.IO.File]::Open(
+            $LockPath,
+            [System.IO.FileMode]::OpenOrCreate,
+            [System.IO.FileAccess]::ReadWrite,
+            [System.IO.FileShare]::None
+        )
+    } catch [System.IO.IOException] {
+        throw "Refusing to run target '$Target' ('$instanceDirFull'): target Prism instance is already reserved by another active bulk run (lock: $LockPath)."
+    }
+    try {
+        $metaJson = ([ordered]@{
+            pid           = $PID
+            target        = $Target
+            instance      = $instance
+            instanceDir   = $instanceDirFull
+            acquiredAtUtc = [DateTime]::UtcNow.ToString('o')
+        } | ConvertTo-Json -Compress)
+        $bytes = [System.Text.Encoding]::UTF8.GetBytes($metaJson)
+        $stream.SetLength(0)
+        $stream.Write($bytes, 0, $bytes.Length)
+        $stream.Flush()
+        return $stream
+    } catch {
+        $stream.Dispose()
+        throw
     }
 }
 
-# Resolve batch list (explicit in targets.json or sorted *.json in specs/<target>)
+function Exit-InstanceReservationLock($LockStream, [string]$LockPath) {
+    if ($null -ne $LockStream) {
+        try { $LockStream.Dispose() } catch { }
+    }
+    if (-not [string]::IsNullOrWhiteSpace($LockPath) -and (Test-Path -LiteralPath $LockPath -PathType Leaf)) {
+        try { Remove-Item -LiteralPath $LockPath -Force -ErrorAction SilentlyContinue } catch { }
+    }
+}
+
+$script:acquiredJvm = $null
+$script:ownershipViolation = $false
+$script:ownershipReason = ''
+
+function Sync-AcquiredJvm([DateTime]$LaunchWindowStartUtc) {
+    $live = @(Get-TargetInstanceJvmSnapshot)
+    if ($live.Count -eq 0) {
+        $script:acquiredJvm = $null
+        return [pscustomobject]@{ State = 'none'; Live = @(); Reason = '' }
+    }
+    if ($live.Count -gt 1) {
+        $pids = ($live | ForEach-Object { $_.ProcessId }) -join ', '
+        return [pscustomobject]@{
+            State  = 'ambiguous'
+            Live   = $live
+            Reason = "Multiple JVMs (PIDs: $pids) match target instance '$instanceDirFull'; refusing ambiguous client ownership."
+        }
+    }
+    $cur = $live[0]
+    if ($null -eq $script:acquiredJvm) {
+        if (-not [string]::IsNullOrWhiteSpace($cur.StartTimeUtc) -and -not $cur.StartTimeUtc.StartsWith('ticks:')) {
+            try {
+                $curStartUtc = [DateTimeOffset]::Parse($cur.StartTimeUtc).UtcDateTime
+                if ($curStartUtc -lt $LaunchWindowStartUtc.AddSeconds(-5)) {
+                    return [pscustomobject]@{
+                        State  = 'foreign'
+                        Live   = $live
+                        Reason = "Running JVM PID $($cur.ProcessId) (started $($cur.StartTimeUtc)) predates this run's launch window ($($LaunchWindowStartUtc.ToString('o'))); refusing to adopt foreign client."
+                    }
+                }
+            } catch { }
+        }
+        $script:acquiredJvm = [pscustomobject]@{
+            ProcessId    = [int]$cur.ProcessId
+            StartTimeUtc = [string]$cur.StartTimeUtc
+        }
+        return [pscustomobject]@{ State = 'owned'; Live = $live; Reason = '' }
+    }
+
+    if ((Get-JvmIdentityKey $cur) -eq (Get-JvmIdentityKey $script:acquiredJvm)) {
+        return [pscustomobject]@{ State = 'owned'; Live = $live; Reason = '' }
+    }
+    return [pscustomobject]@{
+        State  = 'replaced'
+        Live   = $live
+        Reason = "Running JVM (PID $($cur.ProcessId), started $($cur.StartTimeUtc)) does not match acquired JVM (PID $($script:acquiredJvm.ProcessId), started $($script:acquiredJvm.StartTimeUtc)); refusing to touch replacement client."
+    }
+}
+
+# Resolve batch list (explicit in targets.json or sorted *.json in specs/<target>) BEFORE acquiring lock
 $allBatches = if ($cfg.PSObject.Properties['batches'] -and @($cfg.batches).Count -gt 0) {
     @($cfg.batches | ForEach-Object { [string]$_ })
 } else {
@@ -434,330 +710,483 @@ function Invoke-StepScript([string]$ScriptFile, [string[]]$ScriptArgs) {
 }
 
 function Stop-OwnedClient([int]$WaitSeconds = 15) {
+    $liveBefore = @(Get-TargetInstanceJvmSnapshot)
+    if ($null -eq $script:acquiredJvm) {
+        if ($liveBefore.Count -eq 0) {
+            return [pscustomobject]@{
+                ExitCode           = 0
+                StillRunning       = $false
+                OwnershipViolation = $false
+                Reason             = ''
+                Succeeded          = $true
+            }
+        }
+        return [pscustomobject]@{
+            ExitCode           = -1
+            StillRunning       = $true
+            OwnershipViolation = $true
+            Reason             = "No acquired JVM is bound for '$instance'; refusing to quit unowned JVM(s)."
+            Succeeded          = $false
+        }
+    }
+
+    if ($liveBefore.Count -eq 0) {
+        $script:acquiredJvm = $null
+        return [pscustomobject]@{
+            ExitCode           = 0
+            StillRunning       = $false
+            OwnershipViolation = $false
+            Reason             = ''
+            Succeeded          = $true
+        }
+    }
+
+    $expectedKey = Get-JvmIdentityKey $script:acquiredJvm
+    if ($liveBefore.Count -gt 1 -or (Get-JvmIdentityKey $liveBefore[0]) -ne $expectedKey) {
+        $obs = ($liveBefore | ForEach-Object { "PID=$($_.ProcessId) start=$($_.StartTimeUtc)" }) -join '; '
+        return [pscustomobject]@{
+            ExitCode           = -1
+            StillRunning       = $true
+            OwnershipViolation = $true
+            Reason             = "Refusing to quit: running JVM(s) [$obs] do not match acquired JVM (PID=$($script:acquiredJvm.ProcessId) start=$($script:acquiredJvm.StartTimeUtc))."
+            Succeeded          = $false
+        }
+    }
+
     $quitArgs = @('quit', '-InstanceName', $instance)
     if (-not [string]::IsNullOrWhiteSpace($PrismRoot)) {
         $quitArgs += @('-PrismRoot', $PrismRoot)
     }
     $quitRc = Invoke-StepScript (Join-Path (Join-Path $CmaRepo 'scripts') 'cma-instance.ps1') $quitArgs
+
     $deadline = [DateTime]::UtcNow.AddSeconds($WaitSeconds)
-    $stillRunning = Test-TargetInstanceJvmRunning
-    while ($stillRunning -and [DateTime]::UtcNow -lt $deadline) {
+    $liveAfter = @(Get-TargetInstanceJvmSnapshot)
+    $acquiredStillRunning = (@($liveAfter | Where-Object { (Get-JvmIdentityKey $_) -eq $expectedKey }).Count -gt 0)
+    while ($acquiredStillRunning -and [DateTime]::UtcNow -lt $deadline) {
         Start-Sleep -Seconds 1
-        $stillRunning = Test-TargetInstanceJvmRunning
+        $liveAfter = @(Get-TargetInstanceJvmSnapshot)
+        $acquiredStillRunning = (@($liveAfter | Where-Object { (Get-JvmIdentityKey $_) -eq $expectedKey }).Count -gt 0)
     }
+
+    $foreignAfter = @($liveAfter | Where-Object { (Get-JvmIdentityKey $_) -ne $expectedKey })
+    if (-not $acquiredStillRunning) {
+        $script:acquiredJvm = $null
+    }
+    if ($foreignAfter.Count -gt 0) {
+        $fObs = ($foreignAfter | ForEach-Object { "PID=$($_.ProcessId) start=$($_.StartTimeUtc)" }) -join '; '
+        return [pscustomobject]@{
+            ExitCode           = $quitRc
+            StillRunning       = $true
+            OwnershipViolation = $true
+            Reason             = "Foreign/replacement JVM appeared during shutdown [$fObs]."
+            Succeeded          = $false
+        }
+    }
+
     return [pscustomobject]@{
-        ExitCode     = $quitRc
-        StillRunning = $stillRunning
-        Succeeded    = ($quitRc -eq 0 -and -not $stillRunning)
+        ExitCode           = $quitRc
+        StillRunning       = $acquiredStillRunning
+        OwnershipViolation = $false
+        Reason             = ''
+        Succeeded          = ($quitRc -eq 0 -and -not $acquiredStillRunning)
     }
 }
 
-# Create run root only after all pre-flight guards have passed
-New-Item -ItemType Directory -Force -Path $runRoot | Out-Null
+# 1. Atomically reserve the resolved Prism instance BEFORE pre-flight JVM check or any mutation
+$instanceLockPath = Get-InstanceReservationLockPath -PrismRootPath $PrismRoot -InstanceDirPath $instanceDirFull
+$instanceLockStream = Enter-InstanceReservationLock -LockPath $instanceLockPath
 
-# 2. Optional target mod JAR sync into mods/ (compare SHA-256 so rebuilt JARs always update)
-if (-not $SkipJarSync) {
-    $jarSrc = ''
-    if ($tInfo.PSObject.Properties['jarPath'] -and $tInfo.jarPath) {
-        $jarSrc = Expand-ConfigPath ([string]$tInfo.jarPath)
-    } elseif ($jarName -and $cfg.PSObject.Properties['jarDir'] -and $cfg.jarDir) {
-        $jarSrc = Join-Path (Expand-ConfigPath ([string]$cfg.jarDir)) (Expand-ConfigPath $jarName)
-    }
-    if ($jarSrc) {
-        if (-not (Test-Path -LiteralPath $jarSrc)) {
-            throw "Configured mod JAR not found: $jarSrc"
-        }
-        $modsDir = Join-Path $gameDirFull 'mods'
-        if (-not (Test-Path -LiteralPath $modsDir -PathType Container)) {
-            New-Item -ItemType Directory -Force -Path $modsDir | Out-Null
-        }
-        $dstJar = Join-Path $modsDir (Split-Path -Leaf $jarSrc)
-        $needsCopy = $true
-        if (Test-Path -LiteralPath $dstJar -PathType Leaf) {
-            $srcHash = (Get-FileHash -LiteralPath $jarSrc -Algorithm SHA256).Hash
-            $dstHash = (Get-FileHash -LiteralPath $dstJar -Algorithm SHA256).Hash
-            $needsCopy = ($srcHash -ne $dstHash)
-        }
-        if ($needsCopy) {
-            Write-Host "[$Target] Syncing mod JAR -> $dstJar"
-            Copy-Item -LiteralPath $jarSrc -Destination $dstJar -Force
-        }
-    }
-}
-
-# Preserve existing batch entries when doing a partial -Batches re-run
-$summaryPath = Join-Path $runRoot 'target_summary.json'
-$prevByBatch = [ordered]@{}
-if ($batchFilter.Count -gt 0 -and (Test-Path -LiteralPath $summaryPath)) {
-    $prev = Get-Content -LiteralPath $summaryPath -Raw | ConvertFrom-Json
-    foreach ($pb in ($prev.batches | Where-Object { $_ })) {
-        $prevByBatch[[string]$pb.batch] = $pb
-    }
-}
-
-$clientOwnedByRun = $false
-$clientRunning = $false
-$sinceLaunch = 0
 $hadFailure = $false
 $teardownFailed = $false
-$runError = ''
-$runStartUtc = [DateTime]::UtcNow
-$runStartedAt = Get-Date
-$summary = [ordered]@{
-    target          = $Target
-    instance        = $instance
-    mc              = $mcVersion
-    loader          = $loader
-    jar             = $jarName
-    startedAt       = $runStartedAt.ToString('o')
-    startedAtUtc    = $runStartUtc.ToString('o')
-    finishedAt      = ''
-    expectedBatches = @($allBatches | ForEach-Object { [System.IO.Path]::GetFileNameWithoutExtension($_) })
-    selectedBatches = @($batchesToRun | ForEach-Object { [System.IO.Path]::GetFileNameWithoutExtension($_) })
-    hadFailure      = $false
-    teardownFailed  = $false
-    batches         = @()
-    capturedFiles   = @()
-    crashReports    = @()
-}
 
 try {
-    # 3. Optional template world creation (keeps client open for Batch 1!)
-    if (-not [string]::IsNullOrWhiteSpace($templateWorld)) {
-        $tplInfo = Resolve-SafeTemplatePaths -GameDirPath $gameDirFull -WorldName $templateWorld
-        $savesDirFull = $tplInfo.SavesDirFull
-        $tplPathFull = $tplInfo.TemplateFull
+    # Target instance ownership guard (ALWAYS active, even with -AllowMultiClient, while holding lock)
+    $targetExisting = @(Get-TargetInstanceJvmSnapshot)
+    if ($targetExisting.Count -gt 0) {
+        $pids = ($targetExisting | ForEach-Object { $_.ProcessId }) -join ', '
+        throw "Refusing to run target '$Target' ('$instanceDirFull'): target Prism instance already has a running Minecraft client (PIDs: $pids). Quit it first; this run will not hijack or mutate an occupied instance."
+    }
 
-        if ($FreshTemplate) {
-            if (Test-Path -LiteralPath $savesDirFull) {
-                if (-not (Test-Path -LiteralPath $savesDirFull -PathType Container)) {
-                    throw "Refusing -FreshTemplate: saves path '$savesDirFull' is not a directory."
-                }
-                if (Test-IsReparsePoint $savesDirFull) {
-                    throw "Refusing -FreshTemplate: saves directory '$savesDirFull' is a reparse point/symlink."
-                }
-                if (Test-IsReparsePoint $gameDirFull) {
-                    throw "Refusing -FreshTemplate: game directory '$gameDirFull' is a reparse point/symlink."
-                }
+    # Strict 1-client-at-a-time guard (default ON unless -AllowMultiClient)
+    if (-not $AllowMultiClient) {
+        $existing = @(Get-RunningMinecraftJvms)
+        if ($existing.Count -gt 0) {
+            $pids = ($existing | ForEach-Object { $_.ProcessId }) -join ', '
+            throw "Refusing to launch '$instance': another Minecraft client is already running (PIDs: $pids). Pass -AllowMultiClient only for parallel pool lanes."
+        }
+    }
+
+    # Create run root only after lock + all pre-flight guards have passed
+    New-Item -ItemType Directory -Force -Path $runRoot | Out-Null
+
+    # 2. Optional target mod JAR sync into mods/ (compare SHA-256 so rebuilt JARs always update)
+    if (-not $SkipJarSync) {
+        $jarSrc = ''
+        if ($tInfo.PSObject.Properties['jarPath'] -and $tInfo.jarPath) {
+            $jarSrc = Expand-ConfigPath ([string]$tInfo.jarPath)
+        } elseif ($jarName -and $cfg.PSObject.Properties['jarDir'] -and $cfg.jarDir) {
+            $jarSrc = Join-Path (Expand-ConfigPath ([string]$cfg.jarDir)) (Expand-ConfigPath $jarName)
+        }
+        if ($jarSrc) {
+            if (-not (Test-Path -LiteralPath $jarSrc)) {
+                throw "Configured mod JAR not found: $jarSrc"
+            }
+            $modsDir = Join-Path $gameDirFull 'mods'
+            if (-not (Test-Path -LiteralPath $modsDir -PathType Container)) {
+                New-Item -ItemType Directory -Force -Path $modsDir | Out-Null
+            }
+            $dstJar = Join-Path $modsDir (Split-Path -Leaf $jarSrc)
+            $needsCopy = $true
+            if (Test-Path -LiteralPath $dstJar -PathType Leaf) {
+                $srcHash = (Get-FileHash -LiteralPath $jarSrc -Algorithm SHA256).Hash
+                $dstHash = (Get-FileHash -LiteralPath $dstJar -Algorithm SHA256).Hash
+                $needsCopy = ($srcHash -ne $dstHash)
+            }
+            if ($needsCopy) {
+                Write-Host "[$Target] Syncing mod JAR -> $dstJar"
+                Copy-Item -LiteralPath $jarSrc -Destination $dstJar -Force
+            }
+        }
+    }
+
+    # Preserve existing batch entries when doing a partial -Batches re-run
+    $summaryPath = Join-Path $runRoot 'target_summary.json'
+    $prevByBatch = [ordered]@{}
+    if ($batchFilter.Count -gt 0 -and (Test-Path -LiteralPath $summaryPath)) {
+        $prev = Get-Content -LiteralPath $summaryPath -Raw | ConvertFrom-Json
+        foreach ($pb in ($prev.batches | Where-Object { $_ })) {
+            $prevByBatch[[string]$pb.batch] = $pb
+        }
+    }
+
+    $clientRunning = $false
+    $sinceLaunch = 0
+    $runError = ''
+    $runStartUtc = [DateTime]::UtcNow
+    $runStartedAt = Get-Date
+    $summary = [ordered]@{
+        target          = $Target
+        instance        = $instance
+        mc              = $mcVersion
+        loader          = $loader
+        jar             = $jarName
+        startedAt       = $runStartedAt.ToString('o')
+        startedAtUtc    = $runStartUtc.ToString('o')
+        finishedAt      = ''
+        expectedBatches = @($allBatches | ForEach-Object { [System.IO.Path]::GetFileNameWithoutExtension($_) })
+        selectedBatches = @($batchesToRun | ForEach-Object { [System.IO.Path]::GetFileNameWithoutExtension($_) })
+        hadFailure      = $false
+        teardownFailed  = $false
+        batches         = @()
+        capturedFiles   = @()
+        crashReports    = @()
+    }
+
+    try {
+        # 3. Optional template world creation (keeps client open for Batch 1!)
+        if (-not [string]::IsNullOrWhiteSpace($templateWorld)) {
+            $tplInfo = Resolve-SafeTemplatePaths -PrismRootPath $PrismRoot -InstanceDirPath $instanceDirFull -GameDirPath $gameDirFull -WorldName $templateWorld
+            $tplPathFull = $tplInfo.TemplateFull
+
+            if ($FreshTemplate) {
+                Assert-SafeTemplatePhysicalChain $tplInfo
                 if (Test-Path -LiteralPath $tplPathFull) {
-                    if (Test-IsReparsePoint $tplPathFull) {
-                        throw "Refusing -FreshTemplate: template directory '$tplPathFull' is a reparse point/symlink."
-                    }
-                    if (-not (Test-Path -LiteralPath $tplPathFull -PathType Container)) {
-                        throw "Refusing -FreshTemplate: template path '$tplPathFull' is not a directory."
-                    }
                     Remove-Item -LiteralPath $tplPathFull -Recurse -Force
                 }
             }
-        }
 
-        if (-not (Test-Path -LiteralPath $tplPathFull -PathType Container)) {
-            Write-Host "[$Target] Creating template world '$templateWorld'..."
-            $newWorldArgs = @($templateWorld, '-Instance', $instance, '-TimeoutSeconds', '900')
-            if (-not [string]::IsNullOrWhiteSpace($PrismRoot)) {
-                $newWorldArgs += @('-PrismRoot', $PrismRoot)
-            }
-            $clientOwnedByRun = $true
-            $rc = Invoke-StepScript (Join-Path $CmaRepo 'scripts/cma-new-world.ps1') $newWorldArgs
-            if ($rc -ne 0) {
-                throw "cma-new-world.ps1 failed for $Target (exit $rc)"
-            }
-            # Re-resolve gameDir in case Prism created 'minecraft' vs '.minecraft' on launch
-            $gameDir = Resolve-PrismGameDir $instanceDirFull
-            $gameDirFull = [System.IO.Path]::GetFullPath($gameDir).TrimEnd('\', '/')
-            $tplInfoAfter = Resolve-SafeTemplatePaths -GameDirPath $gameDirFull -WorldName $templateWorld
-            if (-not (Test-Path -LiteralPath $tplInfoAfter.TemplateFull -PathType Container)) {
-                throw "Template world '$templateWorld' was not found under expected saves directory '$($tplInfoAfter.SavesDirFull)' after cma-new-world.ps1 completed."
-            }
-            $clientRunning = Test-TargetInstanceJvmRunning
-            $sinceLaunch = 0
-            Start-Sleep -Seconds 2
-        }
-    }
-
-    # 4. Run batches sequentially on the persistent client
-    foreach ($bf in $batchesToRun) {
-        $specPath = Join-Path $specsDir $bf
-        if (-not (Test-Path -LiteralPath $specPath)) {
-            throw "Missing spec: $specPath"
-        }
-        $batchSlug = [System.IO.Path]::GetFileNameWithoutExtension($bf)
-        $workDir = Join-Path $runRoot $batchSlug
-        New-Item -ItemType Directory -Force -Path $workDir | Out-Null
-
-        if ($clientRunning) {
-            if (-not (Test-TargetInstanceJvmRunning)) {
-                Write-Warning "[$Target] Client exited unexpectedly before $batchSlug; launching fresh."
-                $clientRunning = $false
-                $sinceLaunch = 0
-            } elseif ($FreshClient) {
-                Write-Host "[$Target] FreshClient requested while client is already running; quitting cleanly before $batchSlug..."
-                $stopRes = Stop-OwnedClient
-                if (-not $stopRes.Succeeded) {
-                    $teardownFailed = $true
-                    $hadFailure = $true
-                    throw "Failed to quit target '$Target' client before batch '$batchSlug' (exit=$($stopRes.ExitCode), stillRunning=$($stopRes.StillRunning)); refusing to relaunch."
+            if (-not (Test-Path -LiteralPath $tplPathFull -PathType Container)) {
+                Write-Host "[$Target] Creating template world '$templateWorld'..."
+                $newWorldArgs = @($templateWorld, '-Instance', $instance, '-TimeoutSeconds', '900')
+                if (-not [string]::IsNullOrWhiteSpace($PrismRoot)) {
+                    $newWorldArgs += @('-PrismRoot', $PrismRoot)
                 }
-                $clientRunning = $false
-                $clientOwnedByRun = $false
-                $sinceLaunch = 0
-            } elseif ($RelaunchEvery -gt 0 -and $sinceLaunch -ge $RelaunchEvery) {
-                Write-Host "[$Target] Reached RelaunchEvery=$RelaunchEvery; cycling client cleanly before $batchSlug..."
-                $stopRes = Stop-OwnedClient
-                if (-not $stopRes.Succeeded) {
-                    $teardownFailed = $true
-                    $hadFailure = $true
-                    throw "Failed to quit target '$Target' client before relaunching for '$batchSlug' (exit=$($stopRes.ExitCode), stillRunning=$($stopRes.StillRunning)); refusing to relaunch."
+                $newWorldStartUtc = [DateTime]::UtcNow
+                $rc = Invoke-StepScript (Join-Path $CmaRepo 'scripts/cma-new-world.ps1') $newWorldArgs
+                $syncAfterNew = Sync-AcquiredJvm -LaunchWindowStartUtc $newWorldStartUtc
+                if ($syncAfterNew.State -in @('replaced', 'foreign', 'ambiguous')) {
+                    $script:ownershipViolation = $true
+                    $script:ownershipReason = $syncAfterNew.Reason
+                    throw $syncAfterNew.Reason
                 }
-                $clientRunning = $false
-                $clientOwnedByRun = $false
+                $clientRunning = ($syncAfterNew.State -eq 'owned')
+                if ($rc -ne 0) {
+                    throw "cma-new-world.ps1 failed for $Target (exit $rc)"
+                }
+                # Re-resolve gameDir in case Prism created 'minecraft' vs '.minecraft' on launch
+                $gameDir = Resolve-PrismGameDir $instanceDirFull
+                $gameDirFull = [System.IO.Path]::GetFullPath($gameDir).TrimEnd('\', '/')
+                $tplInfoAfter = Resolve-SafeTemplatePaths -PrismRootPath $PrismRoot -InstanceDirPath $instanceDirFull -GameDirPath $gameDirFull -WorldName $templateWorld
+                if (-not (Test-Path -LiteralPath $tplInfoAfter.TemplateFull -PathType Container)) {
+                    throw "Template world '$templateWorld' was not found under expected saves directory '$($tplInfoAfter.SavesDirFull)' after cma-new-world.ps1 completed."
+                }
                 $sinceLaunch = 0
+                Start-Sleep -Seconds 2
             }
         }
 
-        $mcArgs = @('-Spec', $specPath, '-Instance', $instance, '-CmaRepo', $CmaRepo, '-WorkDir', $workDir)
-        if (-not [string]::IsNullOrWhiteSpace($PrismRoot)) {
-            $mcArgs += @('-PrismRoot', $PrismRoot)
-        }
-        if (-not $FreshClient) {
-            $mcArgs += '-KeepClient'
-            if ($clientRunning) { $mcArgs += '-NoLaunch' }
-        }
-
-        $lastRunPath = Join-Path $workDir 'last-run.json'
-        $hadPriorResult = Test-Path -LiteralPath $lastRunPath -PathType Leaf
-        $priorResultMtimeUtc = if ($hadPriorResult) { (Get-Item -LiteralPath $lastRunPath).LastWriteTimeUtc } else { [DateTime]::MinValue }
-
-        Write-Host "[$Target] Running batch $batchSlug (NoLaunch=$($clientRunning -and -not $FreshClient))..."
-        $batchStartUtc = [DateTime]::UtcNow
-        $bStart = Get-Date
-        $clientOwnedByRun = $true
-        $rc = Invoke-StepScript $McCheckScript $mcArgs
-        $bEnd = Get-Date
-        $batchEndUtc = [DateTime]::UtcNow
-
-        $clientRunning = Test-TargetInstanceJvmRunning
-        if (-not $clientRunning) {
-            $clientOwnedByRun = $false
-        }
-        $sinceLaunch++
-
-        $missingResult = $false
-        $staleResult = $false
-        $unreadableResult = $false
-        $resultUpdatedUtc = ''
-
-        if (-not (Test-Path -LiteralPath $lastRunPath -PathType Leaf)) {
-            $missingResult = $true
-        } else {
-            $lrItem = Get-Item -LiteralPath $lastRunPath
-            $mtimeUtc = $lrItem.LastWriteTimeUtc
-            $resultUpdatedUtc = $mtimeUtc.ToString('o')
-            if ($mtimeUtc -lt $batchStartUtc -or ($hadPriorResult -and $mtimeUtc -eq $priorResultMtimeUtc)) {
-                $staleResult = $true
+        # 4. Run batches sequentially on the persistent client
+        foreach ($bf in $batchesToRun) {
+            $specPath = Join-Path $specsDir $bf
+            if (-not (Test-Path -LiteralPath $specPath)) {
+                throw "Missing spec: $specPath"
             }
-            try {
-                $parsedResult = Get-Content -LiteralPath $lastRunPath -Raw | ConvertFrom-Json
-                if ($null -eq $parsedResult -or $parsedResult -is [string] -or $parsedResult -is [System.Array]) {
-                    $unreadableResult = $true
-                } elseif ($parsedResult.PSObject.Properties['startedAt'] -and -not [string]::IsNullOrWhiteSpace([string]$parsedResult.startedAt)) {
-                    try {
-                        $parsedStartUtc = [DateTimeOffset]::Parse([string]$parsedResult.startedAt).UtcDateTime
-                        if ($parsedStartUtc -lt $batchStartUtc.AddSeconds(-2)) {
-                            $staleResult = $true
+            $batchSlug = [System.IO.Path]::GetFileNameWithoutExtension($bf)
+            $workDir = Join-Path $runRoot $batchSlug
+            New-Item -ItemType Directory -Force -Path $workDir | Out-Null
+
+            # Verify live JVM ownership before starting the next batch
+            $preBatchSync = Sync-AcquiredJvm -LaunchWindowStartUtc $runStartUtc
+            if ($preBatchSync.State -in @('replaced', 'foreign', 'ambiguous')) {
+                $script:ownershipViolation = $true
+                $script:ownershipReason = $preBatchSync.Reason
+                $teardownFailed = $true
+                $hadFailure = $true
+                throw $preBatchSync.Reason
+            }
+            if ($clientRunning -and $preBatchSync.State -eq 'none') {
+                Write-Warning "[$Target] Owned client exited unexpectedly before $batchSlug; launching fresh."
+                $clientRunning = $false
+                $sinceLaunch = 0
+            } elseif ($preBatchSync.State -eq 'owned') {
+                $clientRunning = $true
+                if ($FreshClient) {
+                    Write-Host "[$Target] FreshClient requested while client is already running; quitting cleanly before $batchSlug..."
+                    $stopRes = Stop-OwnedClient
+                    if (-not $stopRes.Succeeded) {
+                        if ($stopRes.OwnershipViolation) {
+                            $script:ownershipViolation = $true
+                            $script:ownershipReason = $stopRes.Reason
                         }
-                    } catch { }
+                        $teardownFailed = $true
+                        $hadFailure = $true
+                        throw "Failed to quit target '$Target' client before batch '$batchSlug' (exit=$($stopRes.ExitCode), stillRunning=$($stopRes.StillRunning), reason=$($stopRes.Reason)); refusing to relaunch."
+                    }
+                    $clientRunning = $false
+                    $sinceLaunch = 0
+                } elseif ($RelaunchEvery -gt 0 -and $sinceLaunch -ge $RelaunchEvery) {
+                    Write-Host "[$Target] Reached RelaunchEvery=$RelaunchEvery; cycling client cleanly before $batchSlug..."
+                    $stopRes = Stop-OwnedClient
+                    if (-not $stopRes.Succeeded) {
+                        if ($stopRes.OwnershipViolation) {
+                            $script:ownershipViolation = $true
+                            $script:ownershipReason = $stopRes.Reason
+                        }
+                        $teardownFailed = $true
+                        $hadFailure = $true
+                        throw "Failed to quit target '$Target' client before relaunching for '$batchSlug' (exit=$($stopRes.ExitCode), stillRunning=$($stopRes.StillRunning), reason=$($stopRes.Reason)); refusing to relaunch."
+                    }
+                    $clientRunning = $false
+                    $sinceLaunch = 0
                 }
-            } catch {
-                $unreadableResult = $true
+            }
+
+            $mcArgs = @('-Spec', $specPath, '-Instance', $instance, '-CmaRepo', $CmaRepo, '-WorkDir', $workDir)
+            if (-not [string]::IsNullOrWhiteSpace($PrismRoot)) {
+                $mcArgs += @('-PrismRoot', $PrismRoot)
+            }
+            if (-not $FreshClient) {
+                $mcArgs += '-KeepClient'
+                if ($clientRunning) { $mcArgs += '-NoLaunch' }
+            }
+
+            $lastRunPath = Join-Path $workDir 'last-run.json'
+            $hadPriorResult = Test-Path -LiteralPath $lastRunPath -PathType Leaf
+            $priorResultMtimeUtc = if ($hadPriorResult) { (Get-Item -LiteralPath $lastRunPath).LastWriteTimeUtc } else { [DateTime]::MinValue }
+
+            Write-Host "[$Target] Running batch $batchSlug (NoLaunch=$($clientRunning -and -not $FreshClient))..."
+            $batchStartUtc = [DateTime]::UtcNow
+            $bStart = Get-Date
+            $rc = Invoke-StepScript $McCheckScript $mcArgs
+            $bEnd = Get-Date
+            $batchEndUtc = [DateTime]::UtcNow
+
+            $postBatchSync = Sync-AcquiredJvm -LaunchWindowStartUtc $batchStartUtc
+            if ($postBatchSync.State -in @('replaced', 'foreign', 'ambiguous')) {
+                $script:ownershipViolation = $true
+                $script:ownershipReason = $postBatchSync.Reason
+                $teardownFailed = $true
+                $hadFailure = $true
+            }
+            $clientRunning = ($postBatchSync.State -eq 'owned')
+            $sinceLaunch++
+
+            $missingResult = $false
+            $staleResult = $false
+            $unreadableResult = $false
+            $emptyResult = $false
+            $okFalseResult = $false
+            $checksCount = 0
+            $failedChecksCount = 0
+            $resultUpdatedUtc = ''
+
+            if (-not (Test-Path -LiteralPath $lastRunPath -PathType Leaf)) {
+                $missingResult = $true
+            } else {
+                $lrItem = Get-Item -LiteralPath $lastRunPath
+                $mtimeUtc = $lrItem.LastWriteTimeUtc
+                $resultUpdatedUtc = $mtimeUtc.ToString('o')
+                if ($mtimeUtc -lt $batchStartUtc -or ($hadPriorResult -and $mtimeUtc -eq $priorResultMtimeUtc)) {
+                    $staleResult = $true
+                }
+                try {
+                    $parsedResult = Get-Content -LiteralPath $lastRunPath -Raw | ConvertFrom-Json
+                    if ($null -eq $parsedResult -or $parsedResult -is [string] -or $parsedResult -is [System.Array]) {
+                        $unreadableResult = $true
+                    } else {
+                        $rawStarted = ''
+                        if ($parsedResult.PSObject.Properties['startedAt'] -and -not [string]::IsNullOrWhiteSpace([string]$parsedResult.startedAt)) {
+                            $rawStarted = [string]$parsedResult.startedAt
+                        } elseif ($parsedResult.PSObject.Properties['startedAtUtc'] -and -not [string]::IsNullOrWhiteSpace([string]$parsedResult.startedAtUtc)) {
+                            $rawStarted = [string]$parsedResult.startedAtUtc
+                        }
+                        if (-not [string]::IsNullOrWhiteSpace($rawStarted)) {
+                            try {
+                                $parsedStartUtc = [DateTimeOffset]::Parse($rawStarted).UtcDateTime
+                                if ($parsedStartUtc -lt $batchStartUtc.AddSeconds(-2)) {
+                                    $staleResult = $true
+                                }
+                            } catch { }
+                        }
+
+                        # Mirror report_lib.py result-content validation so runner and reporter never disagree
+                        $rawChecks = @()
+                        if ($parsedResult.PSObject.Properties['checks'] -and $null -ne $parsedResult.checks) {
+                            $rawChecks = @($parsedResult.checks)
+                        } elseif ($parsedResult.PSObject.Properties['results'] -and $null -ne $parsedResult.results) {
+                            $rawChecks = @($parsedResult.results)
+                        }
+                        $validChecks = @($rawChecks | Where-Object { $null -ne $_ -and $_ -is [System.Management.Automation.PSCustomObject] })
+                        $checksCount = $validChecks.Count
+                        $failedChecksCount = @($validChecks | Where-Object {
+                            $st = ''
+                            if ($_.PSObject.Properties['status'] -and $null -ne $_.status) {
+                                $st = ([string]$_.status).ToUpperInvariant()
+                            } elseif ($_.PSObject.Properties['Status'] -and $null -ne $_.Status) {
+                                $st = ([string]$_.Status).ToUpperInvariant()
+                            }
+                            $st -eq 'FAIL'
+                        }).Count
+                        if ($checksCount -eq 0) {
+                            $emptyResult = $true
+                        }
+                        if ($parsedResult.PSObject.Properties['ok'] -and $parsedResult.ok -is [bool] -and -not $parsedResult.ok) {
+                            $okFalseResult = $true
+                        }
+                    }
+                } catch {
+                    $unreadableResult = $true
+                }
+            }
+
+            if ($rc -ne 0 -or $missingResult -or $staleResult -or $unreadableResult -or $emptyResult -or $failedChecksCount -gt 0 -or $okFalseResult) {
+                $hadFailure = $true
+            }
+
+            $entry = [ordered]@{
+                batch             = $batchSlug
+                spec              = $specPath
+                workDir           = $workDir
+                startedAtUtc      = $batchStartUtc.ToString('o')
+                finishedAtUtc     = $batchEndUtc.ToString('o')
+                exitCode          = $rc
+                durationSec       = [math]::Round(($bEnd - $bStart).TotalSeconds, 1)
+                clientAliveAfter  = $clientRunning
+                missingResult     = $missingResult
+                staleResult       = $staleResult
+                unreadableResult  = $unreadableResult
+                emptyResult       = $emptyResult
+                okFalseResult     = $okFalseResult
+                checksCount       = $checksCount
+                failedChecksCount = $failedChecksCount
+                resultUpdatedUtc  = $resultUpdatedUtc
+            }
+            $prevByBatch[$batchSlug] = $entry
+            Write-Host "[$Target] Batch $batchSlug finished (exit=$rc, checks=$checksCount, failed=$failedChecksCount, missing=$missingResult, stale=$staleResult, unreadable=$unreadableResult, empty=$emptyResult, $($entry.durationSec)s)"
+
+            if ($script:ownershipViolation) {
+                throw $script:ownershipReason
             }
         }
-
-        if ($rc -ne 0 -or $missingResult -or $staleResult -or $unreadableResult) {
-            $hadFailure = $true
-        }
-
-        $entry = [ordered]@{
-            batch            = $batchSlug
-            spec             = $specPath
-            workDir          = $workDir
-            startedAtUtc     = $batchStartUtc.ToString('o')
-            finishedAtUtc    = $batchEndUtc.ToString('o')
-            exitCode         = $rc
-            durationSec      = [math]::Round(($bEnd - $bStart).TotalSeconds, 1)
-            clientAliveAfter = $clientRunning
-            missingResult    = $missingResult
-            staleResult      = $staleResult
-            unreadableResult = $unreadableResult
-            resultUpdatedUtc = $resultUpdatedUtc
-        }
-        $prevByBatch[$batchSlug] = $entry
-        Write-Host "[$Target] Batch $batchSlug finished (exit=$rc, missing=$missingResult, stale=$staleResult, unreadable=$unreadableResult, $($entry.durationSec)s)"
     }
-}
-catch {
-    $hadFailure = $true
-    $runError = $_.Exception.Message
-    throw
-}
-finally {
-    # 5. Capture latest.log, configured files, and new crash reports
-    $logSrc = Join-Path $gameDirFull 'logs/latest.log'
-    if (Test-Path -LiteralPath $logSrc) {
-        Copy-Item -LiteralPath $logSrc -Destination (Join-Path $runRoot 'latest.log') -Force
+    catch {
+        $hadFailure = $true
+        $runError = $_.Exception.Message
+        throw
     }
-    if ($cfg.PSObject.Properties['captureConfigs'] -and $cfg.captureConfigs) {
-        foreach ($rel in $cfg.captureConfigs) {
-            $srcCfg = Join-Path $gameDirFull ([string]$rel)
-            if (Test-Path -LiteralPath $srcCfg) {
-                $leaf = Split-Path -Leaf $srcCfg
-                Copy-Item -LiteralPath $srcCfg -Destination (Join-Path $runRoot $leaf) -Force
-                $summary.capturedFiles += [string]$rel
-            }
-        }
-    }
-    $crashDir = Join-Path $gameDirFull 'crash-reports'
-    if (Test-Path -LiteralPath $crashDir) {
-        $crashes = Get-ChildItem -LiteralPath $crashDir -Filter '*.txt' -ErrorAction SilentlyContinue |
-            Where-Object { $_.LastWriteTime -ge $runStartedAt }
-        foreach ($cr in $crashes) {
-            Copy-Item -LiteralPath $cr.FullName -Destination (Join-Path $runRoot $cr.Name) -Force
-            $summary.crashReports += $cr.Name
-        }
-    }
-
-    # 6. Only quit the client if THIS run launched/owns it, check quit status, and verify exit
-    if ($clientOwnedByRun -and (Test-TargetInstanceJvmRunning)) {
-        Write-Host "[$Target] Quitting owned Minecraft client cleanly..."
-        $stopRes = Stop-OwnedClient
+    finally {
+        # 5. Capture latest.log, configured files, and new crash reports
+        $logSrc = Join-Path $gameDirFull 'logs/latest.log'
         if (Test-Path -LiteralPath $logSrc) {
             Copy-Item -LiteralPath $logSrc -Destination (Join-Path $runRoot 'latest.log') -Force
         }
-        if (-not $stopRes.Succeeded) {
-            $teardownFailed = $true
-            Write-Warning "[$Target] Teardown quit failed (exit=$($stopRes.ExitCode), stillRunning=$($stopRes.StillRunning)); investigate before next run."
-        } else {
-            $clientOwnedByRun = $false
+        if ($cfg.PSObject.Properties['captureConfigs'] -and $cfg.captureConfigs) {
+            foreach ($rel in $cfg.captureConfigs) {
+                $srcCfg = Join-Path $gameDirFull ([string]$rel)
+                if (Test-Path -LiteralPath $srcCfg) {
+                    $leaf = Split-Path -Leaf $srcCfg
+                    Copy-Item -LiteralPath $srcCfg -Destination (Join-Path $runRoot $leaf) -Force
+                    $summary.capturedFiles += [string]$rel
+                }
+            }
         }
-    }
+        $crashDir = Join-Path $gameDirFull 'crash-reports'
+        if (Test-Path -LiteralPath $crashDir) {
+            $crashes = Get-ChildItem -LiteralPath $crashDir -Filter '*.txt' -ErrorAction SilentlyContinue |
+                Where-Object { $_.LastWriteTime -ge $runStartedAt }
+            foreach ($cr in $crashes) {
+                Copy-Item -LiteralPath $cr.FullName -Destination (Join-Path $runRoot $cr.Name) -Force
+                $summary.crashReports += $cr.Name
+            }
+        }
 
-    # 7. Write merged target_summary.json in batch order
-    $orderedBatches = @()
-    foreach ($bf in $allBatches) {
-        $slug = [System.IO.Path]::GetFileNameWithoutExtension($bf)
-        if ($prevByBatch.Contains($slug)) {
-            $orderedBatches += $prevByBatch[$slug]
+        # 6. Only quit the client if THIS run owns its exact acquired JVM identity (PID + startTimeUtc)
+        if ($null -ne $script:acquiredJvm -and -not $script:ownershipViolation) {
+            $liveTeardown = @(Get-TargetInstanceJvmSnapshot)
+            if ($liveTeardown.Count -gt 0) {
+                Write-Host "[$Target] Quitting owned Minecraft client (PID=$($script:acquiredJvm.ProcessId)) cleanly..."
+                $stopRes = Stop-OwnedClient
+                if (Test-Path -LiteralPath $logSrc) {
+                    Copy-Item -LiteralPath $logSrc -Destination (Join-Path $runRoot 'latest.log') -Force
+                }
+                if (-not $stopRes.Succeeded) {
+                    $teardownFailed = $true
+                    if ($stopRes.OwnershipViolation) {
+                        $script:ownershipViolation = $true
+                        if ([string]::IsNullOrWhiteSpace($runError)) { $runError = $stopRes.Reason }
+                    }
+                    Write-Warning "[$Target] Teardown quit failed (exit=$($stopRes.ExitCode), stillRunning=$($stopRes.StillRunning), reason=$($stopRes.Reason)); investigate before next run."
+                }
+            } else {
+                $script:acquiredJvm = $null
+            }
+        } elseif ($script:ownershipViolation) {
+            $teardownFailed = $true
+            if ([string]::IsNullOrWhiteSpace($runError)) { $runError = $script:ownershipReason }
+            Write-Warning "[$Target] Skipping client quit due to ownership violation: $($script:ownershipReason)"
         }
+
+        # 7. Write merged target_summary.json in batch order
+        $orderedBatches = @()
+        foreach ($bf in $allBatches) {
+            $slug = [System.IO.Path]::GetFileNameWithoutExtension($bf)
+            if ($prevByBatch.Contains($slug)) {
+                $orderedBatches += $prevByBatch[$slug]
+            }
+        }
+        $summary.batches = $orderedBatches
+        $summary.hadFailure = [bool]$hadFailure
+        $summary.teardownFailed = [bool]$teardownFailed
+        if (-not [string]::IsNullOrWhiteSpace($runError)) {
+            $summary.error = $runError
+        }
+        $summary.finishedAt = (Get-Date).ToString('o')
+        $summary | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $summaryPath -Encoding utf8
+        Write-Host "[$Target] Summary written to $summaryPath"
     }
-    $summary.batches = $orderedBatches
-    $summary.hadFailure = [bool]$hadFailure
-    $summary.teardownFailed = [bool]$teardownFailed
-    if (-not [string]::IsNullOrWhiteSpace($runError)) {
-        $summary.error = $runError
-    }
-    $summary.finishedAt = (Get-Date).ToString('o')
-    $summary | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $summaryPath -Encoding utf8
-    Write-Host "[$Target] Summary written to $summaryPath"
+}
+finally {
+    Exit-InstanceReservationLock -LockStream $instanceLockStream -LockPath $instanceLockPath
 }
 
 if ($hadFailure -or $teardownFailed) {

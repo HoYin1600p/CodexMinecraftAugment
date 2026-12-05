@@ -381,6 +381,12 @@ def main() -> int:
 
     mc_check_script: Optional[Path] = None
     if args.whatif:
+        if not cma_repo:
+            print(
+                "ERROR: --whatif requires a resolvable CMA repository root so Invoke-McCheck.ps1 cannot fall back to another checkout. Pass --cma-repo <path>.",
+                file=sys.stderr,
+            )
+            return 2
         if args.mc_check:
             mc_check_script = Path(args.mc_check)
         else:

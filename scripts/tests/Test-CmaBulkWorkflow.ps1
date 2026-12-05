@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param()
 
 # Offline regression suite for CMA bulk runner, reporter, spec linter, and cma-new-world.ps1.
@@ -104,6 +104,101 @@ $report | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $WorkDir
 exit 0
 '@
 
+    $emptyZeroCheckStub = Join-Path $sandbox 'stub-empty-zero-checks.ps1'
+    Set-Content -LiteralPath $emptyZeroCheckStub -Encoding utf8 -Value @'
+param($Spec, $Instance, $CmaRepo, $WorkDir, $PrismRoot, [switch]$KeepClient, [switch]$NoLaunch)
+New-Item -ItemType Directory -Path $WorkDir -Force | Out-Null
+$report = [ordered]@{
+    spec      = (Split-Path -Leaf $Spec)
+    instance  = $Instance
+    startedAt = (Get-Date).ToString('o')
+    ok        = $true
+    checks    = @()
+}
+$report | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $WorkDir 'last-run.json') -Encoding utf8
+exit 0
+'@
+
+    $failCheckZeroExitStub = Join-Path $sandbox 'stub-fail-check-zero-exit.ps1'
+    Set-Content -LiteralPath $failCheckZeroExitStub -Encoding utf8 -Value @'
+param($Spec, $Instance, $CmaRepo, $WorkDir, $PrismRoot, [switch]$KeepClient, [switch]$NoLaunch)
+New-Item -ItemType Directory -Path $WorkDir -Force | Out-Null
+$report = [ordered]@{
+    spec      = (Split-Path -Leaf $Spec)
+    instance  = $Instance
+    startedAt = (Get-Date).ToString('o')
+    ok        = $true
+    checks    = @(
+        [ordered]@{ name = 'failing check'; status = 'FAIL'; detail = 'mismatch' }
+    )
+}
+$report | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $WorkDir 'last-run.json') -Encoding utf8
+exit 0
+'@
+
+    $slowLockStub = Join-Path $sandbox 'stub-slow-lock.ps1'
+    Set-Content -LiteralPath $slowLockStub -Encoding utf8 -Value @'
+param($Spec, $Instance, $CmaRepo, $WorkDir, $PrismRoot, [switch]$KeepClient, [switch]$NoLaunch)
+New-Item -ItemType Directory -Path $WorkDir -Force | Out-Null
+if ($env:CMA_TEST_LOCK_READY_FILE) {
+    Set-Content -LiteralPath $env:CMA_TEST_LOCK_READY_FILE -Value 'ready' -Encoding utf8
+}
+$deadline = [DateTime]::UtcNow.AddSeconds(12)
+while ($env:CMA_TEST_LOCK_RELEASE_FILE -and -not (Test-Path -LiteralPath $env:CMA_TEST_LOCK_RELEASE_FILE) -and [DateTime]::UtcNow -lt $deadline) {
+    Start-Sleep -Milliseconds 100
+}
+$report = [ordered]@{
+    spec      = (Split-Path -Leaf $Spec)
+    instance  = $Instance
+    startedAt = (Get-Date).ToString('o')
+    ok        = $true
+    results   = @(
+        [ordered]@{ name = 'lock holder check'; status = 'PASS'; detail = 'ok' }
+    )
+}
+$report | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $WorkDir 'last-run.json') -Encoding utf8
+exit 0
+'@
+
+    $jvmLifecycleStub = Join-Path $sandbox 'stub-jvm-lifecycle.ps1'
+    Set-Content -LiteralPath $jvmLifecycleStub -Encoding utf8 -Value @'
+param($Spec, $Instance, $CmaRepo, $WorkDir, $PrismRoot, [switch]$KeepClient, [switch]$NoLaunch)
+New-Item -ItemType Directory -Path $WorkDir -Force | Out-Null
+$specName = Split-Path -Leaf $Spec
+$probeFile = $env:CMA_BULK_JVM_PROBE_FILE
+$cmdLine = $env:CMA_TEST_JVM_CMDLINE
+$mode = $env:CMA_TEST_JVM_MODE
+$t1 = $env:CMA_TEST_JVM_T1
+$t2 = $env:CMA_TEST_JVM_T2
+
+if ($probeFile -and $cmdLine) {
+    if ($specName -eq '01-first.json') {
+        @([ordered]@{ ProcessId = 41001; StartTimeUtc = $t1; CommandLine = $cmdLine }) |
+            ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $probeFile -Encoding utf8
+    } elseif ($specName -eq '02-second.json') {
+        if ($mode -eq 'replace-pid') {
+            @([ordered]@{ ProcessId = 41002; StartTimeUtc = $t2; CommandLine = $cmdLine }) |
+                ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $probeFile -Encoding utf8
+        } elseif ($mode -eq 'replace-starttime') {
+            @([ordered]@{ ProcessId = 41001; StartTimeUtc = $t2; CommandLine = $cmdLine }) |
+                ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $probeFile -Encoding utf8
+        }
+    }
+}
+
+$report = [ordered]@{
+    spec      = $specName
+    instance  = $Instance
+    startedAt = (Get-Date).ToString('o')
+    ok        = $true
+    results   = @(
+        [ordered]@{ name = "check-$specName"; status = 'PASS'; detail = 'ok' }
+    )
+}
+$report | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $WorkDir 'last-run.json') -Encoding utf8
+exit 0
+'@
+
     $whatIfCaptureStub = Join-Path $sandbox 'stub-whatif-capture.ps1'
     Set-Content -LiteralPath $whatIfCaptureStub -Encoding utf8 -Value @'
 param($Spec, $CmaRepo, $Instance, [switch]$WhatIf)
@@ -120,6 +215,8 @@ exit 0
         CLAUDE_CODE_SESSION_ID    = ''
         CMA_LEGACY_SESSION_ID     = ''
         CMA_CODEX_WORKSPACES_ROOT = (Join-Path $sandbox 'isolated-workspaces')
+        CMA_BULK_LOCK_DIR         = (Join-Path $sandbox 'isolated-locks')
+        CMA_BULK_JVM_PROBE_FILE   = ''
     }
 
     foreach ($adapter in @('.agents', '.claude')) {
@@ -297,7 +394,96 @@ exit 0
             Assert-True (Test-Path -LiteralPath $outsideSentinel -PathType Leaf) "[$adapter][b] Junction target sentinel must remain intact"
             # Remove junction directory entry cleanly before outer sandbox cleanup
             [System.IO.Directory]::Delete($junctionPath)
+
+            # ------------------------------------------------------------------
+            # (b2) -FreshTemplate must also reject junction/redirection ABOVE
+            #      the game directory (e.g., at PrismRoot/instances/<Instance>)
+            # ------------------------------------------------------------------
+            $caseB2 = Join-Path $adapterDir 'case-b2-instance-junction'
+            $prismB2 = Join-Path $caseB2 'prism'
+            $instancesB2 = Join-Path $prismB2 'instances'
+            New-Item -ItemType Directory -Path $instancesB2 -Force | Out-Null
+            New-Item -ItemType Directory -Path (Join-Path $caseB2 'specs/probe') -Force | Out-Null
+            Set-Content -LiteralPath (Join-Path $caseB2 'specs/probe/sample.json') -Value '{"steps":[]}' -Encoding utf8
+
+            $redirectedInstanceTarget = Join-Path $caseB2 'external-instance-target'
+            $redirectedTpl = Join-Path $redirectedInstanceTarget '.minecraft/saves/tpl_above'
+            New-Item -ItemType Directory -Path $redirectedTpl -Force | Out-Null
+            $redirectedSentinel = Join-Path $redirectedTpl 'keep.txt'
+            Set-Content -LiteralPath $redirectedSentinel -Value 'must-not-delete-above-game' -Encoding utf8
+
+            $instanceJunctionPath = Join-Path $instancesB2 'CMA-Test-Above'
+            New-Item -ItemType Junction -Path $instanceJunctionPath -Target $redirectedInstanceTarget | Out-Null
+            $cfgB2 = Join-Path $caseB2 'targets-above.json'
+            @{
+                templateWorld = 'tpl_above'
+                targets       = @{ probe = @{ instance = 'CMA-Test-Above' } }
+                batches       = @('sample.json')
+            } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $cfgB2 -Encoding utf8
+
+            $resB2 = Invoke-IsolatedProcess -FilePath $pwsh -WorkingDirectory $caseB2 -EnvOverrides $cleanSessionEnv -Arguments @(
+                '-NoProfile', '-NonInteractive', '-File', $runnerPath,
+                '-Config', $cfgB2, '-Target', 'probe',
+                '-PrismRoot', $prismB2,
+                '-McCheckScript', $passStub,
+                '-FreshTemplate', '-SkipJarSync', '-AllowMultiClient'
+            )
+            Assert-True ($resB2.ExitCode -ne 0 -and $resB2.Output -match 'instance directory|reparse point|symlink|escapes') "[$adapter][b2] -FreshTemplate must reject junctioned instance directory above gameDir: $($resB2.Output)"
+            Assert-True (Test-Path -LiteralPath $redirectedSentinel -PathType Leaf) "[$adapter][b2] Redirected instance template sentinel must remain intact"
+            [System.IO.Directory]::Delete($instanceJunctionPath)
         }
+
+        # ------------------------------------------------------------------
+        # (a3) Fresh valid last-run.json with 0 checks while stub exits 0
+        #      -> runner MUST exit non-zero & agree with report_lib.py
+        # ------------------------------------------------------------------
+        $caseA3 = Join-Path $adapterDir 'case-a3-zero-checks'
+        New-Item -ItemType Directory -Path (Join-Path $caseA3 'specs/probe') -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $caseA3 'specs/probe/sample.json') -Value '{"steps":[]}' -Encoding utf8
+        $cfgA3 = Join-Path $caseA3 'targets.json'
+        @{ targets = @{ probe = @{ instance = 'CMA-Test-ZeroChecks'; mc = '1.21.1'; loader = 'neoforge' } }; batches = @('sample.json') } |
+            ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $cfgA3 -Encoding utf8
+
+        $resA3 = Invoke-IsolatedProcess -FilePath $pwsh -WorkingDirectory $caseA3 -EnvOverrides $cleanSessionEnv -Arguments @(
+            '-NoProfile', '-NonInteractive', '-File', $runnerPath,
+            '-Config', $cfgA3, '-Target', 'probe',
+            '-PrismRoot', (Join-Path $caseA3 'prism'),
+            '-McCheckScript', $emptyZeroCheckStub,
+            '-SkipJarSync', '-AllowMultiClient'
+        )
+        Assert-True ($resA3.ExitCode -ne 0) "[$adapter][a3] Runner must exit non-zero when fresh last-run.json has 0 checks (got $($resA3.ExitCode))"
+        $sumA3 = Get-Content -LiteralPath (Join-Path $caseA3 'runs/probe/target_summary.json') -Raw | ConvertFrom-Json
+        Assert-True ($sumA3.hadFailure -eq $true) "[$adapter][a3] target_summary.json hadFailure must be true on 0-check batch"
+        Assert-True ($sumA3.batches[0].emptyResult -eq $true -and $sumA3.batches[0].checksCount -eq 0) "[$adapter][a3] target_summary.json must record emptyResult=true and checksCount=0"
+        $repA3 = Invoke-IsolatedProcess -FilePath $pythonExe -WorkingDirectory $caseA3 -EnvOverrides $cleanSessionEnv -Arguments @(
+            '-B', $reporterPath,
+            '--runs-dir', (Join-Path $caseA3 'runs'),
+            '--out-dir', (Join-Path $caseA3 'results')
+        )
+        Assert-True ($repA3.ExitCode -eq 0) "[$adapter][a3] report_lib.py should succeed: $($repA3.Output)"
+        $resultsDataA3 = Get-Content -LiteralPath (Join-Path $caseA3 'results/probe/results_data.json') -Raw | ConvertFrom-Json
+        Assert-True ($resultsDataA3.failed -eq 1 -and $resultsDataA3.incomplete -eq $true) "[$adapter][a3] report_lib.py must agree with runner (failed=1, incomplete=true)"
+
+        # ------------------------------------------------------------------
+        # (a4) Fresh valid last-run.json with FAIL check while stub exits 0
+        #      -> runner MUST exit non-zero
+        # ------------------------------------------------------------------
+        $caseA4 = Join-Path $adapterDir 'case-a4-fail-check-zero-exit'
+        New-Item -ItemType Directory -Path (Join-Path $caseA4 'specs/probe') -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $caseA4 'specs/probe/sample.json') -Value '{"steps":[]}' -Encoding utf8
+        $cfgA4 = Join-Path $caseA4 'targets.json'
+        @{ targets = @{ probe = @{ instance = 'CMA-Test-FailCheck' } }; batches = @('sample.json') } |
+            ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $cfgA4 -Encoding utf8
+        $resA4 = Invoke-IsolatedProcess -FilePath $pwsh -WorkingDirectory $caseA4 -EnvOverrides $cleanSessionEnv -Arguments @(
+            '-NoProfile', '-NonInteractive', '-File', $runnerPath,
+            '-Config', $cfgA4, '-Target', 'probe',
+            '-PrismRoot', (Join-Path $caseA4 'prism'),
+            '-McCheckScript', $failCheckZeroExitStub,
+            '-SkipJarSync', '-AllowMultiClient'
+        )
+        Assert-True ($resA4.ExitCode -ne 0) "[$adapter][a4] Runner must exit non-zero when last-run.json contains a FAIL check even if stub exited 0"
+        $sumA4 = Get-Content -LiteralPath (Join-Path $caseA4 'runs/probe/target_summary.json') -Raw | ConvertFrom-Json
+        Assert-True ($sumA4.hadFailure -eq $true -and $sumA4.batches[0].failedChecksCount -eq 1) "[$adapter][a4] target_summary.json must record hadFailure=true and failedChecksCount=1"
 
         # ------------------------------------------------------------------
         # (c) Copied runner with no valid checkout ($env:REPOS=$null, isolated LOCALAPPDATA)
@@ -388,6 +574,151 @@ exit 0
                 $actualNorm = if ($cap.cmaRepo) { [System.IO.Path]::GetFullPath([string]$cap.cmaRepo).TrimEnd('\', '/') } else { '' }
                 $cmp = if ($IsLinux -or $IsMacOS) { [System.StringComparison]::Ordinal } else { [System.StringComparison]::OrdinalIgnoreCase }
                 Assert-True ([string]::Equals($actualNorm, $expectedNorm, $cmp)) "[$adapter][d-$mode] Expected -CmaRepo '$expectedNorm', got '$actualNorm'"
+            }
+        }
+
+        # ------------------------------------------------------------------
+        # (d2) Standalone copied linter with --whatif and no resolvable CMA repo
+        #      -> fails fast with exit 2 instead of omitting -CmaRepo
+        # ------------------------------------------------------------------
+        $caseD2 = Join-Path $adapterDir 'case-d2-standalone-linter'
+        New-Item -ItemType Directory -Path (Join-Path $caseD2 'specs') -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $caseD2 'specs/01-sample.json') -Encoding utf8 -Value '{"steps":[{"cmd":"say hi"}]}'
+        $copiedLinter = Join-Path $caseD2 'lint_mc_check_specs.py'
+        Copy-Item -LiteralPath $linterPath -Destination $copiedLinter -Force
+        $captureD2 = Join-Path $caseD2 'should-not-exist.json'
+        $resD2 = Invoke-IsolatedProcess -FilePath $pythonExe -WorkingDirectory $caseD2 -EnvOverrides @{
+            CMA_TEST_WHATIF_CAPTURE = $captureD2
+            REPOS                   = ''
+        } -Arguments @(
+            '-B', $copiedLinter,
+            '--specs-dir', (Join-Path $caseD2 'specs'),
+            '--whatif',
+            '--mc-check', $whatIfCaptureStub
+        )
+        Assert-True ($resD2.ExitCode -eq 2 -and $resD2.Output -match '--cma-repo') "[$adapter][d2] Standalone linter --whatif without CMA repo must fail fast (exit 2): $($resD2.Output)"
+        Assert-True (-not (Test-Path -LiteralPath $captureD2)) "[$adapter][d2] Standalone linter must not invoke mc-check without resolved -CmaRepo"
+
+        # ------------------------------------------------------------------
+        # (f) Atomic per-instance reservation lock blocks overlapping runners
+        #     even with -AllowMultiClient
+        # ------------------------------------------------------------------
+        $caseF = Join-Path $adapterDir 'case-f-overlap-lock'
+        $prismF = Join-Path $caseF 'prism'
+        New-Item -ItemType Directory -Path (Join-Path $prismF 'instances/CMA-Test-Lock/.minecraft') -Force | Out-Null
+        New-Item -ItemType Directory -Path (Join-Path $caseF 'specs/probe') -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $caseF 'specs/probe/sample.json') -Value '{"steps":[]}' -Encoding utf8
+        $cfgF = Join-Path $caseF 'targets.json'
+        @{ targets = @{ probe = @{ instance = 'CMA-Test-Lock' } }; batches = @('sample.json') } |
+            ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $cfgF -Encoding utf8
+
+        $readySignal = Join-Path $caseF 'holder-ready.flag'
+        $releaseSignal = Join-Path $caseF 'holder-release.flag'
+        $psi1 = [System.Diagnostics.ProcessStartInfo]::new()
+        $psi1.FileName = $pwsh
+        $psi1.WorkingDirectory = $caseF
+        $psi1.UseShellExecute = $false
+        $psi1.RedirectStandardOutput = $true
+        $psi1.RedirectStandardError = $true
+        foreach ($arg in @(
+            '-NoProfile', '-NonInteractive', '-File', $runnerPath,
+            '-Config', $cfgF, '-Target', 'probe',
+            '-PrismRoot', $prismF,
+            '-McCheckScript', $slowLockStub,
+            '-SkipJarSync', '-AllowMultiClient'
+        )) { [void]$psi1.ArgumentList.Add($arg) }
+        foreach ($k in $cleanSessionEnv.Keys) { $psi1.Environment[$k] = [string]$cleanSessionEnv[$k] }
+        $psi1.Environment['CMA_TEST_LOCK_READY_FILE'] = $readySignal
+        $psi1.Environment['CMA_TEST_LOCK_RELEASE_FILE'] = $releaseSignal
+        $p1 = [System.Diagnostics.Process]::Start($psi1)
+        try {
+            $waitStart = [DateTime]::UtcNow.AddSeconds(10)
+            while (-not (Test-Path -LiteralPath $readySignal) -and -not $p1.HasExited -and [DateTime]::UtcNow -lt $waitStart) {
+                Start-Sleep -Milliseconds 100
+            }
+            Assert-True (Test-Path -LiteralPath $readySignal) "[$adapter][f] Lock-holder runner should have entered batch execution"
+
+            $resF2 = Invoke-IsolatedProcess -FilePath $pwsh -WorkingDirectory $caseF -EnvOverrides $cleanSessionEnv -Arguments @(
+                '-NoProfile', '-NonInteractive', '-File', $runnerPath,
+                '-Config', $cfgF, '-Target', 'probe',
+                '-PrismRoot', $prismF,
+                '-McCheckScript', $passStub,
+                '-SkipJarSync', '-AllowMultiClient'
+            )
+            Assert-True ($resF2.ExitCode -ne 0 -and $resF2.Output -match 'already reserved') "[$adapter][f] Overlapping runner must be blocked by atomic instance lock: $($resF2.Output)"
+        } finally {
+            Set-Content -LiteralPath $releaseSignal -Value 'go' -Encoding utf8
+            $null = $p1.WaitForExit(15000)
+            if (-not $p1.HasExited) { $p1.Kill() }
+        }
+        $p1Out = $p1.StandardOutput.ReadToEnd() + "`n" + $p1.StandardError.ReadToEnd()
+        Assert-True ($p1.ExitCode -eq 0) "[$adapter][f] First lock-holding runner should finish cleanly (exit $($p1.ExitCode)): $p1Out"
+
+        # ------------------------------------------------------------------
+        # (g) Acquired JVM identity binding (PID + StartTimeUtc):
+        #     g1: owned JVM -> legitimately quit via cma-instance.ps1 quit
+        #     g2: replacement JVM (different PID) -> refuse quit, fail run
+        #     g3: replacement JVM (same PID, new StartTimeUtc) -> refuse quit, fail run
+        # ------------------------------------------------------------------
+        foreach ($jvmMode in @('owned', 'replace-pid', 'replace-starttime')) {
+            $caseG = Join-Path $adapterDir "case-g-$jvmMode"
+            $fakeRepoG = Join-Path $caseG 'fake-cma'
+            $fakeScriptsG = Join-Path $fakeRepoG 'scripts'
+            New-Item -ItemType Directory -Path $fakeScriptsG -Force | Out-Null
+            $quitSentinel = Join-Path $caseG 'quit-called.flag'
+            $probeFileG = Join-Path $caseG 'jvm-probe.json'
+            Set-Content -LiteralPath $probeFileG -Value '[]' -Encoding utf8
+
+            Set-Content -LiteralPath (Join-Path $fakeScriptsG 'cma-instance.ps1') -Encoding utf8 -Value @'
+param([Parameter(ValueFromRemainingArguments = $true)]$Rest)
+if ($env:CMA_TEST_QUIT_SENTINEL) {
+    Set-Content -LiteralPath $env:CMA_TEST_QUIT_SENTINEL -Value ($Rest -join ' ') -Encoding utf8
+}
+if ($env:CMA_BULK_JVM_PROBE_FILE) {
+    Set-Content -LiteralPath $env:CMA_BULK_JVM_PROBE_FILE -Value '[]' -Encoding utf8
+}
+exit 0
+'@
+
+            $prismG = Join-Path $caseG 'prism'
+            $instDirG = Join-Path $prismG 'instances/CMA-Test-Jvm'
+            New-Item -ItemType Directory -Path (Join-Path $instDirG '.minecraft') -Force | Out-Null
+            New-Item -ItemType Directory -Path (Join-Path $caseG 'specs/probe') -Force | Out-Null
+            Set-Content -LiteralPath (Join-Path $caseG 'specs/probe/01-first.json') -Value '{"steps":[]}' -Encoding utf8
+            Set-Content -LiteralPath (Join-Path $caseG 'specs/probe/02-second.json') -Value '{"steps":[]}' -Encoding utf8
+
+            $cfgG = Join-Path $caseG 'targets.json'
+            @{ targets = @{ probe = @{ instance = 'CMA-Test-Jvm' } }; batches = @('01-first.json', '02-second.json') } |
+                ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $cfgG -Encoding utf8
+
+            $t1Utc = [DateTime]::UtcNow.AddSeconds(1).ToString('o')
+            $t2Utc = [DateTime]::UtcNow.AddSeconds(3).ToString('o')
+            $envG = @{}
+            foreach ($k in $cleanSessionEnv.Keys) { $envG[$k] = $cleanSessionEnv[$k] }
+            $envG['CMA_BULK_JVM_PROBE_FILE'] = $probeFileG
+            $envG['CMA_TEST_JVM_CMDLINE'] = "javaw.exe -Dorg.prismlauncher.instance=""$instDirG"" net.minecraft.client.main.Main"
+            $envG['CMA_TEST_JVM_MODE'] = $jvmMode
+            $envG['CMA_TEST_JVM_T1'] = $t1Utc
+            $envG['CMA_TEST_JVM_T2'] = $t2Utc
+            $envG['CMA_TEST_QUIT_SENTINEL'] = $quitSentinel
+
+            $resG = Invoke-IsolatedProcess -FilePath $pwsh -WorkingDirectory $caseG -EnvOverrides $envG -Arguments @(
+                '-NoProfile', '-NonInteractive', '-File', $runnerPath,
+                '-Config', $cfgG, '-Target', 'probe',
+                '-CmaRepo', $fakeRepoG,
+                '-PrismRoot', $prismG,
+                '-McCheckScript', $jvmLifecycleStub,
+                '-SkipJarSync', '-AllowMultiClient'
+            )
+            $sumG = Get-Content -LiteralPath (Join-Path $caseG 'runs/probe/target_summary.json') -Raw | ConvertFrom-Json
+            if ($jvmMode -eq 'owned') {
+                Assert-True ($resG.ExitCode -eq 0) "[$adapter][g-$jvmMode] Owned JVM lifecycle should exit 0: $($resG.Output)"
+                Assert-True (Test-Path -LiteralPath $quitSentinel -PathType Leaf) "[$adapter][g-$jvmMode] Owned JVM must be quit during teardown"
+                Assert-True ($sumG.hadFailure -eq $false -and $sumG.teardownFailed -eq $false) "[$adapter][g-$jvmMode] Summary must be clean"
+            } else {
+                Assert-True ($resG.ExitCode -ne 0) "[$adapter][g-$jvmMode] Replacement JVM must cause non-zero runner exit"
+                Assert-True (-not (Test-Path -LiteralPath $quitSentinel)) "[$adapter][g-$jvmMode] Runner must REFUSE to invoke cma-instance.ps1 quit on replacement JVM"
+                Assert-True ($sumG.hadFailure -eq $true -and $sumG.teardownFailed -eq $true) "[$adapter][g-$jvmMode] Summary must record hadFailure=true and teardownFailed=true"
             }
         }
     }
