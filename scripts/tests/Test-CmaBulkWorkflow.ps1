@@ -1324,6 +1324,47 @@ exit 0
             )
             Assert-True ($resH5.ExitCode -ne 0) "[$adapter][h5] Ownership-guarded mc-check restart without owned identity must fail"
             Assert-True (-not (Test-Path -LiteralPath $quitLogH5)) "[$adapter][h5] Ownership-guarded mc-check restart without owned identity must NOT invoke cma-instance.ps1 quit"
+
+            # ------------------------------------------------------------------
+            # (h6) Direct mc-check invocation with -ExpectedProcessId (without
+            #      -NoPreQuit/-NoLaunch):
+            #      (a) missing startTimeUtc -> exit 2 before any quit
+            #      (b) complete identity + reused ready + restart -> pre-launch quit
+            #          is identity-guarded, restart refuses, cleanup sends NO unguarded quit
+            # ------------------------------------------------------------------
+            $quitLogH6Bad = Join-Path $caseH5 'quit-calls-h6-bad.log'
+            $envH6Bad = @{}
+            foreach ($k in $envH5.Keys) { $envH6Bad[$k] = $envH5[$k] }
+            $envH6Bad['CMA_TEST_QUIT_LOG'] = $quitLogH6Bad
+            $resH6Bad = Invoke-IsolatedProcess -FilePath $pwsh -WorkingDirectory $caseH5 -EnvOverrides $envH6Bad -Arguments @(
+                '-NoProfile', '-NonInteractive', '-File', $realMcCheck,
+                '-Spec', $specH5,
+                '-Instance', 'CMA-Test-RestartNoId',
+                '-CmaRepo', $fakeRepoH5,
+                '-PrismRoot', $prismH5,
+                '-WorkDir', (Join-Path $caseH5 'work-h6-bad'),
+                '-ExpectedProcessId', '44001'
+            )
+            Assert-True ($resH6Bad.ExitCode -eq 2 -and -not (Test-Path -LiteralPath $quitLogH6Bad)) "[$adapter][h6a] -ExpectedProcessId without -ExpectedProcessStartTimeUtc must exit 2 before any quit"
+
+            $quitLogH6 = Join-Path $caseH5 'quit-calls-h6.log'
+            $tH6 = [DateTime]::UtcNow.AddSeconds(1).ToString('o')
+            $envH6 = @{}
+            foreach ($k in $envH5.Keys) { $envH6[$k] = $envH5[$k] }
+            $envH6['CMA_TEST_QUIT_LOG'] = $quitLogH6
+            $resH6 = Invoke-IsolatedProcess -FilePath $pwsh -WorkingDirectory $caseH5 -EnvOverrides $envH6 -Arguments @(
+                '-NoProfile', '-NonInteractive', '-File', $realMcCheck,
+                '-Spec', $specH5,
+                '-Instance', 'CMA-Test-RestartNoId',
+                '-CmaRepo', $fakeRepoH5,
+                '-PrismRoot', $prismH5,
+                '-WorkDir', (Join-Path $caseH5 'work-h6'),
+                '-ExpectedProcessId', '44001',
+                '-ExpectedProcessStartTimeUtc', $tH6
+            )
+            Assert-True ($resH6.ExitCode -ne 0) "[$adapter][h6b] Direct -ExpectedProcessId run must fail when restart has no confirmed launched identity"
+            $quitLinesH6 = @(if (Test-Path -LiteralPath $quitLogH6 -PathType Leaf) { Get-Content -LiteralPath $quitLogH6 })
+            Assert-True ($quitLinesH6.Count -eq 1 -and $quitLinesH6[0] -match '-ExpectedProcessId\s+44001' -and $quitLinesH6[0] -match [regex]::Escape($tH6)) "[$adapter][h6b] Direct -ExpectedProcessId run must send ONLY the identity-guarded pre-launch quit (no unguarded restart or cleanup quit); got $($quitLinesH6.Count): $($quitLinesH6 -join '; ')"
         }
     }
 
