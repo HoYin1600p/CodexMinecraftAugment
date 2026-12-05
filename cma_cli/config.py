@@ -535,7 +535,7 @@ def edit_bridge_toml(
     assert_no_reparse_components(toml_path)
     existed = toml_path.is_file()
     if existed:
-        raw = toml_path.read_text(encoding="utf-8")
+        raw = toml_path.read_bytes().decode("utf-8")
         eol = "\r\n" if "\r\n" in raw else "\n"
         lines = raw.splitlines()
     else:

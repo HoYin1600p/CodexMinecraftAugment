@@ -1,0 +1,380 @@
+"""Unit tests for cma_cli.redact and cma_cli.config (strictly isolated in temp dirs)."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from cma_cli import config, redact  # noqa: E402
+from cma_cli.contract import SafetyError, UsageError  # noqa: E402
+
+
+class TestRedact(unittest.TestCase):
+    def test_is_valid_bridge_token(self) -> None:
+        valid_tokens = [
+            "A" * 43,
+            "abcdefghijklmnopqrstuvwxyz0123456789_-ABCDE",
+            "  " + ("0123456789abcdef_" * 2 + "ABCDEFGHI") + "\n",
+        ]
+        for tok in valid_tokens:
+            with self.subTest(tok=tok):
+                self.assertTrue(redact.is_valid_bridge_token(tok))
+
+        invalid_tokens = [
+            "",
+            "   ",
+            "A" * 42,
+            "A" * 44,
+            "A" * 42 + "+",
+            "A" * 42 + "/",
+            "A" * 42 + "=",
+            "A" * 20 + " " + "B" * 22,
+            "A" * 42 + "!",
+            "A" * 42 + "\u00e9",
+        ]
+        for tok in invalid_tokens:
+            with self.subTest(tok=tok):
+                self.assertFalse(redact.is_valid_bridge_token(tok))
+
+    def test_redact_authorization_bearer_and_inline_bearer(self) -> None:
+        secret = "SecretBearerToken_0123456789abcdefghijklmNO"
+        text = f"Authorization: Bearer {secret}\nauthorization:  bearer   short_tok.123\nHeader Bearer {secret}"
+        out = redact.redact_text(text)
+        self.assertNotIn(secret, out)
+        self.assertNotIn("short_tok.123", out)
+        self.assertIn("Authorization: Bearer <redacted>", out)
+        self.assertIn("Header Bearer <redacted>", out)
+
+    def test_redact_json_secret_fields_including_lease_token(self) -> None:
+        raw_json = json.dumps(
+            {
+                "token": "tok_val_123456789",
+                "bearerToken": "bt_val_123456789",
+                "bridgeToken": "br_val_123456789",
+                "leaseToken": "lease_secret_987654321",
+                "authorization": "auth_secret_111",
+                "password": "my_password_222",
+                "secret": "my_secret_333",
+                "api_key": "apikey_444",
+                "apiKey": "apikey_555",
+                "accessToken": "access_666",
+                "refreshToken": "refresh_777",
+                "safeField": "keep_me",
+            }
+        )
+        redacted_text = redact.redact_text(raw_json)
+        for leak in (
+            "tok_val_123456789",
+            "bt_val_123456789",
+            "br_val_123456789",
+            "lease_secret_987654321",
+            "auth_secret_111",
+            "my_password_222",
+            "my_secret_333",
+            "apikey_444",
+            "apikey_555",
+            "access_666",
+            "refresh_777",
+        ):
+            self.assertNotIn(leak, redacted_text)
+        parsed = json.loads(redacted_text)
+        self.assertEqual(parsed["leaseToken"], redact.REDACTED)
+        self.assertEqual(parsed["safeField"], "keep_me")
+
+    def test_redact_kv_secret_pairs(self) -> None:
+        sample = (
+            'password=super_secret_pw; secret="quoted secret value" '
+            "api_key='single_quoted_key' bridge-token=br_tok_99999999 "
+            "lease-token:lease_tok_88888888 passwd=pw123"
+        )
+        out = redact.redact_text(sample)
+        for leak in (
+            "super_secret_pw",
+            "quoted secret value",
+            "single_quoted_key",
+            "br_tok_99999999",
+            "lease_tok_88888888",
+            "pw123",
+        ):
+            self.assertNotIn(leak, out)
+        self.assertIn("password=<redacted>", out)
+        self.assertIn("secret=<redacted>", out)
+        self.assertIn("api_key=<redacted>", out)
+        self.assertIn("bridge-token=<redacted>", out)
+
+    def test_redact_github_pats(self) -> None:
+        ghp = "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1L2"
+        pat = "github_pat_" + "11ABCDEFG_0123456789abcdefghijklmnopqrstuvwxyz"
+        text = f"Using {ghp} and {pat} for cloning"
+        out = redact.redact_text(text)
+        self.assertNotIn(ghp, out)
+        self.assertNotIn(pat, out)
+        self.assertEqual(out, "Using <redacted> and <redacted> for cloning")
+
+    def test_redact_obj_nested_dicts_lists_and_extra_tokens(self) -> None:
+        custom_tok = "CustomSensitiveTokenValue_XYZ_987654"
+        short_tok = "abc"  # < 8 chars should not be globally substituted
+        obj = {
+            "status": "ok",
+            "leaseToken": "raw_lease_token_value",
+            "emptySecret": "",
+            "nested": {
+                "notes": [
+                    f"leaked {custom_tok} here",
+                    ("tuple_item", {"bridgeToken": "nested_bridge_tok", "msg": f"abc and {custom_tok}"}),
+                ],
+                "count": 42,
+                "flag": True,
+                "nothing": None,
+            },
+        }
+        out = redact.redact_obj(obj, extra_tokens=[custom_tok, short_tok])
+        serialized = json.dumps(out)
+        self.assertNotIn(custom_tok, serialized)
+        self.assertNotIn("raw_lease_token_value", serialized)
+        self.assertNotIn("nested_bridge_tok", serialized)
+        self.assertEqual(out["leaseToken"], redact.REDACTED)
+        self.assertEqual(out["nested"]["notes"][0], "leaked <redacted> here")
+        self.assertEqual(out["nested"]["notes"][1][1]["bridgeToken"], redact.REDACTED)
+        self.assertEqual(out["nested"]["notes"][1][1]["msg"], "abc and <redacted>")
+        self.assertEqual(out["nested"]["count"], 42)
+        self.assertIs(out["nested"]["flag"], True)
+        self.assertIsNone(out["nested"]["nothing"])
+
+
+class TestConfig(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory(prefix="cma_cfg_test_")
+        self.tmp_path = Path(self._tmp.name)
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def test_cli_config_isolated_via_env(self) -> None:
+        cfg_file = self.tmp_path / "isolated" / "config.json"
+        with mock.patch.dict(os.environ, {"CMA_CLI_CONFIG": str(cfg_file)}, clear=False):
+            self.assertEqual(config.get_cli_config_path(), cfg_file.resolve())
+            self.assertEqual(config.load_cli_config(), {})
+            saved_path = config.save_cli_config({"repoRoot": str(self.tmp_path)})
+            self.assertEqual(saved_path, cfg_file.resolve())
+            self.assertEqual(config.load_cli_config(), {"repoRoot": str(self.tmp_path)})
+
+    def test_game_root_hash_normalizes_slashes_and_case_on_windows(self) -> None:
+        with mock.patch.object(config, "is_windows", return_value=True):
+            with mock.patch("os.path.abspath", side_effect=lambda s: s):
+                h_back = config.game_root_hash(Path(r"C:\Prism\Instances\VaultHunters\.minecraft\\"))
+                h_fwd_lower = config.game_root_hash(Path("c:/prism/instances/vaulthunters/.minecraft/"))
+                expected = hashlib.sha256(b"c:/prism/instances/vaulthunters/.minecraft").hexdigest()
+                self.assertEqual(h_back, expected)
+                self.assertEqual(h_fwd_lower, expected)
+
+        with mock.patch.object(config, "is_windows", return_value=False):
+            with mock.patch("os.path.abspath", side_effect=lambda s: s):
+                h_upper = config.game_root_hash(Path("/home/user/Prism/Instances/Vault/.minecraft/"))
+                h_lower = config.game_root_hash(Path("/home/user/prism/instances/vault/.minecraft"))
+                self.assertNotEqual(h_upper, h_lower)
+                expected_posix = hashlib.sha256(b"/home/user/Prism/Instances/Vault/.minecraft").hexdigest()
+                self.assertEqual(h_upper, expected_posix)
+
+    def test_edit_bridge_toml_preserves_comments_sections_quotes_and_eols(self) -> None:
+        for label, eol in (("lf", "\n"), ("crlf", "\r\n")):
+            with self.subTest(eol=label):
+                toml_path = self.tmp_path / f"case_{label}" / "cma-client.toml"
+                toml_path.parent.mkdir(parents=True, exist_ok=True)
+                original = eol.join(
+                    [
+                        "# Top-level header comment",
+                        "[unrelated]",
+                        '\tcolor = "#ff00ff" # keep hash inside quotes and trailing comment',
+                        "\totherNote = 'alpha # beta'",
+                        "",
+                        "[bridge] # bridge section comment",
+                        "\t# Keep this comment above enabled",
+                        "\tenabled = false # inline enabled comment",
+                        "\tport = 47653 # inline port comment",
+                        '\tcustomLabel = "tag #1" # untouched bridge key',
+                        "",
+                        "[control]",
+                        "\tallowBackgroundControl = false # bg comment",
+                        "",
+                    ]
+                )
+                toml_path.write_bytes(original.encode("utf-8"))
+
+                result = config.edit_bridge_toml(
+                    toml_path,
+                    bridge_updates={"enabled": True, "port": 47655, "autoArmOnStart": True},
+                    control_updates={"allowBackgroundControl": True},
+                )
+                self.assertFalse(result["dryRun"])
+                self.assertTrue(result["settings"]["enabled"])
+                self.assertEqual(result["settings"]["port"], 47655)
+                self.assertTrue(result["settings"]["autoArmOnStart"])
+                self.assertTrue(result["settings"]["allowBackgroundControl"])
+
+                # Backup created in .cma-backups/ with exact original bytes
+                self.assertIsNotNone(result["backup"])
+                backup_path = Path(result["backup"])
+                self.assertTrue(backup_path.is_file())
+                self.assertEqual(backup_path.parent.parent.name, ".cma-backups")
+                self.assertEqual(backup_path.read_bytes(), original.encode("utf-8"))
+
+                # Updated content preserves EOL style, comments, quoted '#', and unrelated sections
+                updated_bytes = toml_path.read_bytes()
+                if eol == "\r\n":
+                    self.assertIn(b"\r\n", updated_bytes)
+                    self.assertNotIn(b"\n", updated_bytes.replace(b"\r\n", b""))
+                else:
+                    self.assertNotIn(b"\r\n", updated_bytes)
+                    self.assertIn(b"\n", updated_bytes)
+
+                updated_text = updated_bytes.decode("utf-8")
+                self.assertIn("# Top-level header comment", updated_text)
+                self.assertIn('[unrelated]', updated_text)
+                self.assertIn('color = "#ff00ff" # keep hash inside quotes and trailing comment', updated_text)
+                self.assertIn("otherNote = 'alpha # beta'", updated_text)
+                self.assertIn('customLabel = "tag #1" # untouched bridge key', updated_text)
+                self.assertIn("enabled = true # inline enabled comment", updated_text)
+                self.assertIn("port = 47655 # inline port comment", updated_text)
+                self.assertIn("autoArmOnStart = true", updated_text)
+                self.assertIn("allowBackgroundControl = true # bg comment", updated_text)
+
+    def test_edit_bridge_toml_dry_run_does_not_modify_or_backup(self) -> None:
+        toml_path = self.tmp_path / "dry_run" / "cma-client.toml"
+        toml_path.parent.mkdir(parents=True, exist_ok=True)
+        original = "[bridge]\n\tenabled = false\n\tport = 47653\n"
+        toml_path.write_text(original, encoding="utf-8", newline="\n")
+
+        res = config.edit_bridge_toml(toml_path, bridge_updates={"enabled": True, "port": 47699}, dry_run=True)
+        self.assertTrue(res["dryRun"])
+        self.assertIsNone(res["backup"])
+        self.assertTrue(res["settings"]["enabled"])
+        self.assertEqual(res["settings"]["port"], 47699)
+        self.assertEqual(toml_path.read_text(encoding="utf-8"), original)
+        self.assertFalse((toml_path.parent / ".cma-backups").exists())
+
+    def test_edit_bridge_toml_rejects_duplicate_sections_dotted_keys_and_bad_ports(self) -> None:
+        dup_bridge = self.tmp_path / "dup_bridge.toml"
+        dup_bridge.write_text("[bridge]\n\tenabled = false\n[bridge]\n\tport = 47653\n", encoding="utf-8")
+        with self.assertRaises(SafetyError) as cm:
+            config.edit_bridge_toml(dup_bridge, bridge_updates={"enabled": True})
+        self.assertEqual(cm.exception.error_code, "malformed_toml")
+
+        dup_control = self.tmp_path / "dup_control.toml"
+        dup_control.write_text("[control]\n\tallowBackgroundControl = false\n[control]\n", encoding="utf-8")
+        with self.assertRaises(SafetyError) as cm:
+            config.edit_bridge_toml(dup_control, control_updates={"allowBackgroundControl": True})
+        self.assertEqual(cm.exception.error_code, "malformed_toml")
+
+        dotted_bridge = self.tmp_path / "dotted_bridge.toml"
+        dotted_bridge.write_text("bridge.enabled = true\n", encoding="utf-8")
+        with self.assertRaises(SafetyError) as cm:
+            config.edit_bridge_toml(dotted_bridge, bridge_updates={"port": 47653})
+        self.assertEqual(cm.exception.error_code, "malformed_toml")
+
+        dotted_control = self.tmp_path / "dotted_control.toml"
+        dotted_control.write_text("control.allowBackgroundControl = true\n", encoding="utf-8")
+        with self.assertRaises(SafetyError) as cm:
+            config.edit_bridge_toml(dotted_control, control_updates={"allowBackgroundControl": False})
+        self.assertEqual(cm.exception.error_code, "malformed_toml")
+
+        valid_toml = self.tmp_path / "ports.toml"
+        for bad_port in (0, -1, 65536, 99999):
+            with self.subTest(bad_port=bad_port):
+                with self.assertRaises(UsageError):
+                    config.edit_bridge_toml(valid_toml, bridge_updates={"port": bad_port})
+
+        # Boundary ports 1 and 65535 succeed
+        res_min = config.edit_bridge_toml(valid_toml, bridge_updates={"port": 1})
+        self.assertEqual(res_min["settings"]["port"], 1)
+        res_max = config.edit_bridge_toml(valid_toml, bridge_updates={"port": 65535})
+        self.assertEqual(res_max["settings"]["port"], 65535)
+
+    def test_resolve_shadow_workspace_refuses_git_dir_writes_identity_and_detects_collision(self) -> None:
+        fake_repo = self.tmp_path / "fake_repo"
+        fake_repo.mkdir(parents=True, exist_ok=True)
+
+        # 1. Shadow root inside a directory containing .git must be refused
+        git_parent = self.tmp_path / "some_git_repo"
+        (git_parent / ".git").mkdir(parents=True, exist_ok=True)
+        nested_shadow = git_parent / "sub" / "shadows"
+        nested_shadow.mkdir(parents=True, exist_ok=True)
+        with self.assertRaises(SafetyError) as cm:
+            config.resolve_shadow_workspace(fake_repo, shadow_root=nested_shadow, ensure=True)
+        self.assertEqual(cm.exception.error_code, "shadow_inside_repo")
+
+        # 2. Shadow root inside fake_repo itself must be refused
+        inside_repo_shadow = fake_repo / "shadow_here"
+        with self.assertRaises(SafetyError) as cm:
+            config.resolve_shadow_workspace(fake_repo, shadow_root=inside_repo_shadow, ensure=True)
+        self.assertEqual(cm.exception.error_code, "shadow_inside_repo")
+
+        # 3. Clean external shadow root writes workspace-identity.json and re-verifies cleanly
+        ext_shadow = self.tmp_path / "external_shadows"
+        with mock.patch.dict(os.environ, {"CMA_SHADOW_ROOT": str(ext_shadow)}, clear=False):
+            ws = config.resolve_shadow_workspace(fake_repo, ensure=True)
+            marker = ws / "workspace-identity.json"
+            self.assertTrue(marker.is_file())
+            for sub in ("logs", "artifacts", "scratch", "temp"):
+                self.assertTrue((ws / sub).is_dir())
+            marker_data = json.loads(marker.read_text(encoding="utf-8"))
+            self.assertEqual(marker_data["repositoryName"], "fake_repo")
+            self.assertEqual(marker_data["normalizedGitRootSha256"], config.checkout_sha256(fake_repo))
+
+            # Second call with same repo succeeds
+            ws2 = config.resolve_shadow_workspace(fake_repo, ensure=False)
+            self.assertEqual(ws2, ws)
+
+            # 4. Identity collision from a different repo checkout with same name is rejected
+            other_repo = self.tmp_path / "other_parent" / "fake_repo"
+            other_repo.mkdir(parents=True, exist_ok=True)
+            with self.assertRaises(SafetyError) as cm_col:
+                config.resolve_shadow_workspace(other_repo, ensure=False)
+            self.assertEqual(cm_col.exception.error_code, "shadow_collision")
+
+            # 5. Tampered remoteIdentity also triggers shadow_collision
+            marker.write_text(
+                json.dumps(
+                    {
+                        "repositoryName": "fake_repo",
+                        "remoteIdentity": "https://example.invalid/other/fake_repo",
+                        "normalizedGitRootSha256": config.checkout_sha256(fake_repo),
+                    }
+                ),
+                encoding="utf-8",
+            )
+            with self.assertRaises(SafetyError) as cm_tamper:
+                config.resolve_shadow_workspace(fake_repo, ensure=False)
+            self.assertEqual(cm_tamper.exception.error_code, "shadow_collision")
+
+    def test_assert_path_within_allows_descendants_and_refuses_traversal(self) -> None:
+        root = self.tmp_path / "sandbox"
+        root.mkdir(parents=True, exist_ok=True)
+        child = root / "a" / "b.txt"
+
+        self.assertEqual(config.assert_path_within(root, root), Path(os.path.abspath(str(root))))
+        self.assertEqual(config.assert_path_within(root, child), Path(os.path.abspath(str(child))))
+
+        traversal = root / "a" / ".." / ".." / "escape.txt"
+        with self.assertRaises(SafetyError) as cm1:
+            config.assert_path_within(root, traversal)
+        self.assertEqual(cm1.exception.error_code, "path_escape")
+
+        sibling_prefix = self.tmp_path / "sandbox_other" / "file.txt"
+        with self.assertRaises(SafetyError) as cm2:
+            config.assert_path_within(root, sibling_prefix)
+        self.assertEqual(cm2.exception.error_code, "path_escape")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,491 @@
+"""Unit tests for cma_cli.process and cma_cli.instance (isolated, stdlib-only)."""
+
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import io
+import json
+import os
+import stat
+import sys
+import tempfile
+import unittest
+import zipfile
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from unittest import mock
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from cma_cli import cli, instance  # noqa: E402
+from cma_cli.contract import BridgeError, EXIT_OK, SafetyError, UsageError  # noqa: E402
+from cma_cli.instance import (  # noqa: E402
+    InstanceRecord,
+    install_mod_into_instance,
+    launch_instance,
+    list_instances,
+    quit_instance,
+    resolve_instance,
+    restore_mod_into_instance,
+    validate_private_server_address,
+    version_in_range,
+)
+from cma_cli.process import LivePidInfo, parse_utc_timestamp  # noqa: E402
+
+DOTNET_EPOCH_TICKS = 621355968000000000
+
+
+def _sha256_file(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest().lower()
+
+
+def _make_synthetic_forge_jar(
+    jar_path: Path,
+    *,
+    mod_id: str = "cma",
+    version: str = "0.18.3-dev",
+    mc_range: str = "[1.18.2,1.19)",
+    payload: bytes = b"synthetic-cma-jar",
+) -> Path:
+    jar_path.parent.mkdir(parents=True, exist_ok=True)
+    mods_toml = (
+        'modLoader="javafml"\n'
+        'loaderVersion="[40,)"\n'
+        'license="MIT"\n'
+        "\n"
+        "[[mods]]\n"
+        f'modId="{mod_id}"\n'
+        f'version="{version}"\n'
+        'displayName="Codex Minecraft Augment"\n'
+        "\n"
+        f"[[dependencies.{mod_id}]]\n"
+        'modId="forge"\n'
+        "mandatory=true\n"
+        'versionRange="[40,)"\n'
+        "\n"
+        f"[[dependencies.{mod_id}]]\n"
+        'modId="minecraft"\n'
+        "mandatory=true\n"
+        f'versionRange="{mc_range}"\n'
+    )
+    with zipfile.ZipFile(jar_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("META-INF/mods.toml", mods_toml)
+        zf.writestr("com/example/Payload.bin", payload)
+    return jar_path
+
+
+def _create_synthetic_prism_root(base_dir: Path) -> tuple[Path, Path]:
+    prism_root = base_dir / "PrismLauncher"
+    instances_dir = prism_root / "instances"
+    inst_dir = instances_dir / "test-inst"
+    mods_dir = inst_dir / ".minecraft" / "mods"
+    mods_dir.mkdir(parents=True, exist_ok=True)
+
+    (prism_root / "prismlauncher.cfg").write_text("InstanceDir=instances\n", encoding="utf-8")
+    (inst_dir / "instance.cfg").write_text("name=Test Forge Instance\n", encoding="utf-8")
+    mmc_pack = {
+        "components": [
+            {"uid": "net.minecraft", "version": "1.18.2"},
+            {"uid": "net.minecraftforge", "version": "40.2.0"},
+        ],
+        "formatVersion": 1,
+    }
+    (inst_dir / "mmc-pack.json").write_text(json.dumps(mmc_pack, indent=2) + "\n", encoding="utf-8")
+    return prism_root, inst_dir
+
+
+class ParseUtcTimestampTests(unittest.TestCase):
+    def test_iso_offsets_z_colon_and_compact(self) -> None:
+        expected = datetime(2026, 12, 5, 18, 14, 21, tzinfo=timezone.utc)
+        for raw in (
+            "2026-12-05T18:14:21Z",
+            "2026-12-05T18:14:21z",
+            "2026-12-05T18:14:21+00:00",
+            "2026-12-05T18:14:21+0000",
+            "2026-12-05T20:14:21+02:00",
+            "2026-12-05T20:14:21+0200",
+            "2026-12-05T13:14:21-0500",
+        ):
+            with self.subTest(raw=raw):
+                self.assertEqual(parse_utc_timestamp(raw), expected)
+
+    def test_fractional_seconds_one_to_nine_digits(self) -> None:
+        cases = [
+            ("2026-12-05T18:14:21.5Z", 500000),
+            ("2026-12-05T18:14:21.12Z", 120000),
+            ("2026-12-05T18:14:21.123Z", 123000),
+            ("2026-12-05T18:14:21.1234Z", 123400),
+            ("2026-12-05T18:14:21.12345Z", 123450),
+            ("2026-12-05T18:14:21.123456Z", 123456),
+            ("2026-12-05T18:14:21.1234567Z", 123456),
+            ("2026-12-05T18:14:21.123456789Z", 123456),
+            ("2026-12-05T18:14:21.123456789+0000", 123456),
+            ("2026-12-05T18:14:21.7+00:00", 700000),
+        ]
+        for raw, micros in cases:
+            with self.subTest(raw=raw):
+                expected = datetime(2026, 12, 5, 18, 14, 21, micros, tzinfo=timezone.utc)
+                self.assertEqual(parse_utc_timestamp(raw), expected)
+
+    def test_dotnet_18_digit_ticks(self) -> None:
+        expected = datetime(2026, 12, 5, 18, 14, 21, 123456, tzinfo=timezone.utc)
+        epoch_secs = int(datetime(2026, 12, 5, 18, 14, 21, tzinfo=timezone.utc).timestamp())
+        ticks = DOTNET_EPOCH_TICKS + (epoch_secs * 10_000_000) + (123456 * 10)
+        ticks_str = str(ticks)
+        self.assertEqual(len(ticks_str), 18)
+
+        self.assertEqual(parse_utc_timestamp(f"ticks:{ticks_str}"), expected)
+        self.assertEqual(parse_utc_timestamp(f"TICKS:{ticks_str}"), expected)
+        self.assertEqual(parse_utc_timestamp(ticks_str), expected)
+        self.assertEqual(parse_utc_timestamp(ticks), expected)
+
+    def test_edge_and_invalid_values(self) -> None:
+        self.assertIsNone(parse_utc_timestamp(None))
+        self.assertIsNone(parse_utc_timestamp(True))
+        self.assertIsNone(parse_utc_timestamp(""))
+        self.assertIsNone(parse_utc_timestamp("not-a-timestamp"))
+        ps_dt = parse_utc_timestamp("/Date(1700000000000)/")
+        self.assertEqual(ps_dt, datetime.fromtimestamp(1700000000, tz=timezone.utc))
+
+
+class ValidatePrivateServerAddressTests(unittest.TestCase):
+    def test_accepts_private_and_loopback_addresses(self) -> None:
+        cases = [
+            ("127.0.0.1:25565", ("127.0.0.1", 25565)),
+            ("10.0.0.5", ("10.0.0.5", None)),
+            ("172.16.1.1", ("172.16.1.1", None)),
+            ("192.168.1.50:25565", ("192.168.1.50", 25565)),
+            ("[::1]:25565", ("::1", 25565)),
+            ("fe80::1", ("fe80::1", None)),
+            ("fc00::1", ("fc00::1", None)),
+            ("fd12::1", ("fd12::1", None)),
+            ("localhost:25565", ("localhost", 25565)),
+        ]
+        for raw, expected in cases:
+            with self.subTest(address=raw):
+                self.assertEqual(validate_private_server_address(raw), expected)
+
+    def test_rejects_public_ips_documentation_ranges_and_hostnames(self) -> None:
+        rejected = [
+            "8.8.8.8",
+            "8.8.8.8:25565",
+            "1.1.1.1",
+            "2002::1",
+            "192.0.2.1",
+            "::ffff:8.8.8.8",
+            "play.example.com",
+            "play.example.com:25565",
+        ]
+        for raw in rejected:
+            with self.subTest(address=raw):
+                with self.assertRaises(SafetyError) as ctx:
+                    validate_private_server_address(raw)
+                self.assertEqual(ctx.exception.error_code, "non_private_server_address")
+
+    def test_rejects_malformed_address_with_usage_error(self) -> None:
+        for raw in ("", "127.0.0.1:0", "127.0.0.1:70000", "127.0.0.1 25565", "[::1"):
+            with self.subTest(address=raw):
+                with self.assertRaises(UsageError):
+                    validate_private_server_address(raw)
+
+
+class VersionInRangeTests(unittest.TestCase):
+    def test_maven_ranges(self) -> None:
+        self.assertIs(version_in_range("1.18.2", "[1.18.2,1.19)", style="maven"), True)
+        self.assertIs(version_in_range("1.18.3", "[1.18.2,1.19)", style="maven"), True)
+        self.assertIs(version_in_range("1.18.1", "[1.18.2,1.19)", style="maven"), False)
+        self.assertIs(version_in_range("1.19", "[1.18.2,1.19)", style="maven"), False)
+        self.assertIs(version_in_range("1.19.0", "[1.18.2,1.19)", style="maven"), False)
+        # Auto-detected Maven style
+        self.assertIs(version_in_range("1.18.2", "[1.18.2,1.19)"), True)
+        self.assertIs(version_in_range("1.19", "[1.18.2,1.19)"), False)
+        self.assertIs(version_in_range("1.21.1", "[1.21.1]"), True)
+        self.assertIs(version_in_range("1.21.2", "[1.21.1]"), False)
+        self.assertIs(version_in_range("1.18.2", "(1.18.2,1.19]"), False)
+        self.assertIs(version_in_range("1.19", "(1.18.2,1.19]"), True)
+
+    def test_fabric_semver_ranges(self) -> None:
+        self.assertIs(version_in_range("1.21.1", ">=1.21.1 <1.21.2", style="semver"), True)
+        self.assertIs(version_in_range("1.21.0", ">=1.21.1 <1.21.2", style="semver"), False)
+        self.assertIs(version_in_range("1.21.2", ">=1.21.1 <1.21.2", style="semver"), False)
+        # Auto-detected SemVer style
+        self.assertIs(version_in_range("1.21.1", ">=1.21.1 <1.21.2"), True)
+        self.assertIs(version_in_range("1.21.2", ">=1.21.1 <1.21.2"), False)
+        self.assertIs(version_in_range("1.21.4", "1.21.1 || 1.21.4"), True)
+        self.assertIs(version_in_range("1.21.5", "1.21.x"), True)
+
+
+class SyntheticPrismInstanceTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp_path = Path(self._tmp.name)
+        self.prism_root, self.inst_dir = _create_synthetic_prism_root(self.tmp_path)
+        self.shadow_root = self.tmp_path / "shadow-root"
+        self.shadow_ws = self.shadow_root / "CodexMinecraftAugment"
+        self.shadow_ws.mkdir(parents=True, exist_ok=True)
+        self.runtime_root = self.tmp_path / "cma-runtime"
+        self.runtime_root.mkdir(parents=True, exist_ok=True)
+
+        self._env_patch = mock.patch.dict(
+            os.environ,
+            {
+                "CMA_PRISM_ROOT": str(self.prism_root),
+                "CMA_SHADOW_ROOT": str(self.shadow_root),
+                "CMA_RUNTIME_ROOT": str(self.runtime_root),
+                "CMA_CLI_CONFIG": str(self.tmp_path / "cli-config.json"),
+            },
+            clear=False,
+        )
+        self._env_patch.start()
+        self._proc_patch = mock.patch.object(instance, "list_candidate_processes", return_value=[])
+        self._proc_patch.start()
+
+    def tearDown(self) -> None:
+        self._proc_patch.stop()
+        self._env_patch.stop()
+        self._tmp.cleanup()
+
+    def test_launch_instance_rejects_public_server_with_safety_error(self) -> None:
+        inst = resolve_instance("test-inst", prism_root=self.prism_root, shadow_workspace=self.shadow_ws)
+        with (
+            mock.patch.object(instance, "spawn_detached") as mock_spawn,
+            mock.patch.object(instance, "resolve_prism_executable") as mock_exe,
+        ):
+            with self.assertRaises(SafetyError) as ctx:
+                launch_instance(
+                    inst,
+                    prism_root=self.prism_root,
+                    shadow_workspace=self.shadow_ws,
+                    server="8.8.8.8:25565",
+                    dry_run=False,
+                )
+            self.assertEqual(ctx.exception.error_code, "non_private_server_address")
+            mock_spawn.assert_not_called()
+            mock_exe.assert_not_called()
+
+    def test_list_and_resolve_survive_sibling_with_malformed_bridge_toml(self) -> None:
+        broken_dir = self.prism_root / "instances" / "broken-inst"
+        broken_cfg_dir = broken_dir / ".minecraft" / "config" / "cma"
+        broken_cfg_dir.mkdir(parents=True, exist_ok=True)
+        (broken_dir / "instance.cfg").write_text("name=Broken Sibling\n", encoding="utf-8")
+        (broken_dir / "mmc-pack.json").write_text(
+            json.dumps({"components": [{"uid": "net.minecraft", "version": "1.18.2"}]}),
+            encoding="utf-8",
+        )
+        # Invalid UTF-8 bytes force read_bridge_toml to raise UnicodeDecodeError.
+        (broken_cfg_dir / "cma-client.toml").write_bytes(b"\xff\xfe\x80[bridge]\nport = \x81\n")
+
+        instances = list_instances(prism_root=self.prism_root, shadow_workspace=self.shadow_ws)
+        by_id = {item["instanceId"]: item for item in instances}
+        self.assertIn("test-inst", by_id)
+        self.assertIn("broken-inst", by_id)
+        self.assertIn("error", by_id["broken-inst"]["bridge"])
+
+        resolved = resolve_instance("test-inst", prism_root=self.prism_root, shadow_workspace=self.shadow_ws)
+        self.assertEqual(resolved["instanceId"], "test-inst")
+        self.assertEqual(resolved["minecraftVersion"], "1.18.2")
+        self.assertEqual(resolved["loader"], "forge")
+
+    def test_install_refuses_slim_jar_even_with_force(self) -> None:
+        inst = resolve_instance("test-inst", prism_root=self.prism_root, shadow_workspace=self.shadow_ws)
+        slim_jar = _make_synthetic_forge_jar(self.tmp_path / "staging" / "CodexMinecraftAugment-0.18.3-slim.jar")
+        with self.assertRaises(SafetyError) as ctx:
+            install_mod_into_instance(inst, jar_path=slim_jar, force=True)
+        self.assertEqual(ctx.exception.error_code, "slim_jar_rejected")
+
+    def test_install_refuses_when_client_running(self) -> None:
+        inst = resolve_instance("test-inst", prism_root=self.prism_root, shadow_workspace=self.shadow_ws)
+        running_inst = InstanceRecord({**inst, "running": True, "pid": 42424})
+        valid_jar = _make_synthetic_forge_jar(self.tmp_path / "staging" / "CodexMinecraftAugment-0.18.3.jar")
+        with self.assertRaises(SafetyError) as ctx:
+            install_mod_into_instance(running_inst, jar_path=valid_jar)
+        self.assertEqual(ctx.exception.error_code, "client_running")
+
+    def test_install_backup_sha256_and_restore_roundtrip(self) -> None:
+        mods_dir = self.inst_dir / ".minecraft" / "mods"
+        old_jar = _make_synthetic_forge_jar(
+            mods_dir / "CodexMinecraftAugment-0.18.2-old.jar",
+            version="0.18.2-old",
+            payload=b"old-cma-binary-payload",
+        )
+        old_sha = _sha256_file(old_jar)
+
+        new_jar = _make_synthetic_forge_jar(
+            self.tmp_path / "staging" / "CodexMinecraftAugment-0.18.3-new.jar",
+            version="0.18.3-new",
+            payload=b"new-cma-binary-payload",
+        )
+        new_sha = _sha256_file(new_jar)
+
+        inst = resolve_instance("test-inst", prism_root=self.prism_root, shadow_workspace=self.shadow_ws)
+        install_res = install_mod_into_instance(inst, jar_path=new_jar)
+
+        installed_path = Path(install_res["installed"])
+        backup_dir = Path(install_res["backup"])
+        self.assertTrue(installed_path.is_file())
+        self.assertEqual(install_res["sha256"], new_sha)
+        self.assertEqual(_sha256_file(installed_path), new_sha)
+        self.assertFalse(old_jar.exists())
+        self.assertEqual(install_res["replaced"], ["CodexMinecraftAugment-0.18.2-old.jar"])
+        self.assertTrue((backup_dir / "CodexMinecraftAugment-0.18.2-old.jar").is_file())
+        self.assertTrue((backup_dir / "restore.json").is_file())
+
+        restore_res = restore_mod_into_instance(inst, backup_dir)
+        self.assertEqual(restore_res["restored"], ["CodexMinecraftAugment-0.18.2-old.jar"])
+        self.assertEqual(restore_res["movedAside"], ["CodexMinecraftAugment-0.18.3-new.jar"])
+        self.assertTrue(old_jar.is_file())
+        self.assertEqual(_sha256_file(old_jar), old_sha)
+        self.assertFalse(installed_path.exists())
+
+    def test_restore_rejects_traversal_and_path_separators_in_replaced(self) -> None:
+        inst = resolve_instance("test-inst", prism_root=self.prism_root, shadow_workspace=self.shadow_ws)
+        bad_names = ["..", "../escape.jar", "sub/evil.jar", "sub\\evil.jar"]
+        for idx, bad_name in enumerate(bad_names):
+            with self.subTest(bad_name=bad_name):
+                bdir = self.tmp_path / f"bad-backup-{idx}"
+                bdir.mkdir(parents=True, exist_ok=True)
+                manifest = {
+                    "schemaVersion": 1,
+                    "folder": "test-inst",
+                    "display": "Test Forge Instance",
+                    "installed": [],
+                    "replaced": [{"name": bad_name, "sha256": "a" * 64}],
+                }
+                (bdir / "restore.json").write_text(json.dumps(manifest), encoding="utf-8")
+                with self.assertRaises(SafetyError) as ctx:
+                    restore_mod_into_instance(inst, bdir)
+                self.assertEqual(ctx.exception.error_code, "restore_manifest_invalid")
+
+    def test_quit_instance_fails_closed_on_image_and_start_time_mismatch(self) -> None:
+        base_inst = resolve_instance("test-inst", prism_root=self.prism_root, shadow_workspace=self.shadow_ws)
+        t0 = datetime(2026, 12, 5, 18, 0, 0, tzinfo=timezone.utc)
+        running_inst = InstanceRecord(
+            {
+                **base_inst,
+                "running": True,
+                "pid": 54321,
+                "processId": 54321,
+                "processMatch": "gameDir",
+                "processStartTimeUtc": "2026-12-05T18:00:00Z",
+            }
+        )
+
+        # 1. Non-game image name mismatch -> fail closed before bridge or WM_CLOSE
+        with (
+            mock.patch.object(
+                instance,
+                "get_live_pid_info",
+                return_value=LivePidInfo(pid=54321, name="notepad", start_time_utc=t0),
+            ),
+            mock.patch.object(instance, "close_main_window") as mock_wm_close,
+            mock.patch.object(instance, "_open_bridge_client") as mock_bridge,
+        ):
+            res = quit_instance(running_inst, prism_root=self.prism_root, shadow_workspace=self.shadow_ws, timeout_seconds=5)
+            self.assertFalse(res["exited"])
+            self.assertEqual(res["reason"], "process_identity_mismatch")
+            self.assertEqual(res["actualImageName"], "notepad")
+            mock_wm_close.assert_not_called()
+            mock_bridge.assert_not_called()
+
+        # 2. Start-time mismatch (PID reused by a newer javaw) -> fail closed before bridge or WM_CLOSE
+        with (
+            mock.patch.object(
+                instance,
+                "get_live_pid_info",
+                return_value=LivePidInfo(pid=54321, name="javaw", start_time_utc=t0 + timedelta(seconds=120)),
+            ),
+            mock.patch.object(instance, "close_main_window") as mock_wm_close,
+            mock.patch.object(instance, "_open_bridge_client") as mock_bridge,
+        ):
+            res = quit_instance(running_inst, prism_root=self.prism_root, shadow_workspace=self.shadow_ws, timeout_seconds=5)
+            self.assertFalse(res["exited"])
+            self.assertEqual(res["reason"], "process_identity_mismatch")
+            mock_wm_close.assert_not_called()
+            mock_bridge.assert_not_called()
+
+        # 3. Mid-quit PID reuse after unreachable bridge -> NEVER calls WM_CLOSE on non-game PID
+        live_seq = [
+            LivePidInfo(pid=54321, name="javaw", start_time_utc=t0),
+            LivePidInfo(pid=54321, name="explorer", start_time_utc=t0 + timedelta(seconds=10)),
+        ]
+        with (
+            mock.patch.object(instance, "get_live_pid_info", side_effect=live_seq),
+            mock.patch.object(instance, "is_same_process_alive", return_value=True),
+            mock.patch.object(instance, "wait_for_process_exit", return_value=False),
+            mock.patch.object(instance, "_open_bridge_client", side_effect=BridgeError("unreachable")),
+            mock.patch.object(instance, "close_main_window") as mock_wm_close,
+        ):
+            res = quit_instance(running_inst, prism_root=self.prism_root, shadow_workspace=self.shadow_ws, timeout_seconds=5)
+            self.assertFalse(res["exited"])
+            self.assertEqual(res["reason"], "process_identity_mismatch")
+            mock_wm_close.assert_not_called()
+
+    def test_devrun_status_and_launch_dry_run_json(self) -> None:
+        proj_dir = self.tmp_path / "fake-gradle-project"
+        proj_dir.mkdir(parents=True, exist_ok=True)
+        (proj_dir / "gradlew.bat").write_text("@echo off\r\n", encoding="utf-8")
+        gradlew_sh = proj_dir / "gradlew"
+        gradlew_sh.write_text("#!/usr/bin/env sh\n", encoding="utf-8")
+        if os.name != "nt":
+            gradlew_sh.chmod(gradlew_sh.stat().st_mode | stat.S_IXUSR)
+
+        with mock.patch.object(instance, "spawn_detached") as mock_spawn:
+            # devrun status --json
+            out_status = io.StringIO()
+            err_status = io.StringIO()
+            with contextlib.redirect_stdout(out_status), contextlib.redirect_stderr(err_status):
+                rc_status = cli.main(
+                    [
+                        "instance",
+                        "devrun",
+                        "status",
+                        "--project",
+                        str(proj_dir),
+                        "--prism",
+                        str(self.prism_root),
+                        "--shadow",
+                        str(self.shadow_root),
+                        "--json",
+                    ]
+                )
+            self.assertEqual(rc_status, EXIT_OK, msg=err_status.getvalue())
+            status_payload = json.loads(out_status.getvalue())
+            self.assertTrue(status_payload["ok"])
+            self.assertEqual(status_payload["command"], "instance devrun status")
+            self.assertFalse(status_payload["data"]["running"])
+            self.assertEqual(status_payload["data"]["task"], "runClient")
+
+            # devrun launch --dry-run --json
+            out_launch = io.StringIO()
+            err_launch = io.StringIO()
+            with contextlib.redirect_stdout(out_launch), contextlib.redirect_stderr(err_launch):
+                rc_launch = cli.main(
+                    [
+                        "instance",
+                        "devrun",
+                        "launch",
+                        "--project",
+                        str(proj_dir),
+                        "--prism",
+                        str(self.prism_root),
+                        "--shadow",
+                        str(self.shadow_root),
+                        "--dry-run",
+                        "--json",
+                    ]
+                )
+            self.assertEqual(rc_launch, EXIT_OK, msg=err_launch.getvalue())
+            launch_payload = json.loads(out_launch.getvalue())
+            self.assertTrue(launch_payload["ok"])
+            self.assertEqual(launch_payload["command"], "instance devrun launch")
+            self.assertTrue(launch_payload["data"]["dryRun"])
+            self.assertIn("--no-daemon", launch_payload["data"]["command"])
+            self.assertIn("runClient", launch_payload["data"]["command"])
+            mock_spawn.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()
