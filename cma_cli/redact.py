@@ -7,39 +7,40 @@ from typing import Any, Iterable
 
 TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{43}$")
 _AUTH_HEADER_RE = re.compile(
-    r"(?i)(Authorization\s*:\s*(?:[A-Za-z][A-Za-z0-9_.-]*\s+)?)([^\r\n]+)"
+    r"(?im)((?:^|(?<=[\"'{\s]))Authorization\s*:\s*"
+    r"(?:Bearer|Basic|Token|Digest|ApiKey|OAuth|AWS4-HMAC-SHA256|Negotiate)\s+)"
+    r"([^\s\"',;]+)"
+)
+_AUTH_HEADER_NO_SCHEME_RE = re.compile(
+    r"(?im)((?:^|(?<=[\"'{\s]))Authorization\s*:\s*)"
+    r"([A-Za-z0-9_+./=-]{16,})(?=$|[\s\"',;}\r\n])"
 )
 _JSON_TOKEN_FIELD_RE = re.compile(
-    r'(?i)("(?:token|bearerToken|bridgeToken|leaseToken|authorization|password|secret|api_?key|accessToken|refreshToken)"\s*:\s*")((?:\\.|[^"\\])+)(")'
+    r'(?i)("(?:[A-Za-z0-9_.-]*(?:token|secret|password|passwd|api[_-]?key)|authorization)"\s*:\s*")((?:\\.|[^"\\])+)(")'
 )
 _INLINE_BEARER_RE = re.compile(r"(?i)(Bearer\s+)([A-Za-z0-9_.-]{24,})")
 _KV_SECRET_RE = re.compile(
-    r"(?i)((?:[A-Za-z0-9_.-]*[_.-])?(?:password|passwd|secret|api[_-]?key|bridge[_-]?token|bearer[_-]?token|lease[_-]?token|access[_-]?token|refresh[_-]?token)\s*[=:]\s*)"
+    r"(?i)((?:^|(?<=[\s?&,;({\[\'\"])|[A-Za-z0-9_.-]*[_.-])"
+    r"(?:[A-Za-z0-9_-]*(?:password|passwd|secret|api[_-]?key|token))\s*[=:]\s*)"
     r"(\"(?:\\.|[^\"\\])*\"|'[^']*'|[^\s,;\"'&]+)"
 )
-_BARE_TOKEN_KV_RE = re.compile(
-    r"(?i)((?<![A-Za-z0-9_-])token\s*[=:]\s*)(\"(?:\\.|[^\"\\])*\"|'[^']*'|[^\s,;\"'&]+)"
-)
 _CLI_SECRET_FLAG_RE = re.compile(
-    r"(?i)((?:^|(?<=\s))--(?:(?:bridge|bearer|lease|access|refresh)[-_])?(?:token|password|passwd|secret)(?:\s+))"
+    r"(?i)((?:^|(?<=\s))--(?:(?:bridge|bearer|lease|access|refresh|session|cma)[-_])?(?:token|password|passwd|secret)(?:\s+|=))"
     r"(\"(?:\\.|[^\"\\])*\"|'[^']*'|[^\s,;\"']+)"
 )
 _GITHUB_PAT_RE = re.compile(r"\b(?:ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b")
 
 REDACTED = "<redacted>"
-_SECRET_KEYS = frozenset({
-    "token",
-    "bearertoken",
-    "bridgetoken",
-    "leasetoken",
-    "authorization",
-    "password",
-    "secret",
-    "apikey",
-    "api_key",
-    "accesstoken",
-    "refreshtoken",
-})
+_KEY_NORM_RE = re.compile(r"[^a-z0-9]")
+
+
+def _is_secret_key(key: str) -> bool:
+    norm = _KEY_NORM_RE.sub("", key.lower())
+    if not norm:
+        return False
+    if norm in {"authorization", "passwd", "password", "secret", "token", "apikey"}:
+        return True
+    return norm.endswith(("token", "secret", "password", "passwd", "apikey"))
 
 
 def is_valid_bridge_token(value: str) -> bool:
@@ -55,10 +56,10 @@ def redact_text(text: str, *, extra_tokens: Iterable[str] | None = None) -> str:
             if tok and len(tok) >= 8:
                 result = result.replace(tok, REDACTED)
     result = _AUTH_HEADER_RE.sub(r"\1" + REDACTED, result)
+    result = _AUTH_HEADER_NO_SCHEME_RE.sub(r"\1" + REDACTED, result)
     result = _JSON_TOKEN_FIELD_RE.sub(r"\1" + REDACTED + r"\3", result)
     result = _INLINE_BEARER_RE.sub(r"\1" + REDACTED, result)
     result = _KV_SECRET_RE.sub(r"\1" + REDACTED, result)
-    result = _BARE_TOKEN_KV_RE.sub(r"\1" + REDACTED, result)
     result = _CLI_SECRET_FLAG_RE.sub(r"\1" + REDACTED, result)
     result = _GITHUB_PAT_RE.sub(REDACTED, result)
     return result
@@ -75,8 +76,7 @@ def redact_obj(value: Any, *, extra_tokens: Iterable[str] | None = None) -> Any:
     if isinstance(value, dict):
         out: dict[Any, Any] = {}
         for k, v in value.items():
-            key_lower = str(k).lower()
-            if key_lower in _SECRET_KEYS and isinstance(v, str) and v:
+            if _is_secret_key(str(k)) and isinstance(v, str) and v:
                 out[k] = REDACTED
             else:
                 out[k] = redact_obj(v, extra_tokens=tok_list)

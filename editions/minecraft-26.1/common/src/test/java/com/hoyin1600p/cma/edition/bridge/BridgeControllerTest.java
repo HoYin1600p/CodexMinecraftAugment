@@ -248,14 +248,22 @@ class BridgeControllerTest {
 
         controller.start(false);
         try {
+            long oldEpoch = controller.currentBridgeEpoch();
             String oldToken = Files.readString(paths.configDirectory().resolve("bridge-token.txt"), StandardCharsets.UTF_8).trim();
             controller.arm();
             assertTrue(controller.isArmed());
 
             controller.rotateToken();
             assertFalse(controller.isArmed());
+            assertTrue(controller.currentBridgeEpoch() > oldEpoch);
             String newToken = Files.readString(paths.configDirectory().resolve("bridge-token.txt"), StandardCharsets.UTF_8).trim();
             assertFalse(oldToken.equals(newToken));
+
+            // Directly exercise the epoch guard: stale callbacks bound to the pre-rotation bridge must fail
+            // and must never arm the newly restarted bridge.
+            assertThrows(IllegalStateException.class, () -> controller.armForEpoch(oldEpoch));
+            assertFalse(controller.isArmed());
+            assertThrows(IllegalStateException.class, () -> controller.disarmForEpoch(oldEpoch));
 
             String address = String.valueOf(controller.status().get("address"));
             int port = Integer.parseInt(address.substring(address.lastIndexOf(':') + 1));

@@ -100,14 +100,18 @@ public final class BridgeController {
         events.publish("bridge.stopped", Map.of());
     }
 
-    private synchronized void armForEpoch(long expectedEpoch) {
+    synchronized long currentBridgeEpoch() {
+        return bridgeEpoch;
+    }
+
+    synchronized void armForEpoch(long expectedEpoch) {
         if (expectedEpoch != bridgeEpoch || bridge == null || !bridge.isRunning()) {
             throw new IllegalStateException("Bridge token was rotated or bridge was restarted; re-authenticate");
         }
         arm();
     }
 
-    private synchronized void disarmForEpoch(long expectedEpoch) {
+    synchronized void disarmForEpoch(long expectedEpoch) {
         if (expectedEpoch != bridgeEpoch || bridge == null || !bridge.isRunning()) {
             throw new IllegalStateException("Bridge token was rotated or bridge was restarted; re-authenticate");
         }

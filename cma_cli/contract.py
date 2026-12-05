@@ -85,6 +85,7 @@ def emit_error(command: str, err: Exception, *, as_json: bool = False, tokens: l
         details = None
         status_code = None
 
+    safe_command = redact_text(command, extra_tokens=tokens)
     msg = redact_text(str(err), extra_tokens=tokens)
     if as_json:
         err_obj: dict[str, Any] = {"code": error_code, "message": msg}
@@ -92,8 +93,8 @@ def emit_error(command: str, err: Exception, *, as_json: bool = False, tokens: l
             err_obj["statusCode"] = status_code
         if details is not None:
             err_obj["details"] = redact_obj(details, extra_tokens=tokens)
-        payload = {"ok": False, "command": command, "data": None, "error": err_obj}
+        payload = {"ok": False, "command": safe_command, "data": None, "error": err_obj}
         sys.stdout.write(json.dumps(payload, indent=2, ensure_ascii=True) + "\n")
     else:
-        sys.stderr.write(f"cma {command}: [{error_code}] {msg}\n")
+        sys.stderr.write(f"cma {safe_command}: [{error_code}] {msg}\n")
     return exit_code

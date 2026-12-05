@@ -78,24 +78,25 @@ class TestSourceHygiene(unittest.TestCase):
         py_files = sorted(cma_dir.glob("*.py"))
         self.assertGreaterEqual(len(py_files), 10, "Expected cma_cli/*.py modules to exist")
 
-        stdlib_names = set(sys.stdlib_module_names) | set(sys.builtin_module_names) | {"cma_cli"}
+        stdlib_names = set(sys.stdlib_module_names) | set(sys.builtin_module_names)
         violations: list[str] = []
 
         for py_file in py_files:
+            allowed_names = stdlib_names | ({"cma_cli"} if py_file.name == "_shim_entry.py" else set())
             source = py_file.read_text(encoding="utf-8")
             tree = ast.parse(source, filename=str(py_file))
             for node in ast.walk(tree):
                 if isinstance(node, ast.Import):
                     for alias in node.names:
                         top = alias.name.split(".")[0]
-                        if top not in stdlib_names:
+                        if top not in allowed_names:
                             violations.append(f"{py_file.name}:{node.lineno} import {alias.name}")
                 elif isinstance(node, ast.ImportFrom):
                     if node.level > 0:
                         continue
                     if node.module:
                         top = node.module.split(".")[0]
-                        if top not in stdlib_names:
+                        if top not in allowed_names:
                             violations.append(f"{py_file.name}:{node.lineno} from {node.module} import ...")
 
         self.assertEqual(violations, [], f"Non-stdlib imports found in cma_cli: {violations}")
@@ -370,6 +371,24 @@ class TestCliContract(unittest.TestCase):
         p_int = json.loads(out_int)
         self.assertFalse(p_int["ok"])
         self.assertEqual(p_int["error"]["code"], "interrupted")
+
+        # BrokenPipeError returns EXIT_FAIL (1) cleanly without raising a traceback
+        with mock.patch.object(guides_mod, "list_guides", side_effect=BrokenPipeError("closed pipe")):
+            rc_bp, _, err_bp = _run_cli(["guide", "list", "--json"], env_overrides=self.env)
+        self.assertEqual(rc_bp, contract.EXIT_FAIL)
+        self.assertEqual(err_bp, "")
+
+        # Argparse error label skips secret-looking flag values and redacts command/message
+        leaked_arg = "SuperSecretArgToken123456"
+        rc_sec, out_sec, err_sec = _run_cli(
+            ["--json", "guide", "--token", leaked_arg, "extra"],
+            env_overrides=self.env,
+        )
+        self.assertEqual(rc_sec, contract.EXIT_USAGE)
+        self.assertEqual(err_sec, "")
+        self.assertNotIn(leaked_arg, out_sec)
+        p_sec = json.loads(out_sec)
+        self.assertEqual(p_sec["command"], "guide extra")
 
 
 if __name__ == "__main__":

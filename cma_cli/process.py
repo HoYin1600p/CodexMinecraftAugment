@@ -640,7 +640,7 @@ def _list_windows_processes(image_pattern: str, *, strict: bool = False) -> list
                 raise SafetyError(
                     f"Cannot inspect command line for running process '{name or 'java'}' "
                     f"(PID {row.get('ProcessId')}); it may be elevated or owned by another user. "
-                    "Refusing to assume the client is stopped.",
+                    "Refusing to assume the client is stopped — close that process or run this command elevated.",
                     code="process_enumeration_failed",
                 )
             continue
@@ -769,6 +769,13 @@ def _list_posix_processes(image_pattern: str, *, strict: bool = False) -> list[P
             continue
         try:
             comm = (Path(entry.path) / "comm").read_text(encoding="utf-8", errors="replace").strip()
+        except PermissionError as exc:
+            if strict:
+                raise SafetyError(
+                    f"Cannot inspect /proc/{pid}/comm ({exc}); refusing to assume the client is stopped.",
+                    code="process_enumeration_failed",
+                ) from exc
+            continue
         except OSError:
             continue
         name = image_base_name(comm)
@@ -776,6 +783,12 @@ def _list_posix_processes(image_pattern: str, *, strict: bool = False) -> list[P
             continue
         cmd = _posix_read_cmdline(pid)
         if not cmd.strip():
+            if strict:
+                raise SafetyError(
+                    f"Cannot inspect /proc/{pid}/cmdline for running process '{name}' (PID {pid}); "
+                    "refusing to assume the client is stopped — close that process or run with sufficient permissions.",
+                    code="process_enumeration_failed",
+                )
             continue
         start_utc = stat_info[1] if stat_info is not None else _posix_pid_start_time(pid, btime=btime, clk_tck=clk_tck)
         out.append(ProcessInfo(pid=pid, name=name, command_line=cmd, start_time_utc=start_utc))

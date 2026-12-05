@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from typing import Any, NoReturn, Sequence
 
@@ -162,12 +163,17 @@ def _resolve_command_label(args: argparse.Namespace) -> str:
 def _guess_command_label_from_argv(raw_argv: Sequence[str]) -> str:
     parts: list[str] = []
     skip_next = False
-    value_flags = {"--repo", "--prism", "--shadow"}
+    value_flags = {"--repo", "--prism", "--shadow", "--token-file", "--base-url", "--lease", "--lease-handle"}
     for tok in raw_argv:
         if skip_next:
             skip_next = False
             continue
-        if tok in value_flags:
+        low = tok.lower()
+        if low in value_flags or (
+            low.startswith("--")
+            and "=" not in low
+            and any(kw in low for kw in ("token", "secret", "password", "passwd", "key"))
+        ):
             skip_next = True
             continue
         if tok.startswith("-"):
@@ -178,6 +184,27 @@ def _guess_command_label_from_argv(raw_argv: Sequence[str]) -> str:
     return " ".join(parts) if parts else "cli"
 
 
+def _extract_prism_from_argv(raw_argv: Sequence[str]) -> str | None:
+    for idx, tok in enumerate(raw_argv):
+        if tok == "--prism" and idx + 1 < len(raw_argv):
+            return raw_argv[idx + 1]
+        if tok.startswith("--prism="):
+            return tok.split("=", 1)[1]
+    return None
+
+
+def _handle_broken_pipe() -> int:
+    try:
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        try:
+            os.dup2(devnull, sys.stdout.fileno())
+        finally:
+            os.close(devnull)
+    except Exception:
+        pass
+    return EXIT_FAIL
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     _configure_stdio_utf8()
     raw_argv = list(argv) if argv is not None else list(sys.argv[1:])
@@ -186,43 +213,63 @@ def main(argv: Sequence[str] | None = None) -> int:
         args = parser.parse_args(raw_argv)
     except UsageError as exc:
         want_json = "--json" in raw_argv
-        return emit_error(_guess_command_label_from_argv(raw_argv), exc, as_json=want_json)
+        tokens = discover_bridge_tokens(_extract_prism_from_argv(raw_argv))
+        try:
+            return emit_error(_guess_command_label_from_argv(raw_argv), exc, as_json=want_json, tokens=tokens)
+        except BrokenPipeError:
+            return _handle_broken_pipe()
     except KeyboardInterrupt:
         want_json = "--json" in raw_argv
-        return emit_error(
-            _guess_command_label_from_argv(raw_argv),
-            CmaError("Interrupted by user.", code="interrupted", exit_code=EXIT_FAIL),
-            as_json=want_json,
-        )
+        tokens = discover_bridge_tokens(_extract_prism_from_argv(raw_argv))
+        try:
+            return emit_error(
+                _guess_command_label_from_argv(raw_argv),
+                CmaError("Interrupted by user.", code="interrupted", exit_code=EXIT_FAIL),
+                as_json=want_json,
+                tokens=tokens,
+            )
+        except BrokenPipeError:
+            return _handle_broken_pipe()
 
     _normalize_global_flags(args)
 
     handler = getattr(args, "handler", None)
     if not callable(handler):
-        if args.json:
-            return emit_error(
-                _resolve_command_label(args),
-                UsageError("No subcommand specified; run with --help to see available commands.", code="missing_subcommand"),
-                as_json=True,
-            )
-        parser.print_help()
-        return EXIT_OK
+        try:
+            if args.json:
+                return emit_error(
+                    _resolve_command_label(args),
+                    UsageError("No subcommand specified; run with --help to see available commands.", code="missing_subcommand"),
+                    as_json=True,
+                )
+            parser.print_help()
+            return EXIT_OK
+        except BrokenPipeError:
+            return _handle_broken_pipe()
 
     command_label = _resolve_command_label(args)
     try:
         result = handler(args)
         return int(result) if isinstance(result, int) else EXIT_OK
+    except BrokenPipeError:
+        return _handle_broken_pipe()
     except KeyboardInterrupt:
         tokens = discover_bridge_tokens(getattr(args, "prism", None))
-        return emit_error(
-            command_label,
-            CmaError("Interrupted by user.", code="interrupted", exit_code=EXIT_FAIL),
-            as_json=bool(args.json),
-            tokens=tokens,
-        )
+        try:
+            return emit_error(
+                command_label,
+                CmaError("Interrupted by user.", code="interrupted", exit_code=EXIT_FAIL),
+                as_json=bool(args.json),
+                tokens=tokens,
+            )
+        except BrokenPipeError:
+            return _handle_broken_pipe()
     except Exception as exc:
         tokens = discover_bridge_tokens(getattr(args, "prism", None))
-        return emit_error(command_label, exc, as_json=bool(args.json), tokens=tokens)
+        try:
+            return emit_error(command_label, exc, as_json=bool(args.json), tokens=tokens)
+        except BrokenPipeError:
+            return _handle_broken_pipe()
 
 
 if __name__ == "__main__":

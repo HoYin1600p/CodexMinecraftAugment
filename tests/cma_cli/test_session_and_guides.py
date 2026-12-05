@@ -1650,7 +1650,7 @@ class TestBuiltInGuides(IsolatedCmaTestCase):
             "arbitrary reflection",
             "unknown scenario on a valuable world",
             "review diagnostic bundles before sharing",
-            "emergency-reset key",
+            "emergency-reset key before unattended movement tests",
             "not cma gaps",
         ):
             self.assertIn(snippet, safety_low)
@@ -1659,6 +1659,25 @@ class TestBuiltInGuides(IsolatedCmaTestCase):
             self.assertIn(snippet, plans_low)
         self.assertIn("-noprequit", guides_mod.GUIDES["testing"].body.lower())
         self.assertIn("publishing a package update", guides_mod.GUIDES["updates"].body.lower())
+
+        # 11. CLI output of EVERY guide topic must never be corrupted by secret redaction (e.g. "authorization:").
+        from cma_cli import redact as redact_mod
+
+        for topic in EXPECTED_GUIDE_TOPICS:
+            card = guides_mod.GUIDES[topic]
+            self.assertEqual(
+                redact_mod.redact_text(card.body),
+                card.body,
+                f"Guide '{topic}' body was unexpectedly altered by redact_text()",
+            )
+            rc_t, out_t, err_t = self.run_cma(["guide", topic])
+            self.assertEqual(rc_t, EXIT_OK, err_t)
+            self.assertEqual(out_t.strip(), card.body.strip(), f"CLI plain-text output altered guide '{topic}'")
+        rc_s, out_s, _ = self.run_cma(["guide", "safety"])
+        self.assertEqual(rc_s, EXIT_OK)
+        self.assertIn("Prism instance authorization:** NEVER launch", out_s)
+        self.assertIn("before unattended movement tests", out_s)
+        self.assertNotIn("authorization:<redacted>", out_s)
 
     def test_guides_contain_zero_broken_legacy_commands(self) -> None:
         forbidden_patterns: tuple[tuple[str, str], ...] = (

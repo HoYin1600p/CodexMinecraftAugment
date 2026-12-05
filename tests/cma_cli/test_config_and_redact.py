@@ -155,20 +155,54 @@ class TestRedact(unittest.TestCase):
         samples = [
             ("http://127.0.0.1:47653/v1/status?token=SecretQueryTok99&x=1", "SecretQueryTok99"),
             ("cma call state.full --token SecretCliTok88 --json", "SecretCliTok88"),
+            ("cma call state.full --token=SecretEqTok88 --json", "SecretEqTok88"),
             ("token: SecretColonTok77", "SecretColonTok77"),
+            ("X-CMA-Token: SecretXCmaTok11", "SecretXCmaTok11"),
+            ("X-Token: SecretXTok22", "SecretXTok22"),
+            ("session_token=SecretSessTok33", "SecretSessTok33"),
+            ("sessionToken=SecretSessTok44", "SecretSessTok44"),
             ("CMA_BRIDGE_TOKEN=SecretEnvTok66", "SecretEnvTok66"),
             ("Authorization: Basic dXNlcjpzZWNyZXQ=", "dXNlcjpzZWNyZXQ="),
+            ("Authorization: Token RawSchemeTok123456", "RawSchemeTok123456"),
+            ("Authorization: RawNoSchemeSecret123456", "RawNoSchemeSecret123456"),
             ('{"password": "escaped\\"secret\\"val"}', 'escaped\\"secret\\"val'),
+            ('{"bridge_token": "JsonBrTok1", "clientSecret": "JsonCliSec2", "X-CMA-Token": "JsonXCma3"}', "JsonBrTok1"),
+            ('{"bridge_token": "JsonBrTok1", "clientSecret": "JsonCliSec2", "X-CMA-Token": "JsonXCma3"}', "JsonCliSec2"),
+            ('{"bridge_token": "JsonBrTok1", "clientSecret": "JsonCliSec2", "X-CMA-Token": "JsonXCma3"}', "JsonXCma3"),
         ]
         for raw, secret in samples:
-            with self.subTest(raw=raw):
+            with self.subTest(raw=raw, secret=secret):
                 redacted = redact.redact_text(raw)
                 self.assertNotIn(secret, redacted)
                 self.assertIn(redact.REDACTED, redacted)
 
-        # `--token-file <path>` must NOT be mangled by `--token <val>` redaction
-        safe_cmd = "cma call state.full --token-file /tmp/bridge-token.txt --json"
-        self.assertEqual(redact.redact_text(safe_cmd), safe_cmd)
+        # Normalized key redaction in redact_obj (catches snake_case / header / camelCase variants, keeps non-secrets)
+        obj_out = redact.redact_obj(
+            {
+                "bridge_token": "ObjBr1",
+                "X-Token": "ObjXt2",
+                "X-CMA-Token": "ObjXcma3",
+                "clientSecret": "ObjCs4",
+                "client_secret": "ObjCs5",
+                "sessionToken": "ObjSt6",
+                "tokenPath": "/safe/bridge-token.txt",
+                "leaseHandle": "lease-0123456789abcdef",
+            }
+        )
+        for k in ("bridge_token", "X-Token", "X-CMA-Token", "clientSecret", "client_secret", "sessionToken"):
+            self.assertEqual(obj_out[k], redact.REDACTED)
+        self.assertEqual(obj_out["tokenPath"], "/safe/bridge-token.txt")
+        self.assertEqual(obj_out["leaseHandle"], "lease-0123456789abcdef")
+
+        # Ordinary prose mentioning "authorization:" and `--token-file <path>` MUST NOT be redacted
+        prose_samples = [
+            "- **Prism instance authorization:** NEVER launch, stop, configure, or update without permission.",
+            "multiplayer authorization: granted for isolated test instance",
+            "cma call state.full --token-file /tmp/bridge-token.txt --json",
+        ]
+        for prose in prose_samples:
+            with self.subTest(prose=prose):
+                self.assertEqual(redact.redact_text(prose), prose)
 
 
 class TestConfig(unittest.TestCase):
@@ -304,6 +338,34 @@ class TestConfig(unittest.TestCase):
         fresh_path.parent.mkdir(parents=True, exist_ok=True)
         config.edit_bridge_toml(fresh_path, bridge_updates={"enabled": True, "port": 47653})
         self.assertNotIn(b"\r\n", fresh_path.read_bytes())
+
+    def test_resolve_shadow_workspace_rejects_reparse_shadow_root(self) -> None:
+        import subprocess
+
+        real_shadow = self.tmp_path / "real_shadow_target"
+        real_shadow.mkdir(parents=True, exist_ok=True)
+        link_shadow = self.tmp_path / "linked_shadow_root"
+        if os.name == "nt":
+            res = subprocess.run(
+                ["cmd.exe", "/c", "mklink", "/J", str(link_shadow), str(real_shadow)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if res.returncode != 0:
+                self.skipTest(f"mklink /J unavailable: {res.stderr}")
+        else:
+            os.symlink(real_shadow, link_shadow)
+        try:
+            with self.assertRaises(SafetyError) as cm:
+                config.resolve_shadow_workspace(REPO_ROOT, shadow_root=link_shadow, ensure=True)
+            self.assertEqual(cm.exception.error_code, "reparse_point_rejected")
+        finally:
+            if link_shadow.exists() or link_shadow.is_symlink():
+                if os.name == "nt":
+                    subprocess.run(["cmd.exe", "/c", "rmdir", str(link_shadow)], check=False)
+                else:
+                    link_shadow.unlink(missing_ok=True)
 
     def test_edit_bridge_toml_rejects_duplicate_sections_dotted_keys_and_bad_ports(self) -> None:
         dup_bridge = self.tmp_path / "dup_bridge.toml"
