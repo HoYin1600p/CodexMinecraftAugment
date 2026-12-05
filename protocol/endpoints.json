@@ -15,7 +15,7 @@
     "authentication": {
       "scheme": "Bearer",
       "header": "Authorization",
-      "format": "Authorization: Bearer <256-bit-hex-token>",
+      "format": "Authorization: Bearer <43-char-base64url-token>",
       "comparison": "constant-time (MessageDigest.isEqual)",
       "missingOrInvalidStatus": 401,
       "requiredOnAllRoutes": true

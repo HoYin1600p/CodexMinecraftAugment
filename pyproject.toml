@@ -1,0 +1,22 @@
+# Optional PEP 621 package metadata for `pip install --no-build-isolation --no-deps -e .`.
+# Note: `pip` and `setuptools` are NOT required; `install-cli.ps1` and
+# `python -B -m cma_cli self-install` work completely offline using a user-site
+# `.pth` file plus `~/.local/bin/cma(.cmd)` shims with zero third-party packages.
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cma-cli"
+version = "0.18.3.dev0"
+description = "Zero-dependency CLI for Codex Minecraft Augment (CMA)"
+requires-python = ">=3.10"
+license = { text = "GPL-3.0-only" }
+dependencies = []
+
+[project.scripts]
+cma = "cma_cli.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["cma_cli*"]

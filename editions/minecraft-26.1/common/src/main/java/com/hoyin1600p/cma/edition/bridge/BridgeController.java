@@ -54,6 +54,9 @@ public final class BridgeController {
 
     public void setMultiplayerConnected(boolean connected) {
         multiplayerConnected = connected;
+        if (connected && !settings.bridge().allowMultiplayerControl()) {
+            disarm();
+        }
     }
 
     public boolean isArmed() {
@@ -71,9 +74,13 @@ public final class BridgeController {
         bridge = created;
         events.publish("bridge.started", Map.of("port", created.boundPort()));
         if (armOnStart) {
-            armed = true;
-            LOGGER.info("CMA bridge was armed automatically by autoArmOnStart; use only in isolated automation instances");
-            events.publish("bridge.armed", Map.of("automatic", true));
+            if (multiplayerConnected && !settings.bridge().allowMultiplayerControl()) {
+                LOGGER.info("CMA bridge skipped autoArmOnStart because multiplayer control is disabled by configuration");
+            } else {
+                armed = true;
+                LOGGER.info("CMA bridge was armed automatically by autoArmOnStart; use only in isolated automation instances");
+                events.publish("bridge.armed", Map.of("automatic", true));
+            }
         }
     }
 
@@ -90,6 +97,9 @@ public final class BridgeController {
 
     public synchronized void arm() {
         requireRunning();
+        if (multiplayerConnected && !settings.bridge().allowMultiplayerControl()) {
+            throw new IllegalStateException("Bridge multiplayer control is disabled by configuration");
+        }
         armed = true;
         events.publish("bridge.armed", Map.of("automatic", false));
     }
