@@ -1347,6 +1347,21 @@ exit 0
             )
             Assert-True ($resH6Bad.ExitCode -eq 2 -and -not (Test-Path -LiteralPath $quitLogH6Bad)) "[$adapter][h6a] -ExpectedProcessId without -ExpectedProcessStartTimeUtc must exit 2 before any quit"
 
+            $quitLogH6Zero = Join-Path $caseH5 'quit-calls-h6-zero.log'
+            $envH6Zero = @{}
+            foreach ($k in $envH5.Keys) { $envH6Zero[$k] = $envH5[$k] }
+            $envH6Zero['CMA_TEST_QUIT_LOG'] = $quitLogH6Zero
+            $resH6Zero = Invoke-IsolatedProcess -FilePath $pwsh -WorkingDirectory $caseH5 -EnvOverrides $envH6Zero -Arguments @(
+                '-NoProfile', '-NonInteractive', '-File', $realMcCheck,
+                '-Spec', $specH5,
+                '-Instance', 'CMA-Test-RestartNoId',
+                '-CmaRepo', $fakeRepoH5,
+                '-PrismRoot', $prismH5,
+                '-WorkDir', (Join-Path $caseH5 'work-h6-zero'),
+                '-ExpectedProcessId', '0'
+            )
+            Assert-True ($resH6Zero.ExitCode -eq 2 -and -not (Test-Path -LiteralPath $quitLogH6Zero)) "[$adapter][h6c] Explicit -ExpectedProcessId 0 must exit 2 before any quit"
+
             $quitLogH6 = Join-Path $caseH5 'quit-calls-h6.log'
             $tH6 = [DateTime]::UtcNow.AddSeconds(1).ToString('o')
             $envH6 = @{}
