@@ -1148,6 +1148,182 @@ exit 0
                 Assert-True ($quitLinesH2[0] -match '-ExpectedProcessId\s+42001' -and $quitLinesH2[0] -match [regex]::Escape($t1H2)) "[$adapter][h2] Restart quit must guard original PID 42001; got: $($quitLinesH2[0])"
                 Assert-True ($quitLinesH2[1] -match '-ExpectedProcessId\s+42002' -and $quitLinesH2[1] -match [regex]::Escape($t2H2)) "[$adapter][h2] Teardown quit must guard successor PID 42002; got: $($quitLinesH2[1])"
             }
+
+            # ------------------------------------------------------------------
+            # (h3) Post-restart failed assertion (exit 1): runner must preserve
+            #      hadFailure=true AND still transfer ownership to confirmed
+            #      successor 42002 so teardown cleanly quits it (teardownFailed=false).
+            # ------------------------------------------------------------------
+            $caseH3 = Join-Path $adapterDir 'case-h3-restart-then-fail-assert'
+            $fakeRepoH3 = Join-Path $caseH3 'fake-cma'
+            $fakeScriptsH3 = Join-Path $fakeRepoH3 'scripts'
+            New-Item -ItemType Directory -Path $fakeScriptsH3 -Force | Out-Null
+            $prismH3 = Join-Path $caseH3 'prism'
+            $instDirH3 = Join-Path $prismH3 'instances/CMA-Test-RestartFailAssert'
+            $gameDirH3 = Join-Path $instDirH3 '.minecraft'
+            New-Item -ItemType Directory -Path (Join-Path $gameDirH3 'logs') -Force | Out-Null
+            Set-Content -LiteralPath (Join-Path $gameDirH3 'logs/latest.log') -Value '[00:00:01] [main/INFO]: Ready' -Encoding utf8
+            New-Item -ItemType Directory -Path (Join-Path $caseH3 'specs/probe') -Force | Out-Null
+
+            Set-Content -LiteralPath (Join-Path $caseH3 'specs/probe/01-first.json') -Value $specTemplate -Encoding utf8
+            $restartThenFailSpec = @{
+                world   = @{ name = 'TestWorld' }
+                options = @{ settleMs = 0; quitTimeoutSec = 5; checkRetries = 0 }
+                steps   = @(
+                    @{ restart = @{ world = 'TestWorld' } }
+                    @{ action = @{ name = 'post-restart check fails'; id = 'state.full'; args = @{}; expect = @(@{ path = 'data.ok'; equals = $false }) } }
+                )
+            } | ConvertTo-Json -Depth 6
+            Set-Content -LiteralPath (Join-Path $caseH3 'specs/probe/02-second.json') -Value $restartThenFailSpec -Encoding utf8
+
+            $quitLogH3 = Join-Path $caseH3 'quit-calls.log'
+            $launchCounterH3 = Join-Path $caseH3 'launch-count.txt'
+            Set-Content -LiteralPath $launchCounterH3 -Value '0' -Encoding utf8
+            $probeFileH3 = Join-Path $caseH3 'jvm-probe.json'
+            Set-Content -LiteralPath $probeFileH3 -Value '[]' -Encoding utf8
+            Copy-Item -LiteralPath (Join-Path $fakeScriptsH2 'cma-instance.ps1') -Destination (Join-Path $fakeScriptsH3 'cma-instance.ps1') -Force
+            Copy-Item -LiteralPath (Join-Path $fakeScriptsH2 'cma-fast-session.ps1') -Destination (Join-Path $fakeScriptsH3 'cma-fast-session.ps1') -Force
+            Copy-Item -LiteralPath (Join-Path $fakeScriptsH2 'cma-agent.ps1') -Destination (Join-Path $fakeScriptsH3 'cma-agent.ps1') -Force
+            Copy-Item -LiteralPath (Join-Path $fakeScriptsH2 'cma-native-plan.ps1') -Destination (Join-Path $fakeScriptsH3 'cma-native-plan.ps1') -Force
+
+            $cfgH3 = Join-Path $caseH3 'targets.json'
+            @{ targets = @{ probe = @{ instance = 'CMA-Test-RestartFailAssert' } }; batches = @('01-first.json', '02-second.json') } |
+                ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $cfgH3 -Encoding utf8
+
+            $t1H3 = [DateTime]::UtcNow.AddSeconds(1).ToString('o')
+            $t2H3 = [DateTime]::UtcNow.AddSeconds(3).ToString('o')
+            $envH3 = @{}
+            foreach ($k in $cleanSessionEnv.Keys) { $envH3[$k] = $cleanSessionEnv[$k] }
+            $envH3['MCCHECK_TRANSPORT'] = 'process'
+            $envH3['CMA_BULK_JVM_PROBE_FILE'] = $probeFileH3
+            $envH3['CMA_TEST_JVM_CMDLINE'] = "javaw.exe -Dorg.prismlauncher.instance=""$instDirH3"" net.minecraft.client.main.Main"
+            $envH3['CMA_TEST_JVM_T1'] = $t1H3
+            $envH3['CMA_TEST_JVM_T2'] = $t2H3
+            $envH3['CMA_TEST_QUIT_LOG'] = $quitLogH3
+            $envH3['CMA_TEST_LAUNCH_COUNTER'] = $launchCounterH3
+
+            $resH3 = Invoke-IsolatedProcess -FilePath $pwsh -WorkingDirectory $caseH3 -EnvOverrides $envH3 -Arguments @(
+                '-NoProfile', '-NonInteractive', '-File', $runnerPath,
+                '-Config', $cfgH3, '-Target', 'probe',
+                '-CmaRepo', $fakeRepoH3,
+                '-PrismRoot', $prismH3,
+                '-McCheckScript', $realMcCheck,
+                '-SkipJarSync', '-AllowMultiClient'
+            )
+            Assert-True ($resH3.ExitCode -ne 0) "[$adapter][h3] Runner must still exit non-zero when post-restart assertion fails"
+            $sumH3 = Get-Content -LiteralPath (Join-Path $caseH3 'runs/probe/target_summary.json') -Raw | ConvertFrom-Json
+            Assert-True ($sumH3.hadFailure -eq $true -and $sumH3.teardownFailed -eq $false) "[$adapter][h3] Summary must record hadFailure=true and clean teardownFailed=false after quitting successor 42002"
+            $quitLinesH3 = @(if (Test-Path -LiteralPath $quitLogH3 -PathType Leaf) { Get-Content -LiteralPath $quitLogH3 })
+            Assert-True ($quitLinesH3.Count -eq 2) "[$adapter][h3] Expected 2 identity-guarded quits (42001 at restart + 42002 at teardown); got $($quitLinesH3.Count): $($quitLinesH3 -join '; ')"
+            if ($quitLinesH3.Count -ge 2) {
+                Assert-True ($quitLinesH3[0] -match '-ExpectedProcessId\s+42001' -and $quitLinesH3[0] -match [regex]::Escape($t1H3)) "[$adapter][h3] Restart quit must guard 42001"
+                Assert-True ($quitLinesH3[1] -match '-ExpectedProcessId\s+42002' -and $quitLinesH3[1] -match [regex]::Escape($t2H3)) "[$adapter][h3] Teardown quit must guard successor 42002"
+            }
+
+            # ------------------------------------------------------------------
+            # (h4) Missing/null previousProcess on restarted=true -> runner MUST
+            #      reject ownership transfer and NEVER quit the unverified JVM.
+            # ------------------------------------------------------------------
+            $caseH4 = Join-Path $adapterDir 'case-h4-missing-predecessor'
+            $fakeRepoH4 = Join-Path $caseH4 'fake-cma'
+            $fakeScriptsH4 = Join-Path $fakeRepoH4 'scripts'
+            New-Item -ItemType Directory -Path $fakeScriptsH4 -Force | Out-Null
+            $prismH4 = Join-Path $caseH4 'prism'
+            $instDirH4 = Join-Path $prismH4 'instances/CMA-Test-MissingPred'
+            New-Item -ItemType Directory -Path (Join-Path $instDirH4 '.minecraft') -Force | Out-Null
+            New-Item -ItemType Directory -Path (Join-Path $caseH4 'specs/probe') -Force | Out-Null
+            Set-Content -LiteralPath (Join-Path $caseH4 'specs/probe/01-first.json') -Value '{"steps":[]}' -Encoding utf8
+            Set-Content -LiteralPath (Join-Path $caseH4 'specs/probe/02-second.json') -Value '{"steps":[]}' -Encoding utf8
+
+            $quitLogH4 = Join-Path $caseH4 'quit-calls.log'
+            $probeFileH4 = Join-Path $caseH4 'jvm-probe.json'
+            Set-Content -LiteralPath $probeFileH4 -Value '[]' -Encoding utf8
+            Copy-Item -LiteralPath (Join-Path $fakeScriptsH2 'cma-instance.ps1') -Destination (Join-Path $fakeScriptsH4 'cma-instance.ps1') -Force
+
+            $missingPredStub = Join-Path $caseH4 'stub-missing-pred.ps1'
+            Set-Content -LiteralPath $missingPredStub -Encoding utf8 -Value @'
+param($Spec, $Instance, $CmaRepo, $WorkDir, $PrismRoot, [switch]$KeepClient, [switch]$NoLaunch, [switch]$NoPreQuit, [int]$ExpectedProcessId = 0, [string]$ExpectedProcessStartTimeUtc = '')
+New-Item -ItemType Directory -Path $WorkDir -Force | Out-Null
+$sn = Split-Path -Leaf $Spec
+if ($sn -eq '01-first.json') {
+    @([ordered]@{ ProcessId = 43001; StartTimeUtc = $env:CMA_TEST_JVM_T1; CommandLine = $env:CMA_TEST_JVM_CMDLINE }) |
+        ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $env:CMA_BULK_JVM_PROBE_FILE -Encoding utf8
+    @{ spec = $sn; startedAt = (Get-Date).ToString('o'); ok = $true; launched = $true; launchedProcess = @{ processId = 43001; startTimeUtc = $env:CMA_TEST_JVM_T1 }; results = @(@{ name = 'ok'; status = 'PASS'; detail = 'ok' }) } |
+        ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $WorkDir 'last-run.json') -Encoding utf8
+} else {
+    @([ordered]@{ ProcessId = 43002; StartTimeUtc = $env:CMA_TEST_JVM_T2; CommandLine = $env:CMA_TEST_JVM_CMDLINE }) |
+        ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $env:CMA_BULK_JVM_PROBE_FILE -Encoding utf8
+    @{ spec = $sn; startedAt = (Get-Date).ToString('o'); ok = $true; restarted = $true; previousProcess = $null; launched = $true; launchedProcess = @{ processId = 43002; startTimeUtc = $env:CMA_TEST_JVM_T2 }; results = @(@{ name = 'ok'; status = 'PASS'; detail = 'ok' }) } |
+        ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $WorkDir 'last-run.json') -Encoding utf8
+}
+exit 0
+'@
+            $cfgH4 = Join-Path $caseH4 'targets.json'
+            @{ targets = @{ probe = @{ instance = 'CMA-Test-MissingPred' } }; batches = @('01-first.json', '02-second.json') } |
+                ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $cfgH4 -Encoding utf8
+
+            $envH4 = @{}
+            foreach ($k in $cleanSessionEnv.Keys) { $envH4[$k] = $cleanSessionEnv[$k] }
+            $envH4['CMA_BULK_JVM_PROBE_FILE'] = $probeFileH4
+            $envH4['CMA_TEST_JVM_CMDLINE'] = "javaw.exe -Dorg.prismlauncher.instance=""$instDirH4"" net.minecraft.client.main.Main"
+            $envH4['CMA_TEST_JVM_T1'] = [DateTime]::UtcNow.AddSeconds(1).ToString('o')
+            $envH4['CMA_TEST_JVM_T2'] = [DateTime]::UtcNow.AddSeconds(3).ToString('o')
+            $envH4['CMA_TEST_QUIT_LOG'] = $quitLogH4
+
+            $resH4 = Invoke-IsolatedProcess -FilePath $pwsh -WorkingDirectory $caseH4 -EnvOverrides $envH4 -Arguments @(
+                '-NoProfile', '-NonInteractive', '-File', $runnerPath,
+                '-Config', $cfgH4, '-Target', 'probe',
+                '-CmaRepo', $fakeRepoH4,
+                '-PrismRoot', $prismH4,
+                '-McCheckScript', $missingPredStub,
+                '-SkipJarSync', '-AllowMultiClient'
+            )
+            $sumH4 = Get-Content -LiteralPath (Join-Path $caseH4 'runs/probe/target_summary.json') -Raw | ConvertFrom-Json
+            Assert-True ($resH4.ExitCode -ne 0 -and $sumH4.teardownFailed -eq $true) "[$adapter][h4] Missing previousProcess on restart must be rejected"
+            Assert-True (-not (Test-Path -LiteralPath $quitLogH4)) "[$adapter][h4] Runner must NOT quit 43002 when previousProcess was missing"
+
+            # ------------------------------------------------------------------
+            # (h5) Ownership-guarded Invoke-McCheck (-NoPreQuit) when ready
+            #      reused a client (launched=false, no owned identity): restart
+            #      step MUST refuse BEFORE issuing any unguarded quit.
+            # ------------------------------------------------------------------
+            $caseH5 = Join-Path $adapterDir 'case-h5-restart-no-identity'
+            $fakeRepoH5 = Join-Path $caseH5 'fake-cma'
+            $fakeScriptsH5 = Join-Path $fakeRepoH5 'scripts'
+            New-Item -ItemType Directory -Path $fakeScriptsH5 -Force | Out-Null
+            $prismH5 = Join-Path $caseH5 'prism'
+            $instDirH5 = Join-Path $prismH5 'instances/CMA-Test-RestartNoId'
+            $gameDirH5 = Join-Path $instDirH5 '.minecraft'
+            New-Item -ItemType Directory -Path (Join-Path $gameDirH5 'logs') -Force | Out-Null
+            Set-Content -LiteralPath (Join-Path $gameDirH5 'logs/latest.log') -Value '[00:00:01] [main/INFO]: Ready' -Encoding utf8
+            $quitLogH5 = Join-Path $caseH5 'quit-calls.log'
+            Copy-Item -LiteralPath (Join-Path $fakeScriptsH2 'cma-instance.ps1') -Destination (Join-Path $fakeScriptsH5 'cma-instance.ps1') -Force
+            Copy-Item -LiteralPath (Join-Path $fakeScriptsH2 'cma-agent.ps1') -Destination (Join-Path $fakeScriptsH5 'cma-agent.ps1') -Force
+            Copy-Item -LiteralPath (Join-Path $fakeScriptsH2 'cma-native-plan.ps1') -Destination (Join-Path $fakeScriptsH5 'cma-native-plan.ps1') -Force
+            Set-Content -LiteralPath (Join-Path $fakeScriptsH5 'cma-fast-session.ps1') -Encoding utf8 -Value @'
+param([Parameter(ValueFromRemainingArguments = $true)]$Rest)
+'{"status":"SUCCEEDED","launched":false,"launchedProcess":null}'
+exit 0
+'@
+            $specH5 = Join-Path $caseH5 'restart-no-id.json'
+            Set-Content -LiteralPath $specH5 -Value $restartSpec -Encoding utf8
+            $workH5 = Join-Path $caseH5 'work'
+            $envH5 = @{}
+            foreach ($k in $cleanSessionEnv.Keys) { $envH5[$k] = $cleanSessionEnv[$k] }
+            $envH5['MCCHECK_TRANSPORT'] = 'process'
+            $envH5['CMA_TEST_QUIT_LOG'] = $quitLogH5
+
+            $resH5 = Invoke-IsolatedProcess -FilePath $pwsh -WorkingDirectory $caseH5 -EnvOverrides $envH5 -Arguments @(
+                '-NoProfile', '-NonInteractive', '-File', $realMcCheck,
+                '-Spec', $specH5,
+                '-Instance', 'CMA-Test-RestartNoId',
+                '-CmaRepo', $fakeRepoH5,
+                '-PrismRoot', $prismH5,
+                '-WorkDir', $workH5,
+                '-KeepClient', '-NoPreQuit'
+            )
+            Assert-True ($resH5.ExitCode -ne 0) "[$adapter][h5] Ownership-guarded mc-check restart without owned identity must fail"
+            Assert-True (-not (Test-Path -LiteralPath $quitLogH5)) "[$adapter][h5] Ownership-guarded mc-check restart without owned identity must NOT invoke cma-instance.ps1 quit"
         }
     }
 

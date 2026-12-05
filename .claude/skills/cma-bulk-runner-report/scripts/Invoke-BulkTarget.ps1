@@ -1200,20 +1200,24 @@ try {
                 }
             }
 
-            # Only acquire a new JVM when the launch helper succeeded and returned its exact launchedProcess identity,
-            # or transfer ownership when a batch performed a confirmed restart of the owned JVM.
-            # Failed launches, reused clients (launched=false), or unconfirmed clients remain unowned and are never quit.
+            # Only acquire a new JVM when the launch helper returned its exact launchedProcess identity (including when a
+            # batch ran to completion with exit 1 on a failed test assertion), or transfer ownership when a batch
+            # performed a confirmed restart carrying a complete predecessor matching the owned PID + start time.
+            # Failed launches (exit != 0/1 or launched=false), reused clients, or unconfirmed clients remain unowned.
             $confirmedBatchJvm = $null
             $allowRestartTransfer = $false
-            if ($rc -eq 0 -and -not $missingResult -and -not $staleResult -and -not $unreadableResult -and $null -ne $parsedResult) {
+            if (($rc -eq 0 -or $rc -eq 1) -and -not $missingResult -and -not $staleResult -and -not $unreadableResult -and $null -ne $parsedResult) {
                 if ($batchCanLaunch -and $null -eq $script:acquiredJvm) {
                     $confirmedBatchJvm = Get-ConfirmedLaunchIdentity $parsedResult
                 } elseif ($null -ne $script:acquiredJvm -and $parsedResult.PSObject.Properties['restarted'] -and [bool]$parsedResult.restarted) {
-                    $prevMatches = $true
+                    $prevMatches = $false
                     if ($parsedResult.PSObject.Properties['previousProcess'] -and $null -ne $parsedResult.previousProcess) {
                         $pp = $parsedResult.previousProcess
-                        $ppKey = "$([int]$pp.processId)|$(ConvertTo-IsoUtcString $pp.startTimeUtc)"
-                        $prevMatches = ($ppKey -eq (Get-JvmIdentityKey $script:acquiredJvm))
+                        $ppPid = if ($pp.PSObject.Properties['processId']) { [int]$pp.processId } else { 0 }
+                        $ppStart = if ($pp.PSObject.Properties['startTimeUtc']) { ConvertTo-IsoUtcString $pp.startTimeUtc } else { '' }
+                        if ($ppPid -gt 0 -and -not [string]::IsNullOrWhiteSpace($ppStart)) {
+                            $prevMatches = ("$ppPid|$ppStart" -eq (Get-JvmIdentityKey $script:acquiredJvm))
+                        }
                     }
                     if ($prevMatches) {
                         $confirmedBatchJvm = Get-ConfirmedLaunchIdentity $parsedResult
