@@ -67,7 +67,7 @@ function Resolve-RealPython {
     if (Test-IsWindowsAppsStub -Candidate $CandidatePath) { return $null }
     if (-not (Test-Path -LiteralPath $CandidatePath -PathType Leaf)) { return $null }
 
-    $probeCode = 'import sys; print(sys.executable); print(f"{sys.version_info[0]}.{sys.version_info[1]}")'
+    $probeCode = 'import sys; print(sys.executable); print(str(sys.version_info[0]) + chr(46) + str(sys.version_info[1]))'
     try {
         $res = Invoke-NativeCommand -FilePath $CandidatePath -ArgumentList @('-B', '-c', $probeCode) -SuppressStderr -CaptureStdout
         $output = @($res.Output)
@@ -201,8 +201,15 @@ try {
     } else {
         $env:PYTHONPATH = "$repoRoot$([System.IO.Path]::PathSeparator)$previousPythonPath"
     }
-    $runRes = Invoke-NativeCommand -FilePath $python.Executable -ArgumentList $cliArgs.ToArray()
-    $exitCode = $runRes.ExitCode
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $global:LASTEXITCODE = 0
+        & $python.Executable @($cliArgs.ToArray())
+        $exitCode = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $prevEap
+    }
 } finally {
     $env:PYTHONPATH = $previousPythonPath
 }
