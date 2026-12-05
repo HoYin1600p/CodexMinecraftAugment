@@ -1,5 +1,4 @@
-# CmaDrive.psm1: one module for driving a CMA client from PowerShell.
-# Replaces the ~42 hand-copied lib*.ps1 / h2.ps1 helper sets (DJ, Q, C, Click-Text, Shot, Screen-Text, Quit-Client ...).
+# CmaDrive.psm1: PowerShell module for driving a live CMA client in-process.
 #
 # Rules kept here (see the README):
 #   - The bridge token is read from the instance's token file into module memory only. It is never returned,
@@ -59,9 +58,6 @@ function Get-CmaRepoPath {
     param([string]$CmaRepo = '')
     $enclosing = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
     $candidates = @($CmaRepo, $enclosing, $env:CMA_REPO)
-    if ($env:REPOS) {
-        $candidates += (Join-Path $env:REPOS 'CodexMinecraftAugment')
-    }
     foreach ($c in $candidates) {
         if ($c -and (Test-Path -LiteralPath (Join-Path $c 'scripts/cma-instance-bridge.ps1'))) { return (Resolve-Path -LiteralPath $c).Path }
     }
@@ -73,7 +69,7 @@ function Connect-Cma {
     .SYNOPSIS
     Resolves the live bridge of a Prism instance (the same resolution as cma-agent.ps1) and makes it current.
     .EXAMPLE
-    $c = Connect-Cma -Instance 'CMA 1.18.2 - Forge 3' -Evidence $ev
+    $c = Connect-Cma -Instance 'MyInstance' -Evidence $ev
     .NOTES
     -BaseUrl with -TokenFile skips the instance lookup (tests, servers). The returned object never holds the token.
     #>

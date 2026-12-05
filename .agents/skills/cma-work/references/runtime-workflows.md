@@ -37,7 +37,7 @@ such as `shader.set` run separately with `cma-agent.ps1 do`.
 - Reuse existing worlds with `-WorldFolderId`. For an authorized new test world use
   `cma-new-world.ps1 '<world name>' -Instance '<name>'` or fast-session world-creation options.
   Do not launch an instance simply to inspect repository state.
-- The owner's test instances use maximized windows, music off and GUI scale 3. Standard new test worlds
+- Recommended test-instance defaults use maximized windows, music off and GUI scale 3. Standard new test worlds
   use peaceful, noon, clear weather and stopped daylight/weather cycles; 26.2+ also uses `/time pause`.
   Apply instance options only within authorized setup.
 
@@ -86,7 +86,8 @@ Root `state.full` and `inventory.inspect` accept compact inventory options. Edit
 `screen.inspect` supports `actionableOnly`, `includeText`, `frames` and `overlays`.
 Rendered text and item icons can reveal custom UI with no normal widgets, and `observe.click_text`
 clicks widgets or rendered screen text by match.
-All six editions (`1.18.2`, `1.20.1`, `1.21.1`, `1.21.8`, `1.21.9`, `26.x`) drive the real
+Root Forge and the Fabric `1.18.2` edition call `Minecraft.createLevel` directly without `CreateWorldScreen`,
+while the five `1.20.1+` editions (`1.20.1`, `1.21.1`, `1.21.8`, `1.21.9`, `26.x`) drive the real
 `CreateWorldScreen` with `confirmExperimental` (default true, result reports `experimentalConfirmed`);
 supported game modes also differ by edition.
 
@@ -164,11 +165,11 @@ servers, remote commands are paced 100 ms apart and `vault.portal.enter` sends i
 sequentially (one at a time, waiting for server reply) so proxies such as Velocity do not drop
 back-to-back commands. This is world mutation, not a read-only probe.
 
-`vault.objective.complete` completes the top-level gate only. VH3 Remastered elixir vaults can still
+`vault.objective.complete` completes the top-level gate only. Some Vault Hunters elixir vaults can still
 have a nested lodestone gate; read the objective tree and satisfy the in-game lodestone interaction
 within test scope. Queued summary screens can block later entry and ignore Escape: run
-`vault.claim_summaries` before each new vault (handles both VH 3.x widget-button summaries and
-VH 22 / Remastered 4.x canvas summaries by drawn label). Never reuse coordinates from a different capture.
+`vault.claim_summaries` before each new vault (handles both widget-button summaries and
+canvas-drawn summaries by drawn label). Never reuse coordinates from a different capture.
 
 Bingo completion settles board squares/lines and scavenger tiles but bypasses line rewards; the client
 board may lag integrated-server state. Inspect safe headroom/floor before an authorized vault teleport.

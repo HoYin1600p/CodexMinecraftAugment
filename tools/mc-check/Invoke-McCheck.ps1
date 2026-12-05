@@ -19,10 +19,10 @@
 .PARAMETER Var           key=value variables, comma-joined (-Var a=1,b=2: under pwsh -File the parameter cannot be repeated).
                  Override spec.vars. A value holding a comma followed by name= needs -VarJson.
 .PARAMETER VarJson       Variables as a JSON object (no quoting problems).
-.PARAMETER CmaRepo       CMA checkout. Default: the enclosing CMA checkout (or $env:REPOS/CodexMinecraftAugment).
+.PARAMETER CmaRepo       CMA checkout. Default: the enclosing CMA checkout (or $env:CMA_ROOT).
 .PARAMETER GameDir       The instance's .minecraft folder. Default: found through Prism's instances folder.
-.PARAMETER PrismRoot     Prism data folder. Default: $env:APPDATA/PrismLauncher.
-.PARAMETER WorkDir       Where batch files and results go. Default: <CMA_CODEX_WORKSPACES_ROOT>/CodexMinecraftAugment/scratch/mc-check/<spec>.
+.PARAMETER PrismRoot     Prism data folder. Default: $env:APPDATA/PrismLauncher on Windows or XDG data home on Linux.
+.PARAMETER WorkDir       Where batch files and results go. Default: <CMA_CODEX_WORKSPACES_ROOT or %LOCALAPPDATA%/codex-workspaces>/CodexMinecraftAugment/scratch/mc-check/<spec>.
 .PARAMETER Json          Print the result as one JSON object instead of the table.
 .PARAMETER Transport     http: bridge actions and command batches are sent in this process (the bridge is resolved once);
                  process: every call is a cma-agent.ps1 / cma-native-plan.ps1 process. Launch, install and quit are always processes.
@@ -187,7 +187,7 @@ function Invoke-McCall {
     return Invoke-McTransportCall -Ctx $ctx -Call $Call -TimeoutSec $TimeoutSec
 }
 
-# Staged ready (owner rule 2026-10-12: answer launch dialogs at once, intervene within 90 s):
+# Staged ready (answer launch dialogs at once, intervene within 90 s):
 #   1. launch to the menu only (cma-fast-session ready -MenuOnly), under the launch watchdog;
 #   2. open the world with screen.enter_world, which returns at once;
 #   3. poll every ~2 s with short wait.world calls, so the bridge is never blocked for long, and answer vanilla's
@@ -282,7 +282,7 @@ function Invoke-McReadyGuarded {
             $seen = $true
             Add-McResult 'ready' 'Experimental Settings warning is open; answering it once the world wait releases the bridge' 'INFO'
         }
-        # Watchdog (owner rule 2026-10-12): a launch that has not reached the world after 90 s gets inspected and,
+        # Watchdog: a launch that has not reached the world after 90 s gets inspected and,
         # when it is stuck rather than still loading, stopped instead of waiting out the long timeout.
         if (-not $seen -and (Get-Date) -ge $nextWatch) {
             $nextWatch = (Get-Date).AddSeconds([Math]::Min(30, $watchSeconds))

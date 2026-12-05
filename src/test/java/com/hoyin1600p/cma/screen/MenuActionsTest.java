@@ -78,7 +78,7 @@ class MenuActionsTest {
         assertThrows(IllegalArgumentException.class, () -> catalog.create("screen.open_mod_config", null));
         JsonObject arguments = new JsonObject(); arguments.addProperty("modId", "../arbitrary.Class");
         assertThrows(IllegalArgumentException.class, () -> catalog.create("screen.open_mod_config", arguments));
-        arguments.addProperty("modId", "buildscape");
+        arguments.addProperty("modId", "examplemod");
         assertNotNull(catalog.create("screen.open_mod_config", arguments));
         assertNotNull(new BridgeActionSchemas(catalog));
     }

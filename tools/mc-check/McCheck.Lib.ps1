@@ -834,8 +834,16 @@ function Resolve-McGameDir {
     param([string]$Instance, [string]$PrismRoot, [string]$GameDir)
     if ($GameDir) { return @{ Path = $GameDir; Exists = (Test-Path -LiteralPath $GameDir -PathType Container); Source = 'parameter' } }
     if (-not $PrismRoot) {
-        if (-not $env:APPDATA) { Stop-McSpec 'cannot find Prism: APPDATA is not set; pass -PrismRoot or -GameDir' }
-        $PrismRoot = Join-Path $env:APPDATA 'PrismLauncher'
+        if ($env:APPDATA) {
+            $PrismRoot = Join-Path $env:APPDATA 'PrismLauncher'
+        } elseif (-not [OperatingSystem]::IsWindows() -and $HOME) {
+            $xdg = if ($env:XDG_DATA_HOME) { $env:XDG_DATA_HOME } else { Join-Path (Join-Path $HOME '.local') 'share' }
+            $native = Join-Path $xdg 'PrismLauncher'
+            $flatpak = Join-Path $HOME '.var/app/org.prismlauncher.PrismLauncher/data/PrismLauncher'
+            $PrismRoot = if ((Test-Path -LiteralPath (Join-Path $native 'prismlauncher.cfg') -PathType Leaf) -or -not (Test-Path -LiteralPath (Join-Path $flatpak 'prismlauncher.cfg') -PathType Leaf)) { $native } else { $flatpak }
+        } else {
+            Stop-McSpec 'cannot find Prism: APPDATA is not set; pass -PrismRoot or -GameDir'
+        }
     }
     $instances = Join-Path $PrismRoot 'instances'
     foreach ($folder in @($Instance) + @(Get-ChildItem -LiteralPath $instances -Directory -ErrorAction SilentlyContinue | ForEach-Object {
@@ -873,8 +881,8 @@ function New-McContext {
     $specDir = Split-Path -Parent (Resolve-Path -LiteralPath $SpecPath).Path
     $specName = [IO.Path]::GetFileNameWithoutExtension($SpecPath) -replace '\.spec$', ''
 
-    # User variables: spec 'vars' first, -Var wins. They may refer to each other and to ${env:NAME}.
-    $vars = @{}
+    # Built-in specDir is available during user variable expansion; spec 'vars' next, -Var wins.
+    $vars = @{ 'specDir' = $specDir }
     if ($Spec.Contains('vars')) { foreach ($key in $Spec.vars.Keys) { $vars[$key] = $Spec.vars[$key] } }
     foreach ($key in $Overrides.Keys) { $vars[$key] = $Overrides[$key] }
     for ($pass = 0; $pass -lt 6; $pass++) {
@@ -901,10 +909,10 @@ function New-McContext {
         $enclosingCmaRepo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
         if ($enclosingCmaRepo -and (Test-Path -LiteralPath (Join-Path $enclosingCmaRepo 'scripts/cma-instance.ps1') -PathType Leaf)) {
             $CmaRepo = $enclosingCmaRepo
-        } elseif ($env:REPOS) {
-            $CmaRepo = Join-Path $env:REPOS 'CodexMinecraftAugment'
+        } elseif ($env:CMA_ROOT) {
+            $CmaRepo = $env:CMA_ROOT
         } else {
-            Stop-McSpec 'cannot find the CMA repository: pass -CmaRepo or run from inside a CMA checkout'
+            Stop-McSpec 'cannot find the CMA repository: pass -CmaRepo, set CMA_ROOT, or run from inside a CMA checkout'
         }
     }
     $game = Resolve-McGameDir -Instance $instanceName -PrismRoot $PrismRoot -GameDir $GameDir
@@ -913,15 +921,13 @@ function New-McContext {
     if (-not $WorkDir) {
         $wsRoot = if ($env:CMA_CODEX_WORKSPACES_ROOT) {
             $env:CMA_CODEX_WORKSPACES_ROOT
-        } elseif ($env:WORKSPACES) {
-            $env:WORKSPACES
-        } elseif ($IsLinux -or $IsMacOS) {
+        } elseif ([OperatingSystem]::IsWindows()) {
+            if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA 'codex-workspaces' } else { '' }
+        } else {
             $xdg = if ($env:XDG_DATA_HOME) { $env:XDG_DATA_HOME } else { Join-Path (Join-Path $HOME '.local') 'share' }
             Join-Path $xdg 'codex-workspaces'
-        } else {
-            ''
         }
-        if (-not $wsRoot) { Stop-McSpec 'cannot find the shadow workspace: set CMA_CODEX_WORKSPACES_ROOT (or WORKSPACES) or pass -WorkDir' }
+        if (-not $wsRoot) { Stop-McSpec 'cannot find the shadow workspace: set CMA_CODEX_WORKSPACES_ROOT or pass -WorkDir' }
         $WorkDir = Join-Path $wsRoot "CodexMinecraftAugment/scratch/mc-check/$specName"
     }
     $vars['workDir'] = $WorkDir

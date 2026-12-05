@@ -24,13 +24,13 @@ foreach ($invalid in 'fabric|token', 'bad label|t|http://127.0.0.1:1', 'fabric|t
     Assert-True $rejected "Client specification must be rejected: $invalid"
 }
 
-$fabric = Get-ComparedFields '{"block":{"id":"tilled_trails:sand_layer","properties":{"layers":"2"}},"sha256":"aa","player":{"name":"Player1","yaw":-180.00004}}'
-$neoforge = Get-ComparedFields '{"player":{"yaw":-180.0,"name":"Player2"},"sha256":"bb","block":{"properties":{"layers":"2"},"id":"tilled_trails:sand_layer"}}'
+$fabric = Get-ComparedFields '{"block":{"id":"examplemod:sand_layer","properties":{"layers":"2"}},"sha256":"aa","player":{"name":"Player1","yaw":-180.00004}}'
+$neoforge = Get-ComparedFields '{"player":{"yaw":-180.0,"name":"Player2"},"sha256":"bb","block":{"properties":{"layers":"2"},"id":"examplemod:sand_layer"}}'
 $same = Compare-CmaClientFields -FieldsByClient ([ordered]@{ fabric = $fabric; neoforge = $neoforge })
 Assert-True (@($same).Count -eq 0) 'Key order, rounding noise, hashes and player names must not count as differences.'
 Assert-True ($fabric.Contains('data.block.id')) 'Nested fields must flatten to dotted paths.'
 
-$neoforgeDiffers = Get-ComparedFields '{"block":{"id":"tilled_trails:sand_layer","properties":{"layers":"3"}},"extra":[1,2]}'
+$neoforgeDiffers = Get-ComparedFields '{"block":{"id":"examplemod:sand_layer","properties":{"layers":"3"}},"extra":[1,2]}'
 $different = Compare-CmaClientFields -FieldsByClient ([ordered]@{ fabric = $fabric; neoforge = $neoforgeDiffers })
 $fields = @($different | ForEach-Object { $_.Field })
 Assert-True ('data.block.properties.layers' -in $fields) 'A different property value must be reported.'

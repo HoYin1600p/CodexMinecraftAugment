@@ -186,15 +186,15 @@ same shapes (one shared `GuiProbe` core, thin per-edition game reads).
 
 `screen.creative_tab` selects a creative tab while the creative inventory is open (open it with `key.raw`
 `key.keyboard.e`; see the single-press binding note in `docs/agent/KNOWN_PITFALLS.md`). `tab` is a registry id such as
-`minecraft:building_blocks` or `buildscape:buildscape_tab`; optional `limit` (default 256) caps `data.items`.
+`minecraft:building_blocks` or `examplemod:example_tab`; optional `limit` (default 256) caps `data.items`.
 Forge 1.18.2 tabs have no registry id: `minecraft:<name>` selects a vanilla tab and `namespace:key` a modded tab by
-its language key (a trailing `_tab` is ignored, so `buildscape:buildscape_tab` finds the key `buildscape`).
+its language key (a trailing `_tab` is ignored, so `examplemod:example_tab` finds the key `example`).
 
 ```json
-{"action":"screen.creative_tab","args":{"tab":"buildscape:buildscape_tab","limit":2}}
-{"tab":"buildscape:buildscape_tab","title":"Buildscape","page":0,"itemCount":3154,"truncated":true,
- "items":[{"id":"buildscape:bit_copper_block","name":"Bit Copper Block","count":1},
-          {"id":"buildscape:bit_copper_block_stairs","name":"Bit Copper Block Stairs","count":1}]}
+{"action":"screen.creative_tab","args":{"tab":"examplemod:example_tab","limit":2}}
+{"tab":"examplemod:example_tab","title":"Example Mod","page":0,"itemCount":3154,"truncated":true,
+ "items":[{"id":"examplemod:example_block","name":"Example Block","count":1},
+          {"id":"examplemod:example_stairs","name":"Example Stairs","count":1}]}
 ```
 
 `world.inspect.block` (`x`, `y`, `z`) reads one loaded block: `data.id`, `data.properties` (state property to string)

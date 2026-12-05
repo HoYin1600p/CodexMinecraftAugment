@@ -516,7 +516,7 @@ function Invoke-QuitOperation {
 }
 
 # Mod name prefix of a jar file name: everything before the first "<separator>[v]<digit>" (version start).
-# vault_render_optimization.0.5.0.jar -> vault_render_optimization; CodexMinecraftAugment-0.18.2-dev.jar -> CodexMinecraftAugment.
+# example_render_mod.0.5.0.jar -> example_render_mod; CodexMinecraftAugment-0.18.2-dev.jar -> CodexMinecraftAugment.
 function Get-JarModPrefix {
     param([string]$FileName)
     $base = $FileName -replace '\.disabled$', '' -replace '\.jar$', ''

@@ -22,6 +22,7 @@ registry), otherwise resolution fails with "Launch the instance first".
 | `cma-native-plan.ps1` | `submit`, `run`, `status`, `wait`, `events`, `cancel`, `list`, `commands` | `-InstanceName`, `-PrismRoot`, `-BaseUrl`, `-TokenFile`, `-PlanPath`, `-PlanId`, `-WaitMillis 25000` (clamped to the bridge limit), `-AfterSequence`, `-Limit 64`, `-Compact`; `commands` only: `-File`, `-Chunk 150` (1-500), `-FeedbackTicks 3`, `-OnFailure continue\|stop`, `-Json`, `-ChunkTimeoutSeconds 600`, `-RateLimitDelaySeconds 5` |
 | `cma-fast-session.ps1` | `ready`, `run` | `-InstanceName` (required), `-WorldName` / `-WorldFolderId` / `-WorldIndex` (pick a save) or `-CreateWorldName` + `-CreateWorldOptionsJson '{"gameMode":"creative","cheats":true,"worldType":"flat","seed":"1","generateStructures":false}'` (only these five keys; `confirmExperimental` is not passed through and keeps its default true, call `screen.create_world` through `cma-agent.ps1 do` to set it) (create one; exclusive with the selectors), `-SequencePath` (run: 1-512 steps), `-MenuOnly`, `-EnterOnlyWorld true|false` (default true), `-KeepForeground true|false` (default false), `-LaunchTimeoutSeconds 900`, `-WorldTimeoutSeconds 900`, `-PrismRoot`, `-PrismLauncher`, `-GameRoot`, `-Port`, `-RuntimeDirectory` |
 | `cma-instance.ps1` | `status`, `build`, `deploy`, `launch`, `ready`, `stop`, `quit`, `install-mod`, `restart`, `list`, `configure-bridge` | `-InstanceName` (alias `-Instance`; Prism display name or folder id; install-mod takes `A,B`; not needed for list), `-Restore <backup dir>` (install-mod only), `-WorldName` (alias `-World`), `-WorldFolderId`, `-WorldIndex` (restart/ready: exactly one world selector), `-ModJar` (alias `-Jar`), `-Match` (install-mod glob of jars to replace), `-AllowDifferentModId` (install-mod -Match onto another mod id), `-Auto` (install-mod: the manifest build matching each instance), `-Force` (install-mod / restart: skip the loader and Minecraft-version fit check), `-TimeoutSeconds 900`, `-QuitTimeoutSeconds 60` (alias `-TimeoutSec`), `-ExpectedProcessId` / `-ExpectedProcessStartTimeUtc` (quit only; bind quit, window-close fallback, and retry strictly to one process identity), `-ForceAfterShutdownSeconds <n>` (stop only; owner-only, kills the exact process `n` s after the shutdown markers appear), `-BridgePort`, `-AutoArmOnStart true\|false`, `-AllowMultiplayerControl true\|false`, `-SuppressMouseGrab true\|false`, `-DisableBridge` (configure-bridge only; refuses a running client or a port another instance has enabled), `-DryRun`, `-Json`, `-PrismRoot`, `-PrismLauncher`, `-RuntimeDirectory` |
+| `cma-join.ps1` | (none) | Joins already-running clients sequentially to a local/private server (`screen.connect waitForWorld`): `-InstanceName 'A,B'` (required, comma list), `-Address` (required), `-PrismRoot`, `-StaggerSeconds 15`, `-TimeoutSeconds 180`, `-Json`; exit 0 when all join, 1 otherwise |
 | `cma-devrun.ps1` | `status`, `install`, `launch`, `quit`, `create-world`, `screenshot`, `invoke` | Gradle mod dev runs (`<project>/<loader>/run`), not Prism: `-Project` and `-Loader fabric\|neoforge\|forge` (both required), `-Jar` + `-BridgePort` (install), `-Action` + `-ArgumentsJson` (invoke), `-Name` + `-OutputPath` (screenshot), `-GameMode Survival\|Creative\|Hardcore` (create-world, default Creative), `-WorldType Default\|Superflat\|Large Biomes\|AMPLIFIED\|Single Biome` (default Superflat), `-TimeoutSeconds 180` (10-1800), `-PrismRoot`, `-DryRun` (install, launch). Linux only (it identifies dev-run clients by working directory) |
 | `cma-new-world.ps1` | (none) | `-WorldName` (positional), `-Instance`, `-PrismRoot`, `-TimeoutSeconds 900`, `-NoWorldDefaults` |
 | `cma-bridge-ready.ps1` | (none) | `-InstanceName` or `-GameRoot` (exclusive), `-PrismRoot`; verifies process, port, token, authenticated bridge and armed state |
@@ -39,7 +40,7 @@ registry), otherwise resolution fails with "Launch the instance first".
 | `agent\Add-CmaChangeFingerprint.ps1` | (none) | `-Purpose`, `-Commit`, `-Agent`, `-EvidenceSession`, `-RepositoryRoot`: adds the `docs/agent/CHANGE_FINGERPRINTS.md` row |
 | `agent\Get-CmaAgentSession.ps1` | (none) | No parameters; prints the active session for this conversation (`OpenCommands` must be 0 before finishing) |
 | `agent\Close-CmaAgentSession.ps1` | (none) | Lower-level close (`-Summary`, `-Outcome`, `-SessionId`, `-OwnerApprovedStaleClose`, `-StaleIdleMinutes`); use `Finish-CmaWork.ps1` instead |
-| `Finish-CmaWork.ps1` (skill) | (none) | `-Outcome complete\|partial\|blocked`, `-Summary`, `-GapReview no_gaps\|reported`, `-ClientDisposition none\|closed\|kept-open-owner-request\|kept-open-owner-playing`, `-ClientNote`, `-RepositoryRoot` |
+| `Finish-CmaWork.ps1` (skill) | (none) | `-Outcome complete\|partial\|blocked`, `-Summary`, `-GapReview no_gaps\|reported`, `-ClientDisposition none\|closed\|lingering-after-shutdown\|kept-open-owner-request\|kept-open-owner-playing`, `-ClientNote`, `-RepositoryRoot` |
 | `limitations\Report-CmaWorkflowGap.ps1` | (none) | `-Task`, `-Phase`, `-Expected`, `-Actual`, `-AttemptedRoutes`/`-AttemptedRoutesJson`, `-CmaVersion`, `-UpdateStatus`, `-Category`, `-WindowsControl`, `-Workaround`, `-SuggestedCapability`, `-RelatedReportId`, `-EvidenceReferences`/`-EvidenceReferencesJson`; verify `filed=true` |
 | `limitations\Report-CmaWorkflowGapRepeat.ps1` | (none) | `-RepeatOf <report id>`, `-Note`, `-Task`, `-CmaVersion`, `-UpdateStatus` (a linked repeat) |
 | `limitations\Report-CmaWindowsControlGap.ps1`, `Submit-CmaWindowsControlGap.ps1` | (none) | Windows-control gap report; `Submit-CmaWindowsControlGap.ps1 -GapId` writes a local outbox unless `-Submit -UserApproved` (GitHub submission needs explicit user approval) |
@@ -96,12 +97,12 @@ does not establish bridge readiness: wait for a successful `cma-cli.ps1 status` 
 - **`restart` world.** Exactly one of `-World <displayed name>`, `-WorldFolderId <save folder>`, `-WorldIndex <n>`. "Expected
   one exact world named" errors hint at `-WorldFolderId`.
 - **`cma-new-world.ps1 '<world name>' [-Instance '<name>'] [-PrismRoot '<dir>'] [-TimeoutSeconds 900]`** is the standard way to get a new
-  test world when an existing save will not do (reusing a save is preferred): creative, cheats on, superflat, launching the instance if it is closed (instance default:
-  `$env:CMA_DEFAULT_INSTANCE`, then `CMA Remastered`). It then applies the standard world rules (peaceful, daylight
+  test world when an existing save will not do (reusing a save is preferred): creative, cheats on, superflat, launching the instance if it is closed (requires
+  `-Instance` or `$env:CMA_DEFAULT_INSTANCE`; no hardcoded default). It then applies the standard world rules (peaceful, daylight
   and weather cycles off, noon, clear, `/time pause` on 26.2+) and prints `{"worldDefaults":"applied"|"partial"}`;
   `-NoWorldDefaults` skips them. Exit 0 when the world opened and every rule applied.
 - **`cma-edition-build.ps1 [-MinecraftVersion <mc>] [-Loader all|fabric|forge|neoforge] [-OutputDirectory <dir>] [-DryRun] [-List]`**
-  finds the edition whose `editions/*/versions/<mc>.properties` profile matches (1.18.2, 1.21.1, 26.1.2, 26.2, 26.3),
+  finds the edition whose `editions/*/versions/<mc>.properties` profile matches (`1.18.2`, `1.20.1`, `1.21.1`, `1.21.8`, `1.21.9`, `26.1.2`, `26.2`, `26.3`),
   builds the requested loaders with the profile's Java version and a CMA-only Gradle home, and prints jar paths and
   SHA-256. Jars are also kept in `build/editions/<mc>/` (a later version's `clean` cannot remove them); `-List` prints the
   edition/version/loader/Java matrix with that `jarPath` without building. Do not hand-type `-P` overrides.
@@ -125,7 +126,7 @@ Under `pwsh -File` every value arrives as a string. The entry scripts are writte
   `true/false/1/0` and `$true/$false` are accepted in any case, anything else is refused with a clear message.
   Defaults are unchanged. No entry script may declare a `[bool]` parameter (`Test-CmaScriptParameters.ps1` fails on one).
 - List parameters that name identifiers accept one comma-joined value: `-InstanceKeys a,b`
-  (`Invoke-CmaFourPackCampaign.ps1`), `-InstanceName A,B` (`Set-CmaPackagePreference.ps1`), `-AdditionalProcessNames a,b`
+  (`Invoke-CmaFourPackCampaign.ps1`), `-InstanceName A,B` (`Set-CmaPackagePreference.ps1`, `cma-join.ps1`), `-AdditionalProcessNames a,b`
   (`Set-CmaAutomationConfig.ps1`), `-Client 'x|tok|url,y|tok|url'` (`cma-side-by-side.ps1`); the script splits on commas.
 - Free-text lists cannot be split on commas. `Report-CmaWorkflowGap.ps1` and `Report-CmaWindowsControlGap.ps1` take
   `-AttemptedRoutesJson '["route one","route two"]'`, and `Report-CmaWorkflowGap.ps1` also
@@ -143,11 +144,11 @@ still running. `cma-devrun.ps1 quit` exits 1 when the dev client is still runnin
 ## Common one-liners
 
 ```powershell
-pwsh -NoProfile -File .\scripts\cma-agent.ps1 state -InstanceName 'CMA Remastered' -CompactInventory
-pwsh -NoProfile -File .\scripts\cma-agent.ps1 do -InstanceName 'CMA Remastered' -Action teleport -ArgumentsJson '{"x":0,"y":80,"z":0}'
-pwsh -NoProfile -File .\scripts\cma-cli.ps1 status -InstanceName 'CMA Remastered'
-pwsh -NoProfile -File .\scripts\cma-native-plan.ps1 run -InstanceName 'CMA Remastered' -PlanPath <plan.json> -Compact
-pwsh -NoProfile -File .\scripts\cma-native-plan.ps1 commands -InstanceName 'CMA Remastered' -File <cmds.txt> [-Chunk 150] [-FeedbackTicks 3] [-OnFailure continue|stop] [-Json]
+pwsh -NoProfile -File .\scripts\cma-agent.ps1 state -InstanceName '<instance>' -CompactInventory
+pwsh -NoProfile -File .\scripts\cma-agent.ps1 do -InstanceName '<instance>' -Action teleport -ArgumentsJson '{"x":0,"y":80,"z":0}'
+pwsh -NoProfile -File .\scripts\cma-cli.ps1 status -InstanceName '<instance>'
+pwsh -NoProfile -File .\scripts\cma-native-plan.ps1 run -InstanceName '<instance>' -PlanPath <plan.json> -Compact
+pwsh -NoProfile -File .\scripts\cma-native-plan.ps1 commands -InstanceName '<instance>' -File <cmds.txt> [-Chunk 150] [-FeedbackTicks 3] [-OnFailure continue|stop] [-Json]
 pwsh -NoProfile -File .\scripts\cma-instance.ps1 install-mod -Instance 'A,B' -Jar <path> -Match <glob>
 pwsh -NoProfile -File .\scripts\cma-instance.ps1 restart -Instance 'X' -World 'W' [-Jar <path>]
 pwsh -NoProfile -File .\scripts\cma-instance.ps1 quit -Instance 'X'
@@ -193,10 +194,10 @@ pwsh -NoProfile -File .\scripts\agent\Invoke-CmaLoggedCommand.ps1 -File <script.
 - `command.start` records the invocation, the SHA-256, byte count and the full script text (so finish-time
   instance detection sees `-InstanceName` inside it), and the session keeps an exact copy at
   `commands/<id>.script.ps1`. Edit the script and re-run to get a new hash and copy; never overwrite evidence.
-- `<shadow>` is `E:\Git Repo's\Codex Workspaces\CodexMinecraftAugment`, which contains an apostrophe. In Git Bash
-  pass it only inside double quotes (`"$REPOS/Codex Workspaces/CodexMinecraftAugment/scratch/probe.ps1"`; if
-  `$REPOS` is unset it is `E:/Git Repo's`): an unquoted apostrophe silently joins the path into a different one.
-  In PowerShell use `'E:\Git Repo''s\...'`. The native PowerShell tool avoids the Bash problem.
+- When `<shadow-workspace>` contains spaces or an apostrophe, pass `"<shadow-workspace>/scratch/probe.ps1"` inside
+  double quotes in Git Bash (an unquoted apostrophe silently joins the path into a different one). In PowerShell,
+  double-quote the path or double any literal apostrophe inside single quotes. The native PowerShell tool avoids
+  the Bash quoting issue.
 
 ## Array parameters (`Report-CmaWorkflowGap.ps1 -AttemptedRoutes`)
 

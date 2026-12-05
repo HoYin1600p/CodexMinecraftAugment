@@ -11,7 +11,7 @@
 
 .EXAMPLE
   pwsh -NoProfile -File Remove-SecretFromLogs.ps1 -ConfigFile "$env:APPDATA\PrismLauncher\instances\X\.minecraft\config\mymod\mymod.json" `
-    -JsonPath twitch.accessToken -Roots "$env:WORKSPACES/CodexMinecraftAugment\logs" -SinceMinutes 120
+    -JsonPath twitch.accessToken -Roots "<shadow-workspace>\logs" -SinceMinutes 120
 #>
 param(
     [Parameter(Mandatory = $true)][string]$ConfigFile,

@@ -109,12 +109,12 @@ class GuiProbeTest {
     void legacyTabNamesMatchVanillaAndModdedKeys() {
         assertTrue(GuiProbe.legacyTabMatches("minecraft:building_blocks", "buildingBlocks"));
         assertTrue(GuiProbe.legacyTabMatches("building_blocks", "buildingBlocks"));
-        assertFalse(GuiProbe.legacyTabMatches("buildscape:building_blocks", "buildingBlocks"));
-        assertTrue(GuiProbe.legacyTabMatches("buildscape:buildscape_tab", "buildscape_tab"));
-        assertTrue(GuiProbe.legacyTabMatches("buildscape:buildscape_tab", "buildscape"));
-        assertTrue(GuiProbe.legacyTabMatches("buildscape:buildscape", "buildscape"));
-        assertFalse(GuiProbe.legacyTabMatches("buildscape:buildscape_tab", "food"));
-        assertFalse(GuiProbe.legacyTabMatches("minecraft:buildscape_tab", "buildscape_tab"));
+        assertFalse(GuiProbe.legacyTabMatches("examplemod:building_blocks", "buildingBlocks"));
+        assertTrue(GuiProbe.legacyTabMatches("examplemod:examplemod_tab", "examplemod_tab"));
+        assertTrue(GuiProbe.legacyTabMatches("examplemod:examplemod_tab", "examplemod"));
+        assertTrue(GuiProbe.legacyTabMatches("examplemod:examplemod", "examplemod"));
+        assertFalse(GuiProbe.legacyTabMatches("examplemod:examplemod_tab", "food"));
+        assertFalse(GuiProbe.legacyTabMatches("minecraft:examplemod_tab", "examplemod_tab"));
         assertFalse(GuiProbe.legacyTabMatches("minecraft:food", "tools"));
     }
 }

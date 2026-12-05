@@ -69,7 +69,7 @@ final class ScreenActions {
         builder.add("screen.creative_tab", "screen", false,
                 "Select a creative inventory tab by registry ID while the creative inventory is open.",
                 arguments -> creativeTab(arguments.string("tab"), arguments.integer("limit")),
-                required("tab", "string", "Creative tab registry ID, for example minecraft:building_blocks or buildscape:buildscape_tab."),
+                required("tab", "string", "Creative tab registry ID, for example minecraft:building_blocks or examplemod:example_tab."),
                 optional("limit", "integer", 256, "Maximum items returned in data.items (data.itemCount is the full count).").range(1, 4096));
         builder.add("ui.click", "ui", false, "Click the current screen at GUI-scaled coordinates.",
                 arguments -> click(arguments.number("x"), arguments.number("y"),

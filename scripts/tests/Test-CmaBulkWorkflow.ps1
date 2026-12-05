@@ -500,7 +500,7 @@ exit 0
         Assert-True ($sumA4.hadFailure -eq $true -and $sumA4.batches[0].failedChecksCount -eq 1) "[$adapter][a4] target_summary.json must record hadFailure=true and failedChecksCount=1"
 
         # ------------------------------------------------------------------
-        # (c) Copied runner with no valid checkout ($env:REPOS=$null, isolated LOCALAPPDATA)
+        # (c) Copied runner with no valid checkout ($env:CMA_ROOT=$null, isolated LOCALAPPDATA)
         #     -> throws clear -CmaRepo error instead of unlogged $HOME fallback
         # ------------------------------------------------------------------
         $caseC = Join-Path $adapterDir 'case-c-copied-no-checkout'
@@ -515,7 +515,7 @@ exit 0
             ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $cfgC -Encoding utf8
 
         $isolatedEnvC = @{
-            REPOS                     = ''
+            CMA_ROOT                  = ''
             LOCALAPPDATA              = (Join-Path $caseC 'empty-localappdata')
             XDG_STATE_HOME            = (Join-Path $caseC 'empty-xdg-state')
             CMA_SESSION_CONTEXT       = ''
@@ -603,7 +603,7 @@ exit 0
         $captureD2 = Join-Path $caseD2 'should-not-exist.json'
         $resD2 = Invoke-IsolatedProcess -FilePath $pythonExe -WorkingDirectory $caseD2 -EnvOverrides @{
             CMA_TEST_WHATIF_CAPTURE = $captureD2
-            REPOS                   = ''
+            CMA_ROOT                = ''
         } -Arguments @(
             '-B', $copiedLinter,
             '--specs-dir', (Join-Path $caseD2 'specs'),

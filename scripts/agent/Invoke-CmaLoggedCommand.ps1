@@ -11,15 +11,15 @@ param(
     [Parameter(ParameterSetName = 'File')][string[]]$ArgumentList = @(),
     [Parameter(ParameterSetName = 'File', ValueFromRemainingArguments = $true)][string[]]$ScriptArguments = @(),
     # Unambiguous alternative to -ArgumentList for any invocation style: a JSON array of strings, for example
-    # '["-Instance","CMA 26 Fabric"]'. Its values come first, then -ArgumentList, then the trailing arguments.
+    # '["-Instance","MyInstance"]'. Its values come first, then -ArgumentList, then the trailing arguments.
     [Parameter(ParameterSetName = 'File')][string]$ArgumentListJson = '',
     [string]$WorkingDirectory
 )
 
 . (Join-Path $PSScriptRoot 'AgentLog.Common.ps1')
 
-# Under `pwsh -File` (and through some shells) a PowerShell-style list such as -ArgumentList '-Instance','CMA 26 Fabric'
-# arrives as ONE literal string with its quotes and commas ('-Instance','CMA 26 Fabric'), or split on spaces into quoted
+# Under `pwsh -File` (and through some shells) a PowerShell-style list such as -ArgumentList '-Instance','MyInstance'
+# arrives as ONE literal string with its quotes and commas ('-Instance','MyInstance'), or split on spaces into quoted
 # fragments. Rebuild the intended list from that text. A real array (in-process call) is returned untouched. A single
 # comma-joined value (a,b,c) is split; quote a value ('a,b') to keep its comma.
 function ConvertFrom-CmaArgumentListText {

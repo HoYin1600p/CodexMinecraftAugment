@@ -62,7 +62,7 @@ paths, deletions, or entity creation are provided.
 (`Data.GameRules.x`, `Data.Player.Pos[0]`). `set` keeps the stored tag type: `1` on a byte stays a byte,
 `2` on a double becomes `2.0d`, any text on an existing string is stored as that string, and an out-of-range
 number or a real type change (for example a string to an int) is refused unless `--allow-type-change`.
-All three accept `--dry-run`, `--force` and `--backup-dir`, like `rename`.
+All three accept `--dry-run`, `--force` and `--backup-dir`, like `edit-be` (`rename` accepts `--force` and `--backup-dir`, without `--dry-run`).
 
 `json-set FILE PATH VALUE` edits one value of a JSON config file and leaves every other byte alone: key order,
 indentation, line endings, BOM and `//` or `/* */` comments. VALUE is JSON (`strict` is not valid JSON, so it is
@@ -98,6 +98,3 @@ printing supports gzip or raw files, all tag types, and Java modified UTF-8.
 ```text
 python -B -m unittest discover -s tools/tests -p 'test_mcworld*.py'
 ```
-
-Credit: the typed NBT and Anvil foundation was adapted from the proven
-`BuildScape-26.2/scripts/showcase/nbt.py` and `anvil.py` modules.

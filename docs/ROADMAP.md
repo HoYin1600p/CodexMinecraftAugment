@@ -102,7 +102,7 @@ control in `0.11.0`; visual comparison and broader real-client runtime acceptanc
 
 ## Linux Tooling
 
-Done on branch `claude` (2026-09-28): PowerShell 7 repository tooling on Linux,
+Completed (2026-09-28): PowerShell 7 repository tooling on Linux,
 detached Prism launch, registry-verified window activation, POSIX command-line
 matching, XDG shadow-workspace default, owner-only token temporary file,
 executable wrapper and hooks, and a Linux CI job. Verified with a Linux clean build
@@ -115,7 +115,6 @@ Still open:
 - verify `xdotool`/`wmctrl` activation on an X11 session and a Flatpak Prism launch
 - observe the new `validate-linux` job on GitHub Actions
 - let the package update check accept a configured fork remote
-- bundle the cross-agent branch-sync tool so a new machine can bootstrap its log
 
 ## Native Plan Follow-Up Backlog
 

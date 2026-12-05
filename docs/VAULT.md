@@ -35,7 +35,7 @@ screenshots.
 | Capability | Needs | Used by |
 | --- | --- | --- |
 | `client_state` | core data API, `ClientVaults`, clock, modifiers, objectives, world manager, portal logic, listeners | every read |
-| `cake_pending_region` | `CakeObjective.PENDING_CAKE_REGION_X/Z` (W and R builds only) | `vault.cake` generating state |
+| `cake_pending_region` | `CakeObjective.PENDING_CAKE_REGION_X/Z` (builds that generate cake rooms over multiple ticks) | `vault.cake` generating state |
 | `stats` | `StatsCollector`, `StatCollector`, `LiveStatSummary` | live stats, discovered room, `vault.exit` |
 | `modifier_registry` | `VaultModifierRegistry.get/getAll` | `vault.modifiers.available`, `vault.modifier.add` |
 | `server_vaults` | `ServerVaults.get(UUID)/getWorld`, `Vault.SEED` | every server operation |
@@ -111,7 +111,7 @@ Optional `integrated` (boolean, default false). One snapshot of the active vault
 
 ### `vault.cake`
 
-No arguments. Example on a Wolds vault while the next cake room generates:
+No arguments. Example while the next cake room generates (on Vault Hunters builds with pending-region keys):
 
 ```json
 {"state": "generating", "count": 4, "target": 10, "infinite": false,
@@ -130,7 +130,7 @@ and once placed:
 `state` is `ready` (a cake position is set), `generating` (only the next region is
 known), `complete` (count reached a finite target) or `none` (no cake objective or
 no known cake). `blockPresent` checks the loaded block at `pos` against
-`the_vault:cake` and Asgard's `chocolate_cake`, `strawberry_cake` and `golden_cake`.
+`the_vault:cake` and variant cake blocks (`chocolate_cake`, `strawberry_cake`, and `golden_cake`) when present.
 
 ### `vault.room.scan`
 
@@ -235,7 +235,7 @@ bail or death):
 | scavenger, elixir | every goal's `CURRENT` set to its `TOTAL`/`TARGET` |
 | scavenger bingo | every tile's `CURRENT` set to its `TOTAL`; the board's next tick settles the tiles and lines and opens the gateway |
 | bingo (one board, not PvP) | every square and line settled as the board's own tick does (each square's task detached), pending line rewards dropped: a full board, so `areAllCompleted()` holds and blackout boards are satisfied too |
-| anything else (for example obelisk waves, rune boss, royale, Wolds bingo variants) | fails with `unsupported objective <type>` |
+| anything else (for example obelisk waves, rune boss, royale, custom bingo variants) | fails with `unsupported objective <type>` |
 
 Argument errors are rejected before queueing: missing `regionZ` with `regionX`,
 `radiusRegions` above 2, unknown `kinds`, `seconds` of 0 for `add`, an invalid
@@ -243,18 +243,17 @@ modifier ID, and teleport argument combinations that do not match the target.
 
 ## Version notes
 
-Tested builds: W = Wolds 0.34.1 (`the_vault` 3.21.6.6884), A = Asgard (3.21.62),
-R = Remastered (20.0.3). Behaviour is gated on member presence, not version numbers.
+Behaviour is gated on member presence rather than pack or mod version numbers.
 
-- W and R generate the next cake room over several ticks and publish
+- Vault Hunters builds that generate the next cake room over several ticks publish
   `PENDING_CAKE_REGION_X/Z`, so `vault.cake` can report `generating` with the next
-  region. A has no pending keys: it generates the room and places the cake in the same
-  tick, so it goes straight from one `ready` cake to the next.
-- A also has `chocolate_cake`, `strawberry_cake` and `golden_cake` blocks; all count
-  as cakes.
-- A declares `TickClock.MANUAL_PAUSED`, which nothing reads; CMA ignores it.
-- Asgard's `the_vault` updates often. If `vault.status` reports a missing
-  capability after an update, the adapter needs a fresh check against that jar.
+  region. Builds without pending keys generate the room and place the cake in the same
+  tick, transitioning straight from one `ready` cake to the next.
+- Variant cake blocks (`chocolate_cake`, `strawberry_cake`, and `golden_cake`) are
+  recognized alongside `the_vault:cake` when present.
+- Unused `TickClock.MANUAL_PAUSED` fields are ignored by CMA.
+- If `vault.status` reports a missing capability after a `the_vault` update, re-verify
+  the adapter against that jar.
 
 ## Known limits
 

@@ -121,7 +121,7 @@ full-PC fallback, launcher UI backend, credentials entry or force-kill path exis
 
 On 2026-09-09, the candidate passed 116 Java tests, 13 isolated companion
 contracts and a real STDIO MCP handshake/discovery smoke test (11 tools).
-A disposable cloned world in the user-approved CMA Remastered instance passed
+A disposable cloned world in an approved Forge 1.18.2 test instance passed
 18 live checks while another application was foreground. These included actual
 spectator movement, camera angles, released keys, native plan completion, unsent
 EditBox text replacement, semantic widgets, guarded modifier hover, native JPEG

@@ -16,11 +16,6 @@
       "arguments": {"timeoutTicks": 1200}
     },
     {
-      "id": "benchmark-installed",
-      "action": "assert.mod",
-      "arguments": {"modId": "vhbenchmark", "loaded": true}
-    },
-    {
       "id": "vro-installed",
       "action": "assert.mod",
       "arguments": {"modId": "vault_render_optimization", "loaded": true}

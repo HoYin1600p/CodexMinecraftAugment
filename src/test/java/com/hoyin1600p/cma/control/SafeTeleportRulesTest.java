@@ -30,7 +30,7 @@ class SafeTeleportRulesTest {
         assertEquals(SafeTeleportRules.FLY, SafeTeleportRules.chooseSafety("fly", true, false));
     }
 
-    // a LuckPerms deny on command.effect.give refuses Slow Falling while /tp still works (Skyvault staff group)
+    // a permissions plugin denying command.effect.give refuses Slow Falling while /tp still works
     @Test
     void onlyAutoTeleportsOnWhenTheServerRefusesSlowFalling() {
         assertTrue(SafeTeleportRules.continuesWithoutSlowFalling("auto"));

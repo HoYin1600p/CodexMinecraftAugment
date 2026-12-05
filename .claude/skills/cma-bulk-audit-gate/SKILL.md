@@ -15,7 +15,7 @@ Run `scripts/lint_mc_check_specs.py` over the generated spec directory:
 
 ```powershell
 python -B .claude/skills/cma-bulk-audit-gate/scripts/lint_mc_check_specs.py `
-  --specs-dir "$env:WORKSPACES/<project>/harness/specs" `
+  --specs-dir "<shadow-workspace>/<project>/harness/specs" `
   --namespace "<modid>" `
   --jar "<path-to-mod.jar>"
 ```

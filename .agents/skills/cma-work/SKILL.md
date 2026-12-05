@@ -2,8 +2,8 @@
 name: cma-work
 description: Develop or release CMA itself, install or update it, launch or ready a CMA client, or use CMA for in-game control, observation, diagnostics, and benchmarking. Do not invoke merely because a Minecraft or Vault Hunters instance contains CMA; exclude unrelated mod coding, mixin merging, assets, particles, models, and offline JAR or source inspection.
 metadata:
-  skill-version: "1.6.2"
-  package-sequence: "28"
+  skill-version: "1.6.3"
+  package-sequence: "29"
 ---
 
 # CMA work
@@ -67,8 +67,8 @@ Package policy remains machine-wide. A new disk JAR does not update a running cl
 - Record file-tool reads that inform decisions with `Write-CmaAgentEvent.ps1 -Type source`;
   edits with `-Type change`, test conclusions with `-Type test`, and decisions/handoffs similarly.
   Retain material evidence with `Add-CmaAgentArtifact.ps1`.
-- Store support files only in the verified shadow workspace. On this Windows host, use the supplied
-  `REPOS` and `WORKSPACES` environment variables with double-quoted paths.
+- Store support files only in the verified shadow workspace (resolved via `CMA_CODEX_WORKSPACES_ROOT`
+  or the OS default), always keeping paths double-quoted.
 - Startup can warn about stale sessions. Report the warning; leave another session intact.
 
 ## Read only the relevant references
@@ -124,8 +124,7 @@ The full handbook is for exhaustive audits or a routed section.
 
 ## Branch workflow
 
-CMA uses a single unified `main` branch for all agents (Codex, Claude Code, and others). The former
-permanent `claude` branch and `branch_sync.py` cross-branch workflow are retired. Work directly on
+CMA uses a single unified `main` branch for all agents (Codex, Claude Code, and others). Work directly on
 `main` in the canonical checkout, or use a short-lived task branch/worktree only when two agents edit
 concurrently (and merge back into `main` when the task finishes).
 
@@ -146,8 +145,8 @@ needs separate authorization. A failed reporter must be disclosed.
 Run a full root `clean build` for imported or changed runtime, Java, Gradle, mixin, resource or packaging
 code; run focused script/package checks for adapter changes. Source changes under `src/main/java`
 or `editions` also require `scripts/cma-edition-validate.ps1`; edition parity is reported by
-`scripts/cma-edition-parity.ps1`. Use local verification, parallel workers within the owner's load limits,
-and only one heavy validation run at a time. On this host games or other heavy jobs require throttled
+`scripts/cma-edition-parity.ps1`. Use local verification, parallel workers within host resource limits,
+and only one heavy validation run at a time. When games or other heavy jobs are running, use throttled
 builds. Run PowerShell fixtures with `pwsh -NoProfile -NonInteractive -File`; omit the live companion
 fixture without an authorized client.
 

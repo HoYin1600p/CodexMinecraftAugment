@@ -12,7 +12,7 @@ class BridgeDocumentationTest {
     @Test
     void repositoryDocumentsAndShipsBridgeClient() throws IOException {
         String readme = Files.readString(Path.of("README.md"));
-        String handbook = Files.readString(Path.of("CMA_AGENT_HANDBOOK.md"));
+        String handbook = com.hoyin1600p.cma.HandbookTestSupport.readFullHandbook();
         String bridge = Files.readString(Path.of("docs/BRIDGE.md"));
 
         assertTrue(Files.isRegularFile(Path.of("scripts/cma-cli.ps1")));

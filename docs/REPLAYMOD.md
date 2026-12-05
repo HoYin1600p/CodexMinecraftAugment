@@ -1,49 +1,42 @@
 # ReplayMod integration (`replay.*` and `actor.*` actions)
 
-CMA can drive ReplayMod (`replaymod`, Forge 1.18.2 port) the way a person uses it:
+CMA can drive ReplayMod (`replaymod`, Forge 1.18.2) the way a person uses it:
 open a replay, play, pause, change speed, jump on the timeline, move the camera,
 build camera paths, place markers, render videos and control recording. CMA can
 also stage the scenes that get recorded, with scripted actor players under names
-and skins we choose. The goals are runtime QA of ReplayMod itself and producing
-top-quality (AAA trailer grade) Vault Hunters 3 Remastered videos without
+and skins you choose. The goals are runtime QA of ReplayMod integrations and
+producing high-craft Minecraft cinematics and showcase videos without
 hand-driving the GUI.
 
-## Quality bar
+## Cinematography quality bar
 
-The current MasuCraft server trailer (YouTube `ewCXGMmf5lA`, 2:43, 1080p60) is the
-video to beat. Its camera moves are smooth and it uses shaders, a warm grade and a
-letterbox. A frame-by-frame review (2026-10-29) found that its weak spots are
-content and editing, not the camera:
+Smooth camera motion and shaders alone do not make a compelling showcase video.
+Common failure modes in hand-recorded Minecraft trailers include:
 
-- About 25 s of flat GUI screenshots (shops, crates, kits, cosmetics) over a
-  blurred background.
-- No vault gameplay, combat, bosses or loot.
-- Near-empty streets, so the server looks inactive.
-- About 5 s average shot length and an 11 s end card.
-- One underexposed, nearly black section (1:56 to 2:11).
-- The same white flash or light-leak transition used about 10 times.
-- Five different title styles, and one claim repeated.
+- Long stretches of flat GUI screenshots over blurred backgrounds instead of
+  in-world action.
+- Sparse or empty hubs/streets that make a world feel inactive.
+- Slow pacing, overly long end cards, or underexposed dark sections.
+- Repetitive flash/light-leak transitions or inconsistent title styling.
 
-Better camera paths and renders alone therefore do not beat it. The plan below also
-adds actors (populated, staged scenes), an edit pipeline and a reference trailer
-with measurable acceptance criteria.
+The phased pipeline below combines deterministic camera paths and high-quality
+renders with scripted actors (populated, staged scenes), transparent UI inserts,
+and automated frame quality checks.
 
-## Both sides may change
+## Adapter design and optional ReplayMod extensions
 
-The ReplayMod fork (Forge 1.18.2 port) is
-ours, so the best end result wins over adapting to ReplayMod as it is:
+CMA keeps ReplayMod strictly optional and cleanly decoupled:
 
-- When a feature is fragile or impossible to drive from CMA (private state, GUI-only
-  logic, behaviour that needs nested ticks), add a small, stable entry point in
-  ReplayMod and call that from the adapter instead of reaching deeper with
-  reflection. Keep the CMA side optional: CMA still resolves ReplayMod by name and
-  reports `available=false` when ReplayMod or the entry point is missing.
-- When ReplayMod limits video quality (camera smoothing, interpolation, encoding,
-  motion blur, frame pacing, anti-aliasing, shader support during renders), improve
-  ReplayMod itself, then expose the new options through `replay.*`.
-- ReplayMod changes follow that repository's rules: shared `src/` stays in the 1.16.4
-  Fabric preprocessor state, Forge-only code goes in `//#if` blocks or
-  `versions/1.18.2-forge/`, and every change is verified in a live render.
+- When a feature is fragile or impossible to drive from CMA alone (private state,
+  GUI-only logic, behaviour that needs nested ticks), prefer exposing a small,
+  stable entry point in a compatible ReplayMod build and calling that through
+  CMA's allowlisted adapter instead of fragile deep reflection. CMA always
+  resolves ReplayMod classes/methods by exact name and reports `available=false`
+  when ReplayMod or an optional entry point is absent.
+- Features such as cast/skin overrides (`ReplayCast`, `SkinLibrary`), cinematic
+  path easing, sky/weather tracks, and quality-based rendering options are
+  detected dynamically at runtime and surfaced through `replay.*` only when the
+  installed ReplayMod build provides them.
 
 ## Availability and gating
 
@@ -90,11 +83,11 @@ visible: `key.tap key.chat`, then `ui.click` or `ui.gesture`.
 
 ## Phases
 
-Each phase ends with focused tests, `./gradlew clean build`, live QA in the
-disposable ReplayMod QA instance through CMA, this document, the handbook action
-table and a `docs/agent/CHANGE_FINGERPRINTS.md` row. A phase that changes ReplayMod
-also builds `:1.18.2-forge:bundleJar` in the fork, installs that jar in the QA
-instance and verifies the change in a live render with a frame review.
+Each phase ends with focused tests, `./gradlew clean build`, live QA in a
+disposable singleplayer test instance through CMA, updates to this document, the
+handbook action table, and a `docs/agent/CHANGE_FINGERPRINTS.md` row. Any phase
+that adds ReplayMod-side hooks is also verified in a live render with a frame
+review.
 
 ### Phase 1: foundation and core playback (done)
 
@@ -124,7 +117,7 @@ instance and verifies the change in a live render with a frame review.
 
 ### Phase 2: actors (done; render check pending Phase 4)
 
-Live-verified on 2026-10-29 in VH3 Remastered singleplayer:
+Live-verified on 2026-10-29 in modded Forge 1.18.2 singleplayer:
 
 - Actors spawn, walk (walk, sprint, sneak), strafe while gazing at a target and
   jump onto blocks; a crouching actor stopping at an edge is reported `stuck`.
@@ -270,74 +263,63 @@ ReplayMod side, cast and skins:
     focus track;
   - verified frame pacing: no duplicated or dropped frames, no chunk pop-in.
 - Frame QC tool (outside the mod, ffmpeg based): reports duplicated and dropped
-  frames, stutter, underexposed and clipped shots, and sudden chunk pop-in for a
-  rendered file. It folds in the animation pipeline's `flicker.py` and its black
-  and freeze detection. Every render is checked with it before review.
+  frames, stutter, underexposed and clipped shots, black/freeze frames, and
+  sudden chunk pop-in for a rendered file. Every render should be checked with it
+  before review.
 - `ui.capture` for menu inserts: CMA renders the current screen at a chosen GUI
   scale onto a transparent background (still or short sequence), so menus can be
   composited cleanly instead of screenshotted over the world.
 
-### Phase 6: trailer edit pipeline
+### Phase 6: external edit pipeline
 
-Lives outside CMA and ReplayMod; its folder and area line are created when the
-phase starts. It starts from the MasuCompanion trailer tooling and its lessons in
-`~/.claude/docs/minecraft/minecraft-animation-pipeline.md`:
+Lives outside CMA and ReplayMod as an optional post-production pipeline for
+assembling rendered ReplayMod shots:
 
-- `analyze-music.py`: librosa beat grid.
-- `compose.py`: FFV1 shot assembly, captions, music and loudnorm.
-- `mg-render.mjs`: time-pure HTML motion graphics.
-- `flicker.py` and `preview.py`.
-- `edit.json`: the edit plan.
+- Beat-grid analysis (for example librosa-based beat extraction) so shot cuts
+  snap cleanly to music.
+- Lossless/intermediate shot assembly (such as FFV1 or ProRes) with captions,
+  music mixing, and loudness normalization (`loudnorm`).
+- Time-pure HTML/vector motion graphics for consistent titles and end cards.
+- Automated frame-QC and preview-clip generation (flicker, black-frame, and
+  freeze detection).
+- Declarative edit plan (`edit.json`):
+  - Input: shots (ReplayMod or external 3D renders with in/out points), titles,
+    transitions, licensed music track, brand kit (logo, fonts, palette), and
+    color grade (LUT plus per-shot exposure).
+  - Output: rendered 1080p60 / 4K60 masters plus an editable NLE project file
+    (such as an MLT/OpenTimelineIO timeline) for final manual tweaks.
+  - Transition discipline: a small fixed transition set with a per-transition
+    repeat cap.
 
-These live in that project's scratch
-`movie/tools/` and get generalised for ReplayMod shots instead of rewritten.
+### Phase 7: reference showcase workflow
 
-- Input:
-  - `edit.json`: shots (ReplayMod or Blender renders with in and out points),
-    titles, transitions, music track and grade;
-  - a brand kit: logo, fonts, colours, one title style and the end card.
-- Output: a rendered master (1080p60 and 4K60) and the same edit as a Kdenlive
-  project for hand tweaks.
-- Every shot start snaps to the music's beat grid.
-- Grade with a LUT and per-shot exposure; transitions from a small fixed set with
-  a repeat limit.
-- Needs from the owner: a licensed music track, the logo (PNG or SVG), brand fonts
-  and colours. Kdenlive is installed through pacman.
+An end-to-end showcase video built with this pipeline validates every stage from
+actor staging to final master:
 
-### Phase 7: reference trailer
-
-A MasuCraft trailer made end to end with this pipeline that beats the one in
-[Quality bar](#quality-bar):
-
-- Shot list: spawn fly-throughs, populated streets and shops (actors), a party
-  entering a vault, vault combat and a boss, loot, crates and cosmetics shown in
-  the world with short menu inserts, golden hour and night shots.
-- Filmed on a copy of the MasuCraft spawn world in the QA instance, with 1 to 2
-  extra CMA clients joining over LAN as hero players where real gameplay is
-  needed. Those clients need `allowMultiplayerControl = true`, which is allowed
-  because they are disposable QA clients on a private local world.
-- Acceptance criteria:
+- Shot list: world fly-throughs, populated hubs/streets (staged with `actor.*`),
+  gameplay/combat sequences, short transparent menu inserts (`ui.capture`), and
+  varied time-of-day lighting.
+- Filmed on a disposable copy of the target world in a local singleplayer/LAN
+  test instance, optionally with 1 to 2 extra local CMA clients joining over LAN
+  when live multi-player gameplay is needed (explicitly enabling
+  `allowMultiplayerControl = true` only on those isolated local test clients).
+- Recommended acceptance criteria:
   - average shot length of 3 s or less;
-  - at least 40% gameplay;
+  - at least 40% active gameplay;
   - no menu insert longer than 2 s;
-  - every frame passes frame QC: no stutter or pop-in, no shot underexposed;
-  - no HUD leaks;
-  - one title style;
+  - every frame passes frame QC: no stutter, flicker, pop-in, or underexposed
+    shots;
+  - no HUD leaks and no characters clipping through terrain;
+  - one consistent title style;
   - no transition used more than 3 times;
-  - end card of 4 s or less.
-- The owner's video workflow applies:
-  - script and shot list approved before production;
-  - one shot at a time (render, preview clip with music, approval, next shot),
-    tracked in a `FIXES.md`;
-  - characters never walk through terrain;
-  - no flicker.
-
-  ReplayMod renders carry world and gameplay shots. ReplayMod renders frame by
-  frame, so the stutter, flat light and HUD clutter of screen captures do not
-  apply. Blender (the animation pipeline) remains the tool for hero close-ups
-  that in-game animation cannot carry.
-- Every shot is reviewed frame by frame; each defect is fixed in ReplayMod, CMA or
-  the edit pipeline, then the shot is re-rendered.
+  - concise end card (4 s or less).
+- Iterative production workflow:
+  - lock script and shot list before recording;
+  - render and review one shot at a time with music context, fixing defects in
+    ReplayMod, CMA, or the edit pipeline before re-rendering.
+  - ReplayMod frame-by-frame rendering eliminates live screen-capture stutter
+    and HUD clutter, while external 3D animation tools remain optional for
+    bespoke hero close-ups that in-game animation cannot carry.
 
 ### Phase 8: markers
 

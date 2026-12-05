@@ -383,7 +383,7 @@ public final class BridgeActionSchemas {
                 "Select a creative inventory tab while the creative inventory is open. Returns data.tab, data.title and "
                         + "data.items (id, name, count of the items the tab shows). Forge 1.18.2 tabs have no registry id: "
                         + "minecraft:building_blocks style names select vanilla tabs, namespace:key selects a modded tab by its language key.",
-                req("tab", "string", "Creative tab id, for example minecraft:building_blocks or buildscape:buildscape_tab."),
+                req("tab", "string", "Creative tab id, for example minecraft:building_blocks or examplemod:example_tab."),
                 range(opt("limit", "integer", 256, "Maximum items returned (data.itemCount is the full count)."), 1, 4096));
         add(values, "screen.respawn", "screen", false,
                 "On the death screen, press Respawn (Spectate in hardcore) once it activates and verify the player is alive; "

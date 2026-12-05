@@ -96,7 +96,7 @@ The bridge binds IPv4 loopback and retains protocol v1 authentication, arming an
   existing world (`selectWorld.backupQuestion.experimental`) is answered with "I know what I'm doing!" (no backup), and the
   result reports `experimentalConfirmed`.
   Hardcore disables cheats as vanilla does. Adventure and spectator require a later `/gamemode`.
-- Recipes use `RecipeHolder<?>` and RecipeManager. Exact recipe IDs, types and serializers are available
+- Recipes use `Recipe<?>` and `RecipeManager` directly (1.20.1 predates `RecipeHolder`). Exact recipe IDs, types and serializers are available
   on servers; there are no numeric display IDs. Multiplayer search still covers unlocked recipes.
   Special recipes cannot provide an exact static craft plan.
 - GUI actions use raw key, character and mouse callbacks. Modifiers and virtual pointers stay scoped
@@ -113,5 +113,5 @@ The bridge binds IPv4 loopback and retains protocol v1 authentication, arming an
 - Fabric opens mod config screens through optional Mod Menu. Forge uses `ConfigScreenHandler`. Both loaders select and verify creative tabs and their pages.
 - Vault Hunters, Baritone, JEI, shaders, Distant Horizons and Spark integrations are not included.
 
-Build and in-game validation are performed separately after this port; source review alone does not
-establish successful loader startup or runtime parity.
+Validate builds across loaders with `scripts/cma-edition-validate.ps1` and live runtime parity with the
+multi-version self-test suite in [`tests/cma-selftest/README.md`](../../tests/cma-selftest/README.md).

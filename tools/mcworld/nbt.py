@@ -1,7 +1,5 @@
 """Typed, big-endian Java NBT, including DataInput's modified UTF-8 (stdlib)."""
 
-# Adapted from BuildScape-26.2 scripts/showcase/nbt.py.
-
 from dataclasses import dataclass
 import io
 import struct

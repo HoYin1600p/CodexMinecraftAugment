@@ -240,7 +240,7 @@ public final class ReplayModAdapter {
     private record CastBindings(Cast cast, String failure) {
     }
 
-    /** The cast and skin library entry points of the Masuary ReplayMod fork. */
+    /** The cast and skin library entry points of ReplayMod builds exposing ReplayCast and SkinLibrary. */
     private static final class Cast {
         private final Method replayCastGet;
         private final Method describe;

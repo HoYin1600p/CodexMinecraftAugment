@@ -16,7 +16,7 @@ class VaultSummaryActionsTest {
         return text.length() * 5;
     }
 
-    // VH 22.0.1-remastered.7226 VaultEndScreen at GUI scale 4: the Claim label was drawn at 258,277
+    // Vault Hunters VaultEndScreen at GUI scale 4: the Claim label is drawn at 258,277
     @Test
     void clicksTheCentreOfTheDrawnClaimLabel() {
         List<RenderedTextRecorder.Entry> entries = List.of(

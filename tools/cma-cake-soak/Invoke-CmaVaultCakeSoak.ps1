@@ -1,6 +1,8 @@
 [CmdletBinding()]
 param(
-    [string]$InstanceName = 'CMA Wolds 0.34.1',
+    [Parameter(Mandatory = $true)]
+    [string]$InstanceName,
+    [string]$PrismRoot = '',
     [double]$Hours = 4,
     [int]$HistogramMinutes = 5,
     [int]$DumpMinutes = 60,
@@ -44,8 +46,10 @@ $repo = (Resolve-Path -LiteralPath $RepositoryRoot).Path
 Set-Location -LiteralPath $repo
 $agent = Join-Path $repo 'scripts\cma-agent.ps1'
 . (Join-Path $repo 'scripts\agent\AgentLog.Common.ps1')
+. (Join-Path $repo 'scripts\cma-platform.ps1')
 
-$instanceRoot = Join-Path $env:APPDATA "PrismLauncher\instances\$InstanceName"
+$resolvedPrismRoot = if (-not [string]::IsNullOrWhiteSpace($PrismRoot)) { $PrismRoot } else { Get-CmaDefaultPrismRoot }
+$instanceRoot = Join-Path (Join-Path $resolvedPrismRoot 'instances') $InstanceName
 $game = Join-Path $instanceRoot '.minecraft'
 if (-not (Test-Path -LiteralPath $game)) { $game = Join-Path $instanceRoot 'minecraft' }
 if (-not $OutputDirectory) {
@@ -96,7 +100,13 @@ function Get-NewCrashes([datetime]$since) {
 
 function Invoke-Cma([string]$action, [hashtable]$arguments = @{}) {
     $json = $arguments | ConvertTo-Json -Compress
-    $result = & $agent do -InstanceName $InstanceName -Action $action -ArgumentsJson $json | ConvertFrom-Json
+    $agentParams = @{
+        InstanceName  = $InstanceName
+        Action        = $action
+        ArgumentsJson = $json
+    }
+    if (-not [string]::IsNullOrWhiteSpace($PrismRoot)) { $agentParams['PrismRoot'] = $PrismRoot }
+    $result = & $agent do @agentParams | ConvertFrom-Json
     if ($result.status -ne 'SUCCEEDED') { throw "$action failed: $($result.message)" }
     $result
 }
@@ -179,7 +189,9 @@ function Invoke-RoomActivity {
             Invoke-Cma 'world.use.block' @{ expectedId = $chest.id; x = $chest.x; y = $chest.y; z = $chest.z } | Out-Null
             $until = (Get-Date).AddSeconds(1.5)
             while ((Get-Date) -lt $until) {
-                $state = & $agent state -InstanceName $InstanceName -CompactInventory | Out-String
+                $stateParams = @{ InstanceName = $InstanceName; CompactInventory = $true }
+                if (-not [string]::IsNullOrWhiteSpace($PrismRoot)) { $stateParams['PrismRoot'] = $PrismRoot }
+                $state = & $agent state @stateParams | Out-String
                 $screen = [regex]::Match($state, '"screen"\s*:\s*"([^"]*)"').Groups[1].Value
                 if ($screen -and $screen -ne 'none') { Invoke-Cma 'screen.close' | Out-Null; break }
                 Start-Sleep -Milliseconds 100

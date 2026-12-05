@@ -11,7 +11,8 @@ tools/mc-check/
   nbt_level_name.py      stdlib helper: set/read level.dat LevelName
   capture_diff.py        Pillow helper behind the captureDiff step
   mc-check.schema.json   JSON Schema of the spec (editor completion: "$schema": "../mc-check.schema.json")
-  examples/alias-removal.spec.json   port of verify-262-final.ps1
+  examples/alias-removal.spec.json   sample end-to-end verification spec
+  examples/fixtures/alias-checks.json  sample forEach fixture used by alias-removal.spec.json
 tools/tests/mc-check.tests.ps1, test_nbt_level_name.py   tests (no client needed)
 ```
 
@@ -24,7 +25,7 @@ Pass the runner's own arguments as `-ArgumentListJson` (no quoting problems):
 ```powershell
 pwsh -NoProfile -File scripts/agent/Invoke-CmaLoggedCommand.ps1 `
   -File "tools/mc-check/Invoke-McCheck.ps1" `
-  -ArgumentListJson '["-Spec","<spec.json>","-Instance","CMA 26 Fabric","-Var","loader=fabric,mcVersion=26.2"]'
+  -ArgumentListJson '["-Spec","<spec.json>","-Instance","MyInstance","-Var","loader=fabric,mcVersion=1.21.1"]'
 ```
 
 Always do a dry run first: `-WhatIf` builds everything and prints the CMA calls (and batch files) that
@@ -37,9 +38,10 @@ would run. It starts nothing and changes nothing.
 | `-Jar` | jar to install; overrides `spec.jars[instance]` and `spec.jar` |
 | `-Var a=1,b=2` | variables, comma-joined (under `pwsh -File` the parameter cannot be repeated); override `spec.vars` |
 | `-VarJson '{"a":"1"}'` | the same as JSON, for values that hold commas or `=` |
-| `-CmaRepo` | CMA checkout; default: the enclosing CMA checkout (or `$env:REPOS/CodexMinecraftAugment`) |
-| `-GameDir`, `-PrismRoot` | the instance's `.minecraft`; default: looked up under `$env:APPDATA/PrismLauncher/instances` by folder id or `name=` in `instance.cfg` |
-| `-WorkDir` | batch files and `last-run.json`; default `<CMA_CODEX_WORKSPACES_ROOT>/CodexMinecraftAugment/scratch/mc-check/<spec name>` |
+| `-CmaRepo` | CMA checkout; default: the enclosing CMA checkout (or `$env:CMA_ROOT`) |
+| `-GameDir`, `-PrismRoot` | the instance's `.minecraft`; default: looked up under Prism's `instances` folder (`$env:APPDATA/PrismLauncher` on Windows or `$XDG_DATA_HOME/PrismLauncher` / Flatpak on Linux) by folder id or `name=` in `instance.cfg` |
+| `-WorkDir` | batch files and `last-run.json`; default `<CMA_CODEX_WORKSPACES_ROOT or %LOCALAPPDATA%/codex-workspaces on Windows / ${XDG_DATA_HOME:-$HOME/.local/share}/codex-workspaces on Linux/macOS>/CodexMinecraftAugment/scratch/mc-check/<spec name>` |
+| `-Transport` | bridge transport: `http` (default, in-process loopback HTTP) or `process` (spawns `cma-agent.ps1` per action); env override `MCCHECK_TRANSPORT` |
 | `-Json` | print the result as one JSON object instead of the table |
 | `-WhatIf` | dry run |
 | `-KeepClient` | do not quit the client at the end (an aborted run still quits it); the log is scanned while it runs |
@@ -76,9 +78,9 @@ Full detail: `mc-check.schema.json`. Unknown keys are errors, so typos fail fast
 
 ```json
 {
-  "instance": "CMA 26 Neo",                  // or -Instance
-  "jar": "${env:REPOS}/Mod/build/libs/mod-${loader}-${ver}.jar",   // or "jars": {"<instance>": "..."}
-  "installMatch": "mod-*.jar",
+  "instance": "MyInstance",                  // or -Instance
+  "jar": "${modJar}",                        // or "${env:EXAMPLE_MOD_JAR}", or "jars": {"<instance>": "..."}
+  "installMatch": "examplemod-*.jar",
   "vars": { "loader": "neoforge", "ver": "1.0.0" },
   "world": { "name": "Test World", "copyFrom": "Source Save", "renameLevel": true },
   "cleanBefore": ["mod/cache/x.bin"],
@@ -98,7 +100,7 @@ Full detail: `mc-check.schema.json`. Unknown keys are errors, so typos fail fast
 
 `${name}`, `${a.b}` (field of a `forEach` item), `${env:NAME}`, `${name+2}` / `-` / `*` with an integer
 (`${c.y+2}`), and `$${` for a literal `${`. An undefined name is a spec error. Precedence: `-Var` over `spec.vars`.
-Built in: `instance`, `world`, `jar`, `gameDir`, `workDir`, `specDir`; `i` (0-based) and `n` (1-based) inside
+Built in: `instance`, `world`, `jar`, `gameDir`, `workDir`, `specDir` (`specDir` is also available while expanding `spec.vars`); `i` (0-based) and `n` (1-based) inside
 `repeat`/`forEach`. A string that is exactly one `${...}` and resolves to a number becomes a number in
 `action.args`, `use.aim` and similar JSON arguments.
 
@@ -156,7 +158,7 @@ read the text):
     "expect": [
       { "path": "data.textCapture", "equals": "complete" },
       { "path": "data.text[*].text", "contains": "Attack Damage" },
-      { "path": "data.text[*].text", "matches": "^\+?\d+(\.\d+)? Attack Speed" }
+      { "path": "data.text[*].text", "matches": "^\\+?\\d+(\\.\\d+)? Attack Speed" }
     ] } }
 ```
 
@@ -204,7 +206,7 @@ sys.exit(0 if total == 12 else 1)
 
 ```json
 { "clickWidget": { "text": "Pillar IDs" } }
-{ "clickWidget": { "idPrefix": "buildscapeconfigscreen.button.others", "name": "open Others tab" } }
+{ "clickWidget": { "idPrefix": "exampleconfigscreen.button.others", "name": "open Others tab" } }
 { "clickText":   { "matches": "^S-P\\d+$", "index": 1, "button": 0, "modifiers": 0 } }
 ```
 
@@ -217,7 +219,7 @@ widgets with `active` + `visible`) are both handled.
 | `text` | exact text, ignoring case and surrounding spaces |
 | `contains` | substring, ignoring case |
 | `matches` | .NET regular expression, searched anywhere in the text |
-| `idPrefix` | (`clickWidget` only) start of the widget id, ignoring case; ids such as `buildscapeconfigscreen.button.off.<hash>` embed the label, so use a prefix |
+| `idPrefix` | (`clickWidget` only) start of the widget id, ignoring case; ids such as `exampleconfigscreen.button.off.<hash>` embed the label, so use a prefix |
 | `index` | which match to click when several match, 0-based, in the order the screen lists them (default 0) |
 | `button` | mouse button 0..7 (default 0, left) |
 | `modifiers` | GLFW mask: Shift=1, Control=2, Alt=4, Super=8 |
@@ -263,8 +265,8 @@ The copy runs after the world copy and before the jar install and launch, so it 
 
 ```json
 { "restart": { "world": "${world}",
-               "files": [ { "delete": "saves/${world}/data/buildscape_pillars.dat" },
-                          { "copy": { "from": "fixtures/presets.json", "to": "config/buildscape/presets.json" } } ] } }
+               "files": [ { "delete": "saves/${world}/data/examplemod_state.dat" },
+                          { "copy": { "from": "fixtures/presets.json", "to": "config/examplemod/presets.json" } } ] } }
 ```
 
 `restart` quits the client with the same `cma-instance quit` call as the start and end of a run, applies `files`
@@ -304,8 +306,9 @@ and `failOnCrash` (default true) decide whether they fail the run. New crash rep
 
 Setup commands and `Cmd` calls become `cmd`/`tp`; `Test`/`Do-Action` + `execute` become `check`; loops over
 data become `forEach` (data file or inline `items`); `Start-Sleep` becomes `sleepMs`; hard-coded instance, loader,
-world and jar become `instance`, `vars`, `world`, `jar`. See `examples/alias-removal.spec.json` (port of
-`verify-262-final.ps1`): `-Instance 'CMA 26 Fabric' -Var loader=fabric` re-targets it.
+world and jar become `instance`, `vars`, `world`, `jar`. See `examples/alias-removal.spec.json`:
+`-Instance 'MyFabricInstance' -Var loader=fabric -WhatIf` dry-runs it directly (for a live run, also pass
+`-Jar <path-to-mod-jar>` or `-Var modJar=<path>`).
 
 ## Tests
 

@@ -16,7 +16,7 @@ Use this skill after `cma-bulk-audit-gate` passes with **0 errors**.
 ```powershell
 # Full target run (strict 1-client-at-a-time guard enabled by default)
 pwsh -NoProfile -File .agents/skills/cma-bulk-runner-report/scripts/Invoke-BulkTarget.ps1 `
-  -Config "$env:WORKSPACES/<project>/harness/targets.json" `
+  -Config "<shadow-workspace>/<project>/harness/targets.json" `
   -Target "1.21.1-neoforge"
 ```
 
@@ -63,9 +63,9 @@ Never report a failure blindly without checking **why** it failed:
 
 ```powershell
 python -B .agents/skills/cma-bulk-runner-report/scripts/report_lib.py `
-  --runs-dir "$env:WORKSPACES/<project>/harness/runs" `
-  --out-dir "$env:WORKSPACES/<project>/results" `
-  --targets-json "$env:WORKSPACES/<project>/harness/targets.json"
+  --runs-dir "<shadow-workspace>/<project>/harness/runs" `
+  --out-dir "<shadow-workspace>/<project>/results" `
+  --targets-json "<shadow-workspace>/<project>/harness/targets.json"
 ```
 
 ### Privacy & Reporting Integrity Checks

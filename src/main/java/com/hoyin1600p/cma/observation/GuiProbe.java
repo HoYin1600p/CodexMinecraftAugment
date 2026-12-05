@@ -198,7 +198,7 @@ public final class GuiProbe {
         if (namespace.equals("minecraft")) {
             return vanilla && wanted.equals(actual);
         }
-        // Modded 1.18.2 tabs usually use the mod id as their key, so buildscape:buildscape_tab matches key "buildscape".
+        // Modded 1.18.2 tabs usually use the mod id as their key, so examplemod:examplemod_tab matches key "examplemod".
         boolean sameKey = wanted.equals(actual)
                 || (wanted.endsWith("tab") && wanted.substring(0, wanted.length() - 3).equals(actual));
         return !vanilla && sameKey;

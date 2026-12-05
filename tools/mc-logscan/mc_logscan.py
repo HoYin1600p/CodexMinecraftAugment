@@ -16,7 +16,7 @@ exceptions with stack frames (optionally of one mod), and ERROR/WARN lines.
 --noise REGEX      drop ERROR/WARN/exception findings matching REGEX (repeatable; never drops hard findings)
 --warn-match REGEX without --mod, keep WARN lines matching REGEX (default: mixin); --all-warn keeps every WARN
 --crash-dir DIR    also list crash reports in DIR (newer than --crash-max-age-hours, default 24)
---out / --txt      legacy outputs used by the tidy-gates scripts: {"hard","errors","warns"} JSON and a text dump
+--out / --txt      optional report outputs: {"hard","errors","warns"} JSON and a text dump
 --log FILE         legacy spelling of a positional log
 --quiet            no stdout summary (the --out/--txt files are still written)
 --fail             exit 1 when there is any hard finding (default exit 0)

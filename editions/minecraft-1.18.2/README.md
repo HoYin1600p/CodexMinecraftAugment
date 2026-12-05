@@ -1,7 +1,7 @@
 # CMA 1.18.2 edition (Fabric)
 
-A standalone Java 17 Fabric edition with the same protocol v1 loopback bridge and 116-action
-catalog as `editions/minecraft-26.1`. The repository root remains the separate Forge 1.18.2 build.
+A standalone Java 17 Fabric edition with the same protocol v1 loopback bridge and shared 117-action
+base catalog as the other standalone editions (`editions/minecraft-26.1` adds `+ui.hover` for 118). The repository root remains the separate Forge 1.18.2 build.
 The bridge uses the same token, settings file, result fields, action queue, native plans and
 observation routes. It starts disabled and accepts authenticated loopback requests only.
 
@@ -66,7 +66,7 @@ Local Fabric commands: `/cma bridge status|start|stop|arm|disarm|token rotate`.
 ./scripts/cma-cli.ps1 invoke -Action screen.enter_world -ArgumentsJson '{"folderId":"Testing"}' -Compact -BaseUrl ... -TokenFile ...
 ```
 
-`GET /v1/actions?index=true` is the authoritative action list (116 actions; the Forge edition has 189).
+`GET /v1/actions?index=true` is the authoritative action list (117 actions; the Forge 1.18.2 root build has 192).
 `scripts/cma-edition-parity.ps1` lists the difference. Ported with the Forge contracts (tier 1):
 
 | Area | Actions |
@@ -84,9 +84,10 @@ Local Fabric commands: `/cma bridge status|start|stop|arm|disarm|token rotate`.
 | Screens | `screen.enter_world`, `screen.worlds`, `screen.open_world`, `screen.create_world`, `screen.servers`, `screen.join_server`, `screen.connect`, `screen.respawn`, `screen.open_pause_menu`, `screen.open_mod_config` (Fabric through Mod Menu when installed), `screen.close`, `screen.inspect`, `screen.creative_tab`, `ui.click`, `ui.scroll` (with `modifiers`), `ui.key`, `ui.type`, `ui.replace_text`, `ui.gesture` |
 | Tasks and diagnostics | `task.begin`, `task.status`, `task.complete`, `task.abort`, `diagnostics.snapshot`, `diagnostics.threads`, `diagnostics.marker`, `diagnostics.bundle`, `render.status` |
 
-Not yet in this edition (tier 2, mod integrations): Baritone (`baritone.*`, `world.checkpoint.return`,
-`world.harvest.tree`), JEI (`jei.*`), shaders (`shader.*`, `assert.shader`), Distant Horizons (`dh.*`,
-`assert.dh`), Spark benchmarks and profiling (`benchmark.*`, `profile.*`), `defense.*` and the Vault Hunters
+Not yet in this edition (tier 2, mod integrations and root-only helpers): Baritone (`baritone.*`,
+`world.checkpoint.return`, `world.harvest.tree`), `world.inspect.box`, ReplayMod (`replay.*`, `actor.*`),
+`clipboard.*`, JEI (`jei.*`), shaders (`shader.*`, `assert.shader`), Distant Horizons (`dh.*`,
+`assert.dh`), Spark benchmarks and profiling (`benchmark.*`, `profile.*`), `defense.*`, and the Vault Hunters
 actions (`vault.*`). Background control leases (`/v1/control`) return HTTP 503.
 
 Edition differences: `screen.create_world` accepts survival, creative, adventure and hardcore.

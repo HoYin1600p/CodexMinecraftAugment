@@ -23,14 +23,14 @@
       "cmaJar": "build/editions/1.18.2/CodexMinecraftAugment-fabric-1.18.2-*.jar"
     },
     "1.20.1-fabric": {
-      "instance": "CMA PrismCraft 1.20.1 - Fabric",
+      "instance": "CMA 1.20.1 - Fabric",
       "mc": "1.20.1",
       "loader": "fabric",
       "rootForge": false,
       "cmaJar": "build/editions/1.20.1/CodexMinecraftAugment-fabric-1.20.1-*.jar"
     },
     "1.20.1-forge": {
-      "instance": "CMA PrismCraft 1.20.1 - Forge",
+      "instance": "CMA 1.20.1 - Forge",
       "mc": "1.20.1",
       "loader": "forge",
       "rootForge": false,
@@ -58,28 +58,28 @@
       "cmaJar": "build/editions/1.21.1/CodexMinecraftAugment-neoforge-1.21.1-*.jar"
     },
     "1.21.8-fabric": {
-      "instance": "CMA PrismCraft 1.21.8 - Fabric",
+      "instance": "CMA 1.21.8 - Fabric",
       "mc": "1.21.8",
       "loader": "fabric",
       "rootForge": false,
       "cmaJar": "build/editions/1.21.8/CodexMinecraftAugment-fabric-1.21.8-*.jar"
     },
     "1.21.8-neoforge": {
-      "instance": "CMA PrismCraft 1.21.8 - NeoForge",
+      "instance": "CMA 1.21.8 - NeoForge",
       "mc": "1.21.8",
       "loader": "neoforge",
       "rootForge": false,
       "cmaJar": "build/editions/1.21.8/CodexMinecraftAugment-neoforge-1.21.8-*.jar"
     },
     "1.21.9-fabric": {
-      "instance": "CMA PrismCraft 1.21.9 - Fabric",
+      "instance": "CMA 1.21.9 - Fabric",
       "mc": "1.21.9",
       "loader": "fabric",
       "rootForge": false,
       "cmaJar": "build/editions/1.21.9/CodexMinecraftAugment-fabric-1.21.9-*.jar"
     },
     "1.21.9-neoforge": {
-      "instance": "CMA PrismCraft 1.21.9 - NeoForge",
+      "instance": "CMA 1.21.9 - NeoForge",
       "mc": "1.21.9",
       "loader": "neoforge",
       "rootForge": false,

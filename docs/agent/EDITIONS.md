@@ -43,12 +43,11 @@ the `DisconnectedScreenAccessor` mixin). Edition differences: `move` also stops 
 opens and with `left_world` when the player or world object is replaced; `mayFly` on NeoForge is NeoForge's
 `Player.mayFly()` (its creative-flight attribute). Editions never reset the controller on logout, so a failed
 connection needs no special case there.
-`screen.create_world` exists on all of them: only root Forge calls `createLevel` directly; all six editions
-(`1.18.2`, `1.20.1`, `1.21.1`, `1.21.8`, `1.21.9`, `26.x`) drive the real `CreateWorldScreen` and take
-`confirmExperimental` (default true), which presses Yes on the experimental-settings warning that mod worldgen
-can raise and is reported as `experimentalConfirmed` in the result. Test instances are named `CMA <mc> - <Loader>` (for example
-`CMA 26.3 - Forge`); see `cma-instance.ps1 list` for versions, loaders, installed jars and bridge ports, and the
-`cma-work` skill references for the owner's test-instance standard.
+`screen.create_world` exists on all of them: root Forge and the Fabric `1.18.2` edition call `Minecraft.createLevel`
+directly without `CreateWorldScreen`, while the five `1.20.1+` editions (`1.20.1`, `1.21.1`, `1.21.8`, `1.21.9`, and
+`26.x`) drive the real `CreateWorldScreen` and take `confirmExperimental` (default true), which presses Yes on the
+experimental-settings warning that mod worldgen can raise and is reported as `experimentalConfirmed` in the result. See `cma-instance.ps1 list` for discovered Prism
+instances, versions, loaders, installed jars, and bridge ports.
 
 Profiles live in `editions/<edition>/versions/<minecraft version>.properties`.
 They declare `minecraft_version`, `mod_version`, loader version keys, `java_version`

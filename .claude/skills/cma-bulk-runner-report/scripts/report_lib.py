@@ -59,7 +59,7 @@ def safe_load_json(path: Path) -> Optional[Any]:
 def extract_shot_path(detail: str, work_dir: Path, check_name: str = "") -> Optional[Path]:
     """Find a screenshot path mentioned in mc-check detail or work_dir/shots/ directory."""
     if detail:
-        # Windows absolute paths (allowing spaces and apostrophes like E:\Git Repo's\..., excluding ':' so two drive paths don't span)
+        # Windows absolute paths (allowing spaces and apostrophes like C:\Work\My Mod's Folder\..., excluding ':' so two drive paths don't span)
         for m in re.finditer(r"([A-Za-z]:[\\/][^|\r\n;\"<>:]+?\.(?:jpg|jpeg|png))", detail, re.IGNORECASE):
             raw = m.group(1).strip().strip("'\"")
             p = Path(raw)

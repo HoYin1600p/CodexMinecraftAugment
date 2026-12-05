@@ -8,7 +8,7 @@ Completed agent sessions are retained in the verified external shadow workspace:
 
 The ZIP files and local `index.jsonl` are outside the source repository because they
 can contain large diagnostics, machine-specific paths, mod inventories, log text,
-and other private operational evidence. They remain on this workstation unless a
+and other private operational evidence. They remain local to the machine unless a
 human explicitly moves, deletes, or backs them up.
 
 Every archive should contain:
@@ -31,4 +31,4 @@ Use the CMA skill's startup before work and finish script after the final comman
 Historical repository archives were verified and migrated to the shadow workspace's
 `artifacts/agent-archives/legacy-repository-archives/`. Never manually
 delete an archive as routine cleanup. If retention policy changes, document the
-reason and affected archive hashes in `AGENTS.md` before deleting anything.
+reason and affected archive hashes in `docs/agent/CHANGE_FINGERPRINTS.md` before deleting anything.

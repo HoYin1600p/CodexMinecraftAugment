@@ -12,7 +12,7 @@ Use this skill to design, generate, or extend `mc-check` bulk test specs for any
 Never store generated specs, run logs, or temporary harnesses inside the mod or CMA repository. Put every project's harness in its shadow workspace:
 
 ```text
-$env:WORKSPACES/<project>/harness/
+<shadow-workspace>/<project>/harness/
   targets.json             # declarative target matrix (instance, mc, loader, jar, port)
   build_specs.py           # modular spec generator (imports feature batch modules)
   batches/                 # one small Python module per feature area (easy to expand!)
@@ -36,7 +36,7 @@ $env:WORKSPACES/<project>/harness/
   "project": "MyMod",
   "namespace": "mymod",
   "templateWorld": "MyMod Template",
-  "jarDir": "${env:REPOS}/MyMod/build/libs",
+  "jarDir": "<path-to-mod-repo>/build/libs",
   "batches": [
     "01-core-ui.json",
     "02-blocks-mechanics.json"
@@ -64,8 +64,8 @@ Choose the pattern that matches your test suite:
 
 | Pattern | Best for | How it works |
 | --- | --- | --- |
-| **A. Feature-Batch Python Builders** *(PrismCraft style)* | 100–300+ structured tracker checks across many MC versions (`1.18.2`–`26.x`) with rich GUI/block/entity interactions | One small Python module per feature batch emits `01-*.json`..`0N-*.json` per target, sharing a `TargetContext(mc, loader)` helper that abstracts version-specific commands & NBT. |
-| **B. Data-Driven `steps.json` Catalog** *(BuildScape style)* | 300–1,000+ granular single-behaviour checks that can be filtered, split into pool lanes, or diffed against a baseline JAR | Each test is one `{id, steps, checks, solo?, restart?, after?, limits?}` record in `steps.json`; a builder packs ~15 tests per spec with an automatic per-test arena reset. |
+| **A. Feature-Batch Python Builders** *(multi-version matrix)* | 100–300+ structured tracker checks across many MC versions (`1.18.2`–`26.x`) with rich GUI/block/entity interactions | One small Python module per feature batch emits `01-*.json`..`0N-*.json` per target, sharing a `TargetContext(mc, loader)` helper that abstracts version-specific commands & NBT. |
+| **B. Data-Driven `steps.json` Catalog** *(parity / large catalog)* | 300–1,000+ granular single-behaviour checks that can be filtered, split into pool lanes, or diffed against a baseline JAR | Each test is one `{id, steps, checks, solo?, restart?, after?, limits?}` record in `steps.json`; a builder packs ~15 tests per spec with an automatic per-test arena reset. |
 
 Both patterns share the same rules below and pass through the exact same `cma-bulk-audit-gate` linter and `cma-bulk-runner-report` runner.
 

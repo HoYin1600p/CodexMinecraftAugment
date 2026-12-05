@@ -10,6 +10,17 @@ function Test-CmaCheckoutRoot {
         (Test-Path -LiteralPath (Join-Path $Path 'scripts\agent\Start-CmaAgentSession.ps1') -PathType Leaf)
 }
 
+# Resolve a worktree remembered by the shared installer to the main checkout. Explicit roots remain explicit.
+function Get-CmaCanonicalCheckoutRoot {
+    param([Parameter(Mandatory = $true)][string]$Path)
+    $common = & git -C $Path rev-parse --path-format=absolute --git-common-dir 2>$null
+    if ($LASTEXITCODE -eq 0 -and $common) {
+        $main = [System.IO.Path]::GetDirectoryName(([string]$common).TrimEnd('/', '\'))
+        if (Test-CmaCheckoutRoot -Path $main) { return $main }
+    }
+    return [System.IO.Path]::GetFullPath($Path)
+}
+
 # Order: explicit path, CMA_ROOT, a checkout containing the current directory, the checkout holding this skill copy
 # (repository use), then the repository path saved by the package installer (installed-copy use).
 function Get-CmaCheckoutRoot {
@@ -34,7 +45,7 @@ function Get-CmaCheckoutRoot {
     $statePath = Join-Path $stateBase 'CodexMinecraftAugment\package\state.json'
     if (Test-Path -LiteralPath $statePath -PathType Leaf) {
         $saved = [string](Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json).repositoryRoot
-        if (Test-CmaCheckoutRoot -Path $saved) { return [System.IO.Path]::GetFullPath($saved) }
+        if (Test-CmaCheckoutRoot -Path $saved) { return Get-CmaCanonicalCheckoutRoot -Path $saved }
     }
     throw 'Cannot locate the CMA checkout. Run from inside it, set CMA_ROOT, or pass -CmaRoot / -RepositoryRoot.'
 }

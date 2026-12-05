@@ -9,16 +9,9 @@ CMA runs on a single unified `main` branch (`0.18.3-dev` root Forge 1.18.2 plus 
 
 ---
 
-## 1. Entry-point routing by agent host
+## 1. Entry-point routing
 
-| Agent host | Start here | Skill / tooling path |
-| --- | --- | --- |
-| **Codex** | [`AGENTS.md`](../../AGENTS.md) | Repository-owned `.agents/skills/cma-work`, `.agents/skills/cma-bulk-*`, and `.agents/skills/cma-cake-soak`. Optional user install: `pwsh -NoProfile -File scripts/package/Install-CmaSkill.ps1 -Agent codex` (or `-Agent all`). |
-| **Claude Code** | [`CLAUDE.md`](../../CLAUDE.md) | Repository-owned `.claude/skills/cma-work`, `.claude/skills/cma-bulk-*`, and `.claude/skills/cma-cake-soak`. Optional user install: `pwsh -NoProfile -File scripts/package/Install-CmaSkill.ps1 -Agent claude` (or `-Agent all`). |
-| **Antigravity, Cursor, Gemini CLI, or generic agents** | This guide + [`docs/agent/README.md`](README.md) | Drive CMA directly via `scripts/` (`cma-instance.ps1`, `cma-fast-session.ps1`, `cma-agent.ps1`, `cma-native-plan.ps1`, `cma-join.ps1`, `cma-cli.ps1`), bundled `tools/` (`mc-check`, `cma-drive`, `mc-logscan`, `mcworld`, `cma-cake-soak`), or raw HTTP against `http://127.0.0.1:<port>/v1/*`. |
-
-Read [`docs/agent/README.md`](README.md) for the full task-to-document index and [`docs/BRIDGE.md`](../BRIDGE.md) for
-the complete HTTP/1.1 protocol v1 specification.
+See [`docs/agent/README.md`](README.md) for host-specific entry points (Codex via [`AGENTS.md`](../../AGENTS.md), Claude Code via [`CLAUDE.md`](../../CLAUDE.md), or optional skill install via `pwsh -NoProfile -File scripts/package/Install-CmaSkill.ps1 -Agent all`) and the unified task-to-document index. Continue below for standalone CLI/HTTP setup (`scripts/`, bundled `tools/`, or `http://127.0.0.1:<port>/v1/*`), or read [`docs/BRIDGE.md`](../BRIDGE.md) for the complete HTTP/1.1 protocol v1 specification and [`CMA_AGENT_HANDBOOK.md`](../../CMA_AGENT_HANDBOOK.md) for chaptered reference docs.
 
 ---
 
@@ -55,13 +48,13 @@ CMA keeps all runtime artifacts, evidence sessions, screenshots, logs, and scrat
 repository in a per-repository **shadow workspace** (resolved by `scripts/agent/AgentLog.Common.ps1`). Never place
 runtime logs, captures, or tokens inside the checkout.
 
+- **Windows**: defaults automatically to `%LOCALAPPDATA%\codex-workspaces\<repo-name>`.
 - **Linux / macOS**: defaults automatically to `${XDG_DATA_HOME:-$HOME/.local/share}/codex-workspaces/<repo-name>`.
-- **Windows**: external contributors and agents **should set `CMA_CODEX_WORKSPACES_ROOT`** to an existing local
-  directory outside any Git repository (and with no symlinks or junctions in its ancestor path) before running
-  repository scripts:
+- **Optional override**: set `CMA_CODEX_WORKSPACES_ROOT` to any existing local directory outside any Git repository
+  (and with no symlinks or junctions in its ancestor path) if you want a custom location:
 
 ```powershell
-# PowerShell (Windows example — create once, then export in your shell/profile)
+# PowerShell (Windows optional override — default is %LOCALAPPDATA%\codex-workspaces)
 $workspacesRoot = Join-Path $env:LOCALAPPDATA 'cma-workspaces'
 New-Item -ItemType Directory -Path $workspacesRoot -Force | Out-Null
 $env:CMA_CODEX_WORKSPACES_ROOT = $workspacesRoot
@@ -101,9 +94,10 @@ Reads `updates/manifest.json` (`mod.editions`), matches the instance's exact Min
 SHA-256, and backs up any replaced CMA JAR into `mods/.cma-backups/<UTC>/`:
 
 > **Binary-release caveat:** Until the next binary release publishes freshly stamped JARs into `libs/`, `-Auto` installs
-> the sequence-28 published JARs — which predate `suppressMouseGrab`, shared `PlayerSafety`/incidents, and `actor.*`,
-> and do not yet include `1.20.1`, `1.21.8`, or `1.21.9` builds. Build from source (Option B below, producing Git-stamped
-> `+<count>.<sha>` / `.<count>.<sha>` JARs) and install via `-Jar` for the current source feature set.
+> the published JARs currently pinned in `updates/manifest.json` (last rebuilt in sequence `27`) — which predate
+> `suppressMouseGrab`, shared `PlayerSafety`/incidents, and `actor.*`, and do not yet include `1.20.1`, `1.21.8`, or
+> `1.21.9` builds. Build from source (Option B below, producing Git-stamped `+<count>.<sha>` / `.<count>.<sha>` JARs)
+> and install via `-Jar` for the current source feature set.
 
 ```powershell
 pwsh -NoProfile -File scripts/cma-instance.ps1 install-mod -Instance "<instance-id>" -Auto
@@ -200,7 +194,7 @@ Action sets differ between root Forge 1.18.2 and the standalone editions:
 | **Editions 1.18.2 / 1.20.1 / 1.21.1 / 1.21.8 / 1.21.9** (`0.2.4+<mc>`) | **117** | Base harness + edition-only `wait.chunks` + shared PlayerSafety/`IncidentTracker` |
 | **Edition 26.1.2 / 26.2 / 26.3** (`0.2.5+<mc>`) | **118** | Base harness + `wait.chunks` + `ui.hover` (SDL3 input backend on `26.3`) |
 
-Always query the **running client** rather than guessing action names or argument types:
+Always query the **running client** rather than guessing action names or argument types (static catalog: [`docs/handbook/06-action-catalog-and-scenarios.md`](../handbook/06-action-catalog-and-scenarios.md); edition matrix: [`EDITIONS.md`](EDITIONS.md)):
 
 - **Compact action index**: `GET /v1/actions?index=true` (names, categories, `readOnly`, required argument names,
   summaries).
@@ -332,7 +326,7 @@ Agents developing or testing CMA itself use the evidence workflow (`scripts/agen
   `scripts/agent/Write-CmaAgentEvent.ps1`, and close with `Finish-CmaWork.ps1` (`-GapReview`, `-ClientDisposition`).
 - **Other agents contributing to this repo**: use `scripts/agent/Start-CmaAgentSession.ps1`,
   `Invoke-CmaLoggedCommand.ps1`, `Write-CmaAgentEvent.ps1`, `Add-CmaAgentArtifact.ps1`, and
-  `Close-CmaAgentSession.ps1` directly (with `CMA_CODEX_WORKSPACES_ROOT` set as shown in Section 3).
+  `Close-CmaAgentSession.ps1` directly (using the default shadow workspace from Section 3, or `CMA_CODEX_WORKSPACES_ROOT` to override it).
 
 ---
 

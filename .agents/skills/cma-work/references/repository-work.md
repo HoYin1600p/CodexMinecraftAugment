@@ -24,7 +24,7 @@ For a release, preserve the complete non-slim artifact, verify SHA-256, run the 
 
 ## Unified `main` and concurrent worktrees
 
-Both `.agents/skills/*` and `.claude/skills/*` live together on `main`. The former permanent `claude` branch, dedicated `CodexMinecraftAugment-claude` worktree, and `branch_sync.py` cross-branch log are retired.
+Both `.agents/skills/*` and `.claude/skills/*` live together on the unified `main` branch.
 
 - When a single agent edits the repository, work on `main` (or a task branch when preferred).
 - When two or more agents edit concurrently, isolate each task in a short-lived feature/task branch and temporary Git worktree (for example `git worktree add ../<task-worktree> -b <task-branch> main`), land changes onto `main` through normal Git review/merge with user authorization, and remove the temporary worktree afterward.
@@ -46,8 +46,8 @@ Both `.agents/skills/*` and `.claude/skills/*` live together on `main`. The form
 
 Source changes under `src/main/java` or `editions` also require
 `scripts/cma-edition-validate.ps1` and a review of `cma-edition-parity.ps1 -CommitRange '<base>..<head>'`.
-Use the owner’s local worker/load policy; do not run a second heavy build concurrently. With a game
+Respect host resource limits; do not run a second heavy build concurrently. With a game
 running use the shared throttled Gradle helper or a small worker count. Fixture tests must run with
 `pwsh -NoProfile -NonInteractive -File`; the live companion fixture requires an authorized instance.
 
-For the Codex skill, install only `Install-CmaSkill.ps1 -Agent codex` (or `-Agent all` when updating both adapters). A Codex adapter change needs a new `skill.version`, `skill.sha256` fingerprint, package sequence (currently 28) and feed entry; retain the untouched counterpart's `claudeSkill` binding and packaged mod artifacts. Modular `.agents/skills/cma-bulk-*` skills are repo-scoped and do not require `Install-CmaSkill.ps1`. A skill-only package does not certify that older distributed JARs include all current source commits. Builds verify the source; publishing rebuilt JARs is separate work.
+For the Codex skill, install only `Install-CmaSkill.ps1 -Agent codex` (or `-Agent all` when updating both adapters). A Codex adapter change needs a new `skill.version`, `skill.sha256` fingerprint, package sequence (see `updates/manifest.json`) and feed entry; retain the untouched counterpart's `claudeSkill` binding and packaged mod artifacts. Modular `.agents/skills/cma-bulk-*` and `.agents/skills/cma-cake-soak` skills are repo-scoped and do not require `Install-CmaSkill.ps1`. A skill-only package does not certify that older distributed JARs include all current source commits. Builds verify the source; publishing rebuilt JARs is separate work.

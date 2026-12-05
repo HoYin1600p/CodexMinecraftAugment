@@ -18,7 +18,7 @@ class PrivateServerAddressTest {
 
     @Test
     void rejectsPublicAddressesHostNamesAndMalformedInput() {
-        for (String address : new String[]{"8.8.8.8", "172.32.0.1", "vaults.iwolfking.xyz", "localhost.example.com",
+        for (String address : new String[]{"8.8.8.8", "172.32.0.1", "play.example.com", "localhost.example.com",
                 "127.0.0.1.nip.io", "", "127.0.0.1:notaport", "[::1"}) {
             assertThrows(IllegalArgumentException.class, () -> PrivateServerAddress.parse(address), address);
         }

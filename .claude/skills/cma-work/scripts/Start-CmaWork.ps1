@@ -80,7 +80,7 @@ if ($SkipUpdateCheck) {
     $command = ".\scripts\agent\Write-CmaAgentEvent.ps1 -Type note -Message 'User explicitly skipped the CMA package update check for this task.' -Reference 'Current user request' -Details 'No remote manifest/feed check, repository update, skill synchronization, or JAR replacement was attempted.'"
 } else {
     $escapedRoot = $RepositoryRoot.Replace("'", "''")
-    $command = ".\scripts\package\Update-CmaPackage.ps1 -Operation auto -RepositoryRoot '$escapedRoot'"
+    $command = ".\scripts\package\Update-CmaPackage.ps1 -Operation auto -SkillAgent claude -RepositoryRoot '$escapedRoot'"
 }
 & $wrapper -Command $command -WorkingDirectory $RepositoryRoot
 & $wrapper -Command '.\scripts\history\Sync-CmaLocalAuditHistory.ps1' -WorkingDirectory $RepositoryRoot

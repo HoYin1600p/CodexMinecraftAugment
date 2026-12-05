@@ -1,7 +1,7 @@
 # CMA Agent Entry Point (Claude Code)
 
 CMA uses a single unified `main` branch for all agents (Claude Code, Codex, and
-others); there is no permanent `claude` branch or `branch_sync.py` workflow.
+others); there is no separate long-lived agent branch.
 Every rule in [`AGENTS.md`](AGENTS.md) applies to Claude Code too. Read it now:
 
 @AGENTS.md
@@ -26,11 +26,10 @@ adaptations; invoke `/cma-work` explicitly if it was not loaded automatically.
 
 Claude-specific requirements (details in the skill):
 
-- Work on the unified `main` branch in `$env:REPOS/CodexMinecraftAugment`
-  (`$REPOS/CodexMinecraftAugment` on Linux), natively on the host that runs
-  Minecraft. When another agent is editing CMA concurrently, use a short-lived
-  task branch/worktree branched from `main` and merge back when done; never push
-  or publish without explicit user authorization.
+- Work on the unified `main` branch in your local `<cma-repo>` checkout, natively
+  on the host that runs Minecraft. When another agent is editing CMA concurrently,
+  use a short-lived task branch/worktree branched from `main` and merge back when
+  done; never push or publish without explicit user authorization.
 - The package installs this skill to `%USERPROFILE%\.claude\skills\cma-work` (verified copy, kept
   current by startup; manual: `scripts/package/Install-CmaSkill.ps1 -Agent claude`).
 - Complete the skill's preflight, then run the startup command with
@@ -39,9 +38,9 @@ Claude-specific requirements (details in the skill):
   `scripts/agent/Invoke-CmaLoggedCommand.ps1`, and record Read/Grep sources, Edit/Write
   changes, tests, decisions and the handoff with `scripts/agent/Write-CmaAgentEvent.ps1`.
 - Keep all Claude-created support material (logs, transcripts, scratch, reports,
-  captures) in the shared shadow workspace (`$env:WORKSPACES/CodexMinecraftAugment`,
-  or the portable override `CMA_CODEX_WORKSPACES_ROOT` on other machines),
-  never in this repository.
+  captures) in the shared `<shadow-workspace>` (defaults to `%LOCALAPPDATA%\codex-workspaces\CodexMinecraftAugment`
+  on Windows and `${XDG_DATA_HOME:-$HOME/.local/share}/codex-workspaces/CodexMinecraftAugment` on
+  Linux/macOS; override the root with `CMA_CODEX_WORKSPACES_ROOT`), never in this repository.
 - Leave `.agents/skills/cma-work`, `updates/`, and `libs/` untouched unless the
   task explicitly covers them or the user authorizes a package release.
 - Finish with `.claude/skills/cma-work/scripts/Finish-CmaWork.ps1` and an explicit

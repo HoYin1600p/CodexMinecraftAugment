@@ -11,10 +11,10 @@ class SparkMonitorTest {
         SparkMonitor monitor = new SparkMonitor();
         monitor.begin("acceptance");
 
-        monitor.handleText("[CHAT] https://spark.lucko.me/EJRbOXF0NQ");
+        monitor.handleText("[CHAT] https://spark.lucko.me/EXAMPLE123");
 
         assertTrue(monitor.lastReport().isPresent());
-        assertEquals("https://spark.lucko.me/EJRbOXF0NQ", monitor.lastReport().orElseThrow().viewerUrl());
+        assertEquals("https://spark.lucko.me/EXAMPLE123", monitor.lastReport().orElseThrow().viewerUrl());
         assertEquals("acceptance", monitor.lastReport().orElseThrow().sessionName());
     }
 }

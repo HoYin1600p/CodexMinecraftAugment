@@ -11,12 +11,12 @@ Instead of driving a client one action per model turn (15–30 s/action) or writ
 
 | Module | Skill | Owns | Reusable Assets |
 | --- | --- | --- | --- |
-| **1. Orchestrate & Preflight** | `cma-bulk-test` *(this skill)* | End-to-end workflow, execution mode selection, Prism preflight, template world strategy | `scripts/Test-BulkInstances.ps1`, `references/audit-buildscape-vs-prismcraft.md` |
+| **1. Orchestrate & Preflight** | `cma-bulk-test` *(this skill)* | End-to-end workflow, execution mode selection, Prism preflight, template world strategy | `scripts/Test-BulkInstances.ps1`, `references/bulk-harness-architecture.md` |
 | **2. Author Specs** | `cma-bulk-spec-author` | Mod-agnostic `targets.json` + batch spec builders, cross-version MC 1.18.2–26.3 rules, CMA contract helpers | `scripts/cma_check_common.py`, `references/mc-version-matrix.md`, `references/cma-contracts-and-pitfalls.md` |
 | **3. Audit Gate** | `cma-bulk-audit-gate` | Mandatory zero-client-time static lint, `-WhatIf` dry run, validator self-test, independent reviewer pass | `scripts/lint_mc_check_specs.py` |
 | **4. Run, Triage & Report** | `cma-bulk-runner-report` | Persistent-client runner (`-KeepClient`/`-NoLaunch`), crash/flake recovery, triage, sanitized reports & A/B diffs | `scripts/Invoke-BulkTarget.ps1`, `scripts/report_lib.py` |
 
-Every module reads/writes plain JSON and Markdown files in the **shadow workspace** (`$env:WORKSPACES/<project>/harness/`), never inside the mod or CMA repositories.
+Every module reads/writes plain JSON and Markdown files in the **shadow workspace** (`<shadow-workspace>/<project>/harness/`), never inside the mod or CMA repositories.
 
 ---
 
@@ -51,7 +51,7 @@ Before building or running specs, verify every Prism test instance without launc
 
 ```powershell
 pwsh -NoProfile -File .claude/skills/cma-bulk-test/scripts/Test-BulkInstances.ps1 `
-  -Config "$env:WORKSPACES/<project>/harness/targets.json" -Fix
+  -Config "<shadow-workspace>/<project>/harness/targets.json" -Fix
 ```
 
 What `Test-BulkInstances.ps1` verifies per instance:
@@ -63,7 +63,7 @@ What `Test-BulkInstances.ps1` verifies per instance:
 6. A running Prism Launcher has actually discovered the instance (`Found instance ID` / `Loaded instance` in `PrismLauncher-0.log`). `-Fix` creates and removes a harmless marker directory under `instances/` to nudge Prism to rescan so `--launch` does not fail with `"resolves to nothing"`.
 7. If `jar` is configured in `targets.json`, the source JAR exists on disk.
 
-### Recommended Closed-Client Settings (for TeamViewer / Visual Review & Headless Safety)
+### Recommended Closed-Client Settings (for Remote / Visual Review & Headless Safety)
 Before launching a fresh Prism test instance:
 - `instance.cfg`: `OverrideWindow=true`, `LaunchMaximized=true` (fallback `MinecraftWinWidth=1600`, `MinecraftWinHeight=900`).
 - `.minecraft/options.txt`: `soundCategory_music:0.0`, `guiScale:3`, `pauseOnLostFocus:false`.
@@ -88,12 +88,12 @@ Before launching a fresh Prism test instance:
 - **Writing or expanding specs / targets?** Read `.claude/skills/cma-bulk-spec-author/SKILL.md`.
 - **Auditing specs before client time?** Read `.claude/skills/cma-bulk-audit-gate/SKILL.md`.
 - **Running batches, triaging failures, or generating reports?** Read `.claude/skills/cma-bulk-runner-report/SKILL.md`.
-- **Want the full audit of lessons from BuildScape + PrismCraft?** Read `references/audit-buildscape-vs-prismcraft.md`.
+- **Want the architecture rationale and design lessons?** Read `references/bulk-harness-architecture.md`.
 
 ---
 
 ## Mandatory CMA Rules Reminder
 
 - Open a CMA evidence session (`Start-CmaWork.ps1`) before running live CMA client work, pass `-CmaSessionContext` to `Invoke-BulkTarget.ps1`, and close it cleanly (`Finish-CmaWork.ps1`) with all launched clients closed.
-- Store all generated specs, logs, run outputs, and temporary artifacts in `$env:WORKSPACES/<project>/harness/`, never inside a Git repo.
+- Store all generated specs, logs, run outputs, and temporary artifacts in `<shadow-workspace>/<project>/harness/`, never inside a Git repo.
 - Run privacy sanitization (`report_lib.py` redacts `Path.home()`) before sharing or archiving any test report.

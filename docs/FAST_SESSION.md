@@ -18,8 +18,8 @@ authority, Prism's saved Java/JVM settings, or CMA's serialized action queue.
 
 ```powershell
 .\scripts\cma-fast-session.ps1 ready `
-  -InstanceName 'Buildscape 4 test' `
-  -WorldName 'CMA Test'
+  -InstanceName 'MyInstance' `
+  -WorldName 'TestWorld'
 ```
 
 The runner discovers the live bridge port from that instance's atomic runtime
@@ -58,8 +58,7 @@ confirmed. Force full-session focus for controlled visual benchmarks with:
 ### Creating a new world
 
 Reusing an existing save is preferred. Agents that need a new test world run `scripts/cma-new-world.ps1 '<world name>' [-Instance '<name>']`: it calls
-`ready -CreateWorldName` with creative, cheats on and superflat (the instance defaults to `$env:CMA_DEFAULT_INSTANCE`,
-then `CMA Remastered`). Use `ready` directly only for other settings.
+`ready -CreateWorldName` with creative, cheats on and superflat (pass `-Instance` or set `$env:CMA_DEFAULT_INSTANCE`). Use `ready` directly only for other settings.
 
 `ready -CreateWorldName '<name>'` creates a world from the title screen with the bridge action
 `screen.create_world` instead of entering a saved one, and reports `createdWorld`
@@ -84,7 +83,7 @@ Any other value is refused with an explicit message.
 
 ```powershell
 .\scripts\cma-fast-session.ps1 run `
-  -InstanceName 'Buildscape 4 test' `
+  -InstanceName 'MyInstance' `
   -SequencePath '.\examples\orchestration\fast-sequence-example.json'
 ```
 
@@ -156,11 +155,11 @@ For freeform agent requests:
 
 ## Retained Evidence
 
-Every invocation creates:
+Every invocation creates (under `<shadow-workspace>/logs/` by default, overridable via `-RuntimeDirectory`):
 
 ```text
-fast-session-runtime/<session-id>/events.jsonl
-fast-session-runtime/<session-id>/result.json
+<shadow-workspace>/logs/fast-session-runtime/<session-id>/events.jsonl
+<shadow-workspace>/logs/fast-session-runtime/<session-id>/result.json
 ```
 
 The event log records launch/reuse, every action submission, arguments, request ID,

@@ -3,26 +3,30 @@ param(
     # Name of the new world. The save folder gets a unique name derived from it.
     [Parameter(Mandatory = $true, Position = 0)]
     [string]$WorldName,
-    # Prism display name or folder id. Defaults to $env:CMA_DEFAULT_INSTANCE, then 'CMA Remastered'.
+    # Prism display name or folder id. Defaults to $env:CMA_DEFAULT_INSTANCE when omitted.
     [Alias('InstanceName')]
     [string]$Instance = '',
     [ValidateRange(30, 7200)]
     [int]$TimeoutSeconds = 900,
     # Optional Prism Launcher data directory override (forwarded to cma-fast-session.ps1 and cma-agent.ps1).
     [string]$PrismRoot = '',
-    # Skip the owner's standard test-world rules (peaceful, no daylight or weather cycle, noon, clear weather).
+    # Skip the standard test-world rules (peaceful, no daylight or weather cycle, noon, clear weather).
     [switch]$NoWorldDefaults
 )
 
 # Creates and enters a new singleplayer test world: creative, cheats on, superflat. Launches the instance when it is
 # not running (through cma-fast-session.ps1 ready), uses the title screen of a running client, and refuses while a
 # world is already open. Other settings: use cma-fast-session.ps1 ready -CreateWorldName -CreateWorldOptionsJson.
-# Then applies the standard test-world rules (owner decision 2026-10-10): difficulty peaceful, daylight and weather
+# Then applies the standard test-world rules: difficulty peaceful, daylight and weather
 # cycles off, time noon, clear weather. Minecraft 1.21.11+ renamed the cycle game rules (advance_time,
 # advance_weather), so each rule tries the new name and falls back to the old one.
 $ErrorActionPreference = 'Stop'
 if ([string]::IsNullOrWhiteSpace($Instance)) {
-    $Instance = if (-not [string]::IsNullOrWhiteSpace($env:CMA_DEFAULT_INSTANCE)) { $env:CMA_DEFAULT_INSTANCE } else { 'CMA Remastered' }
+    if (-not [string]::IsNullOrWhiteSpace($env:CMA_DEFAULT_INSTANCE)) {
+        $Instance = $env:CMA_DEFAULT_INSTANCE
+    } else {
+        throw 'Specify -Instance <name> or set CMA_DEFAULT_INSTANCE before running cma-new-world.ps1.'
+    }
 }
 if ([string]::IsNullOrWhiteSpace($WorldName)) { throw 'WorldName must not be empty.' }
 

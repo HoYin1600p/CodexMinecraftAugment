@@ -41,9 +41,9 @@ The four relevant actions are:
 Use the instance-aware wrapper. It discovers the active bridge registry and token:
 
 ```powershell
-.\scripts\cma-agent.ps1 state -InstanceName 'CMA Remastered'
-.\scripts\cma-agent.ps1 players -InstanceName 'CMA Remastered'
-.\scripts\cma-agent.ps1 chat -InstanceName 'CMA Remastered' -AfterSequence 42 -Limit 50
+.\scripts\cma-agent.ps1 state -InstanceName 'MyInstance'
+.\scripts\cma-agent.ps1 players -InstanceName 'MyInstance'
+.\scripts\cma-agent.ps1 chat -InstanceName 'MyInstance' -AfterSequence 42 -Limit 50
 ```
 
 `state` invokes `state.full`; `chat` invokes `state.chat`. Their compact response
@@ -81,7 +81,7 @@ Example: face east, select hotbar slot 2, and begin sprinting forward in one tic
 
 ```powershell
 .\scripts\cma-agent.ps1 do `
-  -InstanceName 'CMA Remastered' `
+  -InstanceName 'MyInstance' `
   -Action input.apply `
   -ArgumentsJson '{"keys":{"key.forward":true,"key.sprint":true},"yaw":-90,"pitch":0,"hotbarSlot":2,"releaseUnspecified":true}'
 ```
@@ -90,7 +90,7 @@ Stop movement without disturbing the camera or selected item:
 
 ```powershell
 .\scripts\cma-agent.ps1 do `
-  -InstanceName 'CMA Remastered' `
+  -InstanceName 'MyInstance' `
   -Action input.apply `
   -ArgumentsJson '{"keys":{},"releaseUnspecified":true}'
 ```
@@ -192,6 +192,9 @@ server-authoritative gameplay objective completed.
 
 Every agent working with CMA must use `.agents/skills/cma-work/SKILL.md`, including
 its lightweight update check and evidence lifecycle. Read this guide when the task
-involves client control; read only other handbook sections routed by the skill.
+involves client control; open only the specific chapter in [`CMA_AGENT_HANDBOOK.md`](../CMA_AGENT_HANDBOOK.md)
+(such as [`docs/handbook/04-external-bridge-and-orchestration.md`](handbook/04-external-bridge-and-orchestration.md)
+or [`docs/handbook/06-action-catalog-and-scenarios.md`](handbook/06-action-catalog-and-scenarios.md)) routed by the
+skill or [`docs/agent/README.md`](agent/README.md).
 Document new actions, response fields, safety rules, or limitations before
 committing. Source and the committed complete JAR remain reconstructable.

@@ -1,8 +1,9 @@
 # Known pitfalls when testing with CMA
 
 Short, practical traps that cost agents time. Each item says what to do and where the behavior is
-defined. Read the relevant item before the matching kind of test; the handbook stays the authority
-for action contracts.
+defined. Read the relevant item before the matching kind of test; [`CMA_AGENT_HANDBOOK.md`](../../CMA_AGENT_HANDBOOK.md)
+(and [`docs/handbook/06-action-catalog-and-scenarios.md`](../handbook/06-action-catalog-and-scenarios.md)) stays the
+authority for action contracts.
 
 ## Chat and command output
 
@@ -50,7 +51,7 @@ for action contracts.
   too small for screenshot comparisons of mod screens.
 - Before a visual test, back up `options.txt`, set both values (for example 1920 and 1080) while the
   game is closed, and restore it afterwards. Alternatively `client.resize` (`width` 320-16384,
-  `height` 240-16384) resizes a running windowed client (`CMA_AGENT_HANDBOOK.md`, section
+  `height` 240-16384) resizes a running windowed client ([`docs/handbook/03-local-commands.md`](../handbook/03-local-commands.md),
   `/cma client resize`); fullscreen or a window manager can constrain the result.
 - `observe.capture` publishes to one fixed location (`observations/latest.jpg` plus `latest.json`,
   see `docs/OBSERVATIONS.md`), so the next capture overwrites the previous frame. Copy each frame
@@ -128,7 +129,7 @@ for action contracts.
   release explicitly with `input.apply` plus `releaseUnspecified:true` or `key.release_all`. The
   contract is in
   [`docs/AGENT_LIGHTWEIGHT_CONTROL.md`](../AGENT_LIGHTWEIGHT_CONTROL.md) and
-  `CMA_AGENT_HANDBOOK.md` (`input.apply`); do not duplicate it here.
+  [`docs/handbook/06-action-catalog-and-scenarios.md`](../handbook/06-action-catalog-and-scenarios.md) (`input.apply`); do not duplicate it here.
 - Single-press bindings (`key.inventory`, `key.drop`, `key.swapOffhand`, `key.chat`, hotbar keys): vanilla reads
   them with `consumeClick`, which only a click credits. `input.pulse` and `input.apply` hold a binding down without
   a click, so `input.pulse key.inventory` does not open the inventory (checked 2026-10-13, by design). Use
@@ -136,5 +137,5 @@ for action contracts.
 - Sky and camera scenes that teleport the player with `/tp` leave a survival-mode player under
   gravity, so the player falls between the teleport and the capture. Set spectator mode first in
   the plan (`/gamemode spectator`) and restore the owner's mode afterwards. `/cma move` is meant for
-  spectator-style test tracks for the same reason (`CMA_AGENT_HANDBOOK.md`). The fall itself is
+  spectator-style test tracks for the same reason ([`docs/handbook/03-local-commands.md`](../handbook/03-local-commands.md)). The fall itself is
   vanilla behavior, not something this repository tests.

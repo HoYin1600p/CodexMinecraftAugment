@@ -1,6 +1,6 @@
 # CMA 1.21.1 edition (Fabric, NeoForge and Forge)
 
-A standalone Minecraft 1.21.1 client-only edition sharing protocol v1 and the 26.1 action catalog across Fabric, NeoForge and Forge. The root 1.18.2 build does not include it.
+A standalone Minecraft 1.21.1 client-only edition sharing protocol v1 and the shared 117-action edition catalog across Fabric, NeoForge and Forge (`editions/minecraft-26.1` adds `+ui.hover` for 118). The root 1.18.2 build does not include it.
 
 ## Layout
 
@@ -37,11 +37,14 @@ The nested build inherits edition defaults and accepts the same `-P` overrides. 
 Gradle user home, a sibling of the outer one named `<outer home>-forge-nested`, because two Gradle
 runtimes sharing one home time out on cache locks (`caches/jars-9`).
 
-The distributable jars are:
+Inside a Git checkout, distributable jar filenames include the `.<commitCount>.<shortSha>` build stamp appended to
+`mod_version` (for example `CodexMinecraftAugment-<loader>-1.21.1-0.2.4+1.21.1.<commitCount>.<shortSha>.jar`), and
+`scripts/cma-edition-build.ps1` copies built jars to `build/editions/1.21.1/`. To inspect the exact expected `jarPath`
+and `jarExists` status for each loader (`fabric`, `neoforge`, `forge`), run from the repository root:
 
-- `fabric/build/libs/CodexMinecraftAugment-fabric-1.21.1-0.2.4+1.21.1.jar`
-- `neoforge/build/libs/CodexMinecraftAugment-neoforge-1.21.1-0.2.4+1.21.1.jar`
-- `forge/build/libs/CodexMinecraftAugment-forge-1.21.1-0.2.4+1.21.1.jar`
+```powershell
+pwsh -NoProfile -File scripts/cma-edition-build.ps1 -MinecraftVersion 1.21.1 -List
+```
 
 Use Fabric's remapped jar, not its development jar. Loom generates Fabric refmaps;
 Forge and NeoForge use Mojang names and omit the Fabric refmap field. All loaders
@@ -83,7 +86,7 @@ The bridge binds IPv4 loopback and retains protocol v1 authentication, arming an
 | Input | `key.press`, `key.release`, `key.tap`, `key.release_all`, `key.raw`, `mouse.scroll`, `input.apply`, `input.pulse`, `input.catalog`, `input.bindings`, `input.conflicts`, `input.recent`, `input.trace`, `window.pointer`, `window.button`, `window.click`, `window.scroll`, `window.key`, `window.type`, `window.release` |
 | Inventory and recipes | `inventory.inspect`, `inventory.tooltip`, `inventory.select`, `inventory.click`, `recipe.search`, `recipe.plan`, `recipe.craft` (integrated-server RecipeManager in singleplayer, synchronized RecipeHolder values on servers; the result names the source) |
 | World | `world.inspect.block`, `world.inspect.ticks`, `world.pick_block`, `world.inspect.blocks`, `world.inspect.crosshair`, `world.inspect.entities`, `world.aim.block`, `world.aim.point`, `world.aim.entity`, `world.use.block`, `world.use.entity`, `world.attack.entity`, `world.mine.block`, `world.find.nearest`, `world.find.connected`, `world.checkpoint.save`/`list`/`delete`/`clear` (checkpoints last for the session) |
-| Screens | `screen.enter_world`, `screen.worlds`, `screen.open_world`, `screen.create_world`, `screen.servers`, `screen.join_server`, `screen.connect`, `screen.respawn`, `screen.open_pause_menu`, `screen.open_mod_config` (NeoForge config factories; Fabric through Mod Menu when installed), `screen.close`, `screen.inspect`, `screen.creative_tab`, `ui.click`, `ui.scroll` (with `modifiers`), `ui.key`, `ui.type`, `ui.replace_text`, `ui.gesture` |
+| Screens | `screen.enter_world`, `screen.worlds`, `screen.open_world`, `screen.create_world`, `screen.servers`, `screen.join_server`, `screen.connect`, `screen.respawn`, `screen.open_pause_menu`, `screen.open_mod_config` (NeoForge `IConfigScreenFactory`; Forge `ConfigScreenHandler`; Fabric through Mod Menu when installed), `screen.close`, `screen.inspect`, `screen.creative_tab`, `ui.click`, `ui.scroll` (with `modifiers`), `ui.key`, `ui.type`, `ui.replace_text`, `ui.gesture` |
 | Tasks and diagnostics | `task.begin`, `task.status`, `task.complete`, `task.abort`, `diagnostics.snapshot`, `diagnostics.threads`, `diagnostics.marker`, `diagnostics.bundle`, `render.status` |
 ## 1.21.1 differences and behavior
 
@@ -111,5 +114,5 @@ The bridge binds IPv4 loopback and retains protocol v1 authentication, arming an
   Forge uses ConfigScreenHandler. All three loaders select and verify creative tabs and their pages.
 - Vault Hunters, Baritone, JEI, shaders, Distant Horizons and Spark integrations are not included.
 
-Build and in-game validation are performed separately after this port; source review alone does not
-establish successful loader startup or runtime parity.
+Validate builds across loaders with `scripts/cma-edition-validate.ps1` and live runtime parity with the
+multi-version self-test suite in [`tests/cma-selftest/README.md`](../../tests/cma-selftest/README.md).

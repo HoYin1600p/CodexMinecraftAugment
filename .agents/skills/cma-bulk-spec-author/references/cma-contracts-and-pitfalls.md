@@ -1,6 +1,6 @@
 # CMA Response Contracts & Battle-Tested In-Game Pitfalls
 
-Every item below caused real broken batches in BuildScape or PrismCraft runs. Encode them into spec builders and lint against them before launching any client.
+Every item below caused real broken batches in multi-version CMA bulk test runs. Encode them into spec builders and lint against them before launching any client.
 
 ---
 

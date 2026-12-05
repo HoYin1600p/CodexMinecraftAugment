@@ -23,7 +23,7 @@ not prove background safety; require the compatible opt-in ownership protocol.
 8. Prefer semantic reads over screenshots. Capture pixels only for visual correctness, rendering failures, or unknown custom screens.
    Screenshots remain essential for GUI, new-block and render-mod work. Use `screen.inspect` for widgets,
    root Forge's `compact=true` on `state.full`/`inventory.inspect` (edition inventory takes no arguments), and `GET /v1/actions?index=true` for discovery.
-   Heartbeat captures are off by default: for visual/render testing (Distant Horizons, VRO, Embeddium,
+   Heartbeat captures are off by default: for visual/render testing (Distant Horizons, Embeddium, Sodium,
    shaders, flicker, corruption, frozen frames, watching a scene) enable them yourself with
    `observe.heartbeat intervalTicks=100` (shorter for flicker) and turn them off afterwards, without
    waiting for the user to ask. `cma-native-plan.ps1 run` submits and waits in one call and returns
@@ -35,7 +35,7 @@ For benchmarks, use CMA's native `benchmark.preflight`, `benchmark.configure`, a
 `benchmark.run` actions. No VH Benchmark mod is required. Use `flight` for ordinary
 FPS/frame-time work and run `diagnose` separately when Spark CPU attribution is
 needed; Spark overhead makes diagnostic FPS unsuitable for direct comparison.
-`compare` and `compare-exact` still require VRO Compare Mode support. A focus or GUI
+`compare` and `compare-exact` require a compatible render-mod compare mode. A focus or GUI
 interruption restarts the affected preload/trial after 40 stable ticks. Retrieve
 the self-contained HTML final report first, then JSON/CSV/gzip/JPEG evidence as
 needed from the authenticated `benchmarks` artifact category. On 0.17.2-dev+, require
@@ -96,7 +96,7 @@ On CMA 0.17.3-dev+, use `screen.open_pause_menu` from gameplay rather than sendi
 Escape through `ui.key` (screen-only input). `screen.open_mod_config` takes an exact
 `modId` and uses Forge's registered config factory from Pause, Title or Mods. Both
 verify the resulting screen without requiring OS focus. A mod that only adds a
-custom pause-menu button, such as BuildScape, may return `config_unavailable`;
+custom pause-menu button may return `config_unavailable`;
 inspect the opened pause menu and use its observed button through CMA instead.
 Never substitute arbitrary class construction or Windows input for a missing factory.
 

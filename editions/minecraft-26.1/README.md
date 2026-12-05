@@ -60,11 +60,10 @@ normal instance. The unit tests run with the Fabric build.
 
 ### Minecraft 26.2, 26.3 and other versions
 
-Build any supported version with the repository script (it builds the Fabric and NeoForge jars; build the Forge jar
-with Gradle directly, below):
+Build any supported version with the repository script (builds `fabric`, `forge`, `neoforge`, or `all`):
 
 ```powershell
-pwsh -NoProfile -File scripts/cma-edition-build.ps1 -MinecraftVersion 26.2 [-Loader all|fabric|neoforge] [-OutputDirectory <dir>]
+pwsh -NoProfile -File scripts/cma-edition-build.ps1 -MinecraftVersion 26.2 [-Loader all|fabric|forge|neoforge] [-OutputDirectory <dir>]
 # jars are also copied to <repository>/build/editions/26.2/, so building 26.3 next does not remove them
 ```
 
@@ -74,7 +73,7 @@ or pass the profile's values to Gradle yourself (each `versions/<version>.proper
 ./gradlew clean buildAll -Pminecraft_version=26.3 -Pjava_version=25 -Ploaders=fabric,forge,neoforge \
   -Pfabric_loader_version=0.19.5 -Pfabric_api_version=0.162.0+26.3 -Pforge_version=26.3-66.0.10 \
   -Pneoforge_version=26.3.0.67-beta -Pforgegradle_version=7.0.40 -Pmoddevgradle_version=2.0.148 \
-  -Pmodmenu_version=22.0.0-alpha.1 -Pmod_version=0.2.4+26.3
+  -Pmodmenu_version=22.0.0-alpha.1 -Pmod_version=0.2.5+26.3
 ```
 
 Every profile declares `java_version` (25) and `loaders` (a comma-separated list of `fabric`, `forge`, `neoforge`).
@@ -86,7 +85,7 @@ Each version's Minecraft, Fabric loader, Fabric API, Forge, ForgeGradle, NeoForg
 `versions/<minecraft version>.properties` (`26.1.2`, `26.2`, `26.3`); add a file there for a new version. The script
 passes every value of the profile (Gradle configures the selected loader subprojects even for a one-loader build), runs
 on a Java 25 JDK (`JAVA_HOME_25`, or one found under the usual install folders; the machine default may be
-Java 17), uses a CMA-only Gradle user home in the shadow workspace (another project's idle Gradle daemon can
+Java 17), uses a CMA-only Gradle user home in the shadow workspace (another idle Gradle daemon can
 hold the shared `~/.gradle` journal lock; `-SharedGradleHome` opts out) and prints the jar paths and SHA-256.
 NeoForge 26.2 needs ModDevGradle 2.0.148 or newer; 2.0.143 fails recompiling Minecraft 26.2.
 
@@ -123,7 +122,7 @@ Give every client its own port when several run at once (for example Fabric 4766
 ./scripts/history/Register-CmaInstanceHistory.ps1 -GameRoot '<game root>'
 ```
 
-Local commands on both loaders: `/cma bridge status|start|stop|arm|disarm|token rotate`.
+Local commands on all loaders: `/cma bridge status|start|stop|arm|disarm|token rotate`.
 
 ## Drive it
 
@@ -132,7 +131,7 @@ Local commands on both loaders: `/cma bridge status|start|stop|arm|disarm|token 
 ./scripts/cma-cli.ps1 invoke -Action screen.enter_world -ArgumentsJson '{"folderId":"Testing"}' -Compact -BaseUrl ... -TokenFile ...
 ```
 
-`GET /v1/actions?index=true` is the authoritative action list (118 actions; the Forge edition has 189).
+`GET /v1/actions?index=true` is the authoritative action list (118 actions; the Forge 1.18.2 root build has 192).
 `scripts/cma-edition-parity.ps1` lists the difference. Ported with the Forge contracts (tier 1):
 
 | Area | Actions |
@@ -150,9 +149,10 @@ Local commands on both loaders: `/cma bridge status|start|stop|arm|disarm|token 
 | Screens | `screen.enter_world`, `screen.worlds`, `screen.open_world`, `screen.create_world`, `screen.servers`, `screen.join_server`, `screen.connect`, `screen.respawn`, `screen.open_pause_menu`, `screen.open_mod_config` (NeoForge and Forge config factories; Fabric through Mod Menu when installed), `screen.close`, `screen.inspect`, `screen.creative_tab`, `ui.click`, `ui.hover` (holds a GUI-scaled cursor so hover states and tooltips render; `clear=true` releases it), `ui.scroll` (with `modifiers`), `ui.key`, `ui.type`, `ui.replace_text`, `ui.gesture` |
 | Tasks and diagnostics | `task.begin`, `task.status`, `task.complete`, `task.abort`, `diagnostics.snapshot`, `diagnostics.threads`, `diagnostics.marker`, `diagnostics.bundle`, `render.status` |
 
-Not yet in this edition (tier 2, mod integrations): Baritone (`baritone.*`, `world.checkpoint.return`,
-`world.harvest.tree`), JEI (`jei.*`), shaders (`shader.*`, `assert.shader`), Distant Horizons (`dh.*`,
-`assert.dh`), Spark benchmarks and profiling (`benchmark.*`, `profile.*`), `defense.*` and the Vault Hunters
+Not yet in this edition (tier 2, mod integrations and root-only helpers): Baritone (`baritone.*`,
+`world.checkpoint.return`, `world.harvest.tree`), `world.inspect.box`, ReplayMod (`replay.*`, `actor.*`),
+`clipboard.*`, JEI (`jei.*`), shaders (`shader.*`, `assert.shader`), Distant Horizons (`dh.*`,
+`assert.dh`), Spark benchmarks and profiling (`benchmark.*`, `profile.*`), `defense.*`, and the Vault Hunters
 actions (`vault.*`). Background control leases (`/v1/control`) return HTTP 503.
 
 Edition differences: `screen.create_world` accepts `gameMode` survival or creative only (the 26.x Create World

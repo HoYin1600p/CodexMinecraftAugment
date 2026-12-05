@@ -65,7 +65,7 @@ Check '-Throw raises' $threw
 $script:results['command'] = { param($a) Ok ([pscustomobject]@{ feedback = @([pscustomobject]@{ text = "echo: $($a.command)" }, [pscustomobject]@{ text = 'second' }) }) }
 Check 'command feedback joined' ((Invoke-CmaCommand 'say hi') -eq 'echo: say hi | second')
 $script:results['command'] = { param($a)
-    if ($a.command -like 'data get entity*') { return Ok ([pscustomobject]@{ feedback = @([pscustomobject]@{ text = 'HoY has the following entity data: {Health: 20.0f}' }) }) }
+    if ($a.command -like 'data get entity*') { return Ok ([pscustomobject]@{ feedback = @([pscustomobject]@{ text = 'Player1 has the following entity data: {Health: 20.0f}' }) }) }
     Ok ([pscustomobject]@{ feedback = @() }) }
 Check 'player nbt parsed' ((Get-CmaPlayerNbt) -eq '{Health: 20.0f}')
 

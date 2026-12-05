@@ -19,7 +19,7 @@ class FastSessionDocumentationTest {
         assertTrue(Files.isRegularFile(Path.of("docs/PRISM_CONTROL.md")));
         assertTrue(Files.isRegularFile(Path.of("examples/orchestration/fast-sequence-example.json")));
 
-        String handbook = Files.readString(Path.of("CMA_AGENT_HANDBOOK.md"));
+        String handbook = com.hoyin1600p.cma.HandbookTestSupport.readFullHandbook();
         assertTrue(handbook.contains("cma-fast-session.ps1"));
         assertTrue(handbook.contains("inventory.inspect"));
         assertTrue(handbook.contains("inventory.click"));

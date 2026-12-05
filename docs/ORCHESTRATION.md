@@ -38,7 +38,8 @@ world entry, action submission, and polling; see `docs/FAST_SESSION.md`.
 
 `examples/orchestration/vro-benchmark-matrix.json` demonstrates an autonomous
 native CMA benchmark run. It checks the required mods, configures session-only measurement
-settings, waits for stable frame pacing, runs three VRO ABBA cycles, and leaves
+settings, waits for stable frame pacing, runs five VRO-enabled and five VRO-disabled
+trials (`compare-exact`, count `5`), and leaves
 the benchmark recorder dormant. Result files can then be listed and downloaded
 from the bridge's `benchmarks` artifact category.
 

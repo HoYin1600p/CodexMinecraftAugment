@@ -12,7 +12,7 @@
       - optional target mod JAR path exists on disk
     Exit code 0 when all instances pass; 1 when any instance fails.
 .EXAMPLE
-    pwsh -NoProfile -File Test-BulkInstances.ps1 -Config "$env:WORKSPACES/MyMod/harness/targets.json" -Fix
+    pwsh -NoProfile -File Test-BulkInstances.ps1 -Config "<shadow-workspace>/MyMod/harness/targets.json" -Fix
 .EXAMPLE
     pwsh -NoProfile -File Test-BulkInstances.ps1 -Instances "CMA Test 1.20.1 - Fabric","CMA Test 1.21.1 - NeoForge"
 #>

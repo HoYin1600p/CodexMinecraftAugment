@@ -418,9 +418,9 @@ Case 'instance and jar resolution order' {
     AssertEqual (New-McContext @args1 -Instance 'B').Ops[0].command 'say B' 'builtin instance var follows -Instance'
     $noInstance = ConvertFrom-TestJson '{"world":{"name":"W"},"steps":[{"cmd":"say x"}]}'
     Expect-SpecError { New-McContext -Spec $noInstance -SpecPath $p -CmaRepo $repo -GameDir $testRoot -WorkDir $testRoot } 'no instance'
-    $vref = ConvertFrom-TestJson '{"instance":"CMA ${v}","vars":{"v":"26"},"world":{"name":"W"},"steps":[{"cmd":"say x"}]}'
-    AssertEqual (New-McContext -Spec $vref -SpecPath $p -CmaRepo $repo -GameDir $testRoot -WorkDir $testRoot).Instance 'CMA 26' 'instance with a variable'
-    AssertEqual (New-McContext -Spec $vref -SpecPath $p -CmaRepo $repo -GameDir $testRoot -WorkDir $testRoot -Overrides @{ v = '27' }).Instance 'CMA 27' '-Var overrides spec vars'
+    $vref = ConvertFrom-TestJson '{"instance":"Test ${v}","vars":{"v":"Alpha"},"world":{"name":"W"},"steps":[{"cmd":"say x"}]}'
+    AssertEqual (New-McContext -Spec $vref -SpecPath $p -CmaRepo $repo -GameDir $testRoot -WorkDir $testRoot).Instance 'Test Alpha' 'instance with a variable'
+    AssertEqual (New-McContext -Spec $vref -SpecPath $p -CmaRepo $repo -GameDir $testRoot -WorkDir $testRoot -Overrides @{ v = 'Beta' }).Instance 'Test Beta' '-Var overrides spec vars'
 }
 
 Case 'game folder lookup by Prism display name' {
@@ -1038,7 +1038,7 @@ function New-ScreenData([bool]$Flat) {
             $h })
     $data = @{ widgets = $widgets
         text = @(@{ source = 'font'; text = 'S-P12'; x = 10; y = 20 }, @{ source = 'font'; text = 'S-P7'; x = 10; y = 40; width = 30; height = 10 },
-            @{ source = 'tooltip'; text = 'S-P99'; x = 0; y = 0 }, @{ source = 'item'; text = 'buildscape:frost_rose x3'; x = 347; y = 286 }) }
+            @{ source = 'tooltip'; text = 'S-P99'; x = 0; y = 0 }, @{ source = 'item'; text = 'examplemod:blue_flower x3'; x = 347; y = 286 }) }
     if ($Flat) { $data.class = 'net.minecraft.client.gui.screens.PauseScreen'; $data.title = 'Game Menu' }
     else { $data.screen = @{ className = 'net.minecraft.client.gui.screens.PauseScreen'; title = 'Game Menu' } }
     return $data
@@ -1061,7 +1061,7 @@ Case 'click: validation' {
         Assert ($text -match [regex]::Escape($row.Expect)) "expected '$($row.Expect)', got: $text"
     }
     foreach ($good in @(
-            @{ clickWidget = @{ text = 'Pillar IDs' } }, @{ clickWidget = @{ idPrefix = 'buildscapeconfigscreen.button.others' } },
+            @{ clickWidget = @{ text = 'Pillar IDs' } }, @{ clickWidget = @{ idPrefix = 'exampleconfigscreen.button.others' } },
             @{ clickText = @{ matches = '^S-P\d+$' } }, @{ clickText = @{ contains = 'Pillar'; button = 1; modifiers = 1; index = '${n}'; name = 'tab'; retries = 0 } })) {
         $text = Get-StepProblems $good
         AssertEqual $text '' "a good step validates ($($good.Keys[0]))"
@@ -1118,7 +1118,7 @@ Case 'click: clickText finds drawn text, skips tooltips, estimates a missing siz
     AssertEqual $font.Args.x 23.75 'S-P12: x + 5 chars * 5.5 / 2 = 10 + 13.75'; AssertEqual $font.Args.y 24 'S-P12: y + 8 / 2'
     $sized = Find-McClickTarget -Data $data -Op @{ kind = 'clickText'; text = 'S-P7' }
     AssertEqual $sized.Args.x 25 'explicit width is used'; AssertEqual $sized.Args.y 45 'explicit height is used'
-    $item = Find-McClickTarget -Data $data -Op @{ kind = 'clickText'; contains = 'frost_rose' }
+    $item = Find-McClickTarget -Data $data -Op @{ kind = 'clickText'; contains = 'blue_flower' }
     AssertEqual $item.Args.x 355 'item icon is 16 wide'; AssertEqual $item.Args.y 294 'item icon is 16 high'
     $second = Find-McClickTarget -Data $data -Op @{ kind = 'clickText'; matches = '^S-P\d+$'; index = 1 }
     AssertEqual $second.Args.y 45 'index picks the second match in screen order'
@@ -1514,7 +1514,7 @@ Case 'schema: accepts the click, captureDiff, restart and scriptExpect steps and
   "copyBefore": [ { "from": "fx/pack.zip", "to": "resourcepacks/pack.zip" } ],
   "steps": [
     { "clickWidget": { "text": "Pillar IDs" } },
-    { "clickWidget": { "idPrefix": "buildscapeconfigscreen.button.others", "button": 1, "modifiers": 1, "index": 2, "name": "n", "retries": 2, "settleMs": 0 } },
+    { "clickWidget": { "idPrefix": "exampleconfigscreen.button.others", "button": 1, "modifiers": 1, "index": 2, "name": "n", "retries": 2, "settleMs": 0 } },
     { "clickText": { "matches": "^S-P[0-9]+$" } },
     { "action": { "id": "screen.inspect", "scriptExpect": "checks/a.py", "retries": 1 } },
     { "captureDiff": { "name": "d", "a": "x", "b": "y", "region": [0, 0, 10, 10], "minChangedFraction": 0.01, "threshold": 8 } },
@@ -1872,6 +1872,19 @@ function Resolve-CmaInstanceBridge {
     AssertEqual (($results.http.results | ConvertTo-Json -Depth 6) -replace 'e2e-http', 'e2e-X') (($results.process.results | ConvertTo-Json -Depth 6) -replace 'e2e-process', 'e2e-X') 'result rows are identical'
     AssertEqual $results.http.ok $results.process.ok 'ok'
     AssertEqual $results.http.screenshots[0].path $results.process.screenshots[0].path 'screenshots'
+}
+
+Case 'shipped example alias-removal.spec.json plans cleanly under -WhatIf' {
+    $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+    $exampleSpec = Join-Path $repoRoot 'tools\mc-check\examples\alias-removal.spec.json'
+    $exampleWork = Join-Path $testRoot 'alias-example-work'
+    $r = Invoke-Runner @('-Spec', $exampleSpec, '-CmaRepo', $repoRoot, '-GameDir', $repoRoot, '-WorkDir', $exampleWork, '-WhatIf', '-Json') @{ EXAMPLE_MOD_JAR = '' }
+    AssertEqual $r.Code 0 "alias-removal.spec.json -WhatIf failed (stderr: $($r.Err))"
+    $plan = ConvertFrom-TestJson $r.Out
+    Assert $plan.whatIf 'whatIf true'
+    AssertEqual $plan.spec 'alias-removal' 'spec name'
+    Assert ($plan.jar -match 'examplemod-neoforge\.jar$') "modJar expanded: $($plan.jar)"
+    Assert ($plan.calls.Count -gt 5) "expected planned calls (got $($plan.calls.Count))"
 }
 
 $stub.Stop = $true

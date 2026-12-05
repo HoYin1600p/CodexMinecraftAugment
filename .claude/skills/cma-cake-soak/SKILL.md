@@ -43,7 +43,7 @@ pwsh -NoProfile -File tools/cma-cake-soak/Invoke-CmaVaultCakeSoak.ps1 `
 
 | Parameter | Default | Notes |
 |---|---|---|
-| `-InstanceName` | `'CMA Wolds 0.34.1'` | Target Prism instance name (must be running and inside a Cake Vault). |
+| `-InstanceName` | Required (`'<Prism instance>'`) | Target Prism instance name (must be running and inside a Cake Vault). |
 | `-Hours` | `4` | Wall-clock duration before clean stop and final histogram/dump. |
 | `-MaxRooms` | `0` (unlimited) | Optional room cap (useful for quick smoke checks, e.g., `-MaxRooms 10 -NoDumps`). |
 | `-HistogramMinutes` | `5` | Interval between `jcmd GC.class_histogram` snapshots (needs `>= 3` histograms for `analyze_cake_soak.py`). |
@@ -54,6 +54,8 @@ pwsh -NoProfile -File tools/cma-cake-soak/Invoke-CmaVaultCakeSoak.ps1 `
 | `-ChestsPerRoom` / `-ChestDwellSeconds` | `20` / `2` | Controls looting volume and pacing when `-Loot` is set. |
 | `-SpawnersPerRoom` / `-SpawnerDwellSeconds` | `4` / `15` | Visits spawners when fewer than `-MinChestsBeforeSpawners` (`2`) chests are present. |
 | `-GenerationTimeoutSeconds` | `60` | Maximum wait per room for `vault.cake` to reach `ready` before recording `stalled` and stopping. |
+| `-PrismRoot` | Auto-resolved Prism root | Optional override for the Prism Launcher data directory. |
+| `-OutputDirectory` | `<shadow-workspace>/logs/soak/cake-<UTC-stamp>/` | Optional external directory for soak events, histograms, heap dumps, and reports. |
 | `-RepositoryRoot` | Enclosing CMA checkout | Path to the CMA checkout containing `scripts/cma-agent.ps1`. |
 
 ## Analyzing Results

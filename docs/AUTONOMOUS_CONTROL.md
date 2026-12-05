@@ -3,21 +3,23 @@
 ## Purpose
 
 This document is the operational reference for fast, focus-aware Minecraft control.
-It supplements `CMA_AGENT_HANDBOOK.md`; the handbook remains authoritative for the
-complete bridge, safety, evidence, and maintenance contracts.
+It supplements [`CMA_AGENT_HANDBOOK.md`](../CMA_AGENT_HANDBOOK.md) (especially
+[`docs/handbook/04-external-bridge-and-orchestration.md`](handbook/04-external-bridge-and-orchestration.md) and
+[`docs/handbook/06-action-catalog-and-scenarios.md`](handbook/06-action-catalog-and-scenarios.md)); the handbook
+remains authoritative for the complete bridge, safety, evidence, and maintenance contracts.
 
 ## One-command lifecycle
 
 Use `scripts/cma-instance.ps1` to build, deploy, launch, or reach a ready world:
 
 ```powershell
-.\scripts\cma-instance.ps1 status -InstanceName 'CMA Remastered'
-.\scripts\cma-instance.ps1 build -InstanceName 'CMA Remastered'
-.\scripts\cma-instance.ps1 deploy -InstanceName 'CMA Remastered'
-.\scripts\cma-instance.ps1 launch -InstanceName 'CMA Remastered'
+.\scripts\cma-instance.ps1 status -InstanceName 'MyInstance'
+.\scripts\cma-instance.ps1 build -InstanceName 'MyInstance'
+.\scripts\cma-instance.ps1 deploy -InstanceName 'MyInstance'
+.\scripts\cma-instance.ps1 launch -InstanceName 'MyInstance'
 .\scripts\cma-instance.ps1 ready `
-  -InstanceName 'CMA Remastered' `
-  -WorldName 'CMA Test'
+  -InstanceName 'MyInstance' `
+  -WorldName 'TestWorld'
 ```
 
 `deploy` and `ready` run a clean build, select the complete JarJar artifact, refuse
@@ -58,7 +60,7 @@ frequent lifecycle writes cannot invalidate resource or launch caches.
 The persistent controller can now start with only an instance selector:
 
 ```powershell
-.\scripts\cma-controller.ps1 -InstanceName 'CMA Remastered'
+.\scripts\cma-controller.ps1 -InstanceName 'MyInstance'
 ```
 
 ## Focus behavior

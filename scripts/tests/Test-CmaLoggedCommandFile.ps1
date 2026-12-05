@@ -85,10 +85,10 @@ exit $ExitWith
         if ($run.out -notmatch 'args=(\[.*\])') { throw "FAILED: probe printed no arguments (exit $($run.exit)): $($run.out) $($run.err)" }
         return @(ConvertFrom-Json -InputObject $Matches[1] -NoEnumerate)
     }
-    $expected = '-Instance|CMA 26 Fabric|-Loader|fabric'
-    $run = Invoke-Wrapper @('-File', $argsProbe, '-ArgumentList', "'-Instance','CMA 26 Fabric','-Loader','fabric'")
+    $expected = '-Instance|Test Fabric Instance|-Loader|fabric'
+    $run = Invoke-Wrapper @('-File', $argsProbe, '-ArgumentList', "'-Instance','Test Fabric Instance','-Loader','fabric'")
     Assert-File ((Get-ProbeArgs $run) -join '|' -eq $expected) "single quoted list string becomes separate arguments (got $($run.out))"
-    $run = Invoke-Wrapper @('-File', $argsProbe, '-ArgumentList', "'-Instance','CMA", '26', "Fabric','-Loader','fabric'")
+    $run = Invoke-Wrapper @('-File', $argsProbe, '-ArgumentList', "'-Instance','Test", 'Fabric', "Instance','-Loader','fabric'")
     Assert-File ((Get-ProbeArgs $run) -join '|' -eq $expected) "space-split quoted fragments are rejoined (got $($run.out))"
     $run = Invoke-Wrapper @('-File', $argsProbe, '-ArgumentList', 'a,b,c')
     Assert-File ((Get-ProbeArgs $run) -join '|' -eq 'a|b|c') "comma-joined value is split (got $($run.out))"
@@ -96,15 +96,15 @@ exit $ExitWith
     Assert-File ((Get-ProbeArgs $run) -join '|' -eq 'a,b') "a quoted value keeps its comma (got $($run.out))"
     $run = Invoke-Wrapper @('-File', $argsProbe, '-ArgumentList', 'one value with spaces')
     Assert-File ((Get-ProbeArgs $run) -join '|' -eq 'one value with spaces') "a plain value with spaces stays one argument (got $($run.out))"
-    $run = Invoke-Wrapper @('-File', $argsProbe, '-ArgumentListJson', '["-Instance","CMA 26 Fabric","it''s"]', '-Loader', 'fabric')
-    Assert-File ((Get-ProbeArgs $run) -join '|' -eq "-Instance|CMA 26 Fabric|it's|-Loader|fabric") "-ArgumentListJson comes first and trailing arguments follow (got $($run.out))"
+    $run = Invoke-Wrapper @('-File', $argsProbe, '-ArgumentListJson', '["-Instance","Test Fabric Instance","it''s"]', '-Loader', 'fabric')
+    Assert-File ((Get-ProbeArgs $run) -join '|' -eq "-Instance|Test Fabric Instance|it's|-Loader|fabric") "-ArgumentListJson comes first and trailing arguments follow (got $($run.out))"
     $run = Invoke-Wrapper @('-File', $argsProbe, '-ArgumentListJson', '{"a":1}')
     Assert-File ($run.exit -ne 0) 'a non-array -ArgumentListJson is rejected'
     # In-process call with a real array, as from a PowerShell prompt.
     $info = New-Object System.Diagnostics.ProcessStartInfo
     $info.FileName = $powerShell
     foreach ($argument in @('-NoLogo', '-NoProfile', '-NonInteractive', '-Command',
-            "& '$($wrapper.Replace("'", "''"))' -File '$($argsProbe.Replace("'", "''"))' -ArgumentList '-Instance','CMA 26 Fabric','-Loader','fabric'")) { $info.ArgumentList.Add($argument) }
+            "& '$($wrapper.Replace("'", "''"))' -File '$($argsProbe.Replace("'", "''"))' -ArgumentList '-Instance','Test Fabric Instance','-Loader','fabric'")) { $info.ArgumentList.Add($argument) }
     $info.WorkingDirectory = $repository; $info.UseShellExecute = $false; $info.CreateNoWindow = $true
     $info.RedirectStandardOutput = $true; $info.RedirectStandardError = $true
     $process = [Diagnostics.Process]::Start($info)

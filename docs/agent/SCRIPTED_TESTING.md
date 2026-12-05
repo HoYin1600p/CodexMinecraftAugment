@@ -39,7 +39,8 @@ pwsh -NoProfile -File scripts/agent/Invoke-CmaLoggedCommand.ps1 `
 Always pass `-CmaRepo (Get-Location).Path` (or the resolved canonical CMA checkout root when running from another mod
 repository or a short-lived task worktree) on direct `Invoke-McCheck.ps1` calls (including `-WhatIf`). By default,
 `tools/mc-check/McCheck.Lib.ps1` resolves its own enclosing CMA checkout automatically (and resolves `-WorkDir` via
-`CMA_CODEX_WORKSPACES_ROOT`, `WORKSPACES`, or the POSIX XDG default).
+`CMA_CODEX_WORKSPACES_ROOT` or the portable OS default: `%LOCALAPPDATA%\codex-workspaces` on Windows and
+`${XDG_DATA_HOME:-$HOME/.local/share}/codex-workspaces` on Linux/macOS).
 
 Always run `-WhatIf` once first (builds everything, starts nothing). Exit code 0 = every check passed, 1 = a check or
 phase failed, 2 = bad spec. A run quits the client (unless `-NoPreQuit` is passed), copies a fresh world, installs the
@@ -94,7 +95,7 @@ Writing good checks:
 Writing specs is parallel, read-only work, so it scales:
 
 1. Split the test list into small batches (about 12 tests each, grouped by area so a writer reads few classes).
-2. Give each batch to a writer (a Codex `analyze` task through the delegate-to-codex bridge, or a worker) with: the
+2. Give each batch to an agent worker or subagent with: the
    tests (id, steps, expected result), the world assumptions (superflat floor, where the player starts, what the
    runner resets before each test), the step format above, the CMA action reference and real response samples. It
    returns one JSON array `{id, steps, checks, limits}` per test.
@@ -104,13 +105,9 @@ Writing specs is parallel, read-only work, so it scales:
    with `-KeepClient`/`-NoLaunch` across every free test instance in parallel, and collect PASS/FAIL per test.
 5. Compare against a reference jar (the previous release) to separate regressions from old behaviour.
 
-A complete implementation of this pipeline for BuildScape (task generator, merge, spec builder with per-test reset and
-polling settles, lint, parallel runner with instance locks, A/B comparison) is in the BuildScape shadow workspace,
-`$WORKSPACES/Buildscape-26/scratch/parity/` (`README.md`, `worker-rules.md`, `build-behaviour-specs.py`,
-`lint-specs.py`, `run-ids.ps1`, `run-behaviour.ps1`, `compare-behaviour.py`).
-
-For reusable, mod-agnostic bulk testing across any mod and Minecraft version (`1.18.2`–`26.3`), use the modular
-bulk-testing skill suite on unified `main` in `.agents/skills/` (Codex) or `.claude/skills/` (Claude Code):
+For reusable, mod-agnostic bulk testing across any mod and Minecraft version (`1.18.2`–`26.3`), use `tools/mc-check/`
+together with the bundled modular bulk-testing skill suite on unified `main` in `.agents/skills/` (Codex) or
+`.claude/skills/` (Claude Code):
 
 - `cma-bulk-test` — orchestrator workflow, sequential vs pool selection, and `scripts/Test-BulkInstances.ps1` preflight.
 - `cma-bulk-spec-author` — `targets.json` + modular batch builder patterns, cross-version MC matrix, CMA root-vs-edition contracts, and `scripts/cma_check_common.py`.

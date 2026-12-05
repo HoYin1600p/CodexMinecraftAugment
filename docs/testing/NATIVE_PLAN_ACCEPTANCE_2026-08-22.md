@@ -2,8 +2,8 @@
 
 ## Scope
 
-This acceptance run exercised CMA 0.15.0-dev in the `CMA Asgard` Prism instance
-and its `CMA Test` singleplayer world. The workload was intentionally broad and
+This acceptance run exercised CMA 0.15.0-dev in an isolated Forge 1.18.2 Prism test
+instance and its disposable singleplayer test world. The workload was intentionally broad and
 ran under native in-client plan ownership rather than step-by-step agent control.
 
 The retained workload is
@@ -40,7 +40,7 @@ steps and all cleanup operations completed without manual intervention.
 
 The final long-run diagnostic capture reported:
 
-- Resolution: 3840x2160 fullscreen
+- Display mode: fullscreen
 - Render distance: 32 chunks
 - FPS at capture: 121.279
 - Median frame time: 7.819 ms
@@ -69,12 +69,12 @@ Verified behavior:
 - Observation capture completes.
 - Diagnostic bundle creation completes on Java 24.
 - Bundle manifests do not contain credential-like paths.
-- Explicit `CMA Test` world selection works with multiple saves present.
+- Explicit named world selection works with multiple saves present.
 - Cold launch waits for the Minecraft window rather than failing when the bridge
   becomes ready before GLFW publishes its handle.
 
 Final Spark verification URL:
-`https://spark.lucko.me/jZzvbAbvKg`
+`https://spark.lucko.me/<redacted>` (verified reachable during acceptance run)
 
 Final bundle:
 `config/cma/diagnostics/20260822-102455-496-native-acceptance-regression`

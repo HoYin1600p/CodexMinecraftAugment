@@ -18,7 +18,7 @@ class ActorActionsTest {
 
     @Test
     void namesFollowVanillaRulesAndMapToOfflineUuids() {
-        assertEquals("Masu_Actor1", ActorArguments.name("Masu_Actor1"));
+        assertEquals("Test_Actor1", ActorArguments.name("Test_Actor1"));
         assertThrows(IllegalArgumentException.class, () -> ActorArguments.name("ab"));
         assertThrows(IllegalArgumentException.class, () -> ActorArguments.name("seventeen_letters"));
         assertThrows(IllegalArgumentException.class, () -> ActorArguments.name("bad name"));

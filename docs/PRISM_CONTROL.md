@@ -13,7 +13,7 @@ Java executable, memory limits, environment, pre-launch commands, and JVM option
 already saved in Prism.
 
 All responses are JSON. Every invocation also appends a timestamped JSONL record
-under `prism-runtime/<UTC-date>/events.jsonl`. No account tokens are included.
+under `<shadow-workspace>/logs/prism-runtime/<UTC-date>/events.jsonl` (overridable via `-RuntimeDirectory`). No account tokens are included.
 
 ## List Instances
 
@@ -26,7 +26,7 @@ root, Minecraft/loader versions, Java override flags, and running process state.
 When available it also includes CMA's validated runtime-registry path, process,
 lifecycle phase, focus, active control action, bridge address, and update time.
 
-Prism packs in this installation use both `<instance>/.minecraft` and
+Prism instances can use either `<instance>/.minecraft` or
 `<instance>/minecraft`. CMA scores both candidates using the live bridge registry
 and normal game markers (`mods`, `config`, `options.txt`, `logs`, and `saves`) and
 returns the populated root. An empty instance with neither layout still defaults to
@@ -35,7 +35,7 @@ returns the populated root. An empty instance with neither layout still defaults
 ## Resolve a Name
 
 ```powershell
-.\scripts\prism-codex.ps1 resolve -Instance 'CMA Remastered'
+.\scripts\prism-codex.ps1 resolve -Instance 'MyInstance'
 ```
 
 Exact folder IDs take priority over display names. Display names must resolve to
@@ -45,7 +45,7 @@ arbitrary pack. Fuzzy matching is intentionally not used.
 ## Status
 
 ```powershell
-.\scripts\prism-codex.ps1 status -Instance 'CMA Remastered'
+.\scripts\prism-codex.ps1 status -Instance 'MyInstance'
 ```
 
 The result reports whether a Java process contains that instance or game-root
@@ -54,7 +54,7 @@ path and includes its process ID when found.
 ## Launch
 
 ```powershell
-.\scripts\prism-codex.ps1 launch -Instance 'CMA Remastered'
+.\scripts\prism-codex.ps1 launch -Instance 'MyInstance'
 ```
 
 The launch operation:
@@ -97,8 +97,8 @@ log so the client outlives the calling script.
 
 ```powershell
 .\scripts\cma-fast-session.ps1 ready `
-  -InstanceName 'CMA Remastered' `
-  -WorldName 'CMA Test'
+  -InstanceName 'MyInstance' `
+  -WorldName 'TestWorld'
 ```
 
 The fast session resolves the game root and bridge port, asks Prism to launch only when the CMA
@@ -130,9 +130,8 @@ Before a launcher upgrade:
 6. Verify the launcher version, instance count, and hashes of
    `prismlauncher.cfg` and `accounts.json` before launching a game.
 
-The local migration from Prism `9.4` to `11.0.3` followed that procedure. Its
-machine-local backup is documented in the corresponding CMA evidence archive;
-credentials and absolute account data are not committed to Git.
+Record any local launcher upgrade backup in your private CMA evidence archive;
+credentials and absolute account data must never be committed to Git.
 
 ## Verification
 

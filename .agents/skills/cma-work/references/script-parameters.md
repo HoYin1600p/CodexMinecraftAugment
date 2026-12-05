@@ -97,8 +97,8 @@ does not prove bridge readiness: wait for a successful `cma-cli.ps1 status` befo
 - **`restart` world.** Exactly one of `-World <displayed name>`, `-WorldFolderId <save folder>`, `-WorldIndex <n>`. "Expected
   one exact world named" errors hint at `-WorldFolderId`.
 - **`cma-new-world.ps1 '<world name>' [-Instance '<name>'] [-PrismRoot '<dir>'] [-TimeoutSeconds 900]`** is the standard way to get a new
-  test world when an existing save will not do (reusing a save is preferred): creative, cheats on, superflat, launching the instance if it is closed (instance default:
-  `$env:CMA_DEFAULT_INSTANCE`, then `CMA Remastered`). It then applies the standard world rules (peaceful, daylight
+  test world when an existing save will not do (reusing a save is preferred): creative, cheats on, superflat, launching the instance if it is closed (requires
+  `-Instance` or `$env:CMA_DEFAULT_INSTANCE`; no hardcoded default). It then applies the standard world rules (peaceful, daylight
   and weather cycles off, noon, clear, `/time pause` on 26.2+) and prints `{"worldDefaults":"applied"|"partial"}`;
   `-NoWorldDefaults` skips them. Exit 0 when the world opened and every rule applied.
 - **`cma-edition-build.ps1 [-MinecraftVersion <mc>] [-Loader all|fabric|forge|neoforge] [-OutputDirectory <dir>] [-DryRun] [-List]`**
@@ -144,11 +144,11 @@ still running. `cma-devrun.ps1 quit` exits 1 when the dev client is still runnin
 ## Common one-liners
 
 ```powershell
-pwsh -NoProfile -File .\scripts\cma-agent.ps1 state -InstanceName 'CMA Remastered' -CompactInventory
-pwsh -NoProfile -File .\scripts\cma-agent.ps1 do -InstanceName 'CMA Remastered' -Action teleport -ArgumentsJson '{"x":0,"y":80,"z":0}'
-pwsh -NoProfile -File .\scripts\cma-cli.ps1 status -InstanceName 'CMA Remastered'
-pwsh -NoProfile -File .\scripts\cma-native-plan.ps1 run -InstanceName 'CMA Remastered' -PlanPath <plan.json> -Compact
-pwsh -NoProfile -File .\scripts\cma-native-plan.ps1 commands -InstanceName 'CMA Remastered' -File <cmds.txt> [-Chunk 150] [-FeedbackTicks 3] [-OnFailure continue|stop] [-Json]
+pwsh -NoProfile -File .\scripts\cma-agent.ps1 state -InstanceName '<instance>' -CompactInventory
+pwsh -NoProfile -File .\scripts\cma-agent.ps1 do -InstanceName '<instance>' -Action teleport -ArgumentsJson '{"x":0,"y":80,"z":0}'
+pwsh -NoProfile -File .\scripts\cma-cli.ps1 status -InstanceName '<instance>'
+pwsh -NoProfile -File .\scripts\cma-native-plan.ps1 run -InstanceName '<instance>' -PlanPath <plan.json> -Compact
+pwsh -NoProfile -File .\scripts\cma-native-plan.ps1 commands -InstanceName '<instance>' -File <cmds.txt> [-Chunk 150] [-FeedbackTicks 3] [-OnFailure continue|stop] [-Json]
 pwsh -NoProfile -File .\scripts\cma-instance.ps1 install-mod -Instance 'A,B' -Jar <path> -Match <glob>
 pwsh -NoProfile -File .\scripts\cma-instance.ps1 restart -Instance 'X' -World 'W' [-Jar <path>]
 pwsh -NoProfile -File .\scripts\cma-instance.ps1 quit -Instance 'X'
@@ -194,7 +194,7 @@ pwsh -NoProfile -File .\scripts\agent\Invoke-CmaLoggedCommand.ps1 -File <script.
 - `command.start` records the invocation, the SHA-256, byte count and the full script text (so finish-time
   instance detection sees `-InstanceName` inside it), and the session keeps an exact copy at
   `commands/<id>.script.ps1`. Edit the script and re-run to get a new hash and copy; never overwrite evidence.
-- Use `"$env:WORKSPACES/CodexMinecraftAugment/scratch/probe.ps1"` for the shadow path in PowerShell and `"$WORKSPACES/CodexMinecraftAugment/scratch/probe.ps1"` in Bash. Keep the path double quoted.
+- Pass `"<shadow-workspace>/scratch/probe.ps1"` inside double quotes in both PowerShell and Bash (especially when the shadow-workspace path contains spaces or an apostrophe).
 
 ## Array parameters (`Report-CmaWorkflowGap.ps1 -AttemptedRoutes`)
 

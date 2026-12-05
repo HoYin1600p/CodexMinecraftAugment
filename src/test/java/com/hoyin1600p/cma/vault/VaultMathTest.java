@@ -123,7 +123,7 @@ class VaultMathTest {
         assertEquals(VaultMath.CompletionRule.TILES,
                 VaultMath.completionRule("the_vault:scavenger_bingo", Set.of("TILES"), false));
         assertEquals(VaultMath.CompletionRule.UNSUPPORTED,
-                VaultMath.completionRule("woldsvaults:scaling_scavenger_bingo", Set.of("TILES"), false),
+                VaultMath.completionRule("examplevault:scaling_scavenger_bingo", Set.of("TILES"), false),
                 "only Vault Hunters' own boards");
     }
 

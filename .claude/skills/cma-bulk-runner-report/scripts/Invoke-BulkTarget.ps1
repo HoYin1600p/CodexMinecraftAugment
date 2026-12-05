@@ -6,9 +6,9 @@
     on ONE persistent Minecraft client launch (-KeepClient / -NoLaunch), captures
     logs/configs/crash-reports in finally, and cleanly quits the client.
 .EXAMPLE
-    pwsh -NoProfile -File Invoke-BulkTarget.ps1 -Config "$env:WORKSPACES/MyMod/harness/targets.json" -Target "1.21.1-neoforge"
+    pwsh -NoProfile -File Invoke-BulkTarget.ps1 -Config "<shadow-workspace>/MyMod/harness/targets.json" -Target "1.21.1-neoforge"
 .EXAMPLE
-    pwsh -NoProfile -File Invoke-BulkTarget.ps1 -Config "$env:WORKSPACES/MyMod/harness/targets.json" -Target "1.21.1-neoforge" -Batches 02-blocks
+    pwsh -NoProfile -File Invoke-BulkTarget.ps1 -Config "<shadow-workspace>/MyMod/harness/targets.json" -Target "1.21.1-neoforge" -Batches 02-blocks
 #>
 [CmdletBinding(PositionalBinding = $false)]
 param(
@@ -127,11 +127,14 @@ function Resolve-ValidatedCmaRepo([string]$ExplicitRepo, [string]$FallbackName) 
         } catch { }
     }
 
-    # (d) $env:REPOS/<FallbackName>
-    if (-not [string]::IsNullOrWhiteSpace($env:REPOS)) {
-        $reposCandidate = Join-Path $env:REPOS $FallbackName
-        if (Test-ValidCmaRepo $reposCandidate) {
-            return (Resolve-Path -LiteralPath $reposCandidate).Path
+    # (d) $env:CMA_ROOT
+    if (-not [string]::IsNullOrWhiteSpace($env:CMA_ROOT)) {
+        if (Test-ValidCmaRepo $env:CMA_ROOT) {
+            return (Resolve-Path -LiteralPath $env:CMA_ROOT).Path
+        }
+        $nestedCandidate = Join-Path $env:CMA_ROOT $FallbackName
+        if (Test-ValidCmaRepo $nestedCandidate) {
+            return (Resolve-Path -LiteralPath $nestedCandidate).Path
         }
     }
 

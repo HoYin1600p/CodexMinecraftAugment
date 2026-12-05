@@ -4,7 +4,7 @@
 Reads tests/cma-selftest/targets.template.json, copies reusable scriptExpect
 validators into the shadow workspace, resolves targets.json, and generates
 3 dense persistent-client batch specs per target under:
-    $WORKSPACES/CodexMinecraftAugment/harness/cma-selftest/
+    $CMA_CODEX_WORKSPACES_ROOT/CodexMinecraftAugment/harness/cma-selftest/
 
 Never writes generated specs, logs, or temporary files into the repository.
 """
@@ -724,13 +724,18 @@ def build_batch_03(ctx: TargetContext, template_world: str) -> Dict[str, Any]:
 def resolve_harness_dir(cli_out: str | None) -> Path:
     if cli_out:
         return Path(cli_out).resolve()
-    workspaces = os.environ.get("CMA_CODEX_WORKSPACES_ROOT") or os.environ.get("WORKSPACES")
-    if not workspaces and os.name != "nt":
-        xdg = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
-        workspaces = str(Path(xdg) / "codex-workspaces")
+    workspaces = os.environ.get("CMA_CODEX_WORKSPACES_ROOT")
+    if not workspaces:
+        if os.name == "nt":
+            local_appdata = os.environ.get("LOCALAPPDATA")
+            if local_appdata:
+                workspaces = str(Path(local_appdata) / "codex-workspaces")
+        else:
+            xdg = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
+            workspaces = str(Path(xdg) / "codex-workspaces")
     if not workspaces:
         raise SystemExit(
-            "CMA_CODEX_WORKSPACES_ROOT (or WORKSPACES) environment variable is not set and --out-dir was not given."
+            "CMA_CODEX_WORKSPACES_ROOT environment variable is not set and --out-dir was not given."
         )
     return (Path(workspaces) / "CodexMinecraftAugment" / "harness" / "cma-selftest").resolve()
 

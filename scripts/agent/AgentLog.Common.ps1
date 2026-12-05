@@ -24,15 +24,20 @@ function Get-CmaShadowWorkspace {
     $base = if ($env:CMA_CODEX_WORKSPACES_ROOT) {
         $env:CMA_CODEX_WORKSPACES_ROOT
     } elseif ([OperatingSystem]::IsWindows()) {
-        "E:\Git Repo's\Codex Workspaces"
+        if ([string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) {
+            throw 'LOCALAPPDATA is not set; set CMA_CODEX_WORKSPACES_ROOT to an external directory.'
+        }
+        $default = Join-Path $env:LOCALAPPDATA 'codex-workspaces'
+        [IO.Directory]::CreateDirectory($default) | Out-Null
+        $default
     } else {
-        # The per-user XDG data directory always exists on Linux, unlike a removable Windows drive.
+        # The per-user XDG data directory always exists on Linux.
         $dataHome = if ($env:XDG_DATA_HOME) { $env:XDG_DATA_HOME } else { Join-Path $HOME '.local/share' }
         $default = Join-Path $dataHome 'codex-workspaces'
         [IO.Directory]::CreateDirectory($default) | Out-Null
         $default
     }
-    if (-not (Test-Path -LiteralPath $base -PathType Container)) { throw 'External Codex workspace root is unavailable. Set CMA_CODEX_WORKSPACES_ROOT to an external directory.' }
+    if (-not (Test-Path -LiteralPath $base -PathType Container)) { throw 'External shadow workspace root is unavailable. Set CMA_CODEX_WORKSPACES_ROOT to an external directory.' }
     $workspace = Join-Path $base $name
     for ($ancestor = [IO.Path]::GetFullPath($workspace); $ancestor; $ancestor = Split-Path -Parent $ancestor) {
         if (Test-Path -LiteralPath (Join-Path $ancestor '.git')) { throw 'A shadow workspace cannot live inside a Git repository.' }

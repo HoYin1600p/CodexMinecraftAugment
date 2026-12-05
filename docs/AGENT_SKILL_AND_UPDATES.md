@@ -6,8 +6,8 @@ The Git repository is the single canonical package:
 
 - `.agents/skills/cma-work/` contains the Codex `cma-work` skill and compact task references.
 - `.claude/skills/cma-work/` contains the Claude Code edition of `cma-work` (see its
-  `UPSTREAM.json` for how it tracks `.agents/skills/cma-work`, currently pinned at package
-  sequence 28).
+  `UPSTREAM.json` and `updates/manifest.json` for how it tracks `.agents/skills/cma-work`
+  at the current package sequence).
 - `.agents/skills/cma-bulk-*`, `.claude/skills/cma-bulk-*` (`cma-bulk-test`,
   `cma-bulk-spec-author`, `cma-bulk-audit-gate`, `cma-bulk-runner-report`), and
   `cma-cake-soak` (under both `.agents/skills/` and `.claude/skills/`) are
@@ -15,12 +15,12 @@ The Git repository is the single canonical package:
   They are discovered directly from the checkout and are not installed into user skill
   directories by `Install-CmaSkill.ps1` or bound in `updates/manifest.json`.
 - `tools/` bundles CMA's self-contained testing and Minecraft utilities directly in the
-  repository so no external companion repo is required: `tools/mc-check/` (data-driven
+  repository so CMA is self-contained without an external helper repository: `tools/mc-check/` (data-driven
   scripted test runner), `tools/cma-drive/` (`CmaDrive.psm1` in-process PowerShell
   client driver), `tools/mc-logscan/` (Minecraft/Forge log scanner), `tools/mcworld/`
   (offline NBT/Anvil/JSON world inspector & editor), `tools/cma-cake-soak/` (Vault
   Hunters Cake Vault soak runner & analyzer), and `tools/tests/` (offline unit tests).
-- `updates/manifest.json` binds package metadata (currently sequence 28, `defaultBranch: "main"`),
+- `updates/manifest.json` binds authoritative package metadata (`packageVersion`, `sequence`, `defaultBranch: "main"`),
   mod (`mod` and `mod.editions`), JAR, Codex skill (`skill`), Claude skill (`claudeSkill`),
   compatibility, and official remotes.
 - `updates/feed.jsonl` is an append-only machine-readable change feed.
@@ -40,7 +40,7 @@ Claude Code skill to `%USERPROFILE%\.claude\skills\cma-work` (root override
 `CMA_CLAUDE_SKILLS_ROOT`). `Install-CmaSkill.ps1 -Agent codex|claude|all` chooses the
 target (default `codex`, the historical behaviour; `-DryRun` verifies and reports
 without writing; `-DestinationRoot` is the Codex root and `-ClaudeDestinationRoot` the
-Claude root). Repo-scoped `cma-bulk-*` skills stay in the repository checkout and are not
+Claude root). Repo-scoped `cma-bulk-*` and `cma-cake-soak` skills stay in the repository checkout and are not
 copied by `Install-CmaSkill.ps1`. Both `cma-work` user copies use the same safety
 conventions: the source tree must match its manifest fingerprint, the copy is staged and
 re-verified, an existing copy is backed up under the shadow workspace `logs/package-backups/`
@@ -50,9 +50,8 @@ managed-copy check.
 
 ## Unified `main` branch and concurrent agents
 
-Both `.agents/skills/*` and `.claude/skills/*` live together on `main`. The former permanent
-`claude` branch, dedicated `CodexMinecraftAugment-claude` worktree, and `branch_sync.py`
-cross-branch feature-log workflow are retired.
+Both `.agents/skills/*` and `.claude/skills/*` live together on `main`, so no separate
+long-lived agent branch or cross-branch sync script is needed.
 
 - Single-agent work runs directly on `main` (or a task branch when preferred).
 - When two or more agents edit the repository concurrently, each uses a short-lived
@@ -104,10 +103,10 @@ without any private maintainer setup (see `docs/agent/AGENT_QUICKSTART.md` and
 
 - **Shadow workspace override (`CMA_CODEX_WORKSPACES_ROOT`):** operational scripts store
   evidence, audits, backups, and workflow-gap reports in `<shadow-workspace>` outside any
-  Git checkout. On Linux and macOS this defaults to `$XDG_DATA_HOME/codex-workspaces` (or
-  `~/.local/share/codex-workspaces`). On Windows machines that do not use the maintainer's
-  default workspace root, set `CMA_CODEX_WORKSPACES_ROOT` to an existing external directory
-  outside any Git repository (with no symlink or junction ancestors); CMA initializes
+  Git checkout. By default this resolves to `%LOCALAPPDATA%\codex-workspaces` on Windows
+  and `$XDG_DATA_HOME/codex-workspaces` (or `~/.local/share/codex-workspaces`) on Linux and
+  macOS. Set `CMA_CODEX_WORKSPACES_ROOT` to relocate it to any local directory outside any
+  Git repository (with no symlink or junction ancestors); CMA initializes
   `<root>/<repo-name>/workspace-identity.json` automatically on first use.
 - **Opting into managed updates:**
   - Installing user copies of `cma-work` outside the repository is optional: run
@@ -214,8 +213,9 @@ submission. Private evidence references are rejected. User approval remains requ
 review the generated public draft rather than attaching private audit/evidence logs.
 
 New agent/operational support output defaults to the verified external shadow
-workspace, with `CMA_CODEX_WORKSPACES_ROOT` available for other machines. Linux
-defaults to `$XDG_DATA_HOME/codex-workspaces` (or `~/.local/share/codex-workspaces`). Explicit
+workspace (`%LOCALAPPDATA%\codex-workspaces` on Windows; `$XDG_DATA_HOME/codex-workspaces`
+or `~/.local/share/codex-workspaces` on Linux/macOS), with `CMA_CODEX_WORKSPACES_ROOT`
+available to relocate it cleanly on any machine. Explicit
 migration uses `scripts/history/Move-CmaSupportToShadow.ps1 -Apply`: copy, verify
 SHA-256 and file metadata, then remove exact unchanged originals. It never runs
 implicitly at task startup. The earlier repository-local history exception is

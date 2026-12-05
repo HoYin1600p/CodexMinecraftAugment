@@ -6,8 +6,6 @@ CMA includes an intact copy of the complete Baritone Forge runtime as a nested J
 - Minecraft branch: `1.18.2`
 - Upstream release: `v1.8.6`
 - Pinned commit: `1d090d4292542f855963aa7e3d4bcc9662ac2e11`
-- Local pinned branch: `cma-pinned-1.8.6`
-- Corresponding local source: `E:\Git Repo's\Baritone-1.18.2`
 - Embedded artifact: `vendor/baritone/baritone-unoptimized-forge-1.8.6.jar`
 - Artifact SHA-256: `32A289F9F09D2DB09D1B6B15C1E825E4F81024090CB2E81FF20DEF986FDD7FA5`
 - License: GNU Lesser General Public License v3.0 or later
@@ -22,7 +20,7 @@ From the pinned Baritone source checkout:
 & .\gradlew.bat build '-Pbaritone.forge_build' '-Ploom.platform=forge'
 ```
 
-The upstream ProGuard step cannot parse repository paths containing spaces or apostrophes. The build still completes compilation, tests, remapping, and produces this complete artifact before that optional optimization step fails:
+The build compiles, runs tests, remaps, and writes the unoptimized Forge artifact to:
 
 ```text
 build/libs/baritone-unoptimized-forge-1.8.6.jar

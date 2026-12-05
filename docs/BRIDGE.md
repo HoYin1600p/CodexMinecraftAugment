@@ -186,7 +186,7 @@ repository helper; it discovers the actual port and token and performs both
 authenticated `/v1/health` and `/v1/status` checks:
 
 ```powershell
-.\scripts\cma-bridge-ready.ps1 -InstanceName 'CMA Remastered'
+.\scripts\cma-bridge-ready.ps1 -InstanceName 'MyInstance'
 ```
 
 The result distinguishes process discovery, authentication, running state, armed
@@ -315,12 +315,12 @@ do. `scripts/cma-agent.ps1` additionally resolves a named Prism instance and its
 live bridge registry:
 
 ```powershell
-.\scripts\cma-agent.ps1 state -InstanceName 'CMA Remastered'
-.\scripts\cma-agent.ps1 chat -InstanceName 'CMA Remastered' -AfterSequence 42 -Limit 50
-.\scripts\cma-agent.ps1 players -InstanceName 'CMA Remastered'
-.\scripts\cma-agent.ps1 context -InstanceName 'CMA Remastered'
-.\scripts\cma-agent.ps1 guide -InstanceName 'CMA Remastered' -Goal 'mine coal'
-.\scripts\cma-agent.ps1 do -InstanceName 'CMA Remastered' -Action world.mine.block `
+.\scripts\cma-agent.ps1 state -InstanceName 'MyInstance'
+.\scripts\cma-agent.ps1 chat -InstanceName 'MyInstance' -AfterSequence 42 -Limit 50
+.\scripts\cma-agent.ps1 players -InstanceName 'MyInstance'
+.\scripts\cma-agent.ps1 context -InstanceName 'MyInstance'
+.\scripts\cma-agent.ps1 guide -InstanceName 'MyInstance' -Goal 'mine coal'
+.\scripts\cma-agent.ps1 do -InstanceName 'MyInstance' -Action world.mine.block `
   -ArgumentsJson '{"x":10,"y":64,"z":10,"expectedSelector":"#forge:ores/coal"}'
 ```
 

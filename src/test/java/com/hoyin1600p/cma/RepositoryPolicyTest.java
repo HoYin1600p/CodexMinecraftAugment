@@ -44,7 +44,7 @@ class RepositoryPolicyTest {
     @Test
     void repositoryRetainsMandatoryAgentEvidenceWorkflow() throws IOException {
         String instructions = Files.readString(Path.of("AGENTS.md"));
-        String handbook = Files.readString(Path.of("CMA_AGENT_HANDBOOK.md"));
+        String handbook = HandbookTestSupport.readFullHandbook();
 
         for (String script : REQUIRED_AGENT_SCRIPTS) {
             assertTrue(Files.isRegularFile(Path.of(script)), () -> "Missing agent evidence script: " + script);
@@ -62,5 +62,58 @@ class RepositoryPolicyTest {
         assertTrue(handbook.contains("agent-archives/YYYY-MM-DD"));
         assertTrue(Files.isRegularFile(Path.of("scripts/history/Test-CmaPrivatePaths.ps1")));
         assertTrue(handbook.contains("<shadow-workspace>/logs/client-runtime/instances/<game-root-sha256>/audit.jsonl"));
+    }
+
+    @Test
+    void progressiveDisclosureEntryDocsStaySlimAndLeaveNoOrphans() throws IOException {
+        Path readmePath = Path.of("README.md");
+        Path handbookRouterPath = Path.of("CMA_AGENT_HANDBOOK.md");
+        Path agentIndexPath = Path.of("docs/agent/README.md");
+        Path claudeSkillPath = Path.of(".claude/skills/cma-work/SKILL.md");
+
+        long readmeBytes = Files.size(readmePath);
+        long handbookRouterBytes = Files.size(handbookRouterPath);
+        long claudeSkillBytes = Files.size(claudeSkillPath);
+
+        assertTrue(readmeBytes <= 11_000L,
+                () -> "README.md exceeded slim progressive-disclosure ceiling: " + readmeBytes + " bytes");
+        assertTrue(handbookRouterBytes <= 6_600L,
+                () -> "CMA_AGENT_HANDBOOK.md router exceeded ceiling: " + handbookRouterBytes + " bytes");
+        assertTrue(claudeSkillBytes <= 22_500L,
+                () -> ".claude/skills/cma-work/SKILL.md exceeded ceiling: " + claudeSkillBytes + " bytes");
+
+        String readme = Files.readString(readmePath);
+        assertTrue(readme.contains("docs/agent/README.md"), "README.md must link unified index docs/agent/README.md");
+        assertTrue(readme.contains("CMA_AGENT_HANDBOOK.md"), "README.md must link CMA_AGENT_HANDBOOK.md");
+
+        String claudeSkill = Files.readString(claudeSkillPath);
+        assertTrue(claudeSkill.contains("references/claude-adapter.md"),
+                ".claude/skills/cma-work/SKILL.md must link references/claude-adapter.md");
+        assertTrue(claudeSkill.contains("references/runtime-workflows.md"),
+                ".claude/skills/cma-work/SKILL.md must link references/runtime-workflows.md");
+
+        HandbookTestSupport.assertAllChaptersLinkedFromRouter();
+
+        String agentIndex = Files.readString(agentIndexPath);
+        String handbookRouter = HandbookTestSupport.readRouter();
+        Path docsRoot = Path.of("docs");
+        Path agentDir = docsRoot.resolve("agent");
+        try (var stream = Files.walk(docsRoot)) {
+            List<Path> allDocs = stream
+                    .filter(Files::isRegularFile)
+                    .filter(p -> p.getFileName().toString().endsWith(".md"))
+                    .toList();
+            for (Path doc : allDocs) {
+                String posix = docsRoot.relativize(doc).toString().replace('\\', '/');
+                if ("agent/README.md".equals(posix)) {
+                    continue;
+                }
+                String relFromAgentIndex = agentDir.relativize(doc).toString().replace('\\', '/');
+                boolean linkedFromIndex = agentIndex.contains("(" + relFromAgentIndex + ")");
+                boolean linkedFromHandbook = posix.startsWith("handbook/") && handbookRouter.contains("(docs/" + posix + ")");
+                assertTrue(linkedFromIndex || linkedFromHandbook,
+                        () -> "Orphan documentation file not linked from docs/agent/README.md or CMA_AGENT_HANDBOOK.md: docs/" + posix);
+            }
+        }
     }
 }

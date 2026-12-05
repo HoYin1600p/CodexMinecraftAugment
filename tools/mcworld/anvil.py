@@ -1,7 +1,5 @@
 """Anvil region sectors and flattened block-state palettes (stdlib)."""
 
-# Adapted from BuildScape-26.2 scripts/showcase/anvil.py.
-
 import gzip
 import os
 from pathlib import Path

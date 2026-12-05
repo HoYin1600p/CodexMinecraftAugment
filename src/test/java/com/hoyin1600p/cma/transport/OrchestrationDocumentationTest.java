@@ -37,7 +37,7 @@ class OrchestrationDocumentationTest {
         String runner = Files.readString(runnerPath);
         String controller = Files.readString(controllerPath);
         String documentation = Files.readString(documentationPath);
-        String handbook = Files.readString(Path.of("CMA_AGENT_HANDBOOK.md"));
+        String handbook = com.hoyin1600p.cma.HandbookTestSupport.readFullHandbook();
 
         assertTrue(runner.contains("WAITING_OPERATOR"));
         assertTrue(runner.contains("allowMutating"));

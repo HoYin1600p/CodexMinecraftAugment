@@ -1,0 +1,16 @@
+[
+  {
+    "id": "examplemod:legacy_oak_planks",
+    "vanilla": "minecraft:oak_planks",
+    "x": 10,
+    "y": -60,
+    "z": 10
+  },
+  {
+    "id": "examplemod:legacy_stone_bricks",
+    "vanilla": "minecraft:stone_bricks",
+    "x": 12,
+    "y": -60,
+    "z": 10
+  }
+]
