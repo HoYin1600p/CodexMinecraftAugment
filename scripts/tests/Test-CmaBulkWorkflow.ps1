@@ -653,6 +653,17 @@ exit 0
         }
         $p1Out = $p1.StandardOutput.ReadToEnd() + "`n" + $p1.StandardError.ReadToEnd()
         Assert-True ($p1.ExitCode -eq 0) "[$adapter][f] First lock-holding runner should finish cleanly (exit $($p1.ExitCode)): $p1Out"
+        # Lock file must be retained on release (no unlink race on POSIX) AND be immediately re-acquirable
+        $lockFilesF = @(Get-ChildItem -LiteralPath $cleanSessionEnv['CMA_BULK_LOCK_DIR'] -Filter '*.lock' -File -ErrorAction SilentlyContinue)
+        Assert-True ($lockFilesF.Count -ge 1) "[$adapter][f] Lock file must remain on disk after handle release (no unlink race)"
+        $resF3 = Invoke-IsolatedProcess -FilePath $pwsh -WorkingDirectory $caseF -EnvOverrides $cleanSessionEnv -Arguments @(
+            '-NoProfile', '-NonInteractive', '-File', $runnerPath,
+            '-Config', $cfgF, '-Target', 'probe',
+            '-PrismRoot', $prismF,
+            '-McCheckScript', $passStub,
+            '-SkipJarSync', '-AllowMultiClient'
+        )
+        Assert-True ($resF3.ExitCode -eq 0) "[$adapter][f] Subsequent runner must cleanly re-acquire retained lock file: $($resF3.Output)"
 
         # ------------------------------------------------------------------
         # (g) Acquired JVM identity binding (PID + StartTimeUtc):
@@ -714,6 +725,10 @@ exit 0
             if ($jvmMode -eq 'owned') {
                 Assert-True ($resG.ExitCode -eq 0) "[$adapter][g-$jvmMode] Owned JVM lifecycle should exit 0: $($resG.Output)"
                 Assert-True (Test-Path -LiteralPath $quitSentinel -PathType Leaf) "[$adapter][g-$jvmMode] Owned JVM must be quit during teardown"
+                if (Test-Path -LiteralPath $quitSentinel -PathType Leaf) {
+                    $quitArgsText = Get-Content -LiteralPath $quitSentinel -Raw
+                    Assert-True ($quitArgsText -match '-ExpectedProcessId\s+41001' -and $quitArgsText -match [regex]::Escape($t1Utc)) "[$adapter][g-$jvmMode] Stop-OwnedClient must forward -ExpectedProcessId and -ExpectedProcessStartTimeUtc to cma-instance.ps1 quit; got: $quitArgsText"
+                }
                 Assert-True ($sumG.hadFailure -eq $false -and $sumG.teardownFailed -eq $false) "[$adapter][g-$jvmMode] Summary must be clean"
             } else {
                 Assert-True ($resG.ExitCode -ne 0) "[$adapter][g-$jvmMode] Replacement JVM must cause non-zero runner exit"
@@ -721,6 +736,61 @@ exit 0
                 Assert-True ($sumG.hadFailure -eq $true -and $sumG.teardownFailed -eq $true) "[$adapter][g-$jvmMode] Summary must record hadFailure=true and teardownFailed=true"
             }
         }
+
+        # ------------------------------------------------------------------
+        # (g4) Foreign JVM appearing AFTER preflight but BEFORE first launch:
+        #      even with -FreshClient and fresh StartTimeUtc, runner must NOT
+        #      adopt, reuse, or quit the foreign client.
+        # ------------------------------------------------------------------
+        $caseG4 = Join-Path $adapterDir 'case-g4-prelaunch-foreign'
+        $fakeRepoG4 = Join-Path $caseG4 'fake-cma'
+        $fakeScriptsG4 = Join-Path $fakeRepoG4 'scripts'
+        New-Item -ItemType Directory -Path $fakeScriptsG4 -Force | Out-Null
+        $quitSentinelG4 = Join-Path $caseG4 'quit-called.flag'
+        $probeFileG4 = Join-Path $caseG4 'jvm-probe.json'
+        $prismG4 = Join-Path $caseG4 'prism'
+        $instDirG4 = Join-Path $prismG4 'instances/CMA-Test-PrelaunchForeign'
+        New-Item -ItemType Directory -Path (Join-Path $instDirG4 '.minecraft') -Force | Out-Null
+        New-Item -ItemType Directory -Path (Join-Path $caseG4 'specs/probe') -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $caseG4 'specs/probe/01-first.json') -Value '{"steps":[]}' -Encoding utf8
+        Set-Content -LiteralPath (Join-Path $fakeScriptsG4 'cma-instance.ps1') -Encoding utf8 -Value @'
+param([Parameter(ValueFromRemainingArguments = $true)]$Rest)
+if ($env:CMA_TEST_QUIT_SENTINEL) {
+    Set-Content -LiteralPath $env:CMA_TEST_QUIT_SENTINEL -Value ($Rest -join ' ') -Encoding utf8
+}
+exit 0
+'@
+        $foreignNowUtc = [DateTime]::UtcNow.ToString('o')
+        $foreignCmdG4 = "javaw.exe -Dorg.prismlauncher.instance=""$instDirG4"" net.minecraft.client.main.Main"
+        @{
+            snapshots = @(
+                @(),
+                @([ordered]@{ ProcessId = 49999; StartTimeUtc = $foreignNowUtc; CommandLine = $foreignCmdG4 })
+            )
+        } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $probeFileG4 -Encoding utf8
+
+        $cfgG4 = Join-Path $caseG4 'targets.json'
+        @{ targets = @{ probe = @{ instance = 'CMA-Test-PrelaunchForeign' } }; batches = @('01-first.json') } |
+            ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $cfgG4 -Encoding utf8
+
+        $envG4 = @{}
+        foreach ($k in $cleanSessionEnv.Keys) { $envG4[$k] = $cleanSessionEnv[$k] }
+        $envG4['CMA_BULK_JVM_PROBE_FILE'] = $probeFileG4
+        $envG4['CMA_TEST_QUIT_SENTINEL'] = $quitSentinelG4
+
+        $resG4 = Invoke-IsolatedProcess -FilePath $pwsh -WorkingDirectory $caseG4 -EnvOverrides $envG4 -Arguments @(
+            '-NoProfile', '-NonInteractive', '-File', $runnerPath,
+            '-Config', $cfgG4, '-Target', 'probe',
+            '-CmaRepo', $fakeRepoG4,
+            '-PrismRoot', $prismG4,
+            '-McCheckScript', $passStub,
+            '-FreshClient', '-SkipJarSync', '-AllowMultiClient'
+        )
+        Assert-True ($resG4.ExitCode -ne 0) "[$adapter][g4] Foreign JVM appearing before first launch must cause non-zero exit"
+        Assert-True (-not (Test-Path -LiteralPath $quitSentinelG4)) "[$adapter][g4] Runner must NOT quit a foreign JVM that appeared before first launch (even with -FreshClient)"
+        Assert-True (-not (Test-Path -LiteralPath (Join-Path $caseG4 'runs/probe/01-first/last-run.json'))) "[$adapter][g4] Runner must NOT invoke mc-check when foreign JVM appeared before first launch"
+        $sumG4 = Get-Content -LiteralPath (Join-Path $caseG4 'runs/probe/target_summary.json') -Raw | ConvertFrom-Json
+        Assert-True ($sumG4.hadFailure -eq $true -and $sumG4.teardownFailed -eq $true) "[$adapter][g4] Summary must record hadFailure=true and teardownFailed=true"
     }
 
     # ------------------------------------------------------------------

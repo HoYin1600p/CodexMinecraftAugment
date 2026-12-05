@@ -207,6 +207,89 @@ $requested = ($env:CMA_TEST_WC_REQUESTED -ne '0')
         }
     } finally { Stop-Process -Id $stand.Id -Force -ErrorAction SilentlyContinue }
 
+    # Identity-bound quit: -ExpectedProcessId / -ExpectedProcessStartTimeUtc must refuse mismatched PID or start time,
+    # refuse retrying against a replacement client, and quit cleanly when PID + start time match.
+    $standA = Start-Process -FilePath $hostExecutable -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 60' -PassThru @hidden
+    $standB = Start-Process -FilePath $hostExecutable -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 60' -PassThru @hidden
+    try {
+        Start-Sleep -Milliseconds 300
+        $standAStartUtc = (Get-Process -Id $standA.Id).StartTime.ToUniversalTime().ToString('o')
+        $standBStartUtc = (Get-Process -Id $standB.Id).StartTime.ToUniversalTime().ToString('o')
+
+        # 1) Wrong ExpectedProcessId -> refuses client.quit and window close, exits 1
+        Remove-Item -LiteralPath $windowLog -ErrorAction SilentlyContinue
+        New-Item -ItemType File -Path $callLog -Force | Out-Null
+        $env:CMA_TEST_PID = [string]$standB.Id; $env:CMA_TEST_KILL_ON = '1'; $env:CMA_TEST_THROW = '0'
+        $json = & $script quit -Instance 'Quit Test' -PrismRoot $prismRoot -RuntimeDirectory $runtime -TimeoutSec 2 `
+            -ExpectedProcessId $standA.Id -ExpectedProcessStartTimeUtc $standAStartUtc `
+            -ResolveScript $resolveStub -AgentScript $agentStub -GameProcessPattern '^pwsh$' -WindowCloseScript $windowStub
+        $code = $LASTEXITCODE
+        $mismatch = $json | ConvertFrom-Json
+        if ($code -ne 1 -or $mismatch.exited -or $mismatch.reason -ne 'process_identity_mismatch' -or
+            @(Get-Content -LiteralPath $callLog).Count -ne 0 -or (Test-Path -LiteralPath $windowLog) -or
+            -not (Get-Process -Id $standB.Id -ErrorAction SilentlyContinue)) {
+            throw "quit must refuse mismatched ExpectedProcessId without sending client.quit: $json"
+        }
+
+        # 2) Same PID but wrong ExpectedProcessStartTimeUtc -> refuses client.quit, exits 1
+        New-Item -ItemType File -Path $callLog -Force | Out-Null
+        $json = & $script quit -Instance 'Quit Test' -PrismRoot $prismRoot -RuntimeDirectory $runtime -TimeoutSec 2 `
+            -ExpectedProcessId $standB.Id -ExpectedProcessStartTimeUtc '2020-01-01T00:00:00.0000000Z' `
+            -ResolveScript $resolveStub -AgentScript $agentStub -GameProcessPattern '^pwsh$' -WindowCloseScript $windowStub
+        $code = $LASTEXITCODE
+        $startMismatch = $json | ConvertFrom-Json
+        if ($code -ne 1 -or $startMismatch.exited -or $startMismatch.reason -ne 'process_identity_mismatch' -or
+            @(Get-Content -LiteralPath $callLog).Count -ne 0 -or
+            -not (Get-Process -Id $standB.Id -ErrorAction SilentlyContinue)) {
+            throw "quit must refuse mismatched ExpectedProcessStartTimeUtc without sending client.quit: $json"
+        }
+
+        # 3) Replacement client appears before retry -> must NOT send retry client.quit to the replacement
+        $pidFile = Join-Path $stubs 'current-pid.txt'
+        Set-Content -LiteralPath $pidFile -Value ([string]$standA.Id) -Encoding utf8NoBOM
+        $swapResolve = Join-Path $stubs 'resolve-swap.ps1'
+        Set-Content -LiteralPath $swapResolve -Encoding utf8NoBOM -Value @'
+param([Parameter(Position = 0)]$Operation, $Instance, $PrismRoot, $PrismLauncher)
+$id = [int](Get-Content -LiteralPath $env:CMA_TEST_PIDFILE -Raw).Trim()
+[ordered]@{ instance = [ordered]@{ name = 'Quit Test'; instanceId = 'quit-test'; running = ($id -gt 0); processId = $id } } | ConvertTo-Json
+'@
+        $swapAgent = Join-Path $stubs 'agent-swap.ps1'
+        Set-Content -LiteralPath $swapAgent -Encoding utf8NoBOM -Value @'
+param([Parameter(Position = 0)]$Operation, $InstanceName, $Action, $ArgumentsJson, $PrismRoot)
+Add-Content -LiteralPath $env:CMA_TEST_CALLS -Value "$Operation $InstanceName $Action"
+Set-Content -LiteralPath $env:CMA_TEST_PIDFILE -Value $env:CMA_TEST_NEXT_PID -Encoding utf8NoBOM
+'{}'
+'@
+        $env:CMA_TEST_PIDFILE = $pidFile
+        $env:CMA_TEST_NEXT_PID = [string]$standB.Id
+        New-Item -ItemType File -Path $callLog -Force | Out-Null
+        $json = & $script quit -Instance 'Quit Test' -PrismRoot $prismRoot -RuntimeDirectory $runtime -TimeoutSec 1 `
+            -ExpectedProcessId $standA.Id -ExpectedProcessStartTimeUtc $standAStartUtc `
+            -ResolveScript $swapResolve -AgentScript $swapAgent -GameProcessPattern '^pwsh$'
+        $code = $LASTEXITCODE
+        $replaced = $json | ConvertFrom-Json
+        if ($code -ne 1 -or $replaced.exited -or $replaced.retried -or $replaced.reason -ne 'process_replaced_before_retry' -or
+            @(Get-Content -LiteralPath $callLog).Count -ne 1 -or
+            -not (Get-Process -Id $standB.Id -ErrorAction SilentlyContinue)) {
+            throw "quit must refuse retry when a replacement process appears before retry: $json"
+        }
+
+        # 4) Exact matching ExpectedProcessId + ExpectedProcessStartTimeUtc -> quits cleanly
+        New-Item -ItemType File -Path $callLog -Force | Out-Null
+        $env:CMA_TEST_PID = [string]$standB.Id; $env:CMA_TEST_KILL_ON = '1'; $env:CMA_TEST_THROW = '0'
+        $json = & $script quit -Instance 'Quit Test' -PrismRoot $prismRoot -RuntimeDirectory $runtime -TimeoutSec 5 `
+            -ExpectedProcessId $standB.Id -ExpectedProcessStartTimeUtc $standBStartUtc `
+            -ResolveScript $resolveStub -AgentScript $agentStub -GameProcessPattern '^pwsh$'
+        $code = $LASTEXITCODE
+        $matched = $json | ConvertFrom-Json
+        if ($code -ne 0 -or -not $matched.exited -or $matched.reason -ne 'exited' -or @(Get-Content -LiteralPath $callLog).Count -ne 1) {
+            throw "quit must succeed when ExpectedProcessId and ExpectedProcessStartTimeUtc match: $json"
+        }
+    } finally {
+        Stop-Process -Id $standA.Id -Force -ErrorAction SilentlyContinue
+        Stop-Process -Id $standB.Id -Force -ErrorAction SilentlyContinue
+    }
+
     # Game identity by --gameDir: a client that crashed BEFORE the bridge started (resolver reports it not running because
     # the registry is old) is still the game when its command line names the instance's game root.
     $standIn = Join-Path $stubs 'standin.ps1'

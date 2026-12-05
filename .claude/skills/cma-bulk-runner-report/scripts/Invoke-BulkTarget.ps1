@@ -437,18 +437,46 @@ if ($hasSessionContext) {
     }
 }
 
+function Get-ProcessStartUtcString([int]$ProcId, [string]$FallbackUtc = '') {
+    try {
+        $p = Get-Process -Id $ProcId -ErrorAction SilentlyContinue
+        if ($null -ne $p) {
+            return $p.StartTime.ToUniversalTime().ToString('o')
+        }
+    } catch { }
+    return $FallbackUtc
+}
+
+$script:jvmProbeCursor = 0
+
 function Get-RunningMinecraftJvms {
     $mcRegex = 'PrismLauncher|org\.prismlauncher|net\.minecraft|fabricmc|neoforged|minecraftforge'
     if (-not [string]::IsNullOrWhiteSpace($env:CMA_BULK_JVM_PROBE_FILE) -and (Test-Path -LiteralPath $env:CMA_BULK_JVM_PROBE_FILE -PathType Leaf)) {
         $probeRaw = Get-Content -LiteralPath $env:CMA_BULK_JVM_PROBE_FILE -Raw
         if ([string]::IsNullOrWhiteSpace($probeRaw)) { return @() }
-        $probeItems = @($probeRaw | ConvertFrom-Json)
+        $probeParsed = $probeRaw | ConvertFrom-Json
+        if ($probeParsed -is [System.Management.Automation.PSCustomObject] -and $probeParsed.PSObject.Properties['snapshots']) {
+            $snaps = @($probeParsed.snapshots)
+            if ($snaps.Count -eq 0) { return @() }
+            $idx = [Math]::Min($script:jvmProbeCursor, $snaps.Count - 1)
+            $script:jvmProbeCursor++
+            $probeItems = @($snaps[$idx])
+        } else {
+            $probeItems = @($probeParsed)
+        }
         return @($probeItems | Where-Object {
             $null -ne $_ -and [string]$_.CommandLine -match $mcRegex
         } | ForEach-Object {
+            $probeStart = if ($_.StartTimeUtc -is [DateTime]) {
+                $_.StartTimeUtc.ToUniversalTime().ToString('o')
+            } elseif ($_.StartTimeUtc -is [DateTimeOffset]) {
+                $_.StartTimeUtc.UtcDateTime.ToString('o')
+            } else {
+                [string]$_.StartTimeUtc
+            }
             [pscustomobject]@{
                 ProcessId    = [int]$_.ProcessId
-                StartTimeUtc = [string]$_.StartTimeUtc
+                StartTimeUtc = $probeStart
                 CommandLine  = [string]$_.CommandLine
             }
         })
@@ -469,20 +497,23 @@ function Get-RunningMinecraftJvms {
                     if ($exe -notmatch '^java(\.exe)?$') { continue }
                     $cmd = $parts -join ' '
                     if ($cmd -match $mcRegex) {
-                        $startToken = ''
-                        $statFile = Join-Path $procDir.FullName 'stat'
-                        if (Test-Path -LiteralPath $statFile -PathType Leaf) {
-                            $statText = [System.IO.File]::ReadAllText($statFile)
-                            $closeParen = $statText.LastIndexOf(')')
-                            if ($closeParen -ge 0) {
-                                $fields = $statText.Substring($closeParen + 1).Trim() -split '\s+'
-                                if ($fields.Count -ge 20) {
-                                    $startToken = "ticks:$($fields[19])"
+                        $procId = [int]$procDir.Name
+                        $startToken = Get-ProcessStartUtcString -ProcId $procId
+                        if ([string]::IsNullOrWhiteSpace($startToken)) {
+                            $statFile = Join-Path $procDir.FullName 'stat'
+                            if (Test-Path -LiteralPath $statFile -PathType Leaf) {
+                                $statText = [System.IO.File]::ReadAllText($statFile)
+                                $closeParen = $statText.LastIndexOf(')')
+                                if ($closeParen -ge 0) {
+                                    $fields = $statText.Substring($closeParen + 1).Trim() -split '\s+'
+                                    if ($fields.Count -ge 20) {
+                                        $startToken = "ticks:$($fields[19])"
+                                    }
                                 }
                             }
                         }
                         $null = $results.Add([pscustomobject]@{
-                            ProcessId    = [int]$procDir.Name
+                            ProcessId    = $procId
                             StartTimeUtc = $startToken
                             CommandLine  = $cmd
                         })
@@ -500,8 +531,9 @@ function Get-RunningMinecraftJvms {
                 $firstToken = ($cmd -split '\s+', 2)[0]
                 $exe = [System.IO.Path]::GetFileName($firstToken)
                 if ($exe -match '^java$' -and $cmd -match $mcRegex) {
-                    $startUtc = $lstart
-                    try { $startUtc = [DateTime]::Parse($lstart).ToUniversalTime().ToString('o') } catch { }
+                    $fallbackUtc = $lstart
+                    try { $fallbackUtc = [DateTime]::Parse($lstart).ToUniversalTime().ToString('o') } catch { }
+                    $startUtc = Get-ProcessStartUtcString -ProcId $procId -FallbackUtc $fallbackUtc
                     $null = $results.Add([pscustomobject]@{
                         ProcessId    = $procId
                         StartTimeUtc = $startUtc
@@ -515,9 +547,11 @@ function Get-RunningMinecraftJvms {
     return @(Get-CimInstance Win32_Process -Filter "Name='javaw.exe' OR Name='java.exe'" -ErrorAction SilentlyContinue |
         Where-Object { $_.CommandLine -match $mcRegex } |
         ForEach-Object {
-            $startUtc = if ($_.CreationDate) { ([DateTime]$_.CreationDate).ToUniversalTime().ToString('o') } else { '' }
+            $procId = [int]$_.ProcessId
+            $fallbackUtc = if ($_.CreationDate) { ([DateTime]$_.CreationDate).ToUniversalTime().ToString('o') } else { '' }
+            $startUtc = Get-ProcessStartUtcString -ProcId $procId -FallbackUtc $fallbackUtc
             [pscustomobject]@{
-                ProcessId    = [int]$_.ProcessId
+                ProcessId    = $procId
                 StartTimeUtc = $startUtc
                 CommandLine  = [string]$_.CommandLine
             }
@@ -618,11 +652,9 @@ function Enter-InstanceReservationLock([string]$LockPath) {
 }
 
 function Exit-InstanceReservationLock($LockStream, [string]$LockPath) {
+    # Release only the OS lock handle; keep the lock file in place so POSIX flock cannot race across unlinked inodes.
     if ($null -ne $LockStream) {
         try { $LockStream.Dispose() } catch { }
-    }
-    if (-not [string]::IsNullOrWhiteSpace($LockPath) -and (Test-Path -LiteralPath $LockPath -PathType Leaf)) {
-        try { Remove-Item -LiteralPath $LockPath -Force -ErrorAction SilentlyContinue } catch { }
     }
 }
 
@@ -630,7 +662,7 @@ $script:acquiredJvm = $null
 $script:ownershipViolation = $false
 $script:ownershipReason = ''
 
-function Sync-AcquiredJvm([DateTime]$LaunchWindowStartUtc) {
+function Sync-AcquiredJvm([DateTime]$LaunchWindowStartUtc, [switch]$AllowAcquire) {
     $live = @(Get-TargetInstanceJvmSnapshot)
     if ($live.Count -eq 0) {
         $script:acquiredJvm = $null
@@ -646,6 +678,13 @@ function Sync-AcquiredJvm([DateTime]$LaunchWindowStartUtc) {
     }
     $cur = $live[0]
     if ($null -eq $script:acquiredJvm) {
+        if (-not $AllowAcquire) {
+            return [pscustomobject]@{
+                State  = 'foreign'
+                Live   = $live
+                Reason = "Running JVM PID $($cur.ProcessId) (started $($cur.StartTimeUtc)) appeared without an attributable launch from this run; refusing to adopt or quit foreign client."
+            }
+        }
         if (-not [string]::IsNullOrWhiteSpace($cur.StartTimeUtc) -and -not $cur.StartTimeUtc.StartsWith('ticks:')) {
             try {
                 $curStartUtc = [DateTimeOffset]::Parse($cur.StartTimeUtc).UtcDateTime
@@ -753,7 +792,14 @@ function Stop-OwnedClient([int]$WaitSeconds = 15) {
         }
     }
 
-    $quitArgs = @('quit', '-InstanceName', $instance)
+    $quitArgs = @(
+        'quit',
+        '-InstanceName', $instance,
+        '-ExpectedProcessId', [string]$script:acquiredJvm.ProcessId
+    )
+    if (-not [string]::IsNullOrWhiteSpace($script:acquiredJvm.StartTimeUtc)) {
+        $quitArgs += @('-ExpectedProcessStartTimeUtc', [string]$script:acquiredJvm.StartTimeUtc)
+    }
     if (-not [string]::IsNullOrWhiteSpace($PrismRoot)) {
         $quitArgs += @('-PrismRoot', $PrismRoot)
     }
@@ -903,7 +949,7 @@ try {
                 }
                 $newWorldStartUtc = [DateTime]::UtcNow
                 $rc = Invoke-StepScript (Join-Path $CmaRepo 'scripts/cma-new-world.ps1') $newWorldArgs
-                $syncAfterNew = Sync-AcquiredJvm -LaunchWindowStartUtc $newWorldStartUtc
+                $syncAfterNew = Sync-AcquiredJvm -LaunchWindowStartUtc $newWorldStartUtc -AllowAcquire
                 if ($syncAfterNew.State -in @('replaced', 'foreign', 'ambiguous')) {
                     $script:ownershipViolation = $true
                     $script:ownershipReason = $syncAfterNew.Reason
@@ -981,6 +1027,7 @@ try {
                 }
             }
 
+            $batchCanLaunch = (-not $clientRunning) -or [bool]$FreshClient
             $mcArgs = @('-Spec', $specPath, '-Instance', $instance, '-CmaRepo', $CmaRepo, '-WorkDir', $workDir)
             if (-not [string]::IsNullOrWhiteSpace($PrismRoot)) {
                 $mcArgs += @('-PrismRoot', $PrismRoot)
@@ -1001,7 +1048,7 @@ try {
             $bEnd = Get-Date
             $batchEndUtc = [DateTime]::UtcNow
 
-            $postBatchSync = Sync-AcquiredJvm -LaunchWindowStartUtc $batchStartUtc
+            $postBatchSync = Sync-AcquiredJvm -LaunchWindowStartUtc $batchStartUtc -AllowAcquire:$batchCanLaunch
             if ($postBatchSync.State -in @('replaced', 'foreign', 'ambiguous')) {
                 $script:ownershipViolation = $true
                 $script:ownershipReason = $postBatchSync.Reason

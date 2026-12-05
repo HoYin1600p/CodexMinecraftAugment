@@ -52,6 +52,10 @@ param(
     [Alias('TimeoutSec')]
     [ValidateRange(1, 600)]
     [int]$QuitTimeoutSeconds = 60,
+    # quit only: bind quit, window-close fallback, and retry strictly to this process identity (PID + UTC start time).
+    [ValidateRange(0, 2147483647)]
+    [int]$ExpectedProcessId = 0,
+    [string]$ExpectedProcessStartTimeUtc = '',
     # quit only: test seams for the instance resolver and the CMA action submitter. Defaults are the real scripts.
     [string]$ResolveScript = '',
     [string]$AgentScript = '',
@@ -333,6 +337,38 @@ function Request-GameWindowClose {
     return Invoke-CmaMainWindowClose -ProcessId $ProcessId
 }
 
+function Test-ExpectedGameProcessMatch {
+    param([int]$ProcessId, $StartTicks)
+    if ($ExpectedProcessId -le 0 -and [string]::IsNullOrWhiteSpace($ExpectedProcessStartTimeUtc)) {
+        return $true
+    }
+    if ($ExpectedProcessId -gt 0 -and $ProcessId -ne $ExpectedProcessId) {
+        return $false
+    }
+    if (-not [string]::IsNullOrWhiteSpace($ExpectedProcessStartTimeUtc)) {
+        if ($null -eq $StartTicks -or [long]$StartTicks -le 0) {
+            return $false
+        }
+        $rawExpected = $ExpectedProcessStartTimeUtc.Trim()
+        if ($rawExpected.StartsWith('ticks:')) {
+            return $false
+        }
+        try {
+            $expectedTicks = if ($rawExpected -match '^\d+$') {
+                [long]$rawExpected
+            } else {
+                [DateTimeOffset]::Parse($rawExpected).UtcDateTime.Ticks
+            }
+        } catch {
+            return $false
+        }
+        if ([math]::Abs([long]$StartTicks - [long]$expectedTicks) -gt [TimeSpan]::FromMilliseconds(10).Ticks) {
+            return $false
+        }
+    }
+    return $true
+}
+
 function Invoke-QuitOperation {
     param($Instance)
     $game = Get-InstanceGameProcess -Instance $Instance
@@ -346,7 +382,22 @@ function Invoke-QuitOperation {
     }
     $out.pid = $pid_
     $out.processMatch = [string]$game.method
+    if (-not (Test-ExpectedGameProcessMatch -ProcessId $pid_ -StartTicks $startTicks)) {
+        $out.expectedPid = $ExpectedProcessId
+        if (-not [string]::IsNullOrWhiteSpace($ExpectedProcessStartTimeUtc)) {
+            $out.expectedStartTimeUtc = $ExpectedProcessStartTimeUtc
+        }
+        $out.actualStartTimeUtc = if ([long]$startTicks -gt 0) { ([DateTime]::new([long]$startTicks, [DateTimeKind]::Utc)).ToString('o') } else { '' }
+        $out.exited = $false
+        $out.reason = 'process_identity_mismatch'
+        return $out
+    }
     $errors = @()
+    if (-not (Test-GameProcessAlive -ProcessId $pid_ -StartTicks $startTicks)) {
+        $out.reason = 'already_closed'
+        $out.clientDisposition = 'closed'
+        return $out
+    }
     $err = Send-ClientQuit -Instance $Instance
     if ($err) {
         # No bridge (client crashed or is stuck on a loading-error screen before the bridge started): close the
@@ -357,6 +408,13 @@ function Invoke-QuitOperation {
             $out.reason = 'exited'
             $out.quitErrors = @($errors | Select-Object -Unique)
             $out.clientDisposition = 'closed'
+            return $out
+        }
+        if (-not (Test-GameProcessAlive -ProcessId $pid_ -StartTicks $startTicks) -or
+            -not (Test-ExpectedGameProcessMatch -ProcessId $pid_ -StartTicks $startTicks)) {
+            $out.exited = $false
+            $out.reason = 'process_identity_mismatch'
+            $out.quitErrors = @($errors | Select-Object -Unique)
             return $out
         }
         $out.bridge = 'unreachable'
@@ -379,11 +437,32 @@ function Invoke-QuitOperation {
     if ($exited) {
         $out.reason = 'exited'
     } else {
-        $out.retried = $true
-        $err = Send-ClientQuit -Instance $Instance
-        if ($err) { $errors += $err }
-        $exited = Wait-GameProcessExit -ProcessId $pid_ -StartTicks $startTicks -Seconds $QuitTimeoutSeconds
-        $out.reason = if ($exited) { 'exited_after_retry' } else { 'still_running_after_retry' }
+        # Re-resolve the instance and game process before retrying client.quit so a replacement client cannot receive the retry
+        $freshInstance = (Resolve-Instance).instance
+        $recheck = Get-InstanceGameProcess -Instance $freshInstance
+        $recheckPid = if ($recheck.running) { [int]$recheck.processId } else { 0 }
+        $recheckStart = if ($recheckPid -gt 0) { Get-GameProcessStart -ProcessId $recheckPid } else { $null }
+        if (-not (Test-GameProcessAlive -ProcessId $pid_ -StartTicks $startTicks)) {
+            if ($recheckPid -gt 0 -and ($recheckPid -ne $pid_ -or $recheckStart -ne $startTicks)) {
+                $out.exited = $false
+                $out.reason = 'process_replaced_before_retry'
+                if ($errors.Count -gt 0) { $out.quitErrors = @($errors | Select-Object -Unique) }
+                return $out
+            }
+            $exited = $true
+            $out.reason = 'exited'
+        } elseif ($recheckPid -ne $pid_ -or $recheckStart -ne $startTicks -or -not (Test-ExpectedGameProcessMatch -ProcessId $recheckPid -StartTicks $recheckStart)) {
+            $out.exited = $false
+            $out.reason = 'process_replaced_before_retry'
+            if ($errors.Count -gt 0) { $out.quitErrors = @($errors | Select-Object -Unique) }
+            return $out
+        } else {
+            $out.retried = $true
+            $err = Send-ClientQuit -Instance $Instance
+            if ($err) { $errors += $err }
+            $exited = Wait-GameProcessExit -ProcessId $pid_ -StartTicks $startTicks -Seconds $QuitTimeoutSeconds
+            $out.reason = if ($exited) { 'exited_after_retry' } else { 'still_running_after_retry' }
+        }
     }
     $out.exited = [bool]$exited
     if ($errors.Count -gt 0) { $out.quitErrors = @($errors | Select-Object -Unique) }
