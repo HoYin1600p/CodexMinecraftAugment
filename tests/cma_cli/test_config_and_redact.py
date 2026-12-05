@@ -173,6 +173,14 @@ class TestRedact(unittest.TestCase):
             ("Proxy-Authorization: shortval", "shortval"),
             ('curl -H "Proxy-Authorization: Custom ProxyCustom99" http://127.0.0.1', "ProxyCustom99"),
             ('curl -H "Authorization: Custom CurlCustom88" http://127.0.0.1', "CurlCustom88"),
+            ('{"Proxy-Authorization": "Basic dXNlcjpwYXNzd29yZA=="}', "dXNlcjpwYXNzd29yZA=="),
+            ('{"Proxy-Authorization": "Custom JsonProxyCustom77"}', "JsonProxyCustom77"),
+            ("{'Authorization': 'shrt'}", "shrt"),
+            ("{'Authorization': 'MAC id=1, mac=PyDictMac66'}", "PyDictMac66"),
+            ("DEBUG Authorization: Custom MidLineCustom55", "MidLineCustom55"),
+            ("Host: x Authorization: Custom MidHostCustom44", "MidHostCustom44"),
+            ("DEBUG Proxy-Authorization: Custom MidProxyCustom33", "MidProxyCustom33"),
+            (("a_" * 35) + "token=LongKeySecretVal22", "LongKeySecretVal22"),
             ('{"password": "escaped\\"secret\\"val"}', 'escaped\\"secret\\"val'),
             ('{"bridge_token": "JsonBrTok1", "clientSecret": "JsonCliSec2", "X-CMA-Token": "JsonXCma3"}', "JsonBrTok1"),
             ('{"bridge_token": "JsonBrTok1", "clientSecret": "JsonCliSec2", "X-CMA-Token": "JsonXCma3"}', "JsonCliSec2"),
@@ -184,15 +192,27 @@ class TestRedact(unittest.TestCase):
                 self.assertNotIn(secret, redacted)
                 self.assertIn(redact.REDACTED, redacted)
 
-        # Normalized key redaction in redact_obj (catches snake_case / header / camelCase variants, keeps non-secrets)
+        # CRLF preservation on header line redaction
+        crlf_hdr = "Authorization: Bearer SecretCrlfTok123456\r\nHost: 127.0.0.1\r\n"
+        self.assertEqual(redact.redact_text(crlf_hdr), "Authorization: Bearer <redacted>\r\nHost: 127.0.0.1\r\n")
+
+        # Normalized key redaction in redact_obj (catches snake_case / header / camelCase / user* / issuer* / hash* / Proxy-Authorization)
         obj_out = redact.redact_obj(
             {
                 "bridge_token": "ObjBr1",
                 "X-Token": "ObjXt2",
                 "X-CMA-Token": "ObjXcma3",
+                "Proxy-Authorization": "Basic dXNlcjpwYXNz",
                 "clientSecret": "ObjCs4",
                 "client_secret": "ObjCs5",
                 "sessionToken": "ObjSt6",
+                "userToken": "ObjUt7",
+                "user_token": "ObjUt8",
+                "userPassword": "ObjUp9",
+                "user_password": "ObjUp10",
+                "issuerToken": "ObjIt11",
+                "hashedPassword": "ObjHp12",
+                "usedToken": "ObjUd13",
                 "tokenPath": "/safe/bridge-token.txt",
                 "leaseHandle": "lease-0123456789abcdef",
                 "hasToken": "yes",
@@ -200,8 +220,23 @@ class TestRedact(unittest.TestCase):
                 "requiresToken": "true",
             }
         )
-        for k in ("bridge_token", "X-Token", "X-CMA-Token", "clientSecret", "client_secret", "sessionToken"):
-            self.assertEqual(obj_out[k], redact.REDACTED)
+        for k in (
+            "bridge_token",
+            "X-Token",
+            "X-CMA-Token",
+            "Proxy-Authorization",
+            "clientSecret",
+            "client_secret",
+            "sessionToken",
+            "userToken",
+            "user_token",
+            "userPassword",
+            "user_password",
+            "issuerToken",
+            "hashedPassword",
+            "usedToken",
+        ):
+            self.assertEqual(obj_out[k], redact.REDACTED, f"Expected key {k!r} to be redacted")
         self.assertEqual(obj_out["tokenPath"], "/safe/bridge-token.txt")
         self.assertEqual(obj_out["leaseHandle"], "lease-0123456789abcdef")
         self.assertEqual(obj_out["hasToken"], "yes")
@@ -227,13 +262,17 @@ class TestRedact(unittest.TestCase):
             ("20KB-x-dash", "x-" * 10240),
             ("20KB-alnum", "a" * 20480),
             ("5KB-uuids", "-".join(str(uuid.uuid4()) for _ in range(145))),
+            ("20KB-json-quotes", '{"k": "' + ("-" * 20000) + '"}'),
+            ("20KB-unclosed-token-quote", 'token="' + ("a" * 20000)),
+            ("15KB-repeated-json-keys", '"a_token": "' * 1200),
         ]
         for label, payload in cases:
             with self.subTest(case=label):
                 t0 = time.perf_counter()
                 out = redact.redact_text(payload)
                 elapsed = time.perf_counter() - t0
-                self.assertEqual(out, payload)
+                if "token" not in label:
+                    self.assertEqual(out, payload)
                 self.assertLess(elapsed, 0.5, f"redact_text took {elapsed:.3f}s on {label} (possible ReDoS)")
 
 

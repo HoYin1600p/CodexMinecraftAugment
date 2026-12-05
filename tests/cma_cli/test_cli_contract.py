@@ -378,21 +378,23 @@ class TestCliContract(unittest.TestCase):
         self.assertEqual(rc_bp, contract.EXIT_FAIL)
         self.assertEqual(err_bp, "")
 
-        # Argparse error label uses ONLY registered subcommands (never echoes unknown commands or flag values)
+        # Argparse error label uses ONLY registered subcommands and error output redacts secret argv values
         leaked_arg = "SuperSecretArgToken123456"
-        for argv, expected_cmd in (
-            (["--json", "guide", "--token", leaked_arg, "extra"], "guide"),
-            (["--json", "guide", "-t", leaked_arg, "extra"], "guide"),
-            (["--json", "guide", "--auth", leaked_arg, "extra"], "guide"),
-            (["--json", "nosuchcmd", leaked_arg], "cli"),
+        token_43 = "A" * 43
+        for argv, expected_cmd, secret in (
+            (["--json", "guide", "--token", leaked_arg, "extra"], "guide", leaked_arg),
+            (["--json", "guide", "-t", leaked_arg, "extra"], "guide", leaked_arg),
+            (["--json", "guide", "--auth", leaked_arg, "extra"], "guide", leaked_arg),
+            (["--json", "guide", token_43, "extra"], "guide", token_43),
+            (["--json", "nosuchcmd", token_43], "cli", token_43),
         ):
             with self.subTest(argv=argv):
                 rc_sec, out_sec, err_sec = _run_cli(argv, env_overrides=self.env)
                 self.assertEqual(rc_sec, contract.EXIT_USAGE)
                 self.assertEqual(err_sec, "")
+                self.assertNotIn(secret, out_sec)
                 p_sec = json.loads(out_sec)
                 self.assertEqual(p_sec["command"], expected_cmd)
-                self.assertNotIn(leaked_arg, p_sec["command"])
 
 
 if __name__ == "__main__":

@@ -14,6 +14,7 @@ from .contract import CmaError, EXIT_FAIL, EXIT_OK, UsageError, emit_error
 from .guides import register_guides
 from .instance import register_instance
 from .package_ops import register_package_commands
+from .redact import is_valid_bridge_token
 from .session import discover_bridge_tokens, register_session
 from .targets import register_targets
 
@@ -200,22 +201,48 @@ def _handle_broken_pipe() -> int:
     return EXIT_FAIL
 
 
+def _extract_secret_argv_values(raw_argv: Sequence[str]) -> list[str]:
+    """Extract secret-flag-adjacent or bridge-token-shaped argv values so error messages never echo them."""
+    secrets: list[str] = []
+    take_next = False
+    secret_flag_hints = ("token", "secret", "password", "passwd", "auth", "lease")
+    for tok in raw_argv:
+        if take_next:
+            take_next = False
+            if tok and not tok.startswith("-") and len(tok) >= 8:
+                secrets.append(tok)
+            continue
+        low = tok.lower()
+        if low.startswith("-") and not low.endswith("-file"):
+            if "=" in tok:
+                flag_part, val_part = tok.split("=", 1)
+                if any(h in flag_part.lower() for h in secret_flag_hints) and len(val_part) >= 8:
+                    secrets.append(val_part)
+            elif low in {"-t", "-p"} or any(h in low for h in secret_flag_hints):
+                take_next = True
+            continue
+        if is_valid_bridge_token(tok):
+            secrets.append(tok)
+    return secrets
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     _configure_stdio_utf8()
     raw_argv = list(argv) if argv is not None else list(sys.argv[1:])
     parser = build_parser()
+    argv_secrets = _extract_secret_argv_values(raw_argv)
     try:
         args = parser.parse_args(raw_argv)
     except UsageError as exc:
         want_json = "--json" in raw_argv
-        tokens = discover_bridge_tokens(_extract_prism_from_argv(raw_argv))
+        tokens = discover_bridge_tokens(_extract_prism_from_argv(raw_argv)) + argv_secrets
         try:
             return emit_error(_guess_command_label_from_argv(raw_argv, parser), exc, as_json=want_json, tokens=tokens)
         except BrokenPipeError:
             return _handle_broken_pipe()
     except KeyboardInterrupt:
         want_json = "--json" in raw_argv
-        tokens = discover_bridge_tokens(_extract_prism_from_argv(raw_argv))
+        tokens = discover_bridge_tokens(_extract_prism_from_argv(raw_argv)) + argv_secrets
         try:
             return emit_error(
                 _guess_command_label_from_argv(raw_argv, parser),
@@ -249,7 +276,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except BrokenPipeError:
         return _handle_broken_pipe()
     except KeyboardInterrupt:
-        tokens = discover_bridge_tokens(getattr(args, "prism", None))
+        tokens = discover_bridge_tokens(getattr(args, "prism", None)) + argv_secrets
         try:
             return emit_error(
                 command_label,
@@ -260,7 +287,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         except BrokenPipeError:
             return _handle_broken_pipe()
     except Exception as exc:
-        tokens = discover_bridge_tokens(getattr(args, "prism", None))
+        tokens = discover_bridge_tokens(getattr(args, "prism", None)) + argv_secrets
         try:
             return emit_error(command_label, exc, as_json=bool(args.json), tokens=tokens)
         except BrokenPipeError:
