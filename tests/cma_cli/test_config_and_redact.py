@@ -165,6 +165,14 @@ class TestRedact(unittest.TestCase):
             ("Authorization: Basic dXNlcjpzZWNyZXQ=", "dXNlcjpzZWNyZXQ="),
             ("Authorization: Token RawSchemeTok123456", "RawSchemeTok123456"),
             ("Authorization: RawNoSchemeSecret123456", "RawNoSchemeSecret123456"),
+            ("Authorization: Custom s3cr3tvalue", "s3cr3tvalue"),
+            ('Authorization: MAC id="abc", mac="xyz987"', "xyz987"),
+            ("Authorization: short123", "short123"),
+            ("Proxy-Authorization: Basic dXNlcjpwYXNzd29yZA==", "dXNlcjpwYXNzd29yZA=="),
+            ("Proxy-Authorization: abcdef0123456789abcdef", "abcdef0123456789abcdef"),
+            ("Proxy-Authorization: shortval", "shortval"),
+            ('curl -H "Proxy-Authorization: Custom ProxyCustom99" http://127.0.0.1', "ProxyCustom99"),
+            ('curl -H "Authorization: Custom CurlCustom88" http://127.0.0.1', "CurlCustom88"),
             ('{"password": "escaped\\"secret\\"val"}', 'escaped\\"secret\\"val'),
             ('{"bridge_token": "JsonBrTok1", "clientSecret": "JsonCliSec2", "X-CMA-Token": "JsonXCma3"}', "JsonBrTok1"),
             ('{"bridge_token": "JsonBrTok1", "clientSecret": "JsonCliSec2", "X-CMA-Token": "JsonXCma3"}', "JsonCliSec2"),
@@ -187,12 +195,18 @@ class TestRedact(unittest.TestCase):
                 "sessionToken": "ObjSt6",
                 "tokenPath": "/safe/bridge-token.txt",
                 "leaseHandle": "lease-0123456789abcdef",
+                "hasToken": "yes",
+                "useToken": "true",
+                "requiresToken": "true",
             }
         )
         for k in ("bridge_token", "X-Token", "X-CMA-Token", "clientSecret", "client_secret", "sessionToken"):
             self.assertEqual(obj_out[k], redact.REDACTED)
         self.assertEqual(obj_out["tokenPath"], "/safe/bridge-token.txt")
         self.assertEqual(obj_out["leaseHandle"], "lease-0123456789abcdef")
+        self.assertEqual(obj_out["hasToken"], "yes")
+        self.assertEqual(obj_out["useToken"], "true")
+        self.assertEqual(obj_out["requiresToken"], "true")
 
         # Ordinary prose mentioning "authorization:" and `--token-file <path>` MUST NOT be redacted
         prose_samples = [
@@ -203,6 +217,24 @@ class TestRedact(unittest.TestCase):
         for prose in prose_samples:
             with self.subTest(prose=prose):
                 self.assertEqual(redact.redact_text(prose), prose)
+
+    def test_redact_text_linear_time_on_adversarial_separator_and_uuid_runs(self) -> None:
+        import time
+        import uuid
+
+        cases = [
+            ("20KB-dashes", "-" * 20480),
+            ("20KB-x-dash", "x-" * 10240),
+            ("20KB-alnum", "a" * 20480),
+            ("5KB-uuids", "-".join(str(uuid.uuid4()) for _ in range(145))),
+        ]
+        for label, payload in cases:
+            with self.subTest(case=label):
+                t0 = time.perf_counter()
+                out = redact.redact_text(payload)
+                elapsed = time.perf_counter() - t0
+                self.assertEqual(out, payload)
+                self.assertLess(elapsed, 0.5, f"redact_text took {elapsed:.3f}s on {label} (possible ReDoS)")
 
 
 class TestConfig(unittest.TestCase):
@@ -355,11 +387,16 @@ class TestConfig(unittest.TestCase):
             if res.returncode != 0:
                 self.skipTest(f"mklink /J unavailable: {res.stderr}")
         else:
-            os.symlink(real_shadow, link_shadow)
+            try:
+                os.symlink(real_shadow, link_shadow)
+            except OSError as exc:
+                self.skipTest(f"os.symlink unavailable: {exc}")
         try:
-            with self.assertRaises(SafetyError) as cm:
-                config.resolve_shadow_workspace(REPO_ROOT, shadow_root=link_shadow, ensure=True)
-            self.assertEqual(cm.exception.error_code, "reparse_point_rejected")
+            for ensure_flag in (True, False):
+                with self.subTest(ensure=ensure_flag):
+                    with self.assertRaises(SafetyError) as cm:
+                        config.resolve_shadow_workspace(REPO_ROOT, shadow_root=link_shadow, ensure=ensure_flag)
+                    self.assertEqual(cm.exception.error_code, "reparse_point_rejected")
         finally:
             if link_shadow.exists() or link_shadow.is_symlink():
                 if os.name == "nt":

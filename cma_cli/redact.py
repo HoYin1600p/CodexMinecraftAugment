@@ -6,22 +6,32 @@ import re
 from typing import Any, Iterable
 
 TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{43}$")
-_AUTH_HEADER_RE = re.compile(
-    r"(?im)((?:^|(?<=[\"'{\s]))Authorization\s*:\s*"
-    r"(?:Bearer|Basic|Token|Digest|ApiKey|OAuth|AWS4-HMAC-SHA256|Negotiate)\s+)"
-    r"([^\s\"',;]+)"
+# 1. Whole header line: catches any scheme (Custom, MAC, Basic, Bearer, short no-scheme) and Proxy-Authorization.
+_AUTH_HEADER_LINE_RE = re.compile(
+    r"(?im)^([ \t]*(?:Proxy-)?Authorization[ \t]*:[ \t]*(?:[A-Za-z][A-Za-z0-9_-]{0,31}[ \t]+)?)(.+)$"
 )
-_AUTH_HEADER_NO_SCHEME_RE = re.compile(
-    r"(?im)((?:^|(?<=[\"'{\s]))Authorization\s*:\s*)"
+# 2. Quoted/brace header (e.g. curl -H "Authorization: Custom s3cr3t" or {'Proxy-Authorization': 'short'}).
+_AUTH_HEADER_QUOTED_RE = re.compile(
+    r"(?i)((?<=[\"'{\[])(?:Proxy-)?Authorization[ \t]*:[ \t]*(?:[A-Za-z][A-Za-z0-9_-]{0,31}[ \t]+)?)([^\"'}\r\n]+)"
+)
+# 3. Mid-line known HTTP auth schemes after whitespace.
+_AUTH_HEADER_INLINE_KNOWN_RE = re.compile(
+    r"(?i)((?<=\s)(?:Proxy-)?Authorization\s*:\s*"
+    r"(?:Bearer|Basic|Token|Digest|ApiKey|OAuth|AWS4-HMAC-SHA256|Negotiate)\s+)"
+    r"([^\s\"',;}\r\n]+)"
+)
+# 4. Mid-line no-scheme credential-shaped token (16+ chars) after whitespace.
+_AUTH_HEADER_INLINE_TOKEN_RE = re.compile(
+    r"(?i)((?<=\s)(?:Proxy-)?Authorization\s*:\s*)"
     r"([A-Za-z0-9_+./=-]{16,})(?=$|[\s\"',;}\r\n])"
 )
 _JSON_TOKEN_FIELD_RE = re.compile(
-    r'(?i)("(?:[A-Za-z0-9_.-]*(?:token|secret|password|passwd|api[_-]?key)|authorization)"\s*:\s*")((?:\\.|[^"\\])+)(")'
+    r'(?i)("(?:[A-Za-z0-9_.-]{0,64}?(?:token|secret|password|passwd|api[_-]?key)|authorization)"\s*:\s*")((?:\\.|[^"\\])+)(")'
 )
 _INLINE_BEARER_RE = re.compile(r"(?i)(Bearer\s+)([A-Za-z0-9_.-]{24,})")
+# Anchored once with bounded key prefix (<=64 chars) to guarantee O(n) linear time on long separator/alnum runs.
 _KV_SECRET_RE = re.compile(
-    r"(?i)((?:^|(?<=[\s?&,;({\[\'\"])|[A-Za-z0-9_.-]*[_.-])"
-    r"(?:[A-Za-z0-9_-]*(?:password|passwd|secret|api[_-]?key|token))\s*[=:]\s*)"
+    r"(?i)(?<![A-Za-z0-9_.-])([A-Za-z0-9_.-]{0,64}?(?:password|passwd|secret|api[_-]?key|token)\s*[=:]\s*)"
     r"(\"(?:\\.|[^\"\\])*\"|'[^']*'|[^\s,;\"'&]+)"
 )
 _CLI_SECRET_FLAG_RE = re.compile(
@@ -40,6 +50,8 @@ def _is_secret_key(key: str) -> bool:
         return False
     if norm in {"authorization", "passwd", "password", "secret", "token", "apikey"}:
         return True
+    if norm.startswith(("has", "use", "requires", "is")):
+        return False
     return norm.endswith(("token", "secret", "password", "passwd", "apikey"))
 
 
@@ -55,8 +67,10 @@ def redact_text(text: str, *, extra_tokens: Iterable[str] | None = None) -> str:
         for tok in extra_tokens:
             if tok and len(tok) >= 8:
                 result = result.replace(tok, REDACTED)
-    result = _AUTH_HEADER_RE.sub(r"\1" + REDACTED, result)
-    result = _AUTH_HEADER_NO_SCHEME_RE.sub(r"\1" + REDACTED, result)
+    result = _AUTH_HEADER_LINE_RE.sub(r"\1" + REDACTED, result)
+    result = _AUTH_HEADER_QUOTED_RE.sub(r"\1" + REDACTED, result)
+    result = _AUTH_HEADER_INLINE_KNOWN_RE.sub(r"\1" + REDACTED, result)
+    result = _AUTH_HEADER_INLINE_TOKEN_RE.sub(r"\1" + REDACTED, result)
     result = _JSON_TOKEN_FIELD_RE.sub(r"\1" + REDACTED + r"\3", result)
     result = _INLINE_BEARER_RE.sub(r"\1" + REDACTED, result)
     result = _KV_SECRET_RE.sub(r"\1" + REDACTED, result)

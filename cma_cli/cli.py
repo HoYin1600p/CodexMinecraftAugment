@@ -160,27 +160,22 @@ def _resolve_command_label(args: argparse.Namespace) -> str:
     return "cli"
 
 
-def _guess_command_label_from_argv(raw_argv: Sequence[str]) -> str:
+def _guess_command_label_from_argv(raw_argv: Sequence[str], parser: argparse.ArgumentParser) -> str:
+    """Build an error command label strictly from registered parser subcommand names (never echoes raw args)."""
     parts: list[str] = []
-    skip_next = False
-    value_flags = {"--repo", "--prism", "--shadow", "--token-file", "--base-url", "--lease", "--lease-handle"}
+    current: argparse.ArgumentParser | None = parser
     for tok in raw_argv:
-        if skip_next:
-            skip_next = False
-            continue
-        low = tok.lower()
-        if low in value_flags or (
-            low.startswith("--")
-            and "=" not in low
-            and any(kw in low for kw in ("token", "secret", "password", "passwd", "key"))
-        ):
-            skip_next = True
-            continue
+        if current is None:
+            break
         if tok.startswith("-"):
             continue
-        parts.append(tok)
-        if len(parts) >= 2:
-            break
+        sub_choices: dict[str, argparse.ArgumentParser] = {}
+        for action in getattr(current, "_actions", ()):
+            if isinstance(action, argparse._SubParsersAction):
+                sub_choices.update(action.choices)
+        if tok in sub_choices:
+            parts.append(tok)
+            current = sub_choices[tok]
     return " ".join(parts) if parts else "cli"
 
 
@@ -215,7 +210,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         want_json = "--json" in raw_argv
         tokens = discover_bridge_tokens(_extract_prism_from_argv(raw_argv))
         try:
-            return emit_error(_guess_command_label_from_argv(raw_argv), exc, as_json=want_json, tokens=tokens)
+            return emit_error(_guess_command_label_from_argv(raw_argv, parser), exc, as_json=want_json, tokens=tokens)
         except BrokenPipeError:
             return _handle_broken_pipe()
     except KeyboardInterrupt:
@@ -223,7 +218,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         tokens = discover_bridge_tokens(_extract_prism_from_argv(raw_argv))
         try:
             return emit_error(
-                _guess_command_label_from_argv(raw_argv),
+                _guess_command_label_from_argv(raw_argv, parser),
                 CmaError("Interrupted by user.", code="interrupted", exit_code=EXIT_FAIL),
                 as_json=want_json,
                 tokens=tokens,

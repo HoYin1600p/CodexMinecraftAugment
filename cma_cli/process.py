@@ -770,9 +770,10 @@ def _list_posix_processes(image_pattern: str, *, strict: bool = False) -> list[P
         try:
             comm = (Path(entry.path) / "comm").read_text(encoding="utf-8", errors="replace").strip()
         except PermissionError as exc:
-            if strict:
+            if strict and Path(entry.path).exists():
                 raise SafetyError(
-                    f"Cannot inspect /proc/{pid}/comm ({exc}); refusing to assume the client is stopped.",
+                    f"Cannot inspect /proc/{pid}/comm ({exc}; /proc may be mounted with hidepid); "
+                    "refusing to assume the client is stopped.",
                     code="process_enumeration_failed",
                 ) from exc
             continue
@@ -783,7 +784,7 @@ def _list_posix_processes(image_pattern: str, *, strict: bool = False) -> list[P
             continue
         cmd = _posix_read_cmdline(pid)
         if not cmd.strip():
-            if strict:
+            if strict and Path(entry.path).exists():
                 raise SafetyError(
                     f"Cannot inspect /proc/{pid}/cmdline for running process '{name}' (PID {pid}); "
                     "refusing to assume the client is stopped — close that process or run with sufficient permissions.",
