@@ -26,11 +26,84 @@ function Assert-CmaNoPrelaunchUpdater {
     }
 }
 
+function Test-CmaExpectedProcessIdentity {
+    param(
+        [int]$ActualProcessId,
+        [int]$ExpectedProcessId = 0,
+        [string]$ExpectedProcessStartTimeUtc = ''
+    )
+    if ($ExpectedProcessId -le 0 -and [string]::IsNullOrWhiteSpace($ExpectedProcessStartTimeUtc)) {
+        return $true
+    }
+    if ($ActualProcessId -le 0) {
+        return $false
+    }
+    if ($ExpectedProcessId -gt 0 -and $ActualProcessId -ne $ExpectedProcessId) {
+        return $false
+    }
+    if (-not [string]::IsNullOrWhiteSpace($ExpectedProcessStartTimeUtc)) {
+        $proc = Get-Process -Id $ActualProcessId -ErrorAction SilentlyContinue
+        if ($null -eq $proc) { return $false }
+        try {
+            $actualTicks = $proc.StartTime.ToUniversalTime().Ticks
+        } catch {
+            return $false
+        }
+        $rawExpected = $ExpectedProcessStartTimeUtc.Trim()
+        if ($rawExpected.StartsWith('ticks:')) { return $false }
+        try {
+            $expectedTicks = if ($rawExpected -match '^\d+$') {
+                [long]$rawExpected
+            } else {
+                [DateTimeOffset]::Parse($rawExpected).UtcDateTime.Ticks
+            }
+        } catch {
+            return $false
+        }
+        if ([math]::Abs([long]$actualTicks - [long]$expectedTicks) -gt [TimeSpan]::FromMilliseconds(10).Ticks) {
+            return $false
+        }
+    }
+    return $true
+}
+
+function Assert-CmaExpectedBridgeSession {
+    param(
+        [Parameter(Mandatory = $true)]$Bridge,
+        [int]$ExpectedProcessId = 0,
+        [string]$ExpectedProcessStartTimeUtc = '',
+        [string]$Context = 'dispatch'
+    )
+    if ($ExpectedProcessId -le 0 -and [string]::IsNullOrWhiteSpace($ExpectedProcessStartTimeUtc)) {
+        return
+    }
+    $regPath = if ($Bridge.PSObject.Properties['RegistryPath'] -and -not [string]::IsNullOrWhiteSpace([string]$Bridge.RegistryPath)) {
+        [string]$Bridge.RegistryPath
+    } else {
+        Get-CmaRuntimeRegistryPath -GameRoot ([string]$Bridge.GameRoot)
+    }
+    if (-not (Test-Path -LiteralPath $regPath -PathType Leaf)) {
+        throw "CMA client session changed before ${Context}: runtime registry disappeared ($regPath); refusing to dispatch."
+    }
+    $latest = Get-Content -LiteralPath $regPath -Raw | ConvertFrom-Json
+    $latestPid = [int]$latest.processId
+    if (-not (Test-CmaExpectedProcessIdentity -ActualProcessId $latestPid -ExpectedProcessId $ExpectedProcessId -ExpectedProcessStartTimeUtc $ExpectedProcessStartTimeUtc)) {
+        throw "CMA client session changed before ${Context} (registry PID=$latestPid, expected PID=$ExpectedProcessId); refusing to dispatch to changed client session."
+    }
+    $latestAddr = if ($latest.bridge -and $latest.bridge.address) { [string]$latest.bridge.address } else { '' }
+    $expectedAddr = if ($Bridge.PSObject.Properties['BridgeAddress']) { [string]$Bridge.BridgeAddress } else { '' }
+    if (-not [string]::IsNullOrWhiteSpace($expectedAddr) -and $latestAddr -ne $expectedAddr) {
+        throw "CMA client session changed before ${Context} (bridge address '$latestAddr' != '$expectedAddr'); refusing to dispatch to changed client session."
+    }
+}
+
 function Resolve-CmaInstanceBridge {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory = $true)][string]$InstanceName,
-        [string]$PrismRoot = ''
+        [string]$PrismRoot = '',
+        [ValidateRange(0, 2147483647)][int]$ExpectedProcessId = 0,
+        [string]$ExpectedProcessStartTimeUtc = ''
     )
 
     if ([string]::IsNullOrWhiteSpace($PrismRoot)) {
@@ -86,10 +159,19 @@ function Resolve-CmaInstanceBridge {
         $cache[$cacheKey] = $gameRoot
         try { $cache | ConvertTo-Json | Set-Content -LiteralPath $cachePath -Encoding utf8NoBOM } catch { }
     }
+    $registryPid = [int]$registry.processId
+    if (-not (Test-CmaExpectedProcessIdentity -ActualProcessId $registryPid -ExpectedProcessId $ExpectedProcessId -ExpectedProcessStartTimeUtc $ExpectedProcessStartTimeUtc)) {
+        throw "CMA client session changed for '$InstanceName' (registry PID=$registryPid, expected PID=$ExpectedProcessId); refusing to dispatch to changed client session."
+    }
     $script:CmaLastBridgeGameRoot = $gameRoot
+    $bridgeAddr = [string]$registry.bridge.address
     return [pscustomobject]@{
-        GameRoot = $gameRoot
-        TokenFile = Join-Path $gameRoot 'config/cma/bridge-token.txt'
-        BaseUrl = "http://$([string]$registry.bridge.address)"
+        GameRoot         = $gameRoot
+        TokenFile        = Join-Path $gameRoot 'config/cma/bridge-token.txt'
+        BaseUrl          = "http://$bridgeAddr"
+        BridgeAddress    = $bridgeAddr
+        RegistryPath     = (Get-CmaRuntimeRegistryPath -GameRoot $gameRoot)
+        ProcessId        = $registryPid
+        ProcessStartedAt = if ($registry.PSObject.Properties['processStartedAt']) { [string]$registry.processStartedAt } else { '' }
     }
 }

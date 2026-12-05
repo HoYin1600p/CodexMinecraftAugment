@@ -38,8 +38,43 @@ $fastSessionArgs = @(
 if (-not [string]::IsNullOrWhiteSpace($PrismRoot)) {
     $fastSessionArgs += @('-PrismRoot', $PrismRoot)
 }
-& pwsh -NoProfile -File (Join-Path $PSScriptRoot 'cma-fast-session.ps1') @fastSessionArgs
-if ($LASTEXITCODE -ne 0 -or $NoWorldDefaults) { exit $LASTEXITCODE }
+$fastSessionRaw = (& pwsh -NoProfile -File (Join-Path $PSScriptRoot 'cma-fast-session.ps1') @fastSessionArgs) | Out-String
+$fastSessionExit = [int]$LASTEXITCODE
+if (-not [string]::IsNullOrWhiteSpace($fastSessionRaw)) {
+    Write-Host $fastSessionRaw.TrimEnd()
+}
+$launchedBySession = $false
+$launchedProcess = $null
+if ($fastSessionExit -eq 0 -and -not [string]::IsNullOrWhiteSpace($fastSessionRaw)) {
+    try {
+        $fsReport = $fastSessionRaw | ConvertFrom-Json
+        if ($null -ne $fsReport -and $fsReport.PSObject.Properties['launched'] -and [bool]$fsReport.launched) {
+            $launchedBySession = $true
+            if ($fsReport.PSObject.Properties['launchedProcess'] -and $null -ne $fsReport.launchedProcess) {
+                $lpStart = if ($fsReport.launchedProcess.startTimeUtc -is [DateTime]) {
+                    $fsReport.launchedProcess.startTimeUtc.ToUniversalTime().ToString('o')
+                } else {
+                    [string]$fsReport.launchedProcess.startTimeUtc
+                }
+                $launchedProcess = [ordered]@{
+                    processId    = [int]$fsReport.launchedProcess.processId
+                    startTimeUtc = $lpStart
+                }
+            }
+        }
+    } catch { }
+}
+if ($fastSessionExit -ne 0) { exit $fastSessionExit }
+if ($NoWorldDefaults) {
+    $result = [ordered]@{
+        worldDefaults   = 'skipped'
+        failed          = @()
+        launched        = $launchedBySession
+        launchedProcess = $launchedProcess
+    }
+    $result | ConvertTo-Json -Compress -Depth 6
+    exit 0
+}
 
 $agent = Join-Path $PSScriptRoot 'cma-agent.ps1'
 function Invoke-WorldCommand([string]$Command) {
@@ -80,6 +115,11 @@ foreach ($alternatives in $rules) {
 }
 # After time set noon, so the clock stops at noon.
 foreach ($command in $optional) { $null = Invoke-WorldCommand $command }
-$result = [ordered]@{ worldDefaults = $(if ($failed.Count) { 'partial' } else { 'applied' }); failed = $failed }
-$result | ConvertTo-Json -Compress
+$result = [ordered]@{
+    worldDefaults   = $(if ($failed.Count) { 'partial' } else { 'applied' })
+    failed          = $failed
+    launched        = $launchedBySession
+    launchedProcess = $launchedProcess
+}
+$result | ConvertTo-Json -Compress -Depth 6
 exit $(if ($failed.Count) { 1 } else { 0 })

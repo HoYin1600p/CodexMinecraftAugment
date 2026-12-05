@@ -662,7 +662,53 @@ $script:acquiredJvm = $null
 $script:ownershipViolation = $false
 $script:ownershipReason = ''
 
-function Sync-AcquiredJvm([DateTime]$LaunchWindowStartUtc, [switch]$AllowAcquire) {
+function ConvertTo-IsoUtcString($Value) {
+    if ($null -eq $Value) { return '' }
+    if ($Value -is [DateTime]) { return $Value.ToUniversalTime().ToString('o') }
+    if ($Value -is [DateTimeOffset]) { return $Value.UtcDateTime.ToString('o') }
+    return [string]$Value
+}
+
+function ConvertFrom-LastJsonLine([string]$Text) {
+    if ([string]::IsNullOrWhiteSpace($Text)) { return $null }
+    $lines = @($Text -split "`r?`n" | ForEach-Object { $_.Trim() } | Where-Object { $_.Length -gt 0 })
+    for ($i = $lines.Count - 1; $i -ge 0; $i--) {
+        if ($lines[$i].StartsWith('{') -and $lines[$i].EndsWith('}')) {
+            try { return ($lines[$i] | ConvertFrom-Json) } catch { }
+        }
+    }
+    try { return ($Text | ConvertFrom-Json) } catch { return $null }
+}
+
+function Get-ConfirmedLaunchIdentity($ReportObj) {
+    if ($null -eq $ReportObj -or $ReportObj -is [string] -or $ReportObj -is [System.Array]) {
+        return $null
+    }
+    if (-not ($ReportObj.PSObject.Properties['launched'] -and [bool]$ReportObj.launched)) {
+        return $null
+    }
+    if (-not ($ReportObj.PSObject.Properties['launchedProcess'] -and $null -ne $ReportObj.launchedProcess)) {
+        return $null
+    }
+    $lp = $ReportObj.launchedProcess
+    if (-not ($lp.PSObject.Properties['processId'] -and [int]$lp.processId -gt 0)) {
+        return $null
+    }
+    $startUtc = if ($lp.PSObject.Properties['startTimeUtc']) {
+        ConvertTo-IsoUtcString $lp.startTimeUtc
+    } else {
+        ''
+    }
+    if ([string]::IsNullOrWhiteSpace($startUtc)) {
+        return $null
+    }
+    return [pscustomobject]@{
+        ProcessId    = [int]$lp.processId
+        StartTimeUtc = $startUtc
+    }
+}
+
+function Sync-AcquiredJvm($ConfirmedLaunchIdentity = $null) {
     $live = @(Get-TargetInstanceJvmSnapshot)
     if ($live.Count -eq 0) {
         $script:acquiredJvm = $null
@@ -678,28 +724,23 @@ function Sync-AcquiredJvm([DateTime]$LaunchWindowStartUtc, [switch]$AllowAcquire
     }
     $cur = $live[0]
     if ($null -eq $script:acquiredJvm) {
-        if (-not $AllowAcquire) {
+        if ($null -eq $ConfirmedLaunchIdentity) {
             return [pscustomobject]@{
-                State  = 'foreign'
+                State  = 'unowned'
                 Live   = $live
-                Reason = "Running JVM PID $($cur.ProcessId) (started $($cur.StartTimeUtc)) appeared without an attributable launch from this run; refusing to adopt or quit foreign client."
+                Reason = "Running JVM PID $($cur.ProcessId) (started $($cur.StartTimeUtc)) has no confirmed launch identity from this run; leaving unowned."
             }
         }
-        if (-not [string]::IsNullOrWhiteSpace($cur.StartTimeUtc) -and -not $cur.StartTimeUtc.StartsWith('ticks:')) {
-            try {
-                $curStartUtc = [DateTimeOffset]::Parse($cur.StartTimeUtc).UtcDateTime
-                if ($curStartUtc -lt $LaunchWindowStartUtc.AddSeconds(-5)) {
-                    return [pscustomobject]@{
-                        State  = 'foreign'
-                        Live   = $live
-                        Reason = "Running JVM PID $($cur.ProcessId) (started $($cur.StartTimeUtc)) predates this run's launch window ($($LaunchWindowStartUtc.ToString('o'))); refusing to adopt foreign client."
-                    }
-                }
-            } catch { }
+        if ((Get-JvmIdentityKey $cur) -ne (Get-JvmIdentityKey $ConfirmedLaunchIdentity)) {
+            return [pscustomobject]@{
+                State  = 'replaced'
+                Live   = $live
+                Reason = "Live JVM (PID $($cur.ProcessId), started $($cur.StartTimeUtc)) does not match helper-launched JVM (PID $($ConfirmedLaunchIdentity.ProcessId), started $($ConfirmedLaunchIdentity.StartTimeUtc)); leaving unowned."
+            }
         }
         $script:acquiredJvm = [pscustomobject]@{
-            ProcessId    = [int]$cur.ProcessId
-            StartTimeUtc = [string]$cur.StartTimeUtc
+            ProcessId    = [int]$ConfirmedLaunchIdentity.ProcessId
+            StartTimeUtc = [string]$ConfirmedLaunchIdentity.StartTimeUtc
         }
         return [pscustomobject]@{ State = 'owned'; Live = $live; Reason = '' }
     }
@@ -730,7 +771,7 @@ if ($batchesToRun.Count -eq 0) {
     throw "No batch specs matched in $specsDir (filter: $($batchFilter -join ','))"
 }
 
-function Invoke-StepScript([string]$ScriptFile, [string[]]$ScriptArgs) {
+function Invoke-StepScript([string]$ScriptFile, [string[]]$ScriptArgs, [switch]$CaptureOutput) {
     if ($hasSessionContext) {
         if (-not (Test-Path -LiteralPath $loggedWrapper -PathType Leaf)) {
             throw "CMA evidence context is active, but logged command wrapper is missing: $loggedWrapper"
@@ -738,11 +779,23 @@ function Invoke-StepScript([string]$ScriptFile, [string[]]$ScriptArgs) {
         $argJson = ConvertTo-Json -Compress -InputObject @($ScriptArgs)
         Push-Location -LiteralPath $CmaRepo
         try {
+            if ($CaptureOutput) {
+                $lines = @(& pwsh -NoProfile -File $loggedWrapper -File $ScriptFile -ArgumentListJson $argJson)
+                $exitCode = [int]$LASTEXITCODE
+                foreach ($line in $lines) { Write-Host $line }
+                return [pscustomobject]@{ ExitCode = $exitCode; Output = ($lines -join "`n") }
+            }
             & pwsh -NoProfile -File $loggedWrapper -File $ScriptFile -ArgumentListJson $argJson | Out-Host
             return [int]$LASTEXITCODE
         } finally {
             Pop-Location
         }
+    }
+    if ($CaptureOutput) {
+        $lines = @(& pwsh -NoProfile -File $ScriptFile @ScriptArgs)
+        $exitCode = [int]$LASTEXITCODE
+        foreach ($line in $lines) { Write-Host $line }
+        return [pscustomobject]@{ ExitCode = $exitCode; Output = ($lines -join "`n") }
     }
     & pwsh -NoProfile -File $ScriptFile @ScriptArgs | Out-Host
     return [int]$LASTEXITCODE
@@ -947,18 +1000,24 @@ try {
                 if (-not [string]::IsNullOrWhiteSpace($PrismRoot)) {
                     $newWorldArgs += @('-PrismRoot', $PrismRoot)
                 }
-                $newWorldStartUtc = [DateTime]::UtcNow
-                $rc = Invoke-StepScript (Join-Path $CmaRepo 'scripts/cma-new-world.ps1') $newWorldArgs
-                $syncAfterNew = Sync-AcquiredJvm -LaunchWindowStartUtc $newWorldStartUtc -AllowAcquire
-                if ($syncAfterNew.State -in @('replaced', 'foreign', 'ambiguous')) {
+                $nwRes = Invoke-StepScript (Join-Path $CmaRepo 'scripts/cma-new-world.ps1') $newWorldArgs -CaptureOutput
+                $rc = $nwRes.ExitCode
+                if ($rc -ne 0) {
+                    # Failed before or during world setup: never adopt an unconfirmed JVM
+                    throw "cma-new-world.ps1 failed for $Target (exit $rc)"
+                }
+                $nwObj = ConvertFrom-LastJsonLine $nwRes.Output
+                $confirmedNewJvm = Get-ConfirmedLaunchIdentity $nwObj
+                $syncAfterNew = Sync-AcquiredJvm -ConfirmedLaunchIdentity $confirmedNewJvm
+                if ($syncAfterNew.State -in @('replaced', 'ambiguous')) {
                     $script:ownershipViolation = $true
                     $script:ownershipReason = $syncAfterNew.Reason
                     throw $syncAfterNew.Reason
                 }
-                $clientRunning = ($syncAfterNew.State -eq 'owned')
-                if ($rc -ne 0) {
-                    throw "cma-new-world.ps1 failed for $Target (exit $rc)"
+                if ($syncAfterNew.State -eq 'unowned') {
+                    Write-Warning "[$Target] cma-new-world.ps1 did not return a confirmed launched JVM identity (reused or unconfirmed client); leaving client unowned."
                 }
+                $clientRunning = ($syncAfterNew.State -eq 'owned')
                 # Re-resolve gameDir in case Prism created 'minecraft' vs '.minecraft' on launch
                 $gameDir = Resolve-PrismGameDir $instanceDirFull
                 $gameDirFull = [System.IO.Path]::GetFullPath($gameDir).TrimEnd('\', '/')
@@ -981,9 +1040,9 @@ try {
             $workDir = Join-Path $runRoot $batchSlug
             New-Item -ItemType Directory -Force -Path $workDir | Out-Null
 
-            # Verify live JVM ownership before starting the next batch
-            $preBatchSync = Sync-AcquiredJvm -LaunchWindowStartUtc $runStartUtc
-            if ($preBatchSync.State -in @('replaced', 'foreign', 'ambiguous')) {
+            # Verify live JVM ownership before starting the next batch (never adopt unowned/foreign clients)
+            $preBatchSync = Sync-AcquiredJvm
+            if ($preBatchSync.State -in @('replaced', 'unowned', 'ambiguous')) {
                 $script:ownershipViolation = $true
                 $script:ownershipReason = $preBatchSync.Reason
                 $teardownFailed = $true
@@ -1048,16 +1107,6 @@ try {
             $bEnd = Get-Date
             $batchEndUtc = [DateTime]::UtcNow
 
-            $postBatchSync = Sync-AcquiredJvm -LaunchWindowStartUtc $batchStartUtc -AllowAcquire:$batchCanLaunch
-            if ($postBatchSync.State -in @('replaced', 'foreign', 'ambiguous')) {
-                $script:ownershipViolation = $true
-                $script:ownershipReason = $postBatchSync.Reason
-                $teardownFailed = $true
-                $hadFailure = $true
-            }
-            $clientRunning = ($postBatchSync.State -eq 'owned')
-            $sinceLaunch++
-
             $missingResult = $false
             $staleResult = $false
             $unreadableResult = $false
@@ -1066,6 +1115,7 @@ try {
             $checksCount = 0
             $failedChecksCount = 0
             $resultUpdatedUtc = ''
+            $parsedResult = $null
 
             if (-not (Test-Path -LiteralPath $lastRunPath -PathType Leaf)) {
                 $missingResult = $true
@@ -1080,12 +1130,13 @@ try {
                     $parsedResult = Get-Content -LiteralPath $lastRunPath -Raw | ConvertFrom-Json
                     if ($null -eq $parsedResult -or $parsedResult -is [string] -or $parsedResult -is [System.Array]) {
                         $unreadableResult = $true
+                        $parsedResult = $null
                     } else {
                         $rawStarted = ''
                         if ($parsedResult.PSObject.Properties['startedAt'] -and -not [string]::IsNullOrWhiteSpace([string]$parsedResult.startedAt)) {
-                            $rawStarted = [string]$parsedResult.startedAt
+                            $rawStarted = ConvertTo-IsoUtcString $parsedResult.startedAt
                         } elseif ($parsedResult.PSObject.Properties['startedAtUtc'] -and -not [string]::IsNullOrWhiteSpace([string]$parsedResult.startedAtUtc)) {
-                            $rawStarted = [string]$parsedResult.startedAtUtc
+                            $rawStarted = ConvertTo-IsoUtcString $parsedResult.startedAtUtc
                         }
                         if (-not [string]::IsNullOrWhiteSpace($rawStarted)) {
                             try {
@@ -1123,8 +1174,28 @@ try {
                     }
                 } catch {
                     $unreadableResult = $true
+                    $parsedResult = $null
                 }
             }
+
+            # Only acquire a new JVM when the launch helper succeeded and returned its exact launchedProcess identity.
+            # Failed launches, reused clients (launched=false), or unconfirmed clients remain unowned and are never quit.
+            $confirmedBatchJvm = $null
+            if ($batchCanLaunch -and $null -eq $script:acquiredJvm -and $rc -eq 0 -and
+                -not $missingResult -and -not $staleResult -and -not $unreadableResult -and $null -ne $parsedResult) {
+                $confirmedBatchJvm = Get-ConfirmedLaunchIdentity $parsedResult
+            }
+            $postBatchSync = Sync-AcquiredJvm -ConfirmedLaunchIdentity $confirmedBatchJvm
+            if ($postBatchSync.State -in @('replaced', 'ambiguous')) {
+                $script:ownershipViolation = $true
+                $script:ownershipReason = $postBatchSync.Reason
+                $teardownFailed = $true
+                $hadFailure = $true
+            } elseif ($postBatchSync.State -eq 'unowned') {
+                Write-Warning "[$Target] Batch $batchSlug left a live JVM without a confirmed launch identity; leaving client unowned."
+            }
+            $clientRunning = ($postBatchSync.State -eq 'owned')
+            $sinceLaunch++
 
             if ($rc -ne 0 -or $missingResult -or $staleResult -or $unreadableResult -or $emptyResult -or $failedChecksCount -gt 0 -or $okFalseResult) {
                 $hadFailure = $true

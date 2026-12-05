@@ -731,6 +731,28 @@ try {
         $sequenceResults = Invoke-Sequence (Read-Sequence) $observation
     }
 
+    $launchedProcess = $null
+    if ($launched) {
+        $lp = Get-MinecraftProcess
+        if ($null -eq $lp) {
+            $regPath = Get-CmaRuntimeRegistryPath -GameRoot $GameRoot
+            if (Test-Path -LiteralPath $regPath -PathType Leaf) {
+                try {
+                    $reg = Get-Content -LiteralPath $regPath -Raw | ConvertFrom-Json
+                    if ([int]$reg.processId -gt 0) { $lp = Get-Process -Id ([int]$reg.processId) -ErrorAction SilentlyContinue }
+                } catch { }
+            }
+        }
+        if ($null -ne $lp) {
+            try {
+                $launchedProcess = [ordered]@{
+                    processId    = [int]$lp.Id
+                    startTimeUtc = $lp.StartTime.ToUniversalTime().ToString('o')
+                }
+            } catch { }
+        }
+    }
+
     $overall.Stop()
     $report = [ordered]@{
         schemaVersion = 1
@@ -741,6 +763,7 @@ try {
         instanceId = $resolvedInstanceId
         gameRoot = $GameRoot
         launched = $launched
+        launchedProcess = $launchedProcess
         elapsedMilliseconds = $overall.Elapsed.TotalMilliseconds
         bridge = $status
         hotkeys = if ($hotkeyResult.status -eq 'SUCCEEDED') { $hotkeyResult.data } else { @{} }

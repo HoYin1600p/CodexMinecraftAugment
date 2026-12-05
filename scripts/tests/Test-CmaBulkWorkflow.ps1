@@ -195,6 +195,20 @@ $report = [ordered]@{
         [ordered]@{ name = "check-$specName"; status = 'PASS'; detail = 'ok' }
     )
 }
+if ($specName -eq '01-first.json' -and $mode -in @('owned', 'replace-pid', 'replace-starttime')) {
+    $report.launched = $true
+    $report.launchedProcess = [ordered]@{ processId = 41001; startTimeUtc = $t1 }
+} elseif ($mode -eq 'reused') {
+    $report.launched = $false
+    $report.launchedProcess = $null
+}
+if ($mode -eq 'failed-launch') {
+    $report.ok = $false
+    $report.launched = $false
+    $report.launchedProcess = $null
+    $report | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $WorkDir 'last-run.json') -Encoding utf8
+    exit 7
+}
 $report | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $WorkDir 'last-run.json') -Encoding utf8
 exit 0
 '@
@@ -791,6 +805,111 @@ exit 0
         Assert-True (-not (Test-Path -LiteralPath (Join-Path $caseG4 'runs/probe/01-first/last-run.json'))) "[$adapter][g4] Runner must NOT invoke mc-check when foreign JVM appeared before first launch"
         $sumG4 = Get-Content -LiteralPath (Join-Path $caseG4 'runs/probe/target_summary.json') -Raw | ConvertFrom-Json
         Assert-True ($sumG4.hadFailure -eq $true -and $sumG4.teardownFailed -eq $true) "[$adapter][g4] Summary must record hadFailure=true and teardownFailed=true"
+
+        # ------------------------------------------------------------------
+        # (g5/g6) Reused (launched=false) or failed-launch (exit 7) batch with
+        #         a recent matching JVM -> runner must leave client unowned and
+        #         NEVER invoke cma-instance.ps1 quit at teardown.
+        # ------------------------------------------------------------------
+        foreach ($unownedMode in @('reused', 'failed-launch')) {
+            $caseGU = Join-Path $adapterDir "case-g-$unownedMode"
+            $fakeRepoGU = Join-Path $caseGU 'fake-cma'
+            $fakeScriptsGU = Join-Path $fakeRepoGU 'scripts'
+            New-Item -ItemType Directory -Path $fakeScriptsGU -Force | Out-Null
+            $quitSentinelGU = Join-Path $caseGU 'quit-called.flag'
+            $probeFileGU = Join-Path $caseGU 'jvm-probe.json'
+            Set-Content -LiteralPath $probeFileGU -Value '[]' -Encoding utf8
+            Set-Content -LiteralPath (Join-Path $fakeScriptsGU 'cma-instance.ps1') -Encoding utf8 -Value @'
+param([Parameter(ValueFromRemainingArguments = $true)]$Rest)
+if ($env:CMA_TEST_QUIT_SENTINEL) {
+    Set-Content -LiteralPath $env:CMA_TEST_QUIT_SENTINEL -Value ($Rest -join ' ') -Encoding utf8
+}
+exit 0
+'@
+            $prismGU = Join-Path $caseGU 'prism'
+            $instDirGU = Join-Path $prismGU 'instances/CMA-Test-Unowned'
+            New-Item -ItemType Directory -Path (Join-Path $instDirGU '.minecraft') -Force | Out-Null
+            New-Item -ItemType Directory -Path (Join-Path $caseGU 'specs/probe') -Force | Out-Null
+            Set-Content -LiteralPath (Join-Path $caseGU 'specs/probe/01-first.json') -Value '{"steps":[]}' -Encoding utf8
+            $cfgGU = Join-Path $caseGU 'targets.json'
+            @{ targets = @{ probe = @{ instance = 'CMA-Test-Unowned' } }; batches = @('01-first.json') } |
+                ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $cfgGU -Encoding utf8
+
+            $envGU = @{}
+            foreach ($k in $cleanSessionEnv.Keys) { $envGU[$k] = $cleanSessionEnv[$k] }
+            $envGU['CMA_BULK_JVM_PROBE_FILE'] = $probeFileGU
+            $envGU['CMA_TEST_JVM_CMDLINE'] = "javaw.exe -Dorg.prismlauncher.instance=""$instDirGU"" net.minecraft.client.main.Main"
+            $envGU['CMA_TEST_JVM_MODE'] = $unownedMode
+            $envGU['CMA_TEST_JVM_T1'] = [DateTime]::UtcNow.AddSeconds(1).ToString('o')
+            $envGU['CMA_TEST_JVM_T2'] = [DateTime]::UtcNow.AddSeconds(2).ToString('o')
+            $envGU['CMA_TEST_QUIT_SENTINEL'] = $quitSentinelGU
+
+            $resGU = Invoke-IsolatedProcess -FilePath $pwsh -WorkingDirectory $caseGU -EnvOverrides $envGU -Arguments @(
+                '-NoProfile', '-NonInteractive', '-File', $runnerPath,
+                '-Config', $cfgGU, '-Target', 'probe',
+                '-CmaRepo', $fakeRepoGU,
+                '-PrismRoot', $prismGU,
+                '-McCheckScript', $jvmLifecycleStub,
+                '-SkipJarSync', '-AllowMultiClient'
+            )
+            Assert-True (-not (Test-Path -LiteralPath $quitSentinelGU)) "[$adapter][g-$unownedMode] Teardown must NOT quit a reused or unconfirmed JVM"
+            if ($unownedMode -eq 'failed-launch') {
+                Assert-True ($resGU.ExitCode -ne 0) "[$adapter][g-$unownedMode] Failed launch must exit non-zero"
+            }
+        }
+
+        # ------------------------------------------------------------------
+        # (g7) cma-new-world.ps1 fails (exit 1) while a recent matching JVM
+        #      appears -> runner must NOT adopt or quit that JVM in teardown.
+        # ------------------------------------------------------------------
+        $caseG7 = Join-Path $adapterDir 'case-g7-newworld-fail'
+        $fakeRepoG7 = Join-Path $caseG7 'fake-cma'
+        $fakeScriptsG7 = Join-Path $fakeRepoG7 'scripts'
+        New-Item -ItemType Directory -Path $fakeScriptsG7 -Force | Out-Null
+        $quitSentinelG7 = Join-Path $caseG7 'quit-called.flag'
+        $probeFileG7 = Join-Path $caseG7 'jvm-probe.json'
+        Set-Content -LiteralPath $probeFileG7 -Value '[]' -Encoding utf8
+        $prismG7 = Join-Path $caseG7 'prism'
+        $instDirG7 = Join-Path $prismG7 'instances/CMA-Test-NewWorldFail'
+        New-Item -ItemType Directory -Path (Join-Path $instDirG7 '.minecraft/saves') -Force | Out-Null
+        New-Item -ItemType Directory -Path (Join-Path $caseG7 'specs/probe') -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $caseG7 'specs/probe/01-first.json') -Value '{"steps":[]}' -Encoding utf8
+        Set-Content -LiteralPath (Join-Path $fakeScriptsG7 'cma-instance.ps1') -Encoding utf8 -Value @'
+param([Parameter(ValueFromRemainingArguments = $true)]$Rest)
+if ($env:CMA_TEST_QUIT_SENTINEL) {
+    Set-Content -LiteralPath $env:CMA_TEST_QUIT_SENTINEL -Value ($Rest -join ' ') -Encoding utf8
+}
+exit 0
+'@
+        Set-Content -LiteralPath (Join-Path $fakeScriptsG7 'cma-new-world.ps1') -Encoding utf8 -Value @'
+param([Parameter(ValueFromRemainingArguments = $true)]$Rest)
+@([ordered]@{ ProcessId = 48888; StartTimeUtc = ([DateTime]::UtcNow.ToString('o')); CommandLine = $env:CMA_TEST_JVM_CMDLINE }) |
+    ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $env:CMA_BULK_JVM_PROBE_FILE -Encoding utf8
+exit 1
+'@
+        $cfgG7 = Join-Path $caseG7 'targets.json'
+        @{
+            templateWorld = 'missing_tpl'
+            targets       = @{ probe = @{ instance = 'CMA-Test-NewWorldFail' } }
+            batches       = @('01-first.json')
+        } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $cfgG7 -Encoding utf8
+
+        $envG7 = @{}
+        foreach ($k in $cleanSessionEnv.Keys) { $envG7[$k] = $cleanSessionEnv[$k] }
+        $envG7['CMA_BULK_JVM_PROBE_FILE'] = $probeFileG7
+        $envG7['CMA_TEST_JVM_CMDLINE'] = "javaw.exe -Dorg.prismlauncher.instance=""$instDirG7"" net.minecraft.client.main.Main"
+        $envG7['CMA_TEST_QUIT_SENTINEL'] = $quitSentinelG7
+
+        $resG7 = Invoke-IsolatedProcess -FilePath $pwsh -WorkingDirectory $caseG7 -EnvOverrides $envG7 -Arguments @(
+            '-NoProfile', '-NonInteractive', '-File', $runnerPath,
+            '-Config', $cfgG7, '-Target', 'probe',
+            '-CmaRepo', $fakeRepoG7,
+            '-PrismRoot', $prismG7,
+            '-McCheckScript', $passStub,
+            '-SkipJarSync', '-AllowMultiClient'
+        )
+        Assert-True ($resG7.ExitCode -ne 0) "[$adapter][g7] Failed cma-new-world.ps1 must exit non-zero"
+        Assert-True (-not (Test-Path -LiteralPath $quitSentinelG7)) "[$adapter][g7] Teardown must NOT quit an unconfirmed JVM after cma-new-world.ps1 failed"
     }
 
     # ------------------------------------------------------------------

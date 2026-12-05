@@ -315,17 +315,46 @@ function Wait-GameProcessExit {
     return (-not (Test-GameProcessAlive -ProcessId $ProcessId -StartTicks $StartTicks))
 }
 
-# Sends the standalone client.quit action through cma-agent.ps1. The result is only an acknowledgement; the
-# caller verifies the process exit. Never force-kills.
+# Sends the standalone client.quit action through cma-agent.ps1, bound to the verified client process identity
+# so a replacement client registered between check and dispatch cannot receive the quit. Never force-kills.
 function Send-ClientQuit {
-    param($Instance)
+    param(
+        $Instance,
+        [int]$ExpectedPid = 0,
+        [string]$ExpectedStartUtc = ''
+    )
     try {
-        & $agentScript do -InstanceName ([string]$Instance.instanceId) -Action 'client.quit' -ArgumentsJson '{}' `
-            -PrismRoot $PrismRoot 2>&1 | Out-Null
+        $agentParams = @{
+            InstanceName  = [string]$Instance.instanceId
+            Action        = 'client.quit'
+            ArgumentsJson = '{}'
+            PrismRoot     = $PrismRoot
+        }
+        $supportsIdentityGuard = [string]::IsNullOrWhiteSpace($AgentScript)
+        if (-not $supportsIdentityGuard) {
+            try {
+                $cmdInfo = Get-Command -Name $agentScript -ErrorAction SilentlyContinue
+                $supportsIdentityGuard = ($null -ne $cmdInfo -and $cmdInfo.Parameters.ContainsKey('ExpectedProcessId'))
+            } catch {
+                $supportsIdentityGuard = $false
+            }
+        }
+        if ($supportsIdentityGuard -and $ExpectedPid -gt 0) {
+            $agentParams['ExpectedProcessId'] = $ExpectedPid
+            if (-not [string]::IsNullOrWhiteSpace($ExpectedStartUtc)) {
+                $agentParams['ExpectedProcessStartTimeUtc'] = $ExpectedStartUtc
+            }
+        }
+        & $agentScript 'do' @agentParams 2>&1 | Out-Null
         return ''
     } catch {
         return $_.Exception.Message
     }
+}
+
+function Test-IsIdentityMismatchError([string]$ErrorMessage) {
+    if ([string]::IsNullOrWhiteSpace($ErrorMessage)) { return $false }
+    return ($ErrorMessage -match 'changed client session|changed before|refusing to dispatch|process_identity_mismatch')
 }
 
 # Normal main-window close (the same as clicking X); never kills. The seam script stands in for the Win32 call.
@@ -392,17 +421,24 @@ function Invoke-QuitOperation {
         $out.reason = 'process_identity_mismatch'
         return $out
     }
+    $verifiedStartUtc = if ([long]$startTicks -gt 0) { ([DateTime]::new([long]$startTicks, [DateTimeKind]::Utc)).ToString('o') } else { '' }
     $errors = @()
     if (-not (Test-GameProcessAlive -ProcessId $pid_ -StartTicks $startTicks)) {
         $out.reason = 'already_closed'
         $out.clientDisposition = 'closed'
         return $out
     }
-    $err = Send-ClientQuit -Instance $Instance
+    $err = Send-ClientQuit -Instance $Instance -ExpectedPid $pid_ -ExpectedStartUtc $verifiedStartUtc
     if ($err) {
+        $errors += $err
+        if (Test-IsIdentityMismatchError $err) {
+            $out.exited = $false
+            $out.reason = 'process_identity_mismatch'
+            $out.quitErrors = @($errors | Select-Object -Unique)
+            return $out
+        }
         # No bridge (client crashed or is stuck on a loading-error screen before the bridge started): close the
         # confirmed game process's main window, exactly like clicking X. Never terminated.
-        $errors += $err
         # A client that quit may drop the connection before answering; give it a moment before closing anything.
         if (Wait-GameProcessExit -ProcessId $pid_ -StartTicks $startTicks -Seconds 3) {
             $out.reason = 'exited'
@@ -458,8 +494,16 @@ function Invoke-QuitOperation {
             return $out
         } else {
             $out.retried = $true
-            $err = Send-ClientQuit -Instance $Instance
-            if ($err) { $errors += $err }
+            $err = Send-ClientQuit -Instance $freshInstance -ExpectedPid $pid_ -ExpectedStartUtc $verifiedStartUtc
+            if ($err) {
+                $errors += $err
+                if (Test-IsIdentityMismatchError $err) {
+                    $out.exited = $false
+                    $out.reason = 'process_replaced_before_retry'
+                    $out.quitErrors = @($errors | Select-Object -Unique)
+                    return $out
+                }
+            }
             $exited = Wait-GameProcessExit -ProcessId $pid_ -StartTicks $startTicks -Seconds $QuitTimeoutSeconds
             $out.reason = if ($exited) { 'exited_after_retry' } else { 'still_running_after_retry' }
         }

@@ -274,7 +274,98 @@ Set-Content -LiteralPath $env:CMA_TEST_PIDFILE -Value $env:CMA_TEST_NEXT_PID -En
             throw "quit must refuse retry when a replacement process appears before retry: $json"
         }
 
-        # 4) Exact matching ExpectedProcessId + ExpectedProcessStartTimeUtc -> quits cleanly
+        # 4) Identity-aware agent script receives -ExpectedProcessId/-ExpectedProcessStartTimeUtc and a
+        #    changed-session rejection stops quit WITHOUT falling back to window close.
+        $idAgentLog = Join-Path $stubs 'id-agent.log'
+        $idAgent = Join-Path $stubs 'agent-identity-guard.ps1'
+        Set-Content -LiteralPath $idAgent -Encoding utf8NoBOM -Value @'
+param(
+    [Parameter(Position = 0)]$Operation,
+    $InstanceName,
+    $Action,
+    $ArgumentsJson,
+    $PrismRoot,
+    [int]$ExpectedProcessId = 0,
+    [string]$ExpectedProcessStartTimeUtc = ''
+)
+Set-Content -LiteralPath $env:CMA_TEST_ID_AGENT_LOG -Value "$ExpectedProcessId|$ExpectedProcessStartTimeUtc" -Encoding utf8NoBOM
+throw "CMA client session changed before action '$Action' (registry PID=99999, expected PID=$ExpectedProcessId); refusing to dispatch to changed client session."
+'@
+        $env:CMA_TEST_ID_AGENT_LOG = $idAgentLog
+        Remove-Item -LiteralPath $windowLog -ErrorAction SilentlyContinue
+        $env:CMA_TEST_PID = [string]$standB.Id; $env:CMA_TEST_KILL_ON = '1'; $env:CMA_TEST_THROW = '0'
+        $json = & $script quit -Instance 'Quit Test' -PrismRoot $prismRoot -RuntimeDirectory $runtime -TimeoutSec 2 `
+            -ExpectedProcessId $standB.Id -ExpectedProcessStartTimeUtc $standBStartUtc `
+            -ResolveScript $resolveStub -AgentScript $idAgent -GameProcessPattern '^pwsh$' -WindowCloseScript $windowStub
+        $code = $LASTEXITCODE
+        $sessionChanged = $json | ConvertFrom-Json
+        $capturedIdArgs = if (Test-Path -LiteralPath $idAgentLog -PathType Leaf) { (Get-Content -LiteralPath $idAgentLog -Raw).Trim() } else { '' }
+        if ($code -ne 1 -or $sessionChanged.exited -or $sessionChanged.reason -ne 'process_identity_mismatch' -or
+            (Test-Path -LiteralPath $windowLog) -or $capturedIdArgs -ne "$($standB.Id)|$standBStartUtc" -or
+            -not (Get-Process -Id $standB.Id -ErrorAction SilentlyContinue)) {
+            throw "quit must pass verified identity to cma-agent.ps1 and stop on changed-session error without closing windows: $json (args=$capturedIdArgs)"
+        }
+
+        # 5) Direct Resolve-CmaInstanceBridge and Assert-CmaExpectedBridgeSession guards reject changed client PIDs
+        . (Join-Path $repository 'scripts/cma-instance-bridge.ps1')
+        $savedRuntimeRoot = $env:CMA_RUNTIME_ROOT
+        $savedPattern = $env:CMA_GAME_PROCESS_PATTERN
+        $env:CMA_RUNTIME_ROOT = Join-Path $workspace 'isolated-bridge-runtime'
+        $env:CMA_GAME_PROCESS_PATTERN = '^pwsh$'
+        $bridgeGameRoot = Join-Path $instances 'cma-test-id/.minecraft'
+        $regPathBridge = Get-CmaRuntimeRegistryPath -GameRoot $bridgeGameRoot
+        New-Item -ItemType Directory -Path (Split-Path -Parent $regPathBridge) -Force | Out-Null
+        @{
+            gameRoot         = [System.IO.Path]::GetFullPath($bridgeGameRoot)
+            processId        = $standB.Id
+            processStartedAt = $standBStartUtc
+            updatedAt        = [DateTime]::UtcNow.ToString('o')
+            bridge           = @{ address = '127.0.0.1:49999' }
+        } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $regPathBridge -Encoding utf8NoBOM
+        $bridgeRejected = $false
+        $bridgeErr = ''
+        $assertRejected = $false
+        try {
+            # (5a) Wrong expected PID at Resolve-CmaInstanceBridge -> throws before returning URL/token
+            try {
+                $null = Resolve-CmaInstanceBridge -InstanceName 'cma-test-id' -PrismRoot $prismRoot `
+                    -ExpectedProcessId $standA.Id -ExpectedProcessStartTimeUtc $standAStartUtc
+            } catch {
+                $bridgeErr = $_.Exception.Message
+                if ($bridgeErr -match 'refusing to dispatch to changed client session') {
+                    $bridgeRejected = $true
+                }
+            }
+            # (5b) Matching resolve succeeds, then registry swaps to standA -> Assert-CmaExpectedBridgeSession rejects dispatch
+            $resolvedBridge = Resolve-CmaInstanceBridge -InstanceName 'cma-test-id' -PrismRoot $prismRoot `
+                -ExpectedProcessId $standB.Id -ExpectedProcessStartTimeUtc $standBStartUtc
+            @{
+                gameRoot         = [System.IO.Path]::GetFullPath($bridgeGameRoot)
+                processId        = $standA.Id
+                processStartedAt = $standAStartUtc
+                updatedAt        = [DateTime]::UtcNow.ToString('o')
+                bridge           = @{ address = '127.0.0.1:49999' }
+            } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $regPathBridge -Encoding utf8NoBOM
+            try {
+                Assert-CmaExpectedBridgeSession -Bridge $resolvedBridge -ExpectedProcessId $standB.Id -ExpectedProcessStartTimeUtc $standBStartUtc -Context 'action client.quit'
+            } catch {
+                if ($_.Exception.Message -match 'refusing to dispatch to changed client session') {
+                    $assertRejected = $true
+                }
+            }
+        } finally {
+            $env:CMA_GAME_PROCESS_PATTERN = $savedPattern
+            $env:CMA_RUNTIME_ROOT = $savedRuntimeRoot
+            Remove-Item -LiteralPath $regPathBridge -Force -ErrorAction SilentlyContinue
+        }
+        if (-not $bridgeRejected) {
+            throw "Resolve-CmaInstanceBridge must reject a changed client session PID before returning bridge URL/token (err=$bridgeErr)."
+        }
+        if (-not $assertRejected) {
+            throw 'Assert-CmaExpectedBridgeSession must reject dispatch when bridge-instance.json changes after resolution.'
+        }
+
+        # 6) Exact matching ExpectedProcessId + ExpectedProcessStartTimeUtc -> quits cleanly
         New-Item -ItemType File -Path $callLog -Force | Out-Null
         $env:CMA_TEST_PID = [string]$standB.Id; $env:CMA_TEST_KILL_ON = '1'; $env:CMA_TEST_THROW = '0'
         $json = & $script quit -Instance 'Quit Test' -PrismRoot $prismRoot -RuntimeDirectory $runtime -TimeoutSec 5 `

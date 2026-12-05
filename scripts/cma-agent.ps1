@@ -13,7 +13,10 @@ param(
     [ValidateRange(1, 1728000)][int]$TimeoutTicks = 1200,
     [ValidateRange(1, 3600)][int]$WallTimeoutSeconds = 180,
     [switch]$CompactInventory,
-    [string]$PrismRoot = ''
+    [string]$PrismRoot = '',
+    # Optional client-session identity guard: refuse dispatch if the resolved bridge belongs to another process.
+    [ValidateRange(0, 2147483647)][int]$ExpectedProcessId = 0,
+    [string]$ExpectedProcessStartTimeUtc = ''
 )
 
 Set-StrictMode -Version Latest
@@ -21,7 +24,8 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'cma-instance-bridge.ps1')
 
 $cli = Join-Path $PSScriptRoot 'cma-cli.ps1'
-$bridge = Resolve-CmaInstanceBridge -InstanceName $InstanceName -PrismRoot $PrismRoot
+$bridge = Resolve-CmaInstanceBridge -InstanceName $InstanceName -PrismRoot $PrismRoot `
+    -ExpectedProcessId $ExpectedProcessId -ExpectedProcessStartTimeUtc $ExpectedProcessStartTimeUtc
 $tokenFile = $bridge.TokenFile
 $baseUrl = $bridge.BaseUrl
 
@@ -56,6 +60,8 @@ switch ($Operation) {
         if ([string]::IsNullOrWhiteSpace($Action)) {
             throw 'The do operation requires -Action.'
         }
+        Assert-CmaExpectedBridgeSession -Bridge $bridge -ExpectedProcessId $ExpectedProcessId `
+            -ExpectedProcessStartTimeUtc $ExpectedProcessStartTimeUtc -Context "action '$Action'"
         & $cli invoke -BaseUrl $baseUrl -TokenFile $tokenFile -Action $Action `
             -ArgumentsJson $ArgumentsJson -TimeoutTicks $TimeoutTicks `
             -WallTimeoutSeconds $WallTimeoutSeconds -Compact
