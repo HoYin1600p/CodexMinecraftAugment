@@ -1252,6 +1252,30 @@ def _cmd_start(args: argparse.Namespace) -> int:
                 code="session_already_active",
             ) from exc
 
+        def _rollback_new_pointer(startup_exc: Exception) -> None:
+            if reused:
+                return
+            try:
+                current = _read_session_pointer(paths, ptr)
+            except Exception as rollback_exc:
+                note = (
+                    f"Active pointer {ptr} was preserved because ownership validation failed "
+                    f"during rollback: {rollback_exc}"
+                )
+                if isinstance(startup_exc, CmaError):
+                    merged = dict(startup_exc.details) if isinstance(startup_exc.details, dict) else {}
+                    if startup_exc.details is not None and not isinstance(startup_exc.details, dict):
+                        merged["cause"] = startup_exc.details
+                    merged["pointerPreserved"] = True
+                    merged["pointerPath"] = str(ptr)
+                    merged["pointerRollbackError"] = str(rollback_exc)
+                    startup_exc.details = merged
+                base_msg = str(startup_exc)
+                startup_exc.args = (f"{base_msg}; {note}" if base_msg else note,)
+                return
+            if current.get("sessionId") == session_id:
+                ptr.unlink(missing_ok=True)
+
         try:
             (session_dir / "commands").mkdir(parents=True, exist_ok=True)
             (session_dir / "artifacts").mkdir(parents=True, exist_ok=True)
@@ -1300,25 +1324,120 @@ def _cmd_start(args: argparse.Namespace) -> int:
                     ],
                 },
             )
-        except Exception:
-            try:
-                if _read_session_pointer(paths, ptr).get("sessionId") == session_id:
-                    ptr.unlink(missing_ok=True)
-            except Exception:
-                pass
+        except Exception as exc:
+            _rollback_new_pointer(exc)
             raise
 
-    if args.skip_update_check:
-        write_event(
-            paths,
-            state,
-            "note",
-            "User explicitly skipped the CMA package update check for this task.",
-            {
-                "reference": "Current user request",
-                "details": "No remote manifest/feed check, repository update, skill sync, or JAR replacement was attempted.",
-            },
-        )
+    def _resolve_feed_agent(agent_label: str) -> str:
+        low = (agent_label or "").lower()
+        if "claude" in low:
+            return "claude"
+        if "codex" in low:
+            return "codex"
+        return "cli"
+
+    update_check: dict[str, Any] | None = None
+    audit_sync: dict[str, Any]
+    try:
+        if args.skip_update_check:
+            write_event(
+                paths,
+                state,
+                "note",
+                "User explicitly skipped the CMA package update check for this task.",
+                {
+                    "reference": "Current user request",
+                    "details": "No remote manifest/feed check, repository update, skill sync, or JAR replacement was attempted.",
+                },
+            )
+        else:
+            try:
+                from .package_ops import get_package_status
+
+                feed_agent = _resolve_feed_agent(str(state.get("agent") or ""))
+                pkg = get_package_status(
+                    paths.repo_root,
+                    fetch_remote=True,
+                    shadow_workspace=paths.shadow_workspace,
+                    agent=feed_agent,
+                )
+                unread_entries = list(pkg.get("newEntries") or [])
+                remote_status = str(pkg.get("remoteStatus") or "not_checked")
+                onboarding_q = str(pkg.get("onboardingQuestion") or "")
+                skill_current = (
+                    pkg.get("installedClaudeSkillCurrent")
+                    if feed_agent == "claude"
+                    else pkg.get("installedSkillCurrent")
+                )
+                update_available = bool(
+                    remote_status == "update_available"
+                    or not skill_current
+                    or bool(unread_entries)
+                )
+                update_check = {
+                    "checked": True,
+                    "feedAgent": feed_agent,
+                    "packageVersion": pkg.get("packageVersion"),
+                    "sequence": pkg.get("sequence"),
+                    "installedSkillCurrent": pkg.get("installedSkillCurrent"),
+                    "installedClaudeSkillCurrent": pkg.get("installedClaudeSkillCurrent"),
+                    "updateChannel": pkg.get("updateChannel"),
+                    "jarInstallPolicy": pkg.get("jarInstallPolicy"),
+                    "onboardingQuestion": onboarding_q,
+                    "remoteStatus": remote_status,
+                    "remoteSequence": pkg.get("remoteSequence", 0),
+                    "remoteError": pkg.get("remoteError", ""),
+                    "unreadCount": len(unread_entries),
+                    "unreadEntries": unread_entries,
+                    "updateAvailable": update_available,
+                }
+                write_event(
+                    paths,
+                    state,
+                    "note",
+                    (
+                        f"Startup package check (agent={feed_agent}): seq={pkg.get('sequence')} "
+                        f"remote={remote_status} unread={len(unread_entries)} "
+                        f"skillCurrent={skill_current} policy={pkg.get('jarInstallPolicy') or 'unset'}"
+                    ),
+                    {"reference": "updates/manifest.json", "updateCheck": update_check},
+                )
+            except SafetyError:
+                raise
+            except Exception as exc:
+                update_check = {"checked": False, "error": redact_text(str(exc), extra_tokens=discover_bridge_tokens(paths.prism_root))}
+                write_event(
+                    paths,
+                    state,
+                    "note",
+                    f"Startup package check could not complete: {update_check['error']}",
+                    {"reference": "updates/manifest.json", "updateCheck": update_check},
+                )
+
+        try:
+            audit_sync = sync_audit_history(paths)
+            write_event(
+                paths,
+                state,
+                "note",
+                f"Startup audit history sync completed (synchronized={audit_sync.get('synchronized', 0)}).",
+                {"reference": "shadow-workspace/logs/client-runtime", "auditSync": audit_sync},
+            )
+        except SafetyError:
+            raise
+        except Exception as exc:
+            audit_sync = {"synced": False, "error": redact_text(str(exc), extra_tokens=discover_bridge_tokens(paths.prism_root))}
+            write_event(
+                paths,
+                state,
+                "note",
+                f"Startup audit history sync could not complete: {audit_sync['error']}",
+                {"reference": "shadow-workspace/logs/client-runtime", "auditSync": audit_sync},
+            )
+    except Exception as exc:
+        if not reused:
+            _rollback_new_pointer(exc)
+        raise
 
     data = {
         "sessionId": session_id,
@@ -1331,10 +1450,45 @@ def _cmd_start(args: argparse.Namespace) -> int:
         "contextKey": ctx["key"],
         "shadowWorkspace": str(paths.shadow_workspace),
         "skipUpdateCheck": bool(args.skip_update_check),
+        "updateCheck": update_check,
+        "auditSync": audit_sync,
     }
     action = "Reused" if reused else "Started"
-    text = f"{action} CMA agent evidence session: {session_id}\nEvidence directory: {session_dir}"
-    return emit_success("session start", data, as_json=_as_json(args), text=text)
+    text_lines = [
+        f"{action} CMA agent evidence session: {session_id}",
+        f"Evidence directory: {session_dir}",
+    ]
+    if update_check and update_check.get("checked"):
+        unread_list = update_check.get("unreadEntries") or []
+        if unread_list:
+            feed_agent = str(update_check.get("feedAgent") or "cli")
+            preview_limit = 5
+            if len(unread_list) <= preview_limit:
+                text_lines.append(f"Unread CMA updates ({len(unread_list)}, agent={feed_agent}):")
+            else:
+                text_lines.append(
+                    f"Unread CMA updates ({len(unread_list)} total, showing first {preview_limit}, agent={feed_agent}):"
+                )
+            for entry in unread_list[:preview_limit]:
+                text_lines.append(
+                    f"  #{entry.get('sequence')} ({entry.get('packageVersion', '')}): {entry.get('summary', '')}"
+                )
+            if len(unread_list) > preview_limit:
+                remaining = len(unread_list) - preview_limit
+                text_lines.append(
+                    f"  ... and {remaining} more unread update(s); run `cma update check --agent {feed_agent}` "
+                    f"to view all and `cma update ack --agent {feed_agent}` after reviewing."
+                )
+            else:
+                text_lines.append(f"  Run `cma update ack --agent {feed_agent}` after reviewing.")
+        if update_check.get("remoteStatus") == "update_available":
+            text_lines.append(
+                f"Remote update available: sequence #{update_check.get('remoteSequence')} "
+                "(run `cma update check` / `cma update apply`)."
+            )
+        if update_check.get("onboardingQuestion"):
+            text_lines.append(f"Onboarding required: {update_check['onboardingQuestion']}")
+    return emit_success("session start", data, as_json=_as_json(args), text="\n".join(text_lines))
 
 
 def _cmd_status(args: argparse.Namespace) -> int:
@@ -1534,11 +1688,18 @@ def _cmd_run(args: argparse.Namespace) -> int:
         script_bytes = script_path.read_bytes()
         script_hash = hashlib.sha256(script_bytes).hexdigest()
         suffix = script_path.suffix or ".script"
-        script_copy_rel = f"commands/{cmd_id}.script{suffix}"
+        script_copy_rel: str | None = f"commands/{cmd_id}.script{suffix}"
         script_copy_path = Path(str(session["sessionDirectory"])) / script_copy_rel
         _assert_shadow_path(paths, script_copy_path)
         script_copy_path.parent.mkdir(parents=True, exist_ok=True)
-        script_copy_path.write_bytes(script_bytes)
+        # Retain a redacted UTF-8 copy (preserving original SHA-256 for provenance) so secrets never leak into ZIP archives.
+        if b"\x00" in script_bytes:
+            script_copy_rel = None
+            script_text = "<binary script omitted from redacted copy>"
+        else:
+            raw_script_text = script_bytes.decode("utf-8", errors="replace").lstrip("\ufeff")
+            script_text = redact_text(raw_script_text, extra_tokens=tokens)
+            atomic_write_text(script_copy_path, script_text)
 
         script_args = _parse_json_string_array(arg_list_json, "--argument-list-json") + raw_cmd
         is_ps1 = script_path.suffix.lower() == ".ps1"
@@ -1550,17 +1711,18 @@ def _cmd_run(args: argparse.Namespace) -> int:
         else:
             exec_argv = [shell_exe, str(script_path), *script_args]
 
-        script_text = script_bytes.decode("utf-8", errors="replace").lstrip("\ufeff")
         quoted_args = " ".join(subprocess.list2cmdline([a]) for a in script_args)
         invocation = f"& '{str(script_path).replace(chr(39), chr(39) * 2)}'" + (f" {quoted_args}" if quoted_args else "")
+        copy_label = script_copy_rel or "omitted"
         display_cmd = (
-            f"{invocation}\n# script sha256: {script_hash} bytes: {len(script_bytes)} copy: {script_copy_rel}\n{script_text}"
+            f"{invocation}\n# script sha256: {script_hash} bytes: {len(script_bytes)} copy: {copy_label}\n{script_text}"
         )
         script_info = {
             "path": str(script_path),
             "sha256": script_hash,
             "bytes": len(script_bytes),
             "copy": script_copy_rel,
+            "redactedCopy": script_copy_rel is not None,
             "argumentList": script_args,
         }
     elif cmd_str is not None:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import hmac
 import json
 import os
 import re
@@ -21,7 +22,12 @@ from typing import Any
 
 from . import PROTOCOL_VERSION
 from .config import (
+    assert_no_reparse_components,
+    assert_path_within,
+    atomic_write_text,
     edit_bridge_toml,
+    get_cli_config_path,
+    is_windows,
     read_bridge_toml,
     resolve_instance_runtime_root,
     resolve_paths,
@@ -1610,12 +1616,15 @@ def _handle_auth_config(args: argparse.Namespace) -> int:
     )
     from .instance import list_instances, resolve_instance
 
-    inst = resolve_instance(args.instance, p_root, s_ws)
+    inst = resolve_instance(args.instance, p_root, s_ws, strict_process_check=True)
     resolved_id = str(_attr(inst, "instance_id", "instanceId", "id", "name", default=args.instance))
     raw_gr = _attr(inst, "game_root", "gameRoot")
     if not raw_gr:
         raise UsageError(f"Resolved instance '{resolved_id}' has no gameRoot.")
-    game_root = Path(raw_gr)
+    game_root = Path(os.path.abspath(str(raw_gr)))
+    raw_ip = _attr(inst, "instance_path", "instancePath")
+    instances_root = Path(os.path.abspath(str(raw_ip))).parent if raw_ip else game_root.parent
+    assert_no_reparse_components(game_root, stop_at=instances_root)
 
     # Safety gate 1: refuse editing config of a running instance.
     is_running = bool(_attr(inst, "running", default=False))
@@ -1715,29 +1724,180 @@ def _handle_auth_disarm(args: argparse.Namespace) -> int:
     return emit_success("auth disarm", res, as_json=as_json, text=text, tokens=[conn.token])
 
 
+_LEASE_HANDLE_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+_GENERATED_LEASE_HANDLE_RE = re.compile(r"^lease-[0-9a-f]{16}$")
+
+
+def _bridge_credential_fingerprint(token: str) -> str:
+    return hashlib.sha256((token or "").encode("utf-8")).hexdigest()
+
+
+def _lease_store_dir(conn: BridgeConnection) -> Path:
+    if conn.runtime_root is not None:
+        base = Path(os.path.abspath(str(conn.runtime_root))) / "runtime" / "leases"
+    else:
+        base = Path(os.path.abspath(str(get_cli_config_path().parent))) / "leases"
+    assert_no_reparse_components(base)
+    return base
+
+
+def _save_private_lease(
+    conn: BridgeConnection,
+    lease_token: str,
+    *,
+    owner_id: str | None = None,
+    payload: dict[str, Any] | None = None,
+) -> tuple[str, Path]:
+    store_dir = _lease_store_dir(conn)
+    store_dir.mkdir(parents=True, exist_ok=True)
+    if not is_windows():
+        try:
+            os.chmod(store_dir, 0o700)
+        except OSError:
+            pass
+    handle = f"lease-{uuid.uuid4().hex[:16]}"
+    lease_path = assert_path_within(store_dir, store_dir / f"{handle}.json")
+    record = {
+        "handle": handle,
+        "leaseToken": lease_token,
+        "ownerId": owner_id or (payload or {}).get("ownerId"),
+        "baseUrl": conn.base_url,
+        "instanceId": conn.instance_id,
+        "bridgeTokenSha256": _bridge_credential_fingerprint(conn.token),
+    }
+    atomic_write_text(lease_path, json.dumps(record, indent=2) + "\n")
+    if not is_windows():
+        try:
+            os.chmod(lease_path, 0o600)
+        except OSError:
+            pass
+    return handle, lease_path
+
+
+def _validate_stored_lease_binding(conn: BridgeConnection, handle: str, data: dict[str, Any]) -> str:
+    stored_url = str(data.get("baseUrl") or "").strip().rstrip("/")
+    target_url = (conn.base_url or "").strip().rstrip("/")
+    if not stored_url or stored_url.lower() != target_url.lower():
+        raise SafetyError(
+            f"Refusing to use lease handle '{handle}' on bridge {target_url}: it was issued for {stored_url or '<unknown>'}.",
+            code="lease_bridge_mismatch",
+        )
+    stored_inst = str(data.get("instanceId") or "").strip()
+    target_inst = str(conn.instance_id or "").strip()
+    if stored_inst and target_inst and stored_inst.lower() != target_inst.lower():
+        raise SafetyError(
+            f"Refusing to use lease handle '{handle}' on instance '{target_inst}': it was issued for '{stored_inst}'.",
+            code="lease_bridge_mismatch",
+        )
+    stored_fp = str(data.get("bridgeTokenSha256") or "").strip().lower()
+    target_fp = _bridge_credential_fingerprint(conn.token)
+    if not stored_fp or not hmac.compare_digest(stored_fp, target_fp):
+        raise SafetyError(
+            f"Refusing to use lease handle '{handle}': issuing bridge credential does not match target bridge.",
+            code="lease_bridge_mismatch",
+        )
+    tok = str(data.get("leaseToken") or "").strip()
+    if not tok:
+        raise UsageError(f"Stored lease '{handle}' has no leaseToken.", code="lease_handle_invalid")
+    return tok
+
+
+def _resolve_lease_input(
+    conn: BridgeConnection,
+    *,
+    lease_handle: str | None = None,
+    lease_token: str | None = None,
+    required: bool = False,
+) -> tuple[str | None, Path | None]:
+    handle = (lease_handle or "").strip()
+    raw_tok = (lease_token or "").strip()
+    if handle:
+        if not _LEASE_HANDLE_RE.fullmatch(handle):
+            raise UsageError(f"Invalid --lease-handle '{handle}'.", code="invalid_lease_handle")
+        store_dir = _lease_store_dir(conn)
+        lease_path = assert_path_within(store_dir, store_dir / f"{handle}.json")
+        if not lease_path.is_file():
+            raise UsageError(f"Stored lease handle not found: {handle}", code="lease_handle_not_found")
+        try:
+            data = json.loads(lease_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise UsageError(f"Failed to read stored lease '{handle}': {exc}", code="lease_handle_invalid") from exc
+        if not isinstance(data, dict):
+            raise UsageError(f"Stored lease '{handle}' is malformed.", code="lease_handle_invalid")
+        tok = _validate_stored_lease_binding(conn, handle, data)
+        return tok, lease_path
+    if raw_tok:
+        if _GENERATED_LEASE_HANDLE_RE.fullmatch(raw_tok):
+            store_dir = _lease_store_dir(conn)
+            candidate = assert_path_within(store_dir, store_dir / f"{raw_tok}.json")
+            if not candidate.is_file():
+                raise UsageError(f"Stored lease handle not found: {raw_tok}", code="lease_handle_not_found")
+            try:
+                data = json.loads(candidate.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as exc:
+                raise UsageError(f"Failed to read stored lease '{raw_tok}': {exc}", code="lease_handle_invalid") from exc
+            if not isinstance(data, dict):
+                raise UsageError(f"Stored lease '{raw_tok}' is malformed.", code="lease_handle_invalid")
+            tok = _validate_stored_lease_binding(conn, raw_tok, data)
+            return tok, candidate
+        return raw_tok, None
+    if required:
+        raise UsageError("Specify --lease-handle <handle> (returned by `cma auth lease claim`) or --lease <token>.")
+    return None, None
+
+
 def _handle_auth_lease(args: argparse.Namespace) -> int:
     as_json = _as_json(args)
     conn = _resolve_from_args(args)
     client = BridgeClient(conn)
     op = args.lease_op
+    tokens = [conn.token]
     if op == "status":
         res = client.control_status()
         text = json.dumps(res, indent=2, ensure_ascii=False)
     elif op == "claim":
         res = client.control_claim(args.owner)
         lease_tok = res.get("leaseToken") or (res.get("lease") or {}).get("leaseToken")
-        text = f"lease claimed: leaseToken={lease_tok}" if lease_tok else json.dumps(res, indent=2)
+        if isinstance(lease_tok, str) and lease_tok.strip():
+            tokens.append(lease_tok.strip())
+            handle, _ = _save_private_lease(conn, lease_tok.strip(), owner_id=args.owner, payload=res)
+            res = dict(res)
+            res["leaseHandle"] = handle
+            text = (
+                f"lease claimed: leaseHandle={handle} "
+                f"(token stored privately; pass --lease-handle {handle} to renew/release/call)"
+            )
+        else:
+            text = json.dumps(res, indent=2)
     elif op == "renew":
-        res = client.control_renew(args.lease)
+        tok, _ = _resolve_lease_input(
+            conn,
+            lease_handle=getattr(args, "lease_handle", None),
+            lease_token=getattr(args, "lease", None),
+            required=True,
+        )
+        assert tok is not None
+        tokens.append(tok)
+        res = client.control_renew(tok)
         text = "lease renewed"
     elif op == "release":
-        res = client.control_release(args.lease)
+        tok, lease_path = _resolve_lease_input(
+            conn,
+            lease_handle=getattr(args, "lease_handle", None),
+            lease_token=getattr(args, "lease", None),
+            required=True,
+        )
+        assert tok is not None
+        tokens.append(tok)
+        res = client.control_release(tok)
+        if lease_path is not None:
+            try:
+                lease_path.unlink(missing_ok=True)
+            except OSError:
+                pass
         text = "lease release accepted"
     else:
         raise UsageError(f"Unknown lease operation: {op}")
-    tokens = [conn.token]
-    if getattr(args, "lease", None):
-        tokens.append(args.lease)
     return emit_success(f"auth lease {op}", res, as_json=as_json, text=text, tokens=tokens)
 
 
@@ -1759,14 +1919,20 @@ def _handle_call(args: argparse.Namespace) -> int:
     as_json = _as_json(args)
     params = _load_json_object_input(args.params, args.params_file, label="params")
     conn = _resolve_from_args(args)
-    tokens = [conn.token] + ([args.lease] if args.lease else [])
+    lease_tok, _ = _resolve_lease_input(
+        conn,
+        lease_handle=getattr(args, "lease_handle", None),
+        lease_token=getattr(args, "lease", None),
+        required=False,
+    )
+    tokens = [conn.token] + ([lease_tok] if lease_tok else [])
     client = BridgeClient(conn)
     res = client.call_action(
         args.action,
         params,
         timeout_ticks=args.timeout_ticks,
         wall_timeout=args.wall_timeout,
-        lease_token=args.lease,
+        lease_token=lease_tok,
         expected_screen_epoch=args.screen_epoch,
     )
     status = str(res.get("status") or "").upper()
@@ -1837,9 +2003,15 @@ def _handle_plan_run(args: argparse.Namespace) -> int:
         raise UsageError("Specify --file <plan.json> or --plan <json|->.")
     plan_obj = _load_json_object_input(args.plan, args.file, label="plan")
     conn = _resolve_from_args(args)
-    tokens = [conn.token] + ([args.lease] if args.lease else [])
+    lease_tok, _ = _resolve_lease_input(
+        conn,
+        lease_handle=getattr(args, "lease_handle", None),
+        lease_token=getattr(args, "lease", None),
+        required=False,
+    )
+    tokens = [conn.token] + ([lease_tok] if lease_tok else [])
     client = BridgeClient(conn)
-    submitted = client.submit_plan(plan_obj, lease_token=args.lease)
+    submitted = client.submit_plan(plan_obj, lease_token=lease_tok)
     plan_id = str(submitted["planId"])
     if args.no_wait:
         text = f"plan submitted: {plan_id}"
@@ -1862,14 +2034,20 @@ def _handle_plan_run(args: argparse.Namespace) -> int:
 def _handle_plan_commands(args: argparse.Namespace) -> int:
     as_json = _as_json(args)
     conn = _resolve_from_args(args)
-    tokens = [conn.token] + ([args.lease] if args.lease else [])
+    lease_tok, _ = _resolve_lease_input(
+        conn,
+        lease_handle=getattr(args, "lease_handle", None),
+        lease_token=getattr(args, "lease", None),
+        required=False,
+    )
+    tokens = [conn.token] + ([lease_tok] if lease_tok else [])
     client = BridgeClient(conn)
     summary = client.run_commands_file(
         args.file,
         chunk=args.chunk,
         feedback_ticks=args.feedback_ticks,
         on_failure=args.on_failure,
-        lease_token=args.lease,
+        lease_token=lease_tok,
         chunk_timeout=args.chunk_timeout,
     )
     lines = [
@@ -2107,7 +2285,16 @@ def register_bridge_commands(subparsers: argparse._SubParsersAction) -> None:
         if op_name == "claim":
             lp.add_argument("--owner", default=None, help="Owner UUID (auto-generated if omitted).")
         if op_name in {"renew", "release"}:
-            lp.add_argument("--lease", required=True, help="Active leaseToken returned by claim.")
+            lp.add_argument(
+                "--lease-handle",
+                default=None,
+                help="Private lease handle returned by `cma auth lease claim` (recommended; keeps token out of argv).",
+            )
+            lp.add_argument(
+                "--lease",
+                default=None,
+                help="Active leaseToken (or stored leaseHandle).",
+            )
         _add_json_flag(lp)
         lp.set_defaults(handler=_handle_auth_lease, command_label=f"auth lease {op_name}")
 
@@ -2152,7 +2339,12 @@ def register_bridge_commands(subparsers: argparse._SubParsersAction) -> None:
     )
     p_call.add_argument("--params-file", default=None, help="Path to a UTF-8 JSON file of action arguments.")
     _add_bridge_target_flags(p_call, include_session_guard=True)
-    p_call.add_argument("--lease", default=None, help="Optional background-control leaseToken (root 1.18.2).")
+    p_call.add_argument(
+        "--lease-handle",
+        default=None,
+        help="Optional private lease handle returned by `cma auth lease claim` (root 1.18.2).",
+    )
+    p_call.add_argument("--lease", default=None, help="Optional background-control leaseToken or handle (root 1.18.2).")
     p_call.add_argument(
         "--screen-epoch",
         type=int,
@@ -2190,7 +2382,12 @@ def register_bridge_commands(subparsers: argparse._SubParsersAction) -> None:
     p_plan_run.add_argument("--file", default=None, help="Path to plan JSON file.")
     p_plan_run.add_argument("--plan", default=None, help="Inline plan JSON object, or '-' for stdin.")
     _add_bridge_target_flags(p_plan_run, include_session_guard=True)
-    p_plan_run.add_argument("--lease", default=None, help="Optional background-control leaseToken.")
+    p_plan_run.add_argument(
+        "--lease-handle",
+        default=None,
+        help="Optional private lease handle returned by `cma auth lease claim` (root 1.18.2).",
+    )
+    p_plan_run.add_argument("--lease", default=None, help="Optional background-control leaseToken or handle.")
     p_plan_run.add_argument("--no-wait", action="store_true", help="Return immediately after HTTP 202 submission.")
     p_plan_run.add_argument("--wall-timeout", type=float, default=600.0, help="Wall-clock wait timeout seconds (default: 600).")
     _add_json_flag(p_plan_run)
@@ -2204,7 +2401,12 @@ def register_bridge_commands(subparsers: argparse._SubParsersAction) -> None:
     )
     p_plan_cmd.add_argument("--file", required=True, help="UTF-8 file with one slash command per line (# comments ignored).")
     _add_bridge_target_flags(p_plan_cmd, include_session_guard=True)
-    p_plan_cmd.add_argument("--lease", default=None, help="Optional background-control leaseToken.")
+    p_plan_cmd.add_argument(
+        "--lease-handle",
+        default=None,
+        help="Optional private lease handle returned by `cma auth lease claim` (root 1.18.2).",
+    )
+    p_plan_cmd.add_argument("--lease", default=None, help="Optional background-control leaseToken or handle.")
     p_plan_cmd.add_argument("--chunk", type=int, default=150, help="Max commands per chunk (1..500, default: 150).")
     p_plan_cmd.add_argument("--feedback-ticks", type=int, default=3, help="Feedback ticks per command (default: 3).")
     p_plan_cmd.add_argument(

@@ -32,6 +32,7 @@ from cma_cli.contract import CmaError, EXIT_OK, EXIT_USAGE  # noqa: E402
 from cma_cli.process import ProcessInfo  # noqa: E402
 
 EXPECTED_GUIDE_TOPICS: tuple[str, ...] = (
+    "commands",
     "testing",
     "benchmarks",
     "gui-epochs",
@@ -560,6 +561,305 @@ class TestSessionLifecycle(IsolatedCmaTestCase):
             manifest = json.loads(zf.read("manifest.json").decode("utf-8"))
             manifest_paths = {entry["path"] for entry in manifest["files"]}
             self.assertNotIn("events.jsonl.lock", manifest_paths)
+
+    def test_session_start_runs_update_check_and_audit_sync_by_default(self) -> None:
+        # Prepare a feed with an unread entry + isolated package config without jarInstallPolicy
+        (self.fake_repo / "updates" / "feed.jsonl").write_text(
+            json.dumps(
+                {
+                    "sequence": 99,
+                    "publishedAt": "2026-12-05T00:00:00Z",
+                    "packageVersion": "0.1.0-test",
+                    "summary": "Synthetic unread entry",
+                    "actions": ["learn"],
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        local_app = self.tmp_root / "isolated-localappdata"
+        extra = {"LOCALAPPDATA": str(local_app), "XDG_STATE_HOME": str(local_app), "XDG_CONFIG_HOME": str(local_app)}
+
+        from cma_cli import package_ops as pkg_mod
+
+        fake_remote = {
+            "remoteStatus": "update_available",
+            "remoteManifest": {"sequence": 100, "releaseTag": "v0.1.1", "mod": {"sha256": "a" * 64}},
+            "remoteError": "",
+        }
+        with mock.patch.object(pkg_mod, "_fetch_remote_manifest", return_value=fake_remote) as mock_fetch:
+            rc_st, p_st, err_st = self.run_cma_json(
+                ["session", "start", "--agent", "Codex", "--purpose", "Startup workflow check"],
+                extra_env=extra,
+            )
+        self.assertEqual(rc_st, EXIT_OK, err_st)
+        mock_fetch.assert_called_once()
+        started = p_st["data"]
+        uc = started["updateCheck"]
+        self.assertIsNotNone(uc)
+        self.assertTrue(uc["checked"])
+        self.assertEqual(uc["remoteStatus"], "update_available")
+        self.assertEqual(uc["remoteSequence"], 100)
+        self.assertTrue(uc["updateAvailable"])
+        self.assertEqual(uc["unreadCount"], 1)
+        self.assertTrue(bool(uc["onboardingQuestion"]))
+        self.assertIsNotNone(started["auditSync"])
+        self.assertIn("historyRoot", started["auditSync"])
+
+        # Removing workspace-identity.json must block subsequent `session event` (ensure=False) with shadow_collision
+        marker_file = Path(started["shadowWorkspace"]) / "workspace-identity.json"
+        marker_file.unlink()
+        rc_ev, p_ev, _ = self.run_cma_json(["session", "event", "--type", "note", "--message", "after marker loss"])
+        self.assertEqual(rc_ev, EXIT_USAGE)
+        self.assertEqual(p_ev["error"]["code"], "shadow_collision")
+
+        # Restore marker so subsequent tests in this method can run
+        marker_file.write_text(
+            json.dumps(
+                {
+                    "repositoryName": self.fake_repo.name,
+                    "remoteIdentity": "",
+                    "normalizedGitRootSha256": config_mod.checkout_sha256(self.fake_repo),
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+
+        # Explicit --skip-update-check skips remote/update check but still runs audit sync
+        with mock.patch.object(pkg_mod, "_fetch_remote_manifest") as mock_fetch_skip:
+            rc_skip, p_skip, err_skip = self.run_cma_json(
+                ["session", "start", "--agent", "Codex", "--purpose", "Skipped update check", "--skip-update-check"],
+                context="startup-skip-update-ctx",
+                extra_env=extra,
+            )
+        mock_fetch_skip.assert_not_called()
+        self.assertEqual(rc_skip, EXIT_OK, err_skip)
+        d_skip = p_skip["data"]
+        self.assertTrue(d_skip["skipUpdateCheck"])
+        self.assertIsNone(d_skip["updateCheck"])
+        self.assertIsNotNone(d_skip["auditSync"])
+        self.assertIn("historyRoot", d_skip["auditSync"])
+
+        # SafetyError from audit sync MUST propagate and fail session start with EXIT_USAGE (2)
+        from cma_cli.contract import SafetyError
+
+        with mock.patch.object(
+            session_mod,
+            "sync_audit_history",
+            side_effect=SafetyError("Refused symlinked audit directory", code="reparse_point_rejected"),
+        ):
+            rc_bad, p_bad, _ = self.run_cma_json(
+                ["session", "start", "--agent", "Codex", "--purpose", "Refused audit path", "--skip-update-check"],
+                context="startup-refused-audit-ctx",
+                extra_env=extra,
+            )
+        self.assertEqual(rc_bad, EXIT_USAGE)
+        self.assertEqual(p_bad["error"]["code"], "reparse_point_rejected")
+
+        # Refused NEW session startup MUST NOT leave a live active pointer behind
+        rc_st_bad, p_st_bad, err_st_bad = self.run_cma_json(
+            ["session", "status"],
+            context="startup-refused-audit-ctx",
+            extra_env=extra,
+        )
+        self.assertEqual(rc_st_bad, EXIT_OK, err_st_bad)
+        self.assertFalse(p_st_bad["data"]["active"], "Failed new session start must clean up its claimed pointer")
+
+        # Failed REUSE of an existing active session MUST preserve the pre-existing pointer
+        rc_ok_reuse, p_ok_reuse, err_ok_reuse = self.run_cma_json(
+            ["session", "start", "--agent", "Codex", "--purpose", "Valid before reuse failure", "--skip-update-check"],
+            context="startup-reuse-refused-audit-ctx",
+            extra_env=extra,
+        )
+        self.assertEqual(rc_ok_reuse, EXIT_OK, err_ok_reuse)
+        orig_ptr = Path(p_ok_reuse["data"]["pointerPath"])
+        orig_sid = p_ok_reuse["data"]["sessionId"]
+        self.assertTrue(orig_ptr.is_file())
+        with mock.patch.object(
+            session_mod,
+            "sync_audit_history",
+            side_effect=SafetyError("Refused symlinked audit directory on reuse", code="reparse_point_rejected"),
+        ):
+            rc_bad_reuse, p_bad_reuse, _ = self.run_cma_json(
+                ["session", "start", "--agent", "Codex", "--purpose", "Reuse refused audit", "--skip-update-check"],
+                context="startup-reuse-refused-audit-ctx",
+                extra_env=extra,
+            )
+        self.assertEqual(rc_bad_reuse, EXIT_USAGE)
+        self.assertEqual(p_bad_reuse["error"]["code"], "reparse_point_rejected")
+        self.assertTrue(orig_ptr.is_file(), "Failed reuse must preserve pre-existing active session pointer")
+        self.assertEqual(json.loads(orig_ptr.read_text(encoding="utf-8"))["sessionId"], orig_sid)
+
+        # Per-agent feed cursor & plain-text startup output:
+        # Even when global package state.json marks sequence 99 as learned (and Codex has seen 99),
+        # Claude Code still sees sequence 99 as unread until Claude's own cursor advances, and default
+        # plain-text stdout prints the unread entries, remote update notice, and onboarding question.
+        pkg_state_dir = local_app / "CodexMinecraftAugment" / "package"
+        pkg_state_dir.mkdir(parents=True, exist_ok=True)
+        (pkg_state_dir / "state.json").write_text(
+            json.dumps({"schemaVersion": 1, "lastLearnedSequence": 99}) + "\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        codex_cursor = Path(started["shadowWorkspace"]) / "logs" / "codex-feed-seen.txt"
+        codex_cursor.parent.mkdir(parents=True, exist_ok=True)
+        codex_cursor.write_text("99\n", encoding="utf-8", newline="\n")
+
+        with mock.patch.object(pkg_mod, "_fetch_remote_manifest", return_value=fake_remote):
+            rc_txt, out_txt, err_txt = self.run_cma(
+                ["session", "start", "--agent", "Claude Code", "--purpose", "Claude cursor text check"],
+                context="startup-claude-cursor-ctx",
+                extra_env=extra,
+            )
+        self.assertEqual(rc_txt, EXIT_OK, err_txt)
+        self.assertIn("Unread CMA updates (1, agent=claude):", out_txt)
+        self.assertIn("#99", out_txt)
+        self.assertIn("Synthetic unread entry", out_txt)
+        self.assertIn("Remote update available: sequence #100", out_txt)
+        self.assertIn("Onboarding required:", out_txt)
+
+        # Confirm Codex's own cursor (99) reports 0 unread on the same feed
+        with mock.patch.object(pkg_mod, "_fetch_remote_manifest", return_value=fake_remote):
+            rc_codex_cur, p_codex_cur, err_codex_cur = self.run_cma_json(
+                ["session", "start", "--agent", "Codex", "--purpose", "Codex cursor zero unread check"],
+                context="startup-codex-cursor-ctx",
+                extra_env=extra,
+            )
+        self.assertEqual(rc_codex_cur, EXIT_OK, err_codex_cur)
+        self.assertEqual(p_codex_cur["data"]["updateCheck"]["feedAgent"], "codex")
+        self.assertEqual(p_codex_cur["data"]["updateCheck"]["unreadCount"], 0)
+
+        # CLI first-use cursor MUST NOT inherit Codex/shared lastLearnedSequence (99)
+        with mock.patch.object(pkg_mod, "_fetch_remote_manifest", return_value=fake_remote):
+            rc_cli_cur, p_cli_cur, err_cli_cur = self.run_cma_json(
+                ["session", "start", "--agent", "AutomationBot", "--purpose", "CLI independent cursor check"],
+                context="startup-cli-cursor-ctx",
+                extra_env=extra,
+            )
+        self.assertEqual(rc_cli_cur, EXIT_OK, err_cli_cur)
+        self.assertEqual(p_cli_cur["data"]["updateCheck"]["feedAgent"], "cli")
+        self.assertEqual(p_cli_cur["data"]["updateCheck"]["unreadCount"], 1)
+
+        # Conversely, after CLI acknowledges 99 and Codex's own cursor is missing, Codex MUST NOT inherit CLI's ack
+        rc_ack_cli, _, err_ack_cli = self.run_cma_json(
+            ["update", "ack", "--agent", "cli", "--sequence", "99"],
+            context="startup-cli-cursor-ctx",
+            extra_env=extra,
+        )
+        self.assertEqual(rc_ack_cli, EXIT_OK, err_ack_cli)
+        codex_cursor.unlink()
+        with mock.patch.object(pkg_mod, "_fetch_remote_manifest", return_value=fake_remote):
+            rc_codex_fresh, p_codex_fresh, err_codex_fresh = self.run_cma_json(
+                ["session", "start", "--agent", "Codex", "--purpose", "Codex fresh cursor independent of CLI"],
+                context="startup-codex-fresh-ctx",
+                extra_env=extra,
+            )
+        self.assertEqual(rc_codex_fresh, EXIT_OK, err_codex_fresh)
+        self.assertEqual(p_codex_fresh["data"]["updateCheck"]["unreadCount"], 1)
+
+        # Pointer rollback MUST preserve pointer and report validation failure when ownership cannot be verified
+        with (
+            mock.patch.object(
+                session_mod,
+                "sync_audit_history",
+                side_effect=SafetyError("Refused symlinked audit directory", code="reparse_point_rejected"),
+            ),
+            mock.patch.object(
+                session_mod,
+                "_read_session_pointer",
+                side_effect=SafetyError("Cannot validate active pointer ownership", code="reparse_point_rejected"),
+            ),
+        ):
+            rc_val, p_val, _ = self.run_cma_json(
+                ["session", "start", "--agent", "Codex", "--purpose", "Rollback ownership check", "--skip-update-check"],
+                context="startup-rollback-validation-fail-ctx",
+                extra_env=extra,
+            )
+        self.assertEqual(rc_val, EXIT_USAGE)
+        self.assertEqual(p_val["error"]["code"], "reparse_point_rejected")
+        self.assertIn("Cannot validate active pointer ownership", p_val["error"]["message"])
+        val_details = p_val["error"]["details"]
+        self.assertTrue(val_details["pointerPreserved"])
+        self.assertIn("Cannot validate active pointer ownership", val_details["pointerRollbackError"])
+        self.assertTrue(
+            Path(val_details["pointerPath"]).is_file(),
+            "Pointer must NOT be unlinked when ownership validation fails during rollback",
+        )
+
+        # Plain-text startup with >5 unread entries labels the preview and directs to exact agent-specific commands
+        many_entries = "\n".join(
+            json.dumps(
+                {
+                    "sequence": i,
+                    "publishedAt": "2026-12-05T00:00:00Z",
+                    "packageVersion": f"0.1.{i}-test",
+                    "summary": f"Synthetic unread entry {i}",
+                    "actions": ["learn"],
+                }
+            )
+            for i in range(1, 8)
+        ) + "\n"
+        (self.fake_repo / "updates" / "feed.jsonl").write_text(many_entries, encoding="utf-8", newline="\n")
+        with mock.patch.object(pkg_mod, "_fetch_remote_manifest", return_value=fake_remote):
+            rc_many, out_many, err_many = self.run_cma(
+                ["session", "start", "--agent", "Claude Code", "--purpose", "Preview truncation check"],
+                context="startup-claude-many-unread-ctx",
+                extra_env=extra,
+            )
+        self.assertEqual(rc_many, EXIT_OK, err_many)
+        self.assertIn("Unread CMA updates (7 total, showing first 5, agent=claude):", out_many)
+        self.assertIn("Synthetic unread entry 1", out_many)
+        self.assertIn("Synthetic unread entry 5", out_many)
+        self.assertNotIn("Synthetic unread entry 6", out_many)
+        self.assertIn(
+            "... and 2 more unread update(s); run `cma update check --agent claude` to view all and `cma update ack --agent claude` after reviewing.",
+            out_many,
+        )
+
+    def test_session_run_file_redacts_secrets_in_evidence_and_archive_zip(self) -> None:
+        started = self.start_session(agent="Codex", purpose="Script redaction test")
+        secret_tok = "Z" * 43
+        secret_pw = "SuperSecretPassword987654"
+        ps_script = self.tmp_root / "secret_cmd.ps1"
+        ps_raw = f"# Authorization: Bearer {secret_tok}\n# password={secret_pw}\nWrite-Output 'script-ran-ok'\n"
+        ps_script.write_text(ps_raw, encoding="utf-8", newline="\n")
+        orig_sha = hashlib.sha256(ps_script.read_bytes()).hexdigest()
+
+        rc_run, p_run, err_run = self.run_cma_json(["session", "run", "--file", str(ps_script)])
+        self.assertEqual(rc_run, EXIT_OK, err_run)
+        transcript_text = (Path(started["sessionDirectory"]) / p_run["data"]["transcript"]).read_text(encoding="utf-8")
+        self.assertIn(orig_sha, transcript_text)
+
+        session_dir = Path(started["sessionDirectory"])
+        for f in session_dir.rglob("*"):
+            if f.is_file():
+                body = f.read_text(encoding="utf-8", errors="replace")
+                self.assertNotIn(secret_tok, body, f"Unredacted bearer token leaked in {f}")
+                self.assertNotIn(secret_pw, body, f"Unredacted password leaked in {f}")
+
+        rc_fin, fin, err_fin = self.run_cma_json(
+            [
+                "session",
+                "finish",
+                "--outcome",
+                "complete",
+                "--summary",
+                "Verified script redaction",
+                "--gap-review",
+                "no_gaps",
+                "--client-disposition",
+                "none",
+            ]
+        )
+        self.assertEqual(rc_fin, EXIT_OK, err_fin)
+        archive_path = Path(fin["data"]["archivePath"])
+        with zipfile.ZipFile(archive_path, "r") as zf:
+            for name in zf.namelist():
+                member_text = zf.read(name).decode("utf-8", errors="replace")
+                self.assertNotIn(secret_tok, member_text, f"Unredacted bearer token leaked in ZIP member {name}")
+                self.assertNotIn(secret_pw, member_text, f"Unredacted password leaked in ZIP member {name}")
 
     def test_finish_enforces_gap_review_gate(self) -> None:
         self.start_session(agent="Codex", purpose="Gap review gate test")
@@ -1199,7 +1499,7 @@ class TestBuiltInGuides(IsolatedCmaTestCase):
         self.assertEqual(payload["command"], "guide list")
         topics = [row["topic"] for row in payload["data"]["topics"]]
         self.assertEqual(tuple(topics), EXPECTED_GUIDE_TOPICS)
-        self.assertEqual(len(topics), 12)
+        self.assertEqual(len(topics), 13)
 
     def test_every_topic_card_is_nonempty_and_concise(self) -> None:
         for topic in EXPECTED_GUIDE_TOPICS:
@@ -1292,6 +1592,11 @@ class TestBuiltInGuides(IsolatedCmaTestCase):
 
         # 8. shadow-runtime-root.txt documented.
         self.assertIn("shadow-runtime-root.txt", combined)
+
+        # 9. Local /cma in-game command syntax preserved in `commands` guide.
+        cmd_body = guides_mod.GUIDES["commands"].body
+        for syntax in ("/cma key press", "/cma key release", "/cma key tap", "/cma key releaseAll", "/cma diagnostics <snapshot"):
+            self.assertIn(syntax, cmd_body)
 
     def test_guides_contain_zero_broken_legacy_commands(self) -> None:
         forbidden_patterns: tuple[tuple[str, str], ...] = (

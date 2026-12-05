@@ -19,6 +19,36 @@ public record PrivateServerAddress(String host, int port) {
     private static boolean privateLiteral(String host) {
         if (!InetAddresses.isInetAddress(host)) return false;
         InetAddress literal = InetAddresses.forString(host);
-        return literal.isLoopbackAddress() || literal.isSiteLocalAddress();
+        byte[] addr = literal.getAddress();
+        if (addr.length == 4) {
+            return isLoopbackOrRfc1918Ipv4(addr, 0);
+        }
+        if (addr.length == 16) {
+            if (isIpv4MappedIpv6(addr)) {
+                return isLoopbackOrRfc1918Ipv4(addr, 12);
+            }
+            if (literal.isLoopbackAddress()) {
+                return true;
+            }
+            // RFC 4193 IPv6 Unique Local Address (fc00::/7); rejects link-local (fe80::/10) and deprecated site-local (fec0::/10).
+            return (addr[0] & 0xFE) == 0xFC;
+        }
+        return false;
+    }
+
+    private static boolean isLoopbackOrRfc1918Ipv4(byte[] addr, int offset) {
+        int b0 = addr[offset] & 0xFF;
+        int b1 = addr[offset + 1] & 0xFF;
+        return b0 == 127
+                || b0 == 10
+                || (b0 == 172 && (b1 & 0xF0) == 16)
+                || (b0 == 192 && b1 == 168);
+    }
+
+    private static boolean isIpv4MappedIpv6(byte[] addr) {
+        for (int i = 0; i < 10; i++) {
+            if (addr[i] != 0) return false;
+        }
+        return (addr[10] & 0xFF) == 0xFF && (addr[11] & 0xFF) == 0xFF;
     }
 }

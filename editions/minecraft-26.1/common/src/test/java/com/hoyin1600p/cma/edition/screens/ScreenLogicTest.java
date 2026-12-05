@@ -29,12 +29,12 @@ class ScreenLogicTest {
     }
 
     @Test void privateAddressAdmissionNeverAcceptsPublicNamesOrAddresses() {
-        for (String host : List.of("localhost", "127.1.2.3", "10.1.2.3", "172.16.0.1", "172.31.255.254", "192.168.0.1", "[::1]", "[fec0::1]")) {
+        for (String host : List.of("localhost", "127.1.2.3", "10.1.2.3", "172.16.0.1", "172.31.255.254", "192.168.0.1", "[::1]", "[fc00::1]", "[fd12::1]")) {
             assertEquals(25565, PrivateServerAddress.parse(host).port());
         }
         assertEquals(25566, PrivateServerAddress.parse("localhost:25566").port());
         assertEquals("::1", PrivateServerAddress.parse("[::1]:25566").host());
-        for (String host : List.of("", "example.com", "8.8.8.8", "172.15.0.1", "172.32.0.1", "192.169.0.1", "[2001:4860::1]", "localhost:65536", "localhost:-1")) {
+        for (String host : List.of("", "example.com", "8.8.8.8", "172.15.0.1", "172.32.0.1", "192.169.0.1", "169.254.169.254", "[fe80::1]", "[fec0::1]", "[2001:4860::1]", "[2002::1]", "[::ffff:8.8.8.8]", "localhost:65536", "localhost:-1")) {
             assertThrows(IllegalArgumentException.class, () -> PrivateServerAddress.parse(host));
         }
     }

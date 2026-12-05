@@ -27,11 +27,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Validate cma_cli and script reachability
+      - name: Run cma_cli unittest suite
         shell: pwsh
-        run: |
-          python -B -m unittest discover -s tests/cma_cli -v
-          python -B scripts/tests/check_shim_reachability.py
+        run: python -B -m unittest discover -s tests/cma_cli -v
+      - name: Verify script shim reachability
+        shell: pwsh
+        run: python -B scripts/tests/check_shim_reachability.py
       - name: Validate skill and package workflows
         shell: pwsh
         run: .\scripts\tests\Test-CmaSkillPackage.ps1
@@ -68,11 +69,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Validate cma_cli and script reachability
+      - name: Run cma_cli unittest suite
         shell: pwsh
-        run: |
-          python3 -B -m unittest discover -s tests/cma_cli -v
-          python3 -B scripts/tests/check_shim_reachability.py
+        run: python3 -B -m unittest discover -s tests/cma_cli -v
+      - name: Verify script shim reachability
+        shell: pwsh
+        run: python3 -B scripts/tests/check_shim_reachability.py
       - name: Validate Linux script routes
         shell: pwsh
         run: |

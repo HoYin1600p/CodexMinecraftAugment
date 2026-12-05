@@ -331,8 +331,13 @@ def resolve_shadow_workspace(repo_root: Path, *, shadow_root: Path | None = None
                 f"Shadow workspace identity collision at {ws}; choose a distinct external workspace.",
                 code="shadow_collision",
             )
+    elif ws.exists():
+        raise SafetyError(
+            f"Existing shadow workspace has no identity marker at {ws}; verify it before use.",
+            code="shadow_collision",
+        )
     elif ensure:
-        ws.mkdir(parents=True, exist_ok=True)
+        ws.mkdir(parents=True, exist_ok=False)
         atomic_write_text(
             marker_path,
             json.dumps(

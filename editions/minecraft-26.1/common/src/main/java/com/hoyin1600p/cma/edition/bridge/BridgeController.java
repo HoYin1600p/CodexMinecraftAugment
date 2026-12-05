@@ -52,9 +52,10 @@ public final class BridgeController {
         this.tokenStore = new BridgeTokenStore(paths.configDirectory());
     }
 
-    public void setMultiplayerConnected(boolean connected) {
+    public synchronized void setMultiplayerConnected(boolean connected) {
+        boolean wasMultiplayer = multiplayerConnected;
         multiplayerConnected = connected;
-        if (connected && !settings.bridge().allowMultiplayerControl()) {
+        if (connected && !settings.bridge().allowMultiplayerControl() && (!wasMultiplayer || armed)) {
             disarm();
         }
     }

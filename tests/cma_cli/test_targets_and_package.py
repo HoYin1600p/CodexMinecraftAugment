@@ -21,7 +21,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from cma_cli import cli, package_ops, targets  # noqa: E402
-from cma_cli.contract import CmaError, EXIT_FAIL, EXIT_OK, SafetyError  # noqa: E402
+from cma_cli.contract import CmaError, EXIT_FAIL, EXIT_OK, EXIT_USAGE, SafetyError  # noqa: E402
 from cma_cli.package_ops import compute_tree_fingerprint, run_self_install, verify_package  # noqa: E402
 from cma_cli.targets import discover_targets, select_jdk_for_target, verify_jar  # noqa: E402
 from cma_cli.redact import REDACTED  # noqa: E402
@@ -592,6 +592,126 @@ class PackageVerificationAndOpsTests(unittest.TestCase):
             self.assertNotIn(secret, b_after)
             self.assertIn(REDACTED, b_after)
             self.assertEqual(huge_log.read_text(encoding="utf-8"), huge_original)
+
+    def test_strict_process_enumeration_failure_blocks_package_install_update_and_auth_config(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            prism_root = tmp_path / "prism"
+            inst_dir = prism_root / "instances" / "strict-pack"
+            mods_dir = inst_dir / ".minecraft" / "mods"
+            mods_dir.mkdir(parents=True, exist_ok=True)
+            (prism_root / "prismlauncher.cfg").write_text("[General]\nInstanceDir=instances\n", encoding="utf-8")
+            (inst_dir / "instance.cfg").write_text("[General]\nname=Strict Pack\n", encoding="utf-8")
+            (inst_dir / "mmc-pack.json").write_text(
+                json.dumps(
+                    {
+                        "components": [
+                            {"uid": "net.minecraft", "version": "1.18.2"},
+                            {"uid": "net.minecraftforge", "version": "40.2.0"},
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+            toml_path = inst_dir / ".minecraft" / "config" / "cma" / "cma-client.toml"
+            fake_shadow = tmp_path / "shadow"
+            fake_cfg = tmp_path / "cli-config.json"
+            fake_local = tmp_path / "localappdata"
+            fake_skills = tmp_path / "skills-codex"
+            fake_claude = tmp_path / "skills-claude"
+            env_updates = {
+                "CMA_CLI_CONFIG": str(fake_cfg),
+                "CMA_USER_SKILLS_ROOT": str(fake_skills),
+                "CMA_CLAUDE_SKILLS_ROOT": str(fake_claude),
+                "LOCALAPPDATA": str(fake_local),
+                "XDG_STATE_HOME": str(fake_local),
+            }
+
+            def _fail_on_strict(*, strict: bool = False):
+                if strict:
+                    raise SafetyError("Simulated process enumeration failure", code="process_enumeration_failed")
+                return []
+
+            from cma_cli import instance as instance_mod
+
+            with (
+                mock.patch.dict(os.environ, env_updates, clear=False),
+                mock.patch.object(instance_mod, "list_candidate_processes", side_effect=_fail_on_strict),
+            ):
+                # 1. `cma package install-jar` must fail closed and leave mods/ untouched.
+                out1, err1 = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(out1), contextlib.redirect_stderr(err1):
+                    rc1 = cli.main(
+                        [
+                            "package",
+                            "install-jar",
+                            "--id",
+                            "strict-pack",
+                            "--repo",
+                            str(REPO_ROOT),
+                            "--prism",
+                            str(prism_root),
+                            "--shadow",
+                            str(fake_shadow),
+                            "--json",
+                        ]
+                    )
+                self.assertEqual(rc1, EXIT_USAGE, msg=out1.getvalue() + err1.getvalue())
+                self.assertEqual(json.loads(out1.getvalue())["error"]["code"], "process_enumeration_failed")
+                self.assertEqual(list(mods_dir.glob("*.jar")), [])
+
+                # 2. `cma update apply --approve-jar-install` must refuse jar installation on enumeration failure.
+                out2, err2 = io.StringIO(), io.StringIO()
+                with (
+                    mock.patch.object(package_ops, "_discover_running_bridges", return_value=[]),
+                    contextlib.redirect_stdout(out2),
+                    contextlib.redirect_stderr(err2),
+                ):
+                    rc2 = cli.main(
+                        [
+                            "update",
+                            "apply",
+                            "--no-fetch",
+                            "--approve-jar-install",
+                            "--instance",
+                            "strict-pack",
+                            "--repo",
+                            str(REPO_ROOT),
+                            "--prism",
+                            str(prism_root),
+                            "--shadow",
+                            str(fake_shadow),
+                            "--json",
+                        ]
+                    )
+                payload2 = json.loads(out2.getvalue())
+                self.assertTrue(payload2["data"]["jarResults"])
+                self.assertEqual(payload2["data"]["jarResults"][0]["errorCode"], "process_enumeration_failed")
+                self.assertFalse(payload2["data"]["jarResults"][0]["installed"])
+                self.assertEqual(list(mods_dir.glob("*.jar")), [])
+
+                # 3. `cma auth config` must fail closed and leave cma-client.toml untouched.
+                out3, err3 = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(out3), contextlib.redirect_stderr(err3):
+                    rc3 = cli.main(
+                        [
+                            "auth",
+                            "config",
+                            "--instance",
+                            "strict-pack",
+                            "--enable",
+                            "--port",
+                            "47653",
+                            "--prism",
+                            str(prism_root),
+                            "--shadow",
+                            str(fake_shadow),
+                            "--json",
+                        ]
+                    )
+                self.assertEqual(rc3, EXIT_USAGE, msg=out3.getvalue() + err3.getvalue())
+                self.assertEqual(json.loads(out3.getvalue())["error"]["code"], "process_enumeration_failed")
+                self.assertFalse(toml_path.exists())
 
 
 if __name__ == "__main__":

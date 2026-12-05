@@ -18,6 +18,52 @@ class GuideCard:
 
 
 GUIDES: dict[str, GuideCard] = {
+    "commands": GuideCard(
+        topic="commands",
+        title="In-Game /cma Local Command Syntax",
+        summary="Offline reference for all registered /cma client commands (root Forge 1.18.2 + edition /cma bridge).",
+        body="""# In-Game `/cma` Local Commands
+
+## Core, Queue & Messaging (Root Forge 1.18.2)
+- `/cma status` | `/cma result <id>` | `/cma cancel <id|all>` | `/cma reset`
+- `/cma wait <ticks>` | `/cma screenshot [name]` | `/cma debug`
+- `/cma message <text>` | `/cma chat <text>` | `/cma command <command>`
+- `/cma look <yaw> <pitch>` | `/cma tp <x> <y> <z> <yaw> <pitch>`
+- `/cma move <x> <y> <z> <speed> <yaw> <pitch>`
+
+## Keyboard, Mouse, UI & Input Diagnostics
+- `/cma key press <translationKey>` | `/cma key release <translationKey>`
+- `/cma key tap <translationKey> [ticks]` | `/cma key releaseAll`
+- `/cma mouse scroll <vertical> [horizontal]`
+- `/cma ui click <x> <y> <button>` | `/cma ui scroll <x> <y> <amount>`
+- `/cma ui key <keyCode> <scanCode> <modifiers>` | `/cma ui type <text>`
+- `/cma input trace <bool>` | `/cma input bindings <key> [scanCode]` | `/cma input recent [limit]` | `/cma input conflicts`
+
+## Observations, Baritone, Benchmarks & Profiling
+- `/cma observe [capture [reason]|status|click <frameId> <elementId> [button]]`
+- `/cma baritone <status|stop|policy|goto <x> <y> <z> [radius]>`
+- `/cma benchmark status` | `/cma benchmark abort`
+- `/cma benchmark <flight|compare|compare-exact|render-sweep|warm-streaming|cold-generation|boundary-churn|create-simulation|mixed-worst-case> <profile> [count]`
+- `/cma benchmark diagnose <profile>` | `/cma benchmark route <profile> <file>`
+- `/cma diagnostics <snapshot|threads|render|marker <message>|bundle [name]>`
+- `/cma profile <start|stop|last|timed <name> <ticks>>`
+
+## Render, Client State, Bridge & Scenarios
+- `/cma shader <status|set <bool>|reload|select <pack>|option <option> <value>>`
+- `/cma dh <status|set <bool>|rebuild <radius>>`
+- `/cma client <fullscreen <bool>|resize <width> <height>|hud <hidden>|renderDistance <chunks>|reloadResources>`
+- `/cma bridge <status|start|stop|arm|disarm|token rotate>` (available on root AND all 6 editions)
+- `/cma scenario <list|actions|validate <name>|run <name>>`
+
+## World Interaction (`/cma world ...`)
+- `/cma world checkpoint <save <name>|list|delete <name>|clear|return <name> [radius]>`
+- `/cma world turn <yawDelta> [pitchDelta]` | `/cma world look <x> <y> <z>`
+- `/cma world aim <block <x> <y> <z>|entity <uuid>>`
+- `/cma world walk <forward|north|south|east|west> <distance>`
+- `/cma world inspect <crosshair|blocks <selector> <radius> [limit]|entities <selector> <radius> [limit]>`
+- `/cma world use <block <expectedId> [x y z]|entity <expectedId> [uuid]>`
+- `/cma world attack entity <expectedId> [uuid]`""",
+    ),
     "testing": GuideCard(
         topic="testing",
         title="Scripted In-Game Testing & Bulk Suites",
@@ -371,6 +417,7 @@ GUIDES: dict[str, GuideCard] = {
 }
 
 TOPIC_ORDER = (
+    "commands",
     "testing",
     "benchmarks",
     "gui-epochs",

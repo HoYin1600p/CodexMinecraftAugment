@@ -219,11 +219,19 @@ if ($exitCode -ne 0) {
 }
 
 if (-not $Json) {
-    $shimPath = Join-Path (Join-Path ([Environment]::GetFolderPath('UserProfile')) '.local\bin') 'cma.cmd'
+    $isWin = ($env:OS -eq 'Windows_NT')
+    $binDir = Join-Path ([Environment]::GetFolderPath('UserProfile')) '.local/bin'
     Write-Host ''
     Write-Host "Installed with Python $($python.Version) ($($python.Executable))."
-    Write-Host 'Next step: open a new terminal so the updated user PATH takes effect, then run: cma doctor'
-    Write-Host "In already-open terminals or apps, you can invoke immediately: `"$shimPath`" doctor"
+    if ($isWin) {
+        $shimPath = Join-Path $binDir 'cma.cmd'
+        Write-Host 'Next step: open a new terminal so the updated user PATH takes effect, then run: cma doctor'
+        Write-Host "In already-open PowerShell terminals, invoke immediately: & `"$shimPath`" doctor"
+    } else {
+        $shimPath = Join-Path $binDir 'cma'
+        Write-Host "Ensure `"$binDir`" is on your shell PATH, then run: cma doctor"
+        Write-Host "Or invoke immediately in sh/bash/zsh: `"$shimPath`" doctor (in pwsh: & `"$shimPath`" doctor)"
+    }
 }
 
 exit 0

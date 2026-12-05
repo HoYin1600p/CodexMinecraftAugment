@@ -1,5 +1,7 @@
 package com.hoyin1600p.cma.edition.bridge;
 
+import com.google.gson.JsonParser;
+import com.hoyin1600p.cma.api.ActionStatus;
 import com.hoyin1600p.cma.edition.actions.ActionCatalog;
 import com.hoyin1600p.cma.edition.config.EditionSettings;
 import com.hoyin1600p.cma.edition.control.ActionQueue;
@@ -17,6 +19,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -71,6 +74,103 @@ class BridgeControllerTest {
             HttpResponse<String> allowed = client.send(armReq, HttpResponse.BodyHandlers.ofString());
             assertEquals(200, allowed.statusCode());
             assertTrue(controller.isArmed());
+        } finally {
+            controller.stop();
+        }
+    }
+
+    @Test
+    void enteringRestrictedMultiplayerCancelsAdmittedMutationAllowsReadsAndDoesNotRepeatDisarm(@TempDir Path tempDir) throws Exception {
+        Path gameDir = tempDir.resolve("game");
+        Path runtimeDir = tempDir.resolve("runtime");
+        Files.createDirectories(gameDir);
+        Files.createDirectories(runtimeDir);
+
+        BridgeSettings bridgeSettings = new BridgeSettings(0, 65536, 16, 10000, 1000, 64, 1000, 1_048_576, false);
+        EditionSettings settings = new EditionSettings(true, false, bridgeSettings, false, 64, 1000);
+        EditionRuntimePaths paths = new EditionRuntimePaths(gameDir, runtimeDir, runtimeDir.resolve("audit.jsonl"));
+        ActionQueue queue = new ActionQueue(64, 1000, result -> { });
+        BridgeEventLog events = new BridgeEventLog(64);
+        BridgeController controller = new BridgeController(
+                "test-26.1.2", settings, paths, ActionCatalog.standard(), queue, events, () -> "in_world");
+
+        controller.start(false);
+        try {
+            String token = Files.readString(paths.configDirectory().resolve("bridge-token.txt"), StandardCharsets.UTF_8).trim();
+            String address = String.valueOf(controller.status().get("address"));
+            int port = Integer.parseInt(address.substring(address.lastIndexOf(':') + 1));
+            HttpClient client = HttpClient.newHttpClient();
+
+            // Arm in singleplayer and submit an admitted mutating action.
+            controller.arm();
+            String mutationId = UUID.randomUUID().toString();
+            String mutationBody = "{\"protocolVersion\":1,\"requestId\":\"" + mutationId + "\",\"action\":\"client.hud\",\"arguments\":{\"hidden\":true},\"timeoutTicks\":100}";
+            HttpResponse<String> mutSubmit = client.send(
+                    HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/v1/actions"))
+                            .header("Authorization", "Bearer " + token)
+                            .header("Content-Type", "application/json")
+                            .POST(HttpRequest.BodyPublishers.ofString(mutationBody))
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertEquals(202, mutSubmit.statusCode());
+
+            // Transition into restricted multiplayer: disarms once and cancels the admitted mutation.
+            controller.setMultiplayerConnected(true);
+            assertFalse(controller.isArmed());
+            HttpResponse<String> mutLookup = client.send(
+                    HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/v1/requests/" + mutationId))
+                            .header("Authorization", "Bearer " + token)
+                            .GET()
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertEquals(ActionStatus.CANCELLED.name(),
+                    JsonParser.parseString(mutLookup.body()).getAsJsonObject().getAsJsonObject("result").get("status").getAsString());
+            long disarmCountAfterEntry = events.awaitAfter(0L, 64, 0L).events().stream()
+                    .filter(e -> "bridge.disarmed".equals(e.type())).count();
+            assertEquals(1L, disarmCountAfterEntry);
+
+            // Submit a permitted read-only action while in restricted multiplayer, then simulate 5 client ticks.
+            String readId = UUID.randomUUID().toString();
+            String readBody = "{\"protocolVersion\":1,\"requestId\":\"" + readId + "\",\"action\":\"wait\",\"arguments\":{\"ticks\":1},\"timeoutTicks\":100}";
+            HttpResponse<String> readSubmit = client.send(
+                    HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/v1/actions"))
+                            .header("Authorization", "Bearer " + token)
+                            .header("Content-Type", "application/json")
+                            .POST(HttpRequest.BodyPublishers.ofString(readBody))
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertEquals(202, readSubmit.statusCode());
+
+            for (int tick = 0; tick < 5; tick++) {
+                controller.setMultiplayerConnected(true);
+            }
+
+            // Permitted read remains QUEUED (not cancelled by repeated ticks) and can execute cleanly.
+            HttpResponse<String> readLookup = client.send(
+                    HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/v1/requests/" + readId))
+                            .header("Authorization", "Bearer " + token)
+                            .GET()
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertEquals(ActionStatus.QUEUED.name(),
+                    JsonParser.parseString(readLookup.body()).getAsJsonObject().getAsJsonObject("result").get("status").getAsString());
+
+            // Tick the action queue so the read-only action completes cleanly.
+            queue.tick(null);
+            queue.tick(null);
+            HttpResponse<String> readDone = client.send(
+                    HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/v1/requests/" + readId))
+                            .header("Authorization", "Bearer " + token)
+                            .GET()
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertEquals(ActionStatus.SUCCEEDED.name(),
+                    JsonParser.parseString(readDone.body()).getAsJsonObject().getAsJsonObject("result").get("status").getAsString());
+
+            // No further bridge.disarmed events emitted on repeated multiplayer ticks.
+            long disarmCountAfterTicks = events.awaitAfter(0L, 64, 0L).events().stream()
+                    .filter(e -> "bridge.disarmed".equals(e.type())).count();
+            assertEquals(1L, disarmCountAfterTicks);
         } finally {
             controller.stop();
         }

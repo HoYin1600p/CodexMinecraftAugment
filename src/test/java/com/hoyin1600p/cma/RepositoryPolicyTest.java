@@ -63,6 +63,7 @@ class RepositoryPolicyTest {
     );
 
     private static final List<String> REQUIRED_GUIDE_TOPICS = List.of(
+            "commands",
             "testing",
             "benchmarks",
             "gui-epochs",
@@ -188,5 +189,74 @@ class RepositoryPolicyTest {
                 "Legacy CMA_AGENT_HANDBOOK.md must not exist");
         assertFalse(Files.exists(Path.of("docs")),
                 "Legacy docs/ directory must not exist");
+    }
+
+    @Test
+    void localCommandGuideCoversRegisteredInGameCommands() throws IOException {
+        String guides = Files.readString(Path.of("cma_cli/guides.py"));
+        int start = guides.indexOf("\"commands\": GuideCard(");
+        int end = guides.indexOf("\"testing\": GuideCard(", start);
+        assertTrue(start >= 0 && end > start, "Expected built-in 'commands' guide before 'testing' in cma_cli/guides.py");
+        String commandsGuide = guides.substring(start, end);
+
+        String cmaCommandsSrc = Files.readString(Path.of("src/main/java/com/hoyin1600p/cma/client/CmaCommands.java"));
+        String worldCommandsSrc = Files.readString(Path.of("src/main/java/com/hoyin1600p/cma/client/WorldCommands.java"));
+
+        for (String topLevel : List.of(
+                "status", "result", "cancel", "reset", "message", "chat", "command", "look",
+                "tp", "move", "key", "mouse", "ui", "observe", "baritone", "benchmark",
+                "diagnostics", "shader", "dh", "input", "client", "bridge", "scenario",
+                "world", "wait", "screenshot", "profile", "debug")) {
+            assertTrue(cmaCommandsSrc.contains("\"" + topLevel + "\"") || worldCommandsSrc.contains("\"" + topLevel + "\""),
+                    () -> "Expected registered command literal in Java source: " + topLevel);
+            assertTrue(commandsGuide.contains("/cma " + topLevel),
+                    () -> "cma_cli/guides.py 'commands' guide missing /cma " + topLevel);
+        }
+
+        for (String requiredSyntax : List.of(
+                "/cma key press <translationKey>", "/cma key release <translationKey>",
+                "/cma key tap <translationKey> [ticks]", "/cma key releaseAll",
+                "/cma benchmark status", "/cma benchmark abort",
+                "/cma benchmark diagnose <profile>", "/cma benchmark route <profile> <file>",
+                "/cma diagnostics <snapshot", "/cma bridge <status|start|stop|arm|disarm|token rotate>",
+                "/cma world checkpoint", "/cma world inspect", "/cma world use", "/cma world attack")) {
+            assertTrue(commandsGuide.contains(requiredSyntax),
+                    () -> "cma_cli/guides.py 'commands' guide missing syntax: " + requiredSyntax);
+        }
+        assertFalse(commandsGuide.contains("/cma benchmark <status|abort|"),
+                "cma_cli/guides.py must not lump argless benchmark status/abort with profile-taking modes");
+        assertFalse(commandsGuide.contains("[count|file]"),
+                "cma_cli/guides.py must mark <file> as required for /cma benchmark route");
+
+        String benchmarkModesLine = java.util.Arrays.stream(commandsGuide.split("\\R"))
+                .filter(line -> line.contains("/cma benchmark <") && line.contains("<profile> [count]"))
+                .findFirst()
+                .orElse("");
+        assertFalse(benchmarkModesLine.isBlank(),
+                "cma_cli/guides.py must document the shared `/cma benchmark <modes> <profile> [count]` line");
+        java.util.Set<String> registeredBenchmarkModes = new java.util.TreeSet<>();
+        java.util.regex.Matcher regMatcher = java.util.regex.Pattern
+                .compile("benchmarkRunCommand\\(\"([^\"]+)\"")
+                .matcher(cmaCommandsSrc);
+        while (regMatcher.find()) {
+            registeredBenchmarkModes.add(regMatcher.group(1));
+        }
+        assertFalse(registeredBenchmarkModes.isEmpty(),
+                "Expected benchmarkRunCommand(...) registrations in CmaCommands.java");
+
+        java.util.regex.Matcher docMatcher = java.util.regex.Pattern
+                .compile("/cma benchmark <([^>]+)> <profile> \\[count\\]")
+                .matcher(benchmarkModesLine);
+        assertTrue(docMatcher.find(),
+                "cma_cli/guides.py benchmark line must match `/cma benchmark <mode1|mode2|...> <profile> [count]`");
+        java.util.Set<String> documentedBenchmarkModes = new java.util.TreeSet<>();
+        for (String part : docMatcher.group(1).split("\\|")) {
+            String trimmed = part.trim();
+            if (!trimmed.isEmpty()) {
+                documentedBenchmarkModes.add(trimmed);
+            }
+        }
+        assertEquals(registeredBenchmarkModes, documentedBenchmarkModes,
+                "cma_cli/guides.py benchmark profile modes must exactly match benchmarkRunCommand(...) modes in CmaCommands.java");
     }
 }

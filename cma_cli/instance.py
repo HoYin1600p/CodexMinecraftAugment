@@ -911,7 +911,7 @@ def validate_private_server_address(address: str) -> tuple[str, int | None]:
 
     if not allowed:
         raise SafetyError(
-            f"Refusing non-private server address '{raw}'. Only localhost, loopback, RFC1918, link-local, or IPv6 ULA addresses are allowed.",
+            f"Refusing non-private server address '{raw}'. Only localhost, loopback (127.0.0.0/8, ::1), RFC1918 (10/8, 172.16/12, 192.168/16), or IPv6 ULA (fc00::/7) addresses are allowed.",
             code="non_private_server_address",
         )
     return host, port
@@ -1250,9 +1250,12 @@ def install_mod_into_instance(
                 code="jar_incompatible",
             )
 
-    game_root = Path(inst["gameRoot"])
+    instance_path = Path(os.path.abspath(str(inst["instancePath"])))
+    instances_root = instance_path.parent
+    game_root = Path(os.path.abspath(str(inst["gameRoot"])))
     mods_dir = game_root / "mods"
-    assert_no_reparse_components(mods_dir, stop_at=game_root)
+    assert_no_reparse_components(instance_path, stop_at=instances_root)
+    assert_no_reparse_components(mods_dir, stop_at=instances_root)
     destination = mods_dir / source_jar.name
 
     all_mods: list[Path] = []
@@ -1458,9 +1461,13 @@ def restore_mod_into_instance(inst: InstanceRecord, backup_dir: Path) -> dict[st
             code="backup_instance_mismatch",
         )
 
+    instance_path = Path(os.path.abspath(str(inst["instancePath"])))
+    instances_root = instance_path.parent
     game_root = Path(os.path.abspath(str(inst["gameRoot"])))
     mods_dir = game_root / "mods"
-    assert_no_reparse_components(mods_dir, stop_at=game_root)
+    assert_no_reparse_components(instance_path, stop_at=instances_root)
+    assert_no_reparse_components(mods_dir, stop_at=instances_root)
+    assert_no_reparse_components(bdir, stop_at=instances_root)
 
     raw_installed = manifest.get("installed")
     if raw_installed is None:

@@ -522,6 +522,194 @@ class TestBridgeMockServer(unittest.TestCase):
         self.assertTrue(self.client.control_renew(LEASE_TOKEN)["renewed"])
         self.assertTrue(self.client.control_release(LEASE_TOKEN)["released"])
 
+    def test_cli_lease_handle_claim_call_renew_release_without_token_leak(self) -> None:
+        # Claim via CLI -> gets private leaseHandle, raw LEASE_TOKEN never printed
+        rc_c, out_c, err_c = _run_cli(
+            ["auth", "lease", "claim", *self._target_flags(), "--json"],
+            env_overrides=self.env,
+        )
+        self.assertEqual(rc_c, EXIT_OK, err_c)
+        self.assertNotIn(LEASE_TOKEN, out_c)
+        self.assertNotIn(LEASE_TOKEN, err_c)
+        data_c = json.loads(out_c)["data"]
+        handle = data_c["leaseHandle"]
+        self.assertTrue(handle.startswith("lease-"))
+
+        # Use handle in `cma call --lease-handle` -> server receives real LEASE_TOKEN
+        rc_call, out_call, err_call = _run_cli(
+            ["call", "state.full", "--lease-handle", handle, *self._target_flags(), "--json"],
+            env_overrides=self.env,
+        )
+        self.assertEqual(rc_call, EXIT_OK, err_call)
+        self.assertNotIn(LEASE_TOKEN, out_call)
+        self.assertNotIn(LEASE_TOKEN, err_call)
+        last_action_req = [r for r in self.state.requests if r["path"] == "/v1/actions"][-1]
+        self.assertEqual(last_action_req["body"].get("leaseToken"), LEASE_TOKEN)
+
+        # Use handle in `cma plan run --lease-handle` and `cma plan commands --lease-handle`
+        plan_json = json.dumps({"schemaVersion": 1, "name": "leased-plan", "steps": [{"action": "wait", "arguments": {"ticks": 1}}]})
+        rc_pr, out_pr, err_pr = _run_cli(
+            ["plan", "run", "--plan", plan_json, "--lease-handle", handle, *self._target_flags(), "--json"],
+            env_overrides=self.env,
+        )
+        self.assertEqual(rc_pr, EXIT_OK, out_pr + err_pr)
+        self.assertNotIn(LEASE_TOKEN, out_pr)
+        self.assertNotIn(LEASE_TOKEN, err_pr)
+        last_plan_req = [r for r in self.state.requests if r["path"] == "/v1/plans"][-1]
+        self.assertEqual(last_plan_req["body"].get("leaseToken"), LEASE_TOKEN)
+
+        cmd_file = self.tmp_path / "leased_cmds.txt"
+        cmd_file.write_text("/say hello\n", encoding="utf-8", newline="\n")
+        rc_pc, out_pc, err_pc = _run_cli(
+            ["plan", "commands", "--file", str(cmd_file), "--lease-handle", handle, *self._target_flags(), "--json"],
+            env_overrides=self.env,
+        )
+        self.assertEqual(rc_pc, EXIT_OK, out_pc + err_pc)
+        self.assertNotIn(LEASE_TOKEN, out_pc)
+        self.assertNotIn(LEASE_TOKEN, err_pc)
+        last_cmd_plan_req = [r for r in self.state.requests if r["path"] == "/v1/plans"][-1]
+        self.assertEqual(last_cmd_plan_req["body"].get("leaseToken"), LEASE_TOKEN)
+
+        # Cross-bridge safety: handle issued for server A MUST be rejected for server B BEFORE any HTTP dispatch
+        state_b = _MockBridgeState(VALID_TOKEN)
+
+        class _BoundHandlerB(_MockBridgeHandler):
+            state = state_b
+
+        server_b = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _BoundHandlerB)
+        port_b = server_b.server_address[1]
+        base_url_b = f"http://127.0.0.1:{port_b}"
+        thread_b = threading.Thread(target=server_b.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True)
+        thread_b.start()
+        try:
+            target_b = ["--base-url", base_url_b, "--token-file", str(self.token_file)]
+            cross_cmds = [
+                ["call", "state.full", "--lease-handle", handle, *target_b, "--json"],
+                ["call", "state.full", "--lease", handle, *target_b, "--json"],
+                ["auth", "lease", "renew", "--lease-handle", handle, *target_b, "--json"],
+                ["auth", "lease", "release", "--lease", handle, *target_b, "--json"],
+                ["plan", "run", "--plan", plan_json, "--lease-handle", handle, *target_b, "--json"],
+            ]
+            for argv in cross_cmds:
+                rc_x, out_x, err_x = _run_cli(argv, env_overrides=self.env)
+                self.assertEqual(rc_x, EXIT_USAGE, f"{argv} unexpectedly returned {rc_x}: {out_x} {err_x}")
+                self.assertEqual(json.loads(out_x)["error"]["code"], "lease_bridge_mismatch")
+                self.assertNotIn(LEASE_TOKEN, out_x)
+                self.assertNotIn(LEASE_TOKEN, err_x)
+            self.assertEqual(len(state_b.requests), 0, "Cross-bridge handle must fail before any HTTP request to target B")
+        finally:
+            server_b.shutdown()
+            server_b.server_close()
+            thread_b.join(timeout=3)
+
+        # Same-URL different-credential safety: different bearer token on same loopback URL MUST fail before HTTP dispatch
+        other_token_file = self.tmp_path / "other-bridge-token.txt"
+        other_token_file.write_text(("B" * 43) + "\n", encoding="utf-8")
+        same_url_other_cred = ["--base-url", self.base_url, "--token-file", str(other_token_file)]
+        req_before_cred = len(self.state.requests)
+        other_cred_cmds = [
+            ["call", "state.full", "--lease-handle", handle, *same_url_other_cred, "--json"],
+            ["call", "state.full", "--lease", handle, *same_url_other_cred, "--json"],
+            ["auth", "lease", "renew", "--lease-handle", handle, *same_url_other_cred, "--json"],
+            ["auth", "lease", "release", "--lease", handle, *same_url_other_cred, "--json"],
+            ["plan", "run", "--plan", plan_json, "--lease-handle", handle, *same_url_other_cred, "--json"],
+            ["plan", "run", "--plan", plan_json, "--lease", handle, *same_url_other_cred, "--json"],
+            ["plan", "commands", "--file", str(cmd_file), "--lease", handle, *same_url_other_cred, "--json"],
+        ]
+        for argv in other_cred_cmds:
+            rc_c2, out_c2, err_c2 = _run_cli(argv, env_overrides=self.env)
+            self.assertEqual(rc_c2, EXIT_USAGE, f"{argv} unexpectedly returned {rc_c2}: {out_c2} {err_c2}")
+            self.assertEqual(json.loads(out_c2)["error"]["code"], "lease_bridge_mismatch")
+            self.assertNotIn(LEASE_TOKEN, out_c2)
+            self.assertNotIn(LEASE_TOKEN, err_c2)
+        self.assertEqual(
+            len(self.state.requests),
+            req_before_cred,
+            "Same-URL credential mismatch must reject lease handle before any HTTP dispatch",
+        )
+
+        # Reserved generated handle format (`lease-<16 hex>`) MUST return lease_handle_not_found on miss via `--lease` too
+        missing_handle = "lease-0123456789abcdef"
+        req_before_miss = len(self.state.requests)
+        miss_cmds = [
+            ["call", "state.full", "--lease", missing_handle, *self._target_flags(), "--json"],
+            ["call", "state.full", "--lease-handle", missing_handle, *self._target_flags(), "--json"],
+            ["plan", "run", "--plan", plan_json, "--lease", missing_handle, *self._target_flags(), "--json"],
+            ["plan", "commands", "--file", str(cmd_file), "--lease", missing_handle, *self._target_flags(), "--json"],
+        ]
+        for argv in miss_cmds:
+            rc_m, out_m, err_m = _run_cli(argv, env_overrides=self.env)
+            self.assertEqual(rc_m, EXIT_USAGE, f"{argv} unexpectedly returned {rc_m}: {out_m} {err_m}")
+            self.assertEqual(json.loads(out_m)["error"]["code"], "lease_handle_not_found")
+        self.assertEqual(
+            len(self.state.requests),
+            req_before_miss,
+            "Missing reserved lease handle must reject before any HTTP dispatch",
+        )
+
+        # Renew via handle on issuing server A
+        rc_r, out_r, err_r = _run_cli(
+            ["auth", "lease", "renew", "--lease-handle", handle, *self._target_flags(), "--json"],
+            env_overrides=self.env,
+        )
+        self.assertEqual(rc_r, EXIT_OK, err_r)
+        self.assertNotIn(LEASE_TOKEN, out_r)
+        self.assertNotIn(LEASE_TOKEN, err_r)
+
+        # Release via handle -> succeeds and removes stored private lease file
+        rc_rel, out_rel, err_rel = _run_cli(
+            ["auth", "lease", "release", "--lease-handle", handle, *self._target_flags(), "--json"],
+            env_overrides=self.env,
+        )
+        self.assertEqual(rc_rel, EXIT_OK, err_rel)
+        self.assertNotIn(LEASE_TOKEN, out_rel)
+        self.assertNotIn(LEASE_TOKEN, err_rel)
+
+        # Re-using released handle fails cleanly
+        rc_again, out_again, _ = _run_cli(
+            ["auth", "lease", "renew", "--lease-handle", handle, *self._target_flags(), "--json"],
+            env_overrides=self.env,
+        )
+        self.assertEqual(rc_again, EXIT_USAGE)
+        self.assertEqual(json.loads(out_again)["error"]["code"], "lease_handle_not_found")
+
+    def test_readme_auth_config_command_enables_bridge_on_fresh_instance(self) -> None:
+        inst_dir = self.prism_root / "instances" / "FreshPack"
+        (inst_dir / ".minecraft").mkdir(parents=True, exist_ok=True)
+        (self.prism_root / "prismlauncher.cfg").write_text("[General]\nInstanceDir=instances\n", encoding="utf-8")
+        (inst_dir / "instance.cfg").write_text("[General]\nname=FreshPack\n", encoding="utf-8")
+        (inst_dir / "mmc-pack.json").write_text(
+            json.dumps({"components": [{"uid": "net.minecraft", "version": "1.18.2"}]}),
+            encoding="utf-8",
+        )
+        from unittest import mock
+        from cma_cli import instance as instance_mod
+
+        with mock.patch.object(instance_mod, "list_candidate_processes", return_value=[]):
+            rc, out, err = _run_cli(
+                [
+                    "auth",
+                    "config",
+                    "--instance",
+                    "FreshPack",
+                    "--enable",
+                    "--port",
+                    "47653",
+                    "--auto-arm",
+                    "true",
+                    "--suppress-mouse-grab",
+                    "true",
+                    "--json",
+                ],
+                env_overrides=self.env,
+            )
+        self.assertEqual(rc, EXIT_OK, out + err)
+        settings = json.loads(out)["data"]["settings"]
+        self.assertTrue(settings["enabled"])
+        self.assertEqual(settings["port"], 47653)
+        self.assertTrue(settings["autoArmOnStart"])
+        self.assertTrue(settings["suppressMouseGrab"])
+
         # lease claim 409, 423, 503
         for http_code, err_code in ((409, "control_conflict"), (423, "bridge_disarmed"), (503, "control_unsupported")):
             with self.subTest(claim_code=http_code):

@@ -344,11 +344,13 @@ def _seen_file_for_agent(shadow_workspace: Path, agent: str) -> Path | None:
 
 def _get_last_seen_sequence(shadow_workspace: Path, agent: str) -> int:
     seen_file = _seen_file_for_agent(shadow_workspace, agent)
-    if seen_file is not None and seen_file.is_file():
-        try:
-            return int(seen_file.read_text(encoding="utf-8-sig").strip())
-        except (OSError, ValueError):
-            pass
+    if seen_file is not None:
+        if seen_file.is_file():
+            try:
+                return max(0, int(seen_file.read_text(encoding="utf-8-sig").strip()))
+            except (OSError, ValueError):
+                return 0
+        return 0
     state = _load_package_state()
     return int(state.get("lastLearnedSequence", 0))
 
@@ -1454,7 +1456,7 @@ def install_package_jar(
     failures: list[tuple[str, Exception]] = []
     for ref in instance_ids:
         try:
-            inst = resolve_instance(ref, prism_root, shadow_workspace)
+            inst = resolve_instance(ref, prism_root, shadow_workspace, strict_process_check=True)
             res = install_mod_into_instance(
                 inst,
                 jar_path=verified_jar,
@@ -1494,7 +1496,13 @@ def install_package_jar(
     }
 
 
-def get_package_status(repo_root: Path, *, fetch_remote: bool = False) -> dict[str, Any]:
+def get_package_status(
+    repo_root: Path,
+    *,
+    fetch_remote: bool = False,
+    shadow_workspace: Path | None = None,
+    agent: str | None = None,
+) -> dict[str, Any]:
     """Return package status matching Get-CmaPackageStatus.ps1."""
     manifest = _load_package_manifest(repo_root)
     cfg = _load_package_config()
@@ -1524,7 +1532,20 @@ def get_package_status(repo_root: Path, *, fetch_remote: bool = False) -> dict[s
     installed_claude_fp = compute_tree_fingerprint(claude_dest) if (claude_dest and claude_dest.is_dir()) else ""
 
     feed_path = _safe_repo_subpath(repo_root, str(manifest.get("feedPath") or "updates/feed.jsonl"), "feedPath")
-    new_entries = _read_feed_entries(feed_path, after_sequence=int(state.get("lastLearnedSequence", 0)))
+    if shadow_workspace is not None and agent:
+        last_seen = _get_last_seen_sequence(shadow_workspace, agent)
+    else:
+        last_seen = int(state.get("lastLearnedSequence", 0))
+    new_entries = _read_feed_entries(feed_path, after_sequence=last_seen)
+    jar_policy = str(cfg.get("jarInstallPolicy") or "")
+    onboarding_question = (
+        ""
+        if jar_policy
+        else (
+            "Should future CMA mod JAR updates install automatically into configured Prism instances "
+            "or ask first? Persist the choice via `cma package preference --jar-policy <automatic|ask>`."
+        )
+    )
 
     return {
         "schemaVersion": 1,
@@ -1542,7 +1563,8 @@ def get_package_status(repo_root: Path, *, fetch_remote: bool = False) -> dict[s
             claude_bound and installed_claude_fp and installed_claude_fp == str(claude.get("sha256") or "").lower()
         ),
         "updateChannel": str(cfg.get("updateChannel") or "stable"),
-        "jarInstallPolicy": str(cfg.get("jarInstallPolicy") or ""),
+        "jarInstallPolicy": jar_policy,
+        "onboardingQuestion": onboarding_question,
         "configuredInstances": list(cfg.get("instances") or []),
         "remoteStatus": remote_info["remoteStatus"],
         "remoteSequence": int(rm.get("sequence", 0)) if isinstance(rm, dict) else 0,
@@ -1667,7 +1689,7 @@ def _cmd_update_check(args: argparse.Namespace) -> int:
             if e["flags"]:
                 lines.append(f"    ATTENTION: {'; '.join(e['flags'])}")
             lines.append(f"    {e.get('summary', '')}")
-        lines.append("Run `cma update ack` after reading and acting on these entries.")
+        lines.append(f"Run `cma update ack --agent {args.agent}` after reading and acting on these entries.")
         text = "\n".join(lines)
     return emit_success("update check", data, as_json=as_json, text=text)
 
@@ -1825,7 +1847,7 @@ def _cmd_update_apply(args: argparse.Namespace) -> int:
 
         for inst_name, p_root in targets_to_install:
             try:
-                inst = resolve_instance(inst_name, p_root, paths.shadow_workspace)
+                inst = resolve_instance(inst_name, p_root, paths.shadow_workspace, strict_process_check=True)
                 res = install_mod_into_instance(
                     inst,
                     auto=True,

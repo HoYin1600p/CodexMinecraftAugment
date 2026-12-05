@@ -36,7 +36,7 @@ Manage Prism instances and live clients directly from `cma`:
 
 ```powershell
 cma instance list
-cma auth config --instance "<Prism name>" --port 47653 --auto-arm true --suppress-mouse-grab true
+cma auth config --instance "<Prism name>" --enable --port 47653 --auto-arm true --suppress-mouse-grab true
 cma instance ready --instance "<Prism name>" --menu-only
 cma status --instance "<Prism name>"
 cma instance quit --instance "<Prism name>"

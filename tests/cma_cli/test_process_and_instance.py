@@ -8,6 +8,7 @@ import io
 import json
 import os
 import stat
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -161,6 +162,7 @@ class ValidatePrivateServerAddressTests(unittest.TestCase):
             ("[::1]:25565", ("::1", 25565)),
             ("fc00::1", ("fc00::1", None)),
             ("fd12::1", ("fd12::1", None)),
+            ("[::ffff:192.168.1.5]:25565", ("::ffff:192.168.1.5", 25565)),
             ("localhost:25565", ("localhost", 25565)),
         ]
         for raw, expected in cases:
@@ -176,6 +178,7 @@ class ValidatePrivateServerAddressTests(unittest.TestCase):
             "192.0.2.1",
             "169.254.169.254",
             "fe80::1",
+            "fec0::1",
             "::ffff:8.8.8.8",
             "play.example.com",
             "play.example.com:25565",
@@ -184,6 +187,7 @@ class ValidatePrivateServerAddressTests(unittest.TestCase):
             with self.subTest(address=raw):
                 with self.assertRaises(SafetyError) as ctx:
                     validate_private_server_address(raw)
+                self.assertNotIn("link-local", str(ctx.exception).lower())
                 self.assertEqual(ctx.exception.error_code, "non_private_server_address")
 
     def test_rejects_malformed_address_with_usage_error(self) -> None:
@@ -225,8 +229,9 @@ class SyntheticPrismInstanceTests(unittest.TestCase):
         self.tmp_path = Path(self._tmp.name)
         self.prism_root, self.inst_dir = _create_synthetic_prism_root(self.tmp_path)
         self.shadow_root = self.tmp_path / "shadow-root"
-        self.shadow_ws = self.shadow_root / "CodexMinecraftAugment"
-        self.shadow_ws.mkdir(parents=True, exist_ok=True)
+        from cma_cli import config as config_mod
+
+        self.shadow_ws = config_mod.resolve_shadow_workspace(REPO_ROOT, shadow_root=self.shadow_root, ensure=True)
         self.runtime_root = self.tmp_path / "cma-runtime"
         self.runtime_root.mkdir(parents=True, exist_ok=True)
 
@@ -486,6 +491,62 @@ class SyntheticPrismInstanceTests(unittest.TestCase):
             self.assertIn("--no-daemon", launch_payload["data"]["command"])
             self.assertIn("runClient", launch_payload["data"]["command"])
             mock_spawn.assert_not_called()
+
+    def test_install_and_restore_refuse_reparse_at_instance_directory(self) -> None:
+        real_target = self.tmp_path / "external_instance_target"
+        (real_target / ".minecraft" / "mods").mkdir(parents=True, exist_ok=True)
+        (real_target / "instance.cfg").write_text("[General]\nname=Junctioned Pack\n", encoding="utf-8")
+        (real_target / "mmc-pack.json").write_text(
+            json.dumps(
+                {
+                    "components": [
+                        {"uid": "net.minecraft", "version": "1.18.2"},
+                        {"uid": "net.minecraftforge", "version": "40.2.0"},
+                    ]
+                }
+            ),
+            encoding="utf-8",
+        )
+        jar_file = self.tmp_path / "CodexMinecraftAugment-forge-1.18.2-0.18.3.jar"
+        _make_synthetic_forge_jar(jar_file, mc_range="[1.18.2,1.19)")
+
+        link_inst = self.prism_root / "instances" / "junctioned-pack"
+        if os.name == "nt":
+            res = subprocess.run(
+                ["cmd.exe", "/c", "mklink", "/J", str(link_inst), str(real_target)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if res.returncode != 0:
+                self.skipTest(f"mklink /J unavailable: {res.stderr}")
+        else:
+            os.symlink(real_target, link_inst)
+
+        try:
+            with mock.patch.object(instance, "list_candidate_processes", return_value=[]):
+                inst = resolve_instance("junctioned-pack", self.prism_root, self.shadow_root)
+
+            with self.assertRaises(SafetyError) as cm_inst:
+                install_mod_into_instance(inst, jar_path=jar_file, force=True)
+            self.assertEqual(cm_inst.exception.error_code, "reparse_point_rejected")
+
+            # Also verify restore refuses a junction at the instance directory itself.
+            backup_dir = real_target / ".minecraft" / "mods" / ".cma-backups" / "20260101T000000Z"
+            backup_dir.mkdir(parents=True, exist_ok=True)
+            (backup_dir / "restore.json").write_text(
+                json.dumps({"folder": "junctioned-pack", "installed": [], "replaced": []}),
+                encoding="utf-8",
+            )
+            with self.assertRaises(SafetyError) as cm_rest:
+                restore_mod_into_instance(inst, backup_dir=link_inst / ".minecraft" / "mods" / ".cma-backups" / "20260101T000000Z")
+            self.assertEqual(cm_rest.exception.error_code, "reparse_point_rejected")
+        finally:
+            if link_inst.exists() or link_inst.is_symlink():
+                if os.name == "nt":
+                    subprocess.run(["cmd.exe", "/c", "rmdir", str(link_inst)], check=False)
+                else:
+                    link_inst.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

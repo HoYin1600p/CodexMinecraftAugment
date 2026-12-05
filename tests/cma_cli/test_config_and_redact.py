@@ -357,6 +357,17 @@ class TestConfig(unittest.TestCase):
                 config.resolve_shadow_workspace(fake_repo, ensure=False)
             self.assertEqual(cm_tamper.exception.error_code, "shadow_collision")
 
+            # 6. Pre-existing unmarked workspace directory must raise shadow_collision in BOTH ensure=True and ensure=False
+            unmarked_root = self.tmp_path / "unmarked_shadows"
+            preexisting = unmarked_root / "fake_repo"
+            preexisting.mkdir(parents=True, exist_ok=True)
+            for ensure_flag in (True, False):
+                with self.subTest(ensure=ensure_flag):
+                    with self.assertRaises(SafetyError) as cm_unmarked:
+                        config.resolve_shadow_workspace(fake_repo, shadow_root=unmarked_root, ensure=ensure_flag)
+                    self.assertEqual(cm_unmarked.exception.error_code, "shadow_collision")
+                    self.assertFalse((preexisting / "workspace-identity.json").exists())
+
     def test_assert_path_within_allows_descendants_and_refuses_traversal(self) -> None:
         root = self.tmp_path / "sandbox"
         root.mkdir(parents=True, exist_ok=True)
