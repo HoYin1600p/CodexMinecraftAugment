@@ -6,13 +6,23 @@ import re
 from typing import Any, Iterable
 
 TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{43}$")
-_BEARER_HEADER_RE = re.compile(r"(?i)(Authorization\s*:\s*Bearer\s+)([A-Za-z0-9_.-]+)")
-_JSON_TOKEN_FIELD_RE = re.compile(
-    r'(?i)("(?:token|bearerToken|bridgeToken|leaseToken|authorization|password|secret|api_?key|accessToken|refreshToken)"\s*:\s*")([^"]+)(")'
+_AUTH_HEADER_RE = re.compile(
+    r"(?i)(Authorization\s*:\s*(?:[A-Za-z][A-Za-z0-9_.-]*\s+)?)([^\r\n]+)"
 )
-_INLINE_BEARER_RE = re.compile(r"(?i)(Bearer\s+)([A-Za-z0-9_-]{24,})")
+_JSON_TOKEN_FIELD_RE = re.compile(
+    r'(?i)("(?:token|bearerToken|bridgeToken|leaseToken|authorization|password|secret|api_?key|accessToken|refreshToken)"\s*:\s*")((?:\\.|[^"\\])+)(")'
+)
+_INLINE_BEARER_RE = re.compile(r"(?i)(Bearer\s+)([A-Za-z0-9_.-]{24,})")
 _KV_SECRET_RE = re.compile(
-    r"(?i)(\b(?:password|passwd|secret|api[_-]?key|bridge[_-]?token|bearer[_-]?token|lease[_-]?token|access[_-]?token|refresh[_-]?token)\s*[=:]\s*)(\"[^\"]*\"|'[^']*'|[^\s,;\"']+)"
+    r"(?i)((?:[A-Za-z0-9_.-]*[_.-])?(?:password|passwd|secret|api[_-]?key|bridge[_-]?token|bearer[_-]?token|lease[_-]?token|access[_-]?token|refresh[_-]?token)\s*[=:]\s*)"
+    r"(\"(?:\\.|[^\"\\])*\"|'[^']*'|[^\s,;\"'&]+)"
+)
+_BARE_TOKEN_KV_RE = re.compile(
+    r"(?i)((?<![A-Za-z0-9_-])token\s*[=:]\s*)(\"(?:\\.|[^\"\\])*\"|'[^']*'|[^\s,;\"'&]+)"
+)
+_CLI_SECRET_FLAG_RE = re.compile(
+    r"(?i)((?:^|(?<=\s))--(?:(?:bridge|bearer|lease|access|refresh)[-_])?(?:token|password|passwd|secret)(?:\s+))"
+    r"(\"(?:\\.|[^\"\\])*\"|'[^']*'|[^\s,;\"']+)"
 )
 _GITHUB_PAT_RE = re.compile(r"\b(?:ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b")
 
@@ -44,10 +54,12 @@ def redact_text(text: str, *, extra_tokens: Iterable[str] | None = None) -> str:
         for tok in extra_tokens:
             if tok and len(tok) >= 8:
                 result = result.replace(tok, REDACTED)
-    result = _BEARER_HEADER_RE.sub(r"\1" + REDACTED, result)
+    result = _AUTH_HEADER_RE.sub(r"\1" + REDACTED, result)
     result = _JSON_TOKEN_FIELD_RE.sub(r"\1" + REDACTED + r"\3", result)
     result = _INLINE_BEARER_RE.sub(r"\1" + REDACTED, result)
     result = _KV_SECRET_RE.sub(r"\1" + REDACTED, result)
+    result = _BARE_TOKEN_KV_RE.sub(r"\1" + REDACTED, result)
+    result = _CLI_SECRET_FLAG_RE.sub(r"\1" + REDACTED, result)
     result = _GITHUB_PAT_RE.sub(REDACTED, result)
     return result
 

@@ -397,19 +397,40 @@ class PackageVerificationAndOpsTests(unittest.TestCase):
             self.assertTrue(posix_shim.is_file())
             mock_win_path.assert_called_once_with(bin_dir)
 
-            # cma.cmd pins python.exe and escapes '%' -> '%%'
+            # cma.cmd pins python.exe + isolated _shim_entry.py and escapes '%' -> '%%'
             cmd_text = cmd_shim.read_text(encoding="utf-8")
             expected_cmd_py = os.path.abspath(fake_py).replace("%", "%%")
-            self.assertIn(f'"{expected_cmd_py}" -B -m cma_cli %*', cmd_text)
+            expected_cmd_entry = os.path.abspath(str(REPO_ROOT / "cma_cli" / "_shim_entry.py")).replace("%", "%%")
+            self.assertIn(f'"{expected_cmd_py}" -B "{expected_cmd_entry}" %*', cmd_text)
             self.assertIn("py%%100 dir", cmd_text)
+            self.assertNotIn("-m cma_cli", cmd_text)
 
-            # POSIX cma shim uses strict LF line endings and shlex.quote
+            # POSIX cma shim uses strict LF line endings, shlex.quote, and isolated _shim_entry.py
             posix_bytes = posix_shim.read_bytes()
             self.assertNotIn(b"\r\n", posix_bytes)
             posix_text = posix_bytes.decode("utf-8")
             expected_posix_py = os.path.abspath(fake_py).replace("\\", "/")
+            expected_posix_entry = os.path.abspath(str(REPO_ROOT / "cma_cli" / "_shim_entry.py")).replace("\\", "/")
             self.assertTrue(posix_text.startswith("#!/usr/bin/env sh\n"))
-            self.assertIn(f'exec {shlex.quote(expected_posix_py)} -B -m cma_cli "$@"\n', posix_text)
+            self.assertIn(
+                f'exec {shlex.quote(expected_posix_py)} -B {shlex.quote(expected_posix_entry)} "$@"\n',
+                posix_text,
+            )
+
+            # Running _shim_entry.py from a directory containing a poisoned json.py must NOT import CWD's json.py
+            poison_dir = tmp_path / "poison_cwd"
+            poison_dir.mkdir(parents=True, exist_ok=True)
+            (poison_dir / "json.py").write_text('raise RuntimeError("CWD shadowed stdlib json!")\n', encoding="utf-8")
+            proc = subprocess.run(
+                [sys.executable, "-B", str(REPO_ROOT / "cma_cli" / "_shim_entry.py"), "guide", "list", "--json"],
+                cwd=str(poison_dir),
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+            self.assertTrue(json.loads(proc.stdout)["ok"])
 
     def test_doctor_json_returns_exit_1_when_unhealthy(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

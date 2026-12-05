@@ -9,11 +9,15 @@ public record PrivateServerAddress(String host, int port) {
     public static PrivateServerAddress parse(String address) {
         if (address == null || address.isBlank()) throw new IllegalArgumentException("Server address is required");
         HostAndPort parsed = HostAndPort.fromString(address.trim()).withDefaultPort(25565);
+        int port = parsed.getPort();
+        if (port < 1 || port > 65535) {
+            throw new IllegalArgumentException("Server port must be between 1 and 65535");
+        }
         String host = parsed.getHost();
         if (!host.equalsIgnoreCase("localhost") && !privateLiteral(host)) {
             throw new IllegalArgumentException("Direct connections are limited to localhost and loopback or private-network IP literals");
         }
-        return new PrivateServerAddress(host, parsed.getPort());
+        return new PrivateServerAddress(host, port);
     }
 
     private static boolean privateLiteral(String host) {

@@ -8,10 +8,12 @@ metadata:
 
 # CMA Work
 
-Read `AGENTS.md` for full always-on rules. Vault Hunters work is not automatically CMA work: exclude unrelated mod coding, mixin merging, particles, textures, models, and offline JAR/source inspection.
+Read the CMA checkout's `AGENTS.md` and `cma guide safety` for full always-on rules. Vault Hunters work is not automatically CMA work: exclude unrelated mod coding, mixin merging, particles, textures, models, and offline JAR/source inspection.
+
+Key rules: require authorization before launching/stopping/configuring/updating a Prism instance; never install `-slim` or a second Baritone JAR; `mc-check` quits target clients unless `-NoPreQuit`; file real CMA gaps via `cma session gap` (not typos or pack bugs).
 
 Use `cma` (install: `.\install-cli.ps1`; fallback: `%USERPROFILE%\.local\bin\cma.cmd` or `~/.local/bin/cma`):
 - `cma --help` / `cma <cmd> --help` - commands & flags
-- `cma guide list` / `cma guide <topic>` - testing, pitfalls, safety, editions
+- `cma guide list` / `cma guide <topic>` - commands, plans, testing, pitfalls, safety, updates, editions
 - `cma actions list [--offline]` / `cma actions schema <name>`
 - `cma session start|run|event|gap|finish` (`scripts/` compatibility wrappers remain for one release)

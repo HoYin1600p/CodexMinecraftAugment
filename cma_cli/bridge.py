@@ -1725,7 +1725,7 @@ def _handle_auth_disarm(args: argparse.Namespace) -> int:
 
 
 _LEASE_HANDLE_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
-_GENERATED_LEASE_HANDLE_RE = re.compile(r"^lease-[0-9a-f]{16}$")
+_GENERATED_LEASE_HANDLE_RE = re.compile(r"^lease-[0-9a-f]{16}$", re.IGNORECASE)
 
 
 def _bridge_credential_fingerprint(token: str) -> str:

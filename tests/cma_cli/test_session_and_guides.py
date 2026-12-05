@@ -33,6 +33,7 @@ from cma_cli.process import ProcessInfo  # noqa: E402
 
 EXPECTED_GUIDE_TOPICS: tuple[str, ...] = (
     "commands",
+    "plans",
     "testing",
     "benchmarks",
     "gui-epochs",
@@ -818,6 +819,48 @@ class TestSessionLifecycle(IsolatedCmaTestCase):
             out_many,
         )
 
+        # Interrupted `session start` during git snapshot MUST NOT leave a dangling pointer locking the context
+        with mock.patch.object(session_mod, "_git_snapshot", side_effect=KeyboardInterrupt("simulated Ctrl+C during git")):
+            rc_kill, p_kill, _ = self.run_cma_json(
+                ["session", "start", "--agent", "Codex", "--purpose", "Interrupted start", "--skip-update-check"],
+                context="startup-interrupted-git-ctx",
+                extra_env=extra,
+            )
+        self.assertEqual(rc_kill, 1)
+        self.assertEqual(p_kill["error"]["code"], "interrupted")
+        rc_after_kill, p_after_kill, err_after_kill = self.run_cma_json(
+            ["session", "start", "--agent", "Codex", "--purpose", "Recovery after interrupt", "--skip-update-check"],
+            context="startup-interrupted-git-ctx",
+            extra_env=extra,
+        )
+        self.assertEqual(rc_after_kill, EXIT_OK, err_after_kill)
+
+        # Python 3.10 `_parse_iso` compatibility with 7-digit PowerShell/.NET fractional seconds
+        dt7 = session_mod._parse_iso("2026-12-05T15:30:00.1234567Z")
+        self.assertIsNotNone(dt7)
+        assert dt7 is not None
+        self.assertEqual(dt7.microsecond, 123456)
+
+        # Secrets inside `--purpose` are redacted in metadata.json and events.jsonl
+        secret_in_purpose = "PurposeSecretToken_987654321"
+        rc_sec_p, p_sec_p, err_sec_p = self.run_cma_json(
+            [
+                "session",
+                "start",
+                "--agent",
+                "Codex",
+                "--purpose",
+                f"Check token={secret_in_purpose}",
+                "--skip-update-check",
+            ],
+            context="startup-purpose-redaction-ctx",
+            extra_env=extra,
+        )
+        self.assertEqual(rc_sec_p, EXIT_OK, err_sec_p)
+        sec_dir = Path(p_sec_p["data"]["sessionDirectory"])
+        self.assertNotIn(secret_in_purpose, (sec_dir / "metadata.json").read_text(encoding="utf-8"))
+        self.assertNotIn(secret_in_purpose, (sec_dir / "events.jsonl").read_text(encoding="utf-8"))
+
     def test_session_run_file_redacts_secrets_in_evidence_and_archive_zip(self) -> None:
         started = self.start_session(agent="Codex", purpose="Script redaction test")
         secret_tok = "Z" * 43
@@ -1499,7 +1542,7 @@ class TestBuiltInGuides(IsolatedCmaTestCase):
         self.assertEqual(payload["command"], "guide list")
         topics = [row["topic"] for row in payload["data"]["topics"]]
         self.assertEqual(tuple(topics), EXPECTED_GUIDE_TOPICS)
-        self.assertEqual(len(topics), 13)
+        self.assertEqual(len(topics), 14)
 
     def test_every_topic_card_is_nonempty_and_concise(self) -> None:
         for topic in EXPECTED_GUIDE_TOPICS:
@@ -1512,8 +1555,8 @@ class TestBuiltInGuides(IsolatedCmaTestCase):
             self.assertEqual(data["lines"], len(lines))
             self.assertLessEqual(
                 len(lines),
-                55,
-                f"Guide '{topic}' has {len(lines)} lines, exceeding max 55 lines",
+                60,
+                f"Guide '{topic}' has {len(lines)} lines, exceeding max 60 lines",
             )
 
         # Unknown topic exits 2.
@@ -1597,6 +1640,25 @@ class TestBuiltInGuides(IsolatedCmaTestCase):
         cmd_body = guides_mod.GUIDES["commands"].body
         for syntax in ("/cma key press", "/cma key release", "/cma key tap", "/cma key releaseAll", "/cma diagnostics <snapshot"):
             self.assertIn(syntax, cmd_body)
+
+        # 10. Restored safety, plan, mc-check, and package-publishing rules are present.
+        safety_low = guides_mod.GUIDES["safety"].body.lower()
+        for snippet in (
+            "prism instance authorization",
+            "server-visible player actions",
+            "second baritone jar",
+            "arbitrary reflection",
+            "unknown scenario on a valuable world",
+            "review diagnostic bundles before sharing",
+            "emergency-reset key",
+            "not cma gaps",
+        ):
+            self.assertIn(snippet, safety_low)
+        plans_low = guides_mod.GUIDES["plans"].body.lower()
+        for snippet in ("retry.allowmutating", "400", "409", "64 kib", "150 compact steps"):
+            self.assertIn(snippet, plans_low)
+        self.assertIn("-noprequit", guides_mod.GUIDES["testing"].body.lower())
+        self.assertIn("publishing a package update", guides_mod.GUIDES["updates"].body.lower())
 
     def test_guides_contain_zero_broken_legacy_commands(self) -> None:
         forbidden_patterns: tuple[tuple[str, str], ...] = (

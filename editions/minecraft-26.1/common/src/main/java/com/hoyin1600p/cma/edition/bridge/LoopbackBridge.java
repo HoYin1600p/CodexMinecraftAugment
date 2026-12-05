@@ -195,8 +195,13 @@ public final class LoopbackBridge implements AutoCloseable {
         return boundPort;
     }
 
-    /** Invalidates every admitted mutation and cancels outstanding bridge work. */
+    /** Invalidates every admitted mutation and cancels outstanding mutating bridge work (preserving read-only work). */
     public synchronized int revokeAuthorization() {
+        return revokeAuthorization(false);
+    }
+
+    /** Invalidates every admitted mutation and cancels outstanding mutating (or all) bridge work. */
+    public synchronized int revokeAuthorization(boolean cancelReadOnly) {
         authorizationEpoch.incrementAndGet();
         BridgeGateway current = gateway;
         if (current == null) {
@@ -205,6 +210,9 @@ public final class LoopbackBridge implements AutoCloseable {
         int cancelled = plans == null ? 0 : plans.cancelActive();
         synchronized (submissions) {
             for (Submission submission : submissions.values()) {
+                if (!cancelReadOnly && catalog.isReadOnly(submission.action())) {
+                    continue;
+                }
                 Optional<ControlResult> result = current.result(submission.cmaRequestId());
                 if (result.isPresent() && !isTerminal(result.get().status()) && current.cancel(submission.cmaRequestId())) {
                     cancelled++;
@@ -255,7 +263,7 @@ public final class LoopbackBridge implements AutoCloseable {
 
     @Override
     public synchronized void close() {
-        revokeAuthorization();
+        revokeAuthorization(true);
         running = false;
         ServerSocket server = serverSocket;
         serverSocket = null;
@@ -423,7 +431,7 @@ public final class LoopbackBridge implements AutoCloseable {
             return json(200, Map.of("protocolVersion", PROTOCOL_VERSION, "results", results));
         }
         if (method.equals("POST") && path.equals("/v1/reset")) {
-            int cancelled = revokeAuthorization() + requireGateway().emergencyReset();
+            int cancelled = revokeAuthorization(true) + requireGateway().emergencyReset();
             events.publish("control.reset", Map.of("cancelled", cancelled));
             return json(202, Map.of(
                     "protocolVersion", PROTOCOL_VERSION,

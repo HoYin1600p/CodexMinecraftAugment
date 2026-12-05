@@ -603,9 +603,12 @@ def _parse_iso(ts: str) -> datetime | None:
     if not ts:
         return None
     try:
-        if ts.endswith("Z"):
-            ts = ts[:-1] + "+00:00"
-        dt = datetime.fromisoformat(ts)
+        norm = ts.strip()
+        if norm.endswith("Z"):
+            norm = norm[:-1] + "+00:00"
+        # Python 3.10 fromisoformat rejects 7-digit (.NET/PowerShell) fractional seconds.
+        norm = re.sub(r"(\.\d{6})\d+", r"\1", norm)
+        dt = datetime.fromisoformat(norm)
         if dt.tzinfo is None:
             dt = dt.replace(tzinfo=timezone.utc)
         return dt.astimezone(timezone.utc)
@@ -1225,6 +1228,7 @@ def _cmd_start(args: argparse.Namespace) -> int:
         session_dir = Path(str(state["sessionDirectory"]))
     else:
         now = _utc_now()
+        purpose_val = redact_text(purpose_val, extra_tokens=discover_bridge_tokens(paths.prism_root))
         agent_safe = _safe_name(agent_val, 32)
         purpose_safe = _safe_name(purpose_val, 48)
         session_id = f"{_stamp_utc(now)}-{agent_safe}-{purpose_safe}-{uuid.uuid4().hex[:8]}"
@@ -1244,38 +1248,9 @@ def _cmd_start(args: argparse.Namespace) -> int:
             "contextKey": ctx["key"],
             "checkoutSha256": ctx["checkoutSha256"],
         }
-        try:
-            create_exclusive_text(ptr, json.dumps(state, indent=2) + "\n")
-        except FileExistsError as exc:
-            raise SafetyError(
-                "A CMA evidence session is already active or starting for this context; this start wrote no evidence.",
-                code="session_already_active",
-            ) from exc
 
-        def _rollback_new_pointer(startup_exc: Exception) -> None:
-            if reused:
-                return
-            try:
-                current = _read_session_pointer(paths, ptr)
-            except Exception as rollback_exc:
-                note = (
-                    f"Active pointer {ptr} was preserved because ownership validation failed "
-                    f"during rollback: {rollback_exc}"
-                )
-                if isinstance(startup_exc, CmaError):
-                    merged = dict(startup_exc.details) if isinstance(startup_exc.details, dict) else {}
-                    if startup_exc.details is not None and not isinstance(startup_exc.details, dict):
-                        merged["cause"] = startup_exc.details
-                    merged["pointerPreserved"] = True
-                    merged["pointerPath"] = str(ptr)
-                    merged["pointerRollbackError"] = str(rollback_exc)
-                    startup_exc.details = merged
-                base_msg = str(startup_exc)
-                startup_exc.args = (f"{base_msg}; {note}" if base_msg else note,)
-                return
-            if current.get("sessionId") == session_id:
-                ptr.unlink(missing_ok=True)
-
+        # Populate session directory and metadata.json BEFORE publishing the active pointer so an
+        # interrupted start (Ctrl+C / kill) can never lock out the context with a dangling pointer.
         try:
             (session_dir / "commands").mkdir(parents=True, exist_ok=True)
             (session_dir / "artifacts").mkdir(parents=True, exist_ok=True)
@@ -1324,9 +1299,42 @@ def _cmd_start(args: argparse.Namespace) -> int:
                     ],
                 },
             )
-        except Exception as exc:
-            _rollback_new_pointer(exc)
+        except BaseException:
+            shutil.rmtree(session_dir, ignore_errors=True)
             raise
+
+        try:
+            create_exclusive_text(ptr, json.dumps(state, indent=2) + "\n")
+        except FileExistsError as exc:
+            shutil.rmtree(session_dir, ignore_errors=True)
+            raise SafetyError(
+                "A CMA evidence session is already active or starting for this context; this start wrote no evidence.",
+                code="session_already_active",
+            ) from exc
+
+        def _rollback_new_pointer(startup_exc: BaseException) -> None:
+            if reused:
+                return
+            try:
+                current = _read_session_pointer(paths, ptr)
+            except Exception as rollback_exc:
+                note = (
+                    f"Active pointer {ptr} was preserved because ownership validation failed "
+                    f"during rollback: {rollback_exc}"
+                )
+                if isinstance(startup_exc, CmaError):
+                    merged = dict(startup_exc.details) if isinstance(startup_exc.details, dict) else {}
+                    if startup_exc.details is not None and not isinstance(startup_exc.details, dict):
+                        merged["cause"] = startup_exc.details
+                    merged["pointerPreserved"] = True
+                    merged["pointerPath"] = str(ptr)
+                    merged["pointerRollbackError"] = str(rollback_exc)
+                    startup_exc.details = merged
+                base_msg = str(startup_exc)
+                startup_exc.args = (f"{base_msg}; {note}" if base_msg else note,)
+                return
+            if current.get("sessionId") == session_id:
+                ptr.unlink(missing_ok=True)
 
     def _resolve_feed_agent(agent_label: str) -> str:
         low = (agent_label or "").lower()
@@ -1434,7 +1442,7 @@ def _cmd_start(args: argparse.Namespace) -> int:
                 f"Startup audit history sync could not complete: {audit_sync['error']}",
                 {"reference": "shadow-workspace/logs/client-runtime", "auditSync": audit_sync},
             )
-    except Exception as exc:
+    except BaseException as exc:
         if not reused:
             _rollback_new_pointer(exc)
         raise
@@ -1832,7 +1840,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
                 ),
                 "error": None if exit_code == 0 else {"code": "command_failed", "message": f"Command exited with code {exit_code}"},
             }
-            sys.stdout.write(json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
+            sys.stdout.write(json.dumps(payload, indent=2, ensure_ascii=True) + "\n")
         else:
             sys.stderr.write(
                 f"CMA evidence session {session['sessionId']} closed during this command; "
@@ -1895,7 +1903,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
             "data": redact_obj(run_data, extra_tokens=merged_tokens),
             "error": None if exit_code == 0 else {"code": "command_failed", "message": f"Command exited with code {exit_code}"},
         }
-        sys.stdout.write(json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
+        sys.stdout.write(json.dumps(payload, indent=2, ensure_ascii=True) + "\n")
     return exit_code
 
 

@@ -79,6 +79,7 @@ GUIDES: dict[str, GuideCard] = {
 ## Runner: `tools/mc-check/Invoke-McCheck.ps1`
 - Schema & docs: `tools/mc-check/README.md`, `tools/mc-check/mc-check.schema.json`.
 - Always pass `-CmaRepo <resolved-cma-repo>` on direct calls and run `-WhatIf` once first (validates/builds, launches nothing).
+- **Pre-quit warning:** a run **quits any running client for that instance by default UNLESS `-NoPreQuit` is passed**, then copies a fresh world, installs the JAR, launches, readies the world (answering Experimental Settings with a launch watchdog), runs `setup`/`steps`, quits (unless `-KeepClient` is passed), and scans logs/crash reports. Never run without `-NoPreQuit` if an owner-played or unrelated client could be affected.
 - Exit codes: `0` = all passed, `1` = check/phase failed, `2` = bad spec or invalid args.
 - Step types: `cmd`, `tp`, `check` (`execute if/unless`), `checkData`, `use`, `action` (any CMA action + `expect` or Python `scriptExpect`), `clickWidget`/`clickText`, `capture`/`captureDiff`, `sleepMs`, `repeat`, `forEach`, `restart`.
 - Multi-spec fast path on one client: first batch with `-KeepClient` (and `-NoPreQuit` if caller verified no foreign JVM); subsequent batches with `-NoLaunch -KeepClient -ExpectedProcessId <pid> -ExpectedProcessStartTimeUtc <utc>` (both required together; exits 2 if either omitted); close via `cma instance quit --instance <id> --expected-pid <pid>`.
@@ -172,7 +173,7 @@ GUIDES: dict[str, GuideCard] = {
 - `DisconnectedScreen` right after login: check server log for `ArgumentTypes ... Could not serialize` (corrupt commands packet from bad server start) before relaunching the client; restart the server cleanly.
 
 ## World Creation, Inventory & Capture Idempotency
-- `screen.create_world`: Forge 1.18.2 root and Fabric 1.18.2 call `Minecraft.createLevel` directly; 1.20.1+ editions drive `CreateWorldScreen` (`confirmExperimental=true` default, reports `experimentalConfirmed`; 26.x accepts `survival`/`creative` only) — follow with `wait.world` (controller resets while loading).
+- `screen.create_world`: Forge 1.18.2 root and Fabric 1.18.2 call `Minecraft.createLevel` directly; 1.20.1+ editions drive `CreateWorldScreen` (`confirmExperimental=true` default, reports `experimentalConfirmed`; `gameMode` accepts `survival`, `creative`, `adventure`, or `spectator` per live schema) — follow with `wait.world` (controller resets while loading).
 - `inventory.inspect`: root Forge supports `compact=true`; editions take NO arguments and reject `compact` with HTTP 400.
 - Idempotent capture scripts: fail on command no-op/red rejections, set `/gamemode spectator` before sky/camera `/tp` (gravity drops survival players), check `DeathScreen` before/after cases, and copy `observations/latest.jpg` immediately because the next capture overwrites it.
 - Window size comes from `options.txt` (`overrideWidth`/`overrideHeight`, `0` = 854x480), NOT Prism `instance.cfg`. KDE/KWin may refuse `client.resize` on maximized windows.
@@ -209,7 +210,15 @@ GUIDES: dict[str, GuideCard] = {
 ## Published JAR Caveat (`-Auto` / Seq 27-30) & Safe Installs
 - Package sequences 28-30 updated skills, CLI, tools, and portability while leaving distributed `libs/` JARs pinned to the seq-27 binary release until a separate binary release is published.
 - Therefore `cma instance install --id <name> --auto` installs the manifest-pinned (seq-27) JARs — when testing newer uncommitted/post-seq-27 Java changes, build once with `cma targets build` and install that explicit JAR verified by SHA-256.
-- NEVER hot-swap a JAR used by a running client (disk edits do not reload a live JVM and break classloading). Always quit first (`cma instance quit`), verify PID exit, then install (backs up existing CMA JARs to `mods/.cma-backups/<UTC>`, checks loader/MC metadata, verifies SHA-256).""",
+- NEVER hot-swap a JAR used by a running client (disk edits do not reload a live JVM and break classloading). Always quit first (`cma instance quit`), verify PID exit, then install (backs up existing CMA JARs to `mods/.cma-backups/<UTC>`, checks loader/MC metadata, verifies SHA-256).
+
+## Publishing a Package Update & Skill Binding
+1. Change the implementation, skill, or both; leave any untouched counterpart skill (`.agents/` vs `.claude/`) unchanged.
+2. Append one concise `updates/feed.jsonl` entry describing what agents must learn or download.
+3. Increment `updates/manifest.json` `sequence` and the affected component versions.
+4. Recompute skill tree fingerprints (`skill.sha256`, `claudeSkill.sha256`; update `.claude/skills/cma-work/UPSTREAM.json` via `scripts/package/Set-CmaClaudeSkillBinding.ps1` when rebinding Claude) and complete-JAR SHA-256 values (`scripts/package/Publish-CmaEditionJars.ps1` binds `mod.editions`).
+5. Run `cma package verify` (`Test-CmaPackage.ps1`), skill/CLI/Gradle verification tiers, and public-identity/privacy checks.
+6. Publish the same commit, release manifest asset (`cma-package-manifest.json`), and complete JARs together (stable channel checks the release manifest asset; dev channel tracks the official remote branch).""",
     ),
     "companion": GuideCard(
         topic="companion",
@@ -249,10 +258,10 @@ GUIDES: dict[str, GuideCard] = {
 ## Bridge Network, Auth & Mutation Gates
 - Loopback ONLY: IPv4 `127.0.0.1` (no LAN binding, no browser CORS, no remote exposure).
 - Authentication: per-install 256-bit random Bearer token in `config/cma/bridge-token.txt`. NEVER print, log, embed in gap reports, or pass tokens on command-line arguments; CLI/session outputs always redact to `<redacted>`.
-- Default-off & disarmed: bridge starts disabled (`enabled=false`) and disarmed. State-changing actions require local runtime arming via `POST /v1/auth/arm|disarm` or in-game `/cma bridge arm|disarm`.
-- Independent multiplayer gate: `allowMultiplayerControl=false` by default. Even when armed, mutations on remote servers are refused unless explicitly authorized for that isolated test instance.
-- `screen.connect` allowlist: accepts ONLY `localhost`, `127.0.0.0/8`, `::1`, `10.0.0.0/8`, `172.16.0.0/12`, and `192.168.0.0/16` — public hostnames/IPs are rejected at admission.
-- Emergency stop: `/cma reset` (or `POST /v1/reset`) cancels queued/active work, releases all CMA input, stops Baritone, disarms defense, and aborts active task contracts.
+- Default-off & disarmed: bridge starts disabled (`enabled=false`) and disarmed. State-changing actions require local runtime arming via authenticated loopback `POST /v1/auth/arm|disarm` (intentionally token-authenticated without an extra in-game step so local agents/scripts can arm singleplayer non-interactively) or in-game `/cma bridge arm|disarm`. Starting, stopping, and token rotation remain local-only (`/cma bridge start|stop|token rotate`).
+- Independent multiplayer gate: `allowMultiplayerControl=false` by default. Even when armed (or when calling `POST /v1/auth/arm`), mutations on remote servers are refused unless explicitly authorized for that isolated test instance.
+- `screen.connect` allowlist: accepts ONLY `localhost`, `127.0.0.0/8`, `::1`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, and RFC 4193 ULA `fc00::/7` (rejects link-local `169.254/16`, `fe80::/10`, `fec0::/10`, zone IDs, port 0, and public hostnames/IPs).
+- Emergency stop: bind the in-game CMA emergency-reset key (or run `/cma reset` / `POST /v1/reset`) to immediately cancel queued/active work, release all CMA input, stop Baritone, disarm defense, and abort active task contracts.
 
 ## Shared Player Safety & Incidents (Root + All 6 Editions)
 - `IncidentTracker`: every finished `GET /v1/requests/{id}` result delivers undelivered player incidents once (`died`, `damaged`, `falling`, `landed`, `entered_void`, `dimension_changed`, `screen_opened`, `left_world`, `joined_world`); `GET /v1/status` exposes live `player`, `latestIncidentSequence`, and `recentIncidents` without queueing.
@@ -260,12 +269,15 @@ GUIDES: dict[str, GuideCard] = {
 - `teleport.safe`: applies flight (creative/spectator) or 60 s Slow Falling before `/tp`, verifies arrival/floor, and warns if server refuses `/effect give` (`safety=auto` falls back with explicit warning; `safety=slow_falling` fails).
 - `MoveProgress` fail-fast: `move` halts immediately on `dimension_changed`, `died`, `left_world`, `stalled` (40 ticks), `timed_out`, or (editions) `screen_opened`. Remote commands are paced >=100 ms for Velocity proxies.
 
-## Conservative Defaults, Cursor Protection & Always-On Governance
-- Embedded Baritone 1.8.6 defaults are strictly non-destructive: `allowBreak`, `allowPlace`, `allowInventory`, `allowWaterBucketFall`, `allowPortals`, `chatCommands`, `renderPath`, `renderGoal` are ALL `false`.
+## Conservative Defaults, Instance Authorization & Always-On Governance
+- **Prism instance authorization:** NEVER launch, stop, configure, update, or modify a Prism instance without explicit authorization for that work (automatic update policy applies only to its configured scope).
+- **Server-visible & destructive actions:** client actions are server-visible player actions; breaking, placing, or other destructive work requires explicit narrow scope and an audit trail. NEVER add arbitrary reflection, shell execution, or filesystem access to control actions.
+- **Embedded Baritone & JAR rules:** embedded Baritone 1.8.6 defaults are strictly non-destructive (`allowBreak`, `allowPlace`, `allowInventory`, `allowWaterBucketFall`, `allowPortals`, `chatCommands`, `renderPath`, `renderGoal` are ALL `false`). NEVER install a second Baritone JAR or a `-slim` CMA JAR.
+- **Trusted scenarios & diagnostic bundles:** treat `config/cma/scenarios/*.json` as executable instructions — never run an unknown scenario on a valuable world without reviewing it. Review diagnostic bundles before sharing them (they inventory mods, selected render configs, and a bounded `latest.log` tail; they exclude shader ZIPs, saves, credentials, and unbounded logs).
 - Headless/unfocused protection: set `suppressMouseGrab=true` (`cma auth config --instance <name> --suppress-mouse-grab true` or `-Dcma.suppressMouseGrab=true`) to prevent OS cursor capture/warping (`ClipCursor`/`GLFW_CURSOR_DISABLED`/SDL relative); Pause on Lost Focus is kept disabled.
 - File protection (always-on): NEVER delete, revert, or overwrite files you did not create without explicit user approval; preserve dirty files, local commits, and existing evidence.
 - Scope exclusion (always-on): do NOT trigger CMA merely because a Minecraft or Vault Hunters instance contains CMA; exclude unrelated mod coding, mixin merging, assets, particles, models, and offline JAR/source inspection.
-- Mandatory workflow gaps (always-on): promptly file any encountered CMA capability failure, workflow blockage, unverifiable result, or necessary fallback via `cma session gap` (even if fixed in-task or worked around; chat-only disclosure is insufficient).
+- Mandatory workflow gaps (always-on): promptly file any encountered CMA capability failure, workflow blockage, required unverifiable result, or necessary fallback via `cma session gap` (even if fixed in-task or worked around; chat-only disclosure is insufficient). Corrected command typos, hypothetical features, and unrelated modpack bugs are NOT CMA gaps. Verify `filed=true`, retain ID/path, keep reports private, and disclose any reporter failure.
 - Clean client exit & `ClientDisposition`: close every touched client via `cma instance quit` (sends `client.quit`, verifies exact PID + start time exit, retries once, NEVER force-kills). `cma session finish --client-disposition` requires one of: `none`, `closed`, `lingering-after-shutdown` (only when `latest.log` proves `Stopping!` and `--client-note` names every lingering PID reported to the owner), `kept-open-owner-request`, or `kept-open-owner-playing` (both require `--client-note` naming the instance and owner instruction).
 - Shadow-workspace privacy: all evidence sessions, archives, audits, workflow gaps, captures, and runtime dirs stay strictly in `<shadowWorkspace>` (never Git; symlinks/NTFS junctions rejected; verify via `cma session check-private`).""",
     ),
@@ -291,7 +303,7 @@ GUIDES: dict[str, GuideCard] = {
 - Editions add `wait.chunks` (`LevelRenderer.hasRenderedAllSections()`) — run it after teleports or large block edits before screenshots (root uses `wait.stable_frames`).
 - Editions omit root-only mod integrations (`baritone.*`, `jei.*`, `shader.*`, `dh.*`, `profile.*`, `benchmark.*`, `defense.*`, `replay.*`, `actor.*`, `clipboard.*`, `vault.*`, `world.inspect.box`) and return **HTTP 503** on `/v1/control`.
 - Editions share the full `PlayerSafety` / `IncidentTracker` / `teleport.safe` / `MoveProgress` / `suppressMouseGrab` contract.
-- `inventory.inspect` takes no args on editions (rejects `compact=true` with HTTP 400). `screen.create_world` drives `CreateWorldScreen` on 1.20.1+ (`confirmExperimental=true`, 26.x supports survival/creative only).
+- `inventory.inspect` takes no args on editions (rejects `compact=true` with HTTP 400). `screen.create_world` drives `CreateWorldScreen` on 1.20.1+ (`confirmExperimental=true`, `gameMode` accepts `survival`/`creative`/`adventure`/`spectator`).
 
 ## Building, Output Layout & Parity (`cma targets`)
 - `cma targets list`: prints JSON matrix of every edition/version/loader, Java major, Git-stamped `modVersion` (`<ver>.<commitCount>.<shortSha>`), `jarPath`, and `jarExists` without invoking Gradle.
@@ -414,10 +426,35 @@ GUIDES: dict[str, GuideCard] = {
 - Shadow workspace (`<shadowWorkspace>` = `%LOCALAPPDATA%\\codex-workspaces\\CodexMinecraftAugment` or `$XDG_DATA_HOME/codex-workspaces/CodexMinecraftAugment`; override `CMA_SHADOW_ROOT` / `CMA_CODEX_WORKSPACES_ROOT`): `logs/client-runtime/instances/<gameRootSha256>/` (pointed to by `config/cma/shadow-runtime-root.txt`), `logs/agent-evidence/`, `logs/workflow-gaps/`, `logs/controller-runtime/`, `logs/campaign-runtime/`, `artifacts/agent-archives/`.
 - Release checklist: run `gradlew clean build` (Java/mixin/resource changes), select ONLY the single complete non-`-slim` JAR (verifying Baritone JarJar + production refmap + SHA-256), copy to `libs/`, run `cma targets parity` + `Publish-CmaEditionJars.ps1`, run `cma session check-private`, prepend `cma session fingerprint`, commit source + artifact together, never push without user approval.""",
     ),
+    "plans": GuideCard(
+        topic="plans",
+        title="Native Bridge Plans & Resumable Orchestration",
+        summary="POST /v1/plans, 400 vs 409 semantics, retry.allowMutating, 64 KiB / ~150-step limits, stalls, cleanup.",
+        body="""# Native Bridge Plans & Resumable Orchestration
+
+## Native Plans (`cma plan` / `POST /v1/plans`)
+- Prefer submitting one complete native plan whenever a multi-step flow can be expressed with existing actions, then monitor with a single blocking `cma plan wait` / `cma plan events` call instead of 1-action-per-turn polling.
+- Returned identifier is `plan.planId` (not `plan.id`). Only one native plan owns the controller lease at a time; all normal bridge arming and multiplayer gates apply.
+- **HTTP status codes:**
+  - `400`: structurally invalid plan, unknown action, invalid argument, or unsafe retry policy — fix the payload instead of retrying unchanged.
+  - `409`: another plan owns the controller lease, or a reused `planId` was submitted with different content.
+- **Payload & wait bounds:** a plan body MUST stay under `maxRequestBytes` (**64 KiB** default), so split large bulk command builds into batches of ~150 compact steps (`cma plan commands --file <cmds.txt>`). `cma plan events` / `wait` clamps `--wait-ms` to `maxEventWaitMillis` (**25,000 ms** default). Bridge rate limit is `requestsPerMinute` (240 POSTs/min).
+
+## Retries, Heartbeats, Stalls & Cleanup
+- Retries are disabled by default. Read-only retries may be configured normally; **state-changing retries REQUIRE explicit `retry.allowMutating: true`**.
+- Supports `when` conditions, local JSON variables, `save` capture, `${name}` argument substitution, live-state verification predicates (player/position/dimension/screen/inventory/crosshair/variables), and guaranteed `cleanup` (runs on success, failure, cancellation, or timeout).
+- Lifecycle events (`<external-runtime>/plans/<plan-uuid>/events.jsonl` + `summary.json`): `plan.accepted`, `plan.started`, `step.attempt`, `step.started`, `step.heartbeat`, `step.progress`, `step.retrying`, `step.succeeded`, `step.failed`, `step.stalled`, cleanup records, and one terminal `plan.*` event.
+- A heartbeat proves tick liveness; progress requires a semantic fingerprint change. Stalls cancel the active action, release CMA-owned input, stop Baritone, apply only bounded retries, and terminate as `NEEDS_ATTENTION` (never looping silently). Inspect broadly only after `NEEDS_ATTENTION`, terminal failure, or silence beyond step deadline + one heartbeat interval.
+
+## External Resumable Orchestrator (`scripts/cma-plan.ps1`)
+- Persists immutable plans, SHA-256, cursors, and checkpoints under `orchestrator-runtime/runs/<run-id>/` (`validate|start|status|pause|continue|cancel|resume|resolve`).
+- Uncertain mutating requests stop at `WAITING_OPERATOR` unless `resumePolicy: "resubmit"` is set; operator resolutions are `resubmit`, `succeeded`, or `failed`.""",
+    ),
 }
 
 TOPIC_ORDER = (
     "commands",
+    "plans",
     "testing",
     "benchmarks",
     "gui-epochs",
@@ -511,7 +548,7 @@ def _cmd_guide(args: argparse.Namespace) -> int:
             raise UsageError("Usage: `cma guide search <keyword...>`")
         res = search_guides(query)
         if not res["matches"]:
-            text = f"No guide topics matched '{query}'. Run `cma guide list` to see all 12 topics."
+            text = f"No guide topics matched '{query}'. Run `cma guide list` to see all {len(TOPIC_ORDER)} topics."
         else:
             lines = [f"Guide matches for '{query}' ({res['matchCount']} topic(s)):", ""]
             for m in res["matches"]:

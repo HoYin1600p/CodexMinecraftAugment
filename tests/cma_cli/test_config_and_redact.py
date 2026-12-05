@@ -151,6 +151,25 @@ class TestRedact(unittest.TestCase):
         self.assertIs(out["nested"]["flag"], True)
         self.assertIsNone(out["nested"]["nothing"])
 
+    def test_redact_bare_token_env_var_non_bearer_auth_cli_flag_and_escaped_json(self) -> None:
+        samples = [
+            ("http://127.0.0.1:47653/v1/status?token=SecretQueryTok99&x=1", "SecretQueryTok99"),
+            ("cma call state.full --token SecretCliTok88 --json", "SecretCliTok88"),
+            ("token: SecretColonTok77", "SecretColonTok77"),
+            ("CMA_BRIDGE_TOKEN=SecretEnvTok66", "SecretEnvTok66"),
+            ("Authorization: Basic dXNlcjpzZWNyZXQ=", "dXNlcjpzZWNyZXQ="),
+            ('{"password": "escaped\\"secret\\"val"}', 'escaped\\"secret\\"val'),
+        ]
+        for raw, secret in samples:
+            with self.subTest(raw=raw):
+                redacted = redact.redact_text(raw)
+                self.assertNotIn(secret, redacted)
+                self.assertIn(redact.REDACTED, redacted)
+
+        # `--token-file <path>` must NOT be mangled by `--token <val>` redaction
+        safe_cmd = "cma call state.full --token-file /tmp/bridge-token.txt --json"
+        self.assertEqual(redact.redact_text(safe_cmd), safe_cmd)
+
 
 class TestConfig(unittest.TestCase):
     def setUp(self) -> None:
@@ -262,6 +281,29 @@ class TestConfig(unittest.TestCase):
         self.assertEqual(res["settings"]["port"], 47699)
         self.assertEqual(toml_path.read_text(encoding="utf-8"), original)
         self.assertFalse((toml_path.parent / ".cma-backups").exists())
+
+    def test_edit_bridge_toml_preserves_utf8_bom_quoted_keys_u2028_and_lf_new_file(self) -> None:
+        # 1. Existing file with UTF-8 BOM + quoted key + U+2028 inside string value
+        bom_path = self.tmp_path / "bom_case" / "cma-client.toml"
+        bom_path.parent.mkdir(parents=True, exist_ok=True)
+        raw_text = '[bridge]\n\t"port" = 47653\n\tnote = "a\u2028b"\n'
+        bom_path.write_bytes(b"\xef\xbb\xbf" + raw_text.encode("utf-8"))
+
+        res = config.edit_bridge_toml(bom_path, bridge_updates={"enabled": True, "port": 47701})
+        self.assertTrue(res["settings"]["enabled"])
+        self.assertEqual(res["settings"]["port"], 47701)
+        written = bom_path.read_bytes()
+        self.assertTrue(written.startswith(b"\xef\xbb\xbf"), "UTF-8 BOM should be preserved on write")
+        decoded = written.decode("utf-8-sig")
+        self.assertEqual(decoded.count("[bridge]"), 1, "Must not create duplicate [bridge] section after BOM")
+        self.assertIn('"port" = 47701', decoded)
+        self.assertIn('note = "a\u2028b"', decoded)
+
+        # 2. Brand-new TOML file uses LF (never CRLF)
+        fresh_path = self.tmp_path / "fresh_case" / "cma-client.toml"
+        fresh_path.parent.mkdir(parents=True, exist_ok=True)
+        config.edit_bridge_toml(fresh_path, bridge_updates={"enabled": True, "port": 47653})
+        self.assertNotIn(b"\r\n", fresh_path.read_bytes())
 
     def test_edit_bridge_toml_rejects_duplicate_sections_dotted_keys_and_bad_ports(self) -> None:
         dup_bridge = self.tmp_path / "dup_bridge.toml"

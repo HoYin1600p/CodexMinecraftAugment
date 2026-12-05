@@ -9,7 +9,7 @@ CMA work = develop, test, package, install, or diagnose CMA, or launch, ready, c
 Install via `.\install-cli.ps1` (if not yet on `PATH` in a running IDE shell, invoke `%USERPROFILE%\.local\bin\cma.cmd` on Windows or `~/.local/bin/cma` on POSIX):
 - `cma --help` / `cma <cmd> --help` — full CLI reference
 - `cma actions list [--offline]` / `cma actions schema <name>` — live `/v1/actions` or offline `protocol/*.json`
-- `cma guide list` / `cma guide <topic>` — `commands`, `testing`, `benchmarks`, `gui-epochs`, `pitfalls`, `updates`, `companion`, `safety`, `editions`, `replay`, `vault`, `claude`, `architecture`
+- `cma guide list` / `cma guide <topic>` — `commands`, `plans`, `testing`, `benchmarks`, `gui-epochs`, `pitfalls`, `updates`, `companion`, `safety`, `editions`, `replay`, `vault`, `claude`, `architecture`
 
 ## Branch & Evidence
 - Use unified `main` (short-lived task branch/worktree only for concurrent edits); never push/publish without explicit authorization.

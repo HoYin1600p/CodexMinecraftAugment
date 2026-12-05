@@ -454,11 +454,34 @@ def atomic_write_text(path: Path, content: str) -> None:
 
 _SECTION_RE = re.compile(r"^\s*\[([^\[\]]+)\]\s*(?:#.*)?$")
 _KEY_VAL_RE = re.compile(
-    r'^(\s*)([A-Za-z0-9_.-]+)(\s*=\s*)((?:"(?:\\.|[^"\\])*"|\'[^\']*\'|[^#\r\n])*?)(\s*(?:#.*)?)$'
+    r'^(\s*)([A-Za-z0-9_.-]+|"(?:\\.|[^"\\])*"|\'[^\']*\')(\s*=\s*)((?:"(?:\\.|[^"\\])*"|\'[^\']*\'|[^#\r\n])*?)(\s*(?:#.*)?)$'
 )
+_TOML_LINE_SPLIT_RE = re.compile(r"\r\n|\n|\r")
 
 BRIDGE_KEYS = {"enabled", "port", "autoArmOnStart", "allowMultiplayerControl", "suppressMouseGrab"}
 CONTROL_KEYS = {"allowBackgroundControl"}
+
+
+def _split_toml_lines(raw: str) -> list[str]:
+    """Split lines ONLY on ASCII CR/LF (never U+2028/U+2029 inside string values)."""
+    if not raw:
+        return []
+    parts = _TOML_LINE_SPLIT_RE.split(raw)
+    if parts and parts[-1] == "" and raw.endswith(("\n", "\r")):
+        parts.pop()
+    return parts
+
+
+def _unquote_toml_key(raw_key: str) -> str:
+    k = raw_key.strip()
+    if len(k) >= 2 and k[0] == '"' and k[-1] == '"':
+        try:
+            return str(json.loads(k))
+        except json.JSONDecodeError:
+            return k[1:-1]
+    if len(k) >= 2 and k[0] == "'" and k[-1] == "'":
+        return k[1:-1]
+    return k
 
 
 def read_bridge_toml(toml_path: Path) -> dict[str, Any]:
@@ -474,9 +497,9 @@ def read_bridge_toml(toml_path: Path) -> dict[str, Any]:
     }
     if not toml_path.is_file():
         return result
-    raw = toml_path.read_text(encoding="utf-8")
+    raw = toml_path.read_bytes().decode("utf-8-sig")
     section = ""
-    for line in raw.splitlines():
+    for line in _split_toml_lines(raw):
         sec_m = _SECTION_RE.match(line)
         if sec_m:
             section = sec_m.group(1).strip()
@@ -484,7 +507,7 @@ def read_bridge_toml(toml_path: Path) -> dict[str, Any]:
         kv_m = _KEY_VAL_RE.match(line)
         if not kv_m:
             continue
-        key = kv_m.group(2).strip()
+        key = _unquote_toml_key(kv_m.group(2))
         val_raw = kv_m.group(4).strip()
         if section == "bridge" and key in BRIDGE_KEYS:
             result[key] = _parse_toml_scalar(val_raw)
@@ -539,13 +562,16 @@ def edit_bridge_toml(
     toml_path = Path(os.path.abspath(str(toml_path)))
     assert_no_reparse_components(toml_path)
     existed = toml_path.is_file()
+    has_bom = False
     if existed:
-        raw = toml_path.read_bytes().decode("utf-8")
+        raw_bytes = toml_path.read_bytes()
+        has_bom = raw_bytes.startswith(b"\xef\xbb\xbf")
+        raw = raw_bytes[3:].decode("utf-8") if has_bom else raw_bytes.decode("utf-8")
         eol = "\r\n" if "\r\n" in raw else "\n"
-        lines = raw.splitlines()
+        lines = _split_toml_lines(raw)
     else:
         raw = ""
-        eol = "\r\n" if is_windows() else "\n"
+        eol = "\n"
         lines = []
 
     # Reject duplicate [bridge]/[control] headers or dotted bridge.*/control.* keys
@@ -574,6 +600,7 @@ def edit_bridge_toml(
     lines = _apply_section_updates(lines, "bridge", b_up, toml_path)
     lines = _apply_section_updates(lines, "control", c_up, toml_path)
     new_content = eol.join(lines) + (eol if lines else "")
+    bom_prefix = "\ufeff" if has_bom else ""
 
     backup_path: Path | None = None
     if not dry_run:
@@ -584,9 +611,9 @@ def edit_bridge_toml(
             backup_dir.mkdir(parents=True, exist_ok=True)
             backup_path = backup_dir / toml_path.name
             assert_no_reparse_components(backup_path)
-            atomic_write_text(backup_path, raw)
+            atomic_write_text(backup_path, bom_prefix + raw)
         assert_no_reparse_components(toml_path)
-        atomic_write_text(toml_path, new_content)
+        atomic_write_text(toml_path, bom_prefix + new_content)
 
     after = read_bridge_toml(toml_path) if not dry_run else _parse_preview(new_content)
     return {
@@ -626,7 +653,8 @@ def _apply_section_updates(lines: list[str], section_name: str, updates: dict[st
         kv_m = _KEY_VAL_RE.match(out[idx])
         if not kv_m:
             continue
-        key = kv_m.group(2).strip()
+        raw_key = kv_m.group(2).strip()
+        key = _unquote_toml_key(raw_key)
         if key in updates:
             if key in found_keys:
                 raise SafetyError(
@@ -634,7 +662,7 @@ def _apply_section_updates(lines: list[str], section_name: str, updates: dict[st
                     code="malformed_toml",
                 )
             found_keys[key] = idx
-            out[idx] = f"{kv_m.group(1)}{key}{kv_m.group(3)}{_format_toml_scalar(updates[key])}{kv_m.group(5)}"
+            out[idx] = f"{kv_m.group(1)}{raw_key}{kv_m.group(3)}{_format_toml_scalar(updates[key])}{kv_m.group(5)}"
 
     insert_pos = sec_end
     while insert_pos > sec_start + 1 and not out[insert_pos - 1].strip():

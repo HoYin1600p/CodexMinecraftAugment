@@ -491,13 +491,26 @@ class TestBridgeMockServer(unittest.TestCase):
         return ["--base-url", self.base_url, "--token-file", str(self.token_file)]
 
     def test_redirects_301_302_307_are_refused_and_never_followed(self) -> None:
-        for code in (301, 302, 307):
+        for code in (301, 302, 303, 307, 308):
             with self.subTest(redirect_code=code):
                 self.state.redirect_paths["/v1/health"] = (code, f"{self.base_url}/redirect-target")
                 with self.assertRaises(SafetyError) as cm:
                     self.client.health()
                 self.assertEqual(cm.exception.error_code, "redirect_refused")
+        # 307 on POST is also refused and never followed
+        self.state.redirect_paths["/v1/auth/arm"] = (307, f"{self.base_url}/redirect-target")
+        with self.assertRaises(SafetyError) as cm_post:
+            self.client.arm()
+        self.assertEqual(cm_post.exception.error_code, "redirect_refused")
+        self.state.redirect_paths.clear()
         self.assertEqual(self.state.redirect_target_hits, 0)
+
+        # HTTP_PROXY / HTTPS_PROXY env vars MUST be ignored by the loopback client
+        from unittest import mock
+
+        with mock.patch.dict(os.environ, {"HTTP_PROXY": "http://127.0.0.1:1", "HTTPS_PROXY": "http://127.0.0.1:1"}, clear=False):
+            health = self.client.health()
+            self.assertTrue(health.get("healthy"))
 
     def test_auth_arm_disarm_leases_and_reset(self) -> None:
         # arm 200
@@ -628,11 +641,13 @@ class TestBridgeMockServer(unittest.TestCase):
             "Same-URL credential mismatch must reject lease handle before any HTTP dispatch",
         )
 
-        # Reserved generated handle format (`lease-<16 hex>`) MUST return lease_handle_not_found on miss via `--lease` too
+        # Reserved generated handle format (`lease-<16 hex>`, case-insensitive) MUST return lease_handle_not_found on miss via `--lease` too
         missing_handle = "lease-0123456789abcdef"
+        missing_upper = "LEASE-0123456789ABCDEF"
         req_before_miss = len(self.state.requests)
         miss_cmds = [
             ["call", "state.full", "--lease", missing_handle, *self._target_flags(), "--json"],
+            ["call", "state.full", "--lease", missing_upper, *self._target_flags(), "--json"],
             ["call", "state.full", "--lease-handle", missing_handle, *self._target_flags(), "--json"],
             ["plan", "run", "--plan", plan_json, "--lease", missing_handle, *self._target_flags(), "--json"],
             ["plan", "commands", "--file", str(cmd_file), "--lease", missing_handle, *self._target_flags(), "--json"],

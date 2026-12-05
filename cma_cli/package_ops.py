@@ -563,21 +563,24 @@ def run_self_install(
             if os.path.normcase(str(venv_pth)) != os.path.normcase(str(pth_file)):
                 pth_files.append(str(venv_pth))
 
-    # 4. Always write ~/.local/bin shims pinning exact absolute sys.executable
+    # 4. Always write ~/.local/bin shims pinning exact absolute sys.executable + isolated launcher (never CWD on sys.path)
     bin_dir = Path.home() / ".local" / "bin"
     bin_dir.mkdir(parents=True, exist_ok=True)
     shims_written: list[str] = []
+    shim_entry = os.path.abspath(str(repo_root / "cma_cli" / "_shim_entry.py"))
 
     if is_windows():
         cmd_shim = bin_dir / "cma.cmd"
         cmd_py = python_exe.replace("%", "%%")
-        cmd_content = f'@echo off\r\n"{cmd_py}" -B -m cma_cli %*\r\n'
+        cmd_entry = shim_entry.replace("%", "%%")
+        cmd_content = f'@echo off\r\n"{cmd_py}" -B "{cmd_entry}" %*\r\n'
         atomic_write_text(cmd_shim, cmd_content)
         shims_written.append(str(cmd_shim))
 
     posix_shim = bin_dir / "cma"
     posix_py = python_exe.replace("\\", "/") if is_windows() else python_exe
-    posix_content = f"#!/usr/bin/env sh\nexec {shlex.quote(posix_py)} -B -m cma_cli \"$@\"\n"
+    posix_entry = shim_entry.replace("\\", "/") if is_windows() else shim_entry
+    posix_content = f"#!/usr/bin/env sh\nexec {shlex.quote(posix_py)} -B {shlex.quote(posix_entry)} \"$@\"\n"
     atomic_write_text(posix_shim, posix_content)
     if not is_windows():
         try:
@@ -1652,7 +1655,7 @@ def _cmd_update_check(args: argparse.Namespace) -> int:
         shadow=getattr(args, "shadow", None),
     )
     manifest = _load_package_manifest(paths.repo_root)
-    feed_path = paths.repo_root / str(manifest.get("feedPath") or "updates/feed.jsonl")
+    feed_path = _safe_repo_subpath(paths.repo_root, str(manifest.get("feedPath") or "updates/feed.jsonl"), "feedPath")
     all_entries = _read_feed_entries(feed_path, after_sequence=0)
     newest_seq = max((int(e.get("sequence", 0)) for e in all_entries), default=0)
     last_seen = args.since if args.since is not None else _get_last_seen_sequence(paths.shadow_workspace, args.agent)
@@ -1703,7 +1706,7 @@ def _cmd_update_ack(args: argparse.Namespace) -> int:
         ensure_shadow=True,
     )
     manifest = _load_package_manifest(paths.repo_root)
-    feed_path = paths.repo_root / str(manifest.get("feedPath") or "updates/feed.jsonl")
+    feed_path = _safe_repo_subpath(paths.repo_root, str(manifest.get("feedPath") or "updates/feed.jsonl"), "feedPath")
     all_entries = _read_feed_entries(feed_path, after_sequence=0)
     newest_seq = max((int(e.get("sequence", 0)) for e in all_entries), default=int(manifest.get("sequence", 0)))
     target_seq = args.sequence if args.sequence is not None else newest_seq
@@ -1712,7 +1715,43 @@ def _cmd_update_ack(args: argparse.Namespace) -> int:
 
     seen_file = _seen_file_for_agent(paths.shadow_workspace, args.agent)
     if seen_file is not None:
-        atomic_write_text(seen_file, f"{target_seq}\n")
+        seen_file.parent.mkdir(parents=True, exist_ok=True)
+        lock_path = seen_file.parent / f"{seen_file.name}.lock"
+        lock_flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_BINARY", 0)
+        lock_fd = os.open(str(lock_path), lock_flags, 0o600)
+        try:
+            for attempt in range(40):
+                try:
+                    if is_windows():
+                        import msvcrt
+
+                        os.lseek(lock_fd, 0, os.SEEK_SET)
+                        msvcrt.locking(lock_fd, msvcrt.LK_NBLCK, 1)
+                    else:
+                        import fcntl
+
+                        fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except OSError:
+                    if attempt == 39:
+                        raise CmaError(f"Timed out acquiring feed cursor lock: {lock_path}", code="lock_timeout")
+                    time.sleep(0.05)
+            try:
+                existing_seq = _get_last_seen_sequence(paths.shadow_workspace, args.agent)
+                target_seq = max(existing_seq, target_seq)
+                atomic_write_text(seen_file, f"{target_seq}\n")
+            finally:
+                if is_windows():
+                    import msvcrt
+
+                    os.lseek(lock_fd, 0, os.SEEK_SET)
+                    msvcrt.locking(lock_fd, msvcrt.LK_UNLCK, 1)
+                else:
+                    import fcntl
+
+                    fcntl.flock(lock_fd, fcntl.LOCK_UN)
+        finally:
+            os.close(lock_fd)
 
     if args.agent in ("codex", "cli"):
         state = _load_package_state()

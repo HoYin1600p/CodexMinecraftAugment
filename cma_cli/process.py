@@ -631,11 +631,18 @@ def _list_windows_processes(image_pattern: str, *, strict: bool = False) -> list
     for row in rows:
         if not isinstance(row, dict):
             continue
-        cmd = str(row.get("CommandLine") or "")
-        if not cmd.strip():
-            continue
         name = image_base_name(str(row.get("Name") or ""))
         if image_pattern != DEFAULT_GAME_IMAGE_PATTERN and not compiled.search(name):
+            continue
+        cmd = str(row.get("CommandLine") or "")
+        if not cmd.strip():
+            if strict:
+                raise SafetyError(
+                    f"Cannot inspect command line for running process '{name or 'java'}' "
+                    f"(PID {row.get('ProcessId')}); it may be elevated or owned by another user. "
+                    "Refusing to assume the client is stopped.",
+                    code="process_enumeration_failed",
+                )
             continue
         try:
             pid = int(row.get("ProcessId") or 0)

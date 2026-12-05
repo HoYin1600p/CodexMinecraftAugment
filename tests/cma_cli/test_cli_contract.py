@@ -78,7 +78,7 @@ class TestSourceHygiene(unittest.TestCase):
         py_files = sorted(cma_dir.glob("*.py"))
         self.assertGreaterEqual(len(py_files), 10, "Expected cma_cli/*.py modules to exist")
 
-        stdlib_names = set(sys.stdlib_module_names) | set(sys.builtin_module_names)
+        stdlib_names = set(sys.stdlib_module_names) | set(sys.builtin_module_names) | {"cma_cli"}
         violations: list[str] = []
 
         for py_file in py_files:
@@ -310,6 +310,66 @@ class TestCliContract(unittest.TestCase):
         self.assertEqual(rc_na, 0, err_na)
         self.assertEqual(json.loads(out_nb)["data"]["count"], 192)
         self.assertEqual(json.loads(out_na)["data"]["count"], 192)
+
+    def test_piped_subprocess_non_ascii_json_and_text_under_cp1252(self) -> None:
+        env = dict(os.environ)
+        env.update(self.env)
+        # Force legacy Windows codepage to simulate piped stdout on cp1252 hosts.
+        env["PYTHONUTF8"] = "0"
+        env["PYTHONIOENCODING"] = "cp1252"
+        non_ascii_query = "\u2605\u2694\u65e5\u672c\u8a9e"
+        proc_json = subprocess.run(
+            [sys.executable, "-B", "-m", "cma_cli", "guide", "search", non_ascii_query, "--json"],
+            cwd=str(REPO_ROOT),
+            env=env,
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+        self.assertEqual(proc_json.returncode, 0, proc_json.stderr.decode("utf-8", errors="replace"))
+        payload = json.loads(proc_json.stdout.decode("utf-8"))
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["data"]["query"], non_ascii_query)
+
+        proc_text = subprocess.run(
+            [sys.executable, "-B", "-m", "cma_cli", "guide", "search", non_ascii_query],
+            cwd=str(REPO_ROOT),
+            env=env,
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+        self.assertEqual(proc_text.returncode, 0, proc_text.stderr.decode("utf-8", errors="replace"))
+        self.assertIn("No guide topics matched", proc_text.stdout.decode("utf-8", errors="replace"))
+
+    def test_argparse_error_missing_subcommand_and_keyboard_interrupt_follow_contract(self) -> None:
+        # Invalid argparse arguments with --json return EXIT_USAGE (2) + JSON error envelope (never raw SystemExit)
+        rc_bad, out_bad, err_bad = _run_cli(["--json", "not-a-real-command"], env_overrides=self.env)
+        self.assertEqual(rc_bad, contract.EXIT_USAGE)
+        self.assertEqual(err_bad, "")
+        p_bad = json.loads(out_bad)
+        self.assertFalse(p_bad["ok"])
+        self.assertEqual(p_bad["error"]["code"], "invalid_arguments")
+
+        # `cma --json` with no subcommand returns EXIT_USAGE (2) + JSON error envelope
+        rc_empty, out_empty, err_empty = _run_cli(["--json"], env_overrides=self.env)
+        self.assertEqual(rc_empty, contract.EXIT_USAGE)
+        self.assertEqual(err_empty, "")
+        p_empty = json.loads(out_empty)
+        self.assertFalse(p_empty["ok"])
+        self.assertEqual(p_empty["error"]["code"], "missing_subcommand")
+
+        # KeyboardInterrupt returns EXIT_FAIL (1) with clean JSON envelope and zero traceback
+        from unittest import mock
+        from cma_cli import guides as guides_mod
+
+        with mock.patch.object(guides_mod, "list_guides", side_effect=KeyboardInterrupt()):
+            rc_int, out_int, err_int = _run_cli(["guide", "list", "--json"], env_overrides=self.env)
+        self.assertEqual(rc_int, contract.EXIT_FAIL)
+        self.assertEqual(err_int, "")
+        p_int = json.loads(out_int)
+        self.assertFalse(p_int["ok"])
+        self.assertEqual(p_int["error"]["code"], "interrupted")
 
 
 if __name__ == "__main__":

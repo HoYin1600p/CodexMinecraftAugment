@@ -18,11 +18,15 @@ public record PrivateServerAddress(String host, int port) {
         } catch (IllegalArgumentException exception) {
             throw new IllegalArgumentException("Server address is not a valid host and port: " + address, exception);
         }
+        int port = hostAndPort.getPort();
+        if (port < 1 || port > 65535) {
+            throw new IllegalArgumentException("Server port must be between 1 and 65535: " + address);
+        }
         String host = hostAndPort.getHost();
         if (!host.equalsIgnoreCase("localhost") && !isLoopbackOrPrivateLiteral(host)) {
             throw new IllegalArgumentException("Direct connections are limited to localhost and loopback or private-network IP literals: " + address);
         }
-        return new PrivateServerAddress(host, hostAndPort.getPort());
+        return new PrivateServerAddress(host, port);
     }
 
     private static boolean isLoopbackOrPrivateLiteral(String host) {

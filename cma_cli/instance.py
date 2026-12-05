@@ -13,6 +13,7 @@ import re
 import shutil
 import socket
 import time
+import uuid
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -858,7 +859,7 @@ def find_prism_launch_failure(text: str, instance_names: list[str]) -> dict[str,
 
 
 def validate_private_server_address(address: str) -> tuple[str, int | None]:
-    """Allow ONLY localhost, loopback, or RFC1918/ULA/link-local private IP addresses."""
+    """Allow ONLY localhost, loopback (127/8, ::1), RFC 1918, or RFC 4193 ULA (fc00::/7); rejects link-local and zone IDs."""
     raw = (address or "").strip()
     if not raw:
         raise UsageError("Server address (--address) must not be empty.", code="invalid_address")
@@ -892,6 +893,12 @@ def validate_private_server_address(address: str) -> tuple[str, int | None]:
 
     if host.lower() == "localhost":
         return host, port
+
+    if "%" in host:
+        raise SafetyError(
+            f"Refusing scoped IPv6 zone identifier in server address '{raw}'.",
+            code="non_private_server_address",
+        )
 
     try:
         ip = ipaddress.ip_address(host)
@@ -1376,11 +1383,21 @@ def install_mod_into_instance(
         return result
 
     moved: list[tuple[Path, Path]] = []
-    copied_dest = False
+    placed_dest = False
+    tmp_dest = mods_dir / f".{destination.name}.tmp.{uuid.uuid4().hex[:8]}"
     try:
         mods_dir.mkdir(parents=True, exist_ok=True)
         assert_no_reparse_components(backup_dir, stop_at=mods_dir)
         backup_dir.mkdir(parents=True, exist_ok=True)
+
+        # Stage copy and verify SHA-256 BEFORE touching existing JARs so interruption leaves mods/ intact.
+        shutil.copy2(str(source_jar), str(tmp_dest))
+        staged_hash = _sha256_file(tmp_dest)
+        if staged_hash != source_hash:
+            raise CmaError(
+                f"Installed JAR SHA-256 mismatch: expected {source_hash}, got {staged_hash}",
+                code="install_hash_mismatch",
+            )
 
         replaced_records: list[dict[str, str]] = []
         for old_jar in existing:
@@ -1389,12 +1406,12 @@ def install_mod_into_instance(
             moved.append((old_jar, target))
             replaced_records.append({"name": old_jar.name, "sha256": _sha256_file(target)})
 
-        shutil.copy2(str(source_jar), str(destination))
-        copied_dest = True
+        os.replace(str(tmp_dest), str(destination))
+        placed_dest = True
         dest_hash = _sha256_file(destination)
         if dest_hash != source_hash:
             raise CmaError(
-                f"Installed JAR SHA-256 mismatch: expected {source_hash}, got {dest_hash}",
+                f"Installed JAR SHA-256 mismatch after atomic replace: expected {source_hash}, got {dest_hash}",
                 code="install_hash_mismatch",
             )
 
@@ -1412,8 +1429,13 @@ def install_mod_into_instance(
             json.dumps(restore_manifest, indent=2) + "\n",
         )
         return result
-    except Exception:
-        if copied_dest and destination.is_file():
+    except BaseException:
+        if tmp_dest.exists():
+            try:
+                tmp_dest.unlink()
+            except OSError:
+                pass
+        if placed_dest and destination.is_file():
             try:
                 destination.unlink()
             except OSError:

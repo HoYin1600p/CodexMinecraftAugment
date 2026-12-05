@@ -64,11 +64,11 @@ def emit_success(command: str, data: Any, *, as_json: bool = False, text: str | 
             "data": redact_obj(data, extra_tokens=tokens),
             "error": None,
         }
-        sys.stdout.write(json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
+        sys.stdout.write(json.dumps(payload, indent=2, ensure_ascii=True) + "\n")
     elif text is not None:
         sys.stdout.write(redact_text(text, extra_tokens=tokens).rstrip("\n") + "\n")
     else:
-        sys.stdout.write(json.dumps(redact_obj(data, extra_tokens=tokens), indent=2, ensure_ascii=False) + "\n")
+        sys.stdout.write(json.dumps(redact_obj(data, extra_tokens=tokens), indent=2, ensure_ascii=True) + "\n")
     return EXIT_OK
 
 
@@ -93,7 +93,7 @@ def emit_error(command: str, err: Exception, *, as_json: bool = False, tokens: l
         if details is not None:
             err_obj["details"] = redact_obj(details, extra_tokens=tokens)
         payload = {"ok": False, "command": command, "data": None, "error": err_obj}
-        sys.stdout.write(json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
+        sys.stdout.write(json.dumps(payload, indent=2, ensure_ascii=True) + "\n")
     else:
         sys.stderr.write(f"cma {command}: [{error_code}] {msg}\n")
     return exit_code

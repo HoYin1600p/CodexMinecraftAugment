@@ -12,7 +12,8 @@ import java.util.function.BiConsumer;
 import java.util.function.Function;
 
 /**
- * Local-only bridge lifecycle commands; the bridge itself can never arm, start or rotate itself.
+ * Local-only bridge lifecycle commands; the bridge itself can never start, stop, or rotate its token
+ * (arming/disarming are also available over authenticated loopback HTTP when allowed by multiplayer policy).
  * Each loader supplies its client command source type, literal factory and feedback sinks.
  */
 public final class BridgeCommands<S> {

@@ -177,9 +177,16 @@ class ValidatePrivateServerAddressTests(unittest.TestCase):
             "2002::1",
             "192.0.2.1",
             "169.254.169.254",
+            "172.32.0.1",
+            "0.0.0.0",
+            "100.64.0.1",
+            "::",
             "fe80::1",
             "fec0::1",
+            "[fc00::1%eth0]",
+            "[fe80::1%1]",
             "::ffff:8.8.8.8",
+            "::ffff:169.254.1.1",
             "play.example.com",
             "play.example.com:25565",
         ]
@@ -547,6 +554,55 @@ class SyntheticPrismInstanceTests(unittest.TestCase):
                     subprocess.run(["cmd.exe", "/c", "rmdir", str(link_inst)], check=False)
                 else:
                     link_inst.unlink(missing_ok=True)
+
+    def test_strict_windows_process_check_rejects_empty_commandline_for_javaw(self) -> None:
+        from cma_cli import process as proc_mod
+
+        fake_stdout = json.dumps([{"ProcessId": 4321, "Name": "javaw.exe", "CommandLine": "", "StartTimeUtc": ""}])
+        fake_res = subprocess.CompletedProcess(args=["powershell.exe"], returncode=0, stdout=fake_stdout, stderr="")
+        with mock.patch.object(proc_mod.subprocess, "run", return_value=fake_res):
+            with self.assertRaises(SafetyError) as cm:
+                proc_mod._list_windows_processes(proc_mod.DEFAULT_GAME_IMAGE_PATTERN, strict=True)
+            self.assertEqual(cm.exception.error_code, "process_enumeration_failed")
+            self.assertEqual(proc_mod._list_windows_processes(proc_mod.DEFAULT_GAME_IMAGE_PATTERN, strict=False), [])
+
+    def test_install_mod_interrupt_during_staging_leaves_existing_jar_untouched(self) -> None:
+        inst_dir = self.prism_root / "instances" / "atomic-pack"
+        mods_dir = inst_dir / ".minecraft" / "mods"
+        mods_dir.mkdir(parents=True, exist_ok=True)
+        (inst_dir / "instance.cfg").write_text("[General]\nname=Atomic Pack\n", encoding="utf-8")
+        (inst_dir / "mmc-pack.json").write_text(
+            json.dumps(
+                {
+                    "components": [
+                        {"uid": "net.minecraft", "version": "1.18.2"},
+                        {"uid": "net.minecraftforge", "version": "40.2.0"},
+                    ]
+                }
+            ),
+            encoding="utf-8",
+        )
+        old_jar = mods_dir / "CodexMinecraftAugment-forge-1.18.2-0.18.2.jar"
+        _make_synthetic_forge_jar(old_jar, mc_range="[1.18.2,1.19)")
+        old_bytes = old_jar.read_bytes()
+
+        new_jar = self.tmp_path / "CodexMinecraftAugment-forge-1.18.2-0.18.3.jar"
+        _make_synthetic_forge_jar(new_jar, mc_range="[1.18.2,1.19)")
+
+        with mock.patch.object(instance, "list_candidate_processes", return_value=[]):
+            inst = resolve_instance("atomic-pack", self.prism_root, self.shadow_root)
+
+        def _interrupt_copy(_src: str, dst: str) -> None:
+            Path(dst).write_bytes(b"partial-bytes")
+            raise KeyboardInterrupt("simulated Ctrl+C mid-copy")
+
+        with mock.patch.object(instance.shutil, "copy2", side_effect=_interrupt_copy):
+            with self.assertRaises(KeyboardInterrupt):
+                install_mod_into_instance(inst, jar_path=new_jar, force=True)
+
+        self.assertTrue(old_jar.is_file(), "Existing CMA JAR must remain intact after interrupted staging copy")
+        self.assertEqual(old_jar.read_bytes(), old_bytes)
+        self.assertEqual(list(mods_dir.glob("*.tmp.*")), [], "Temp staging file must be cleaned up on interrupt")
 
 
 if __name__ == "__main__":

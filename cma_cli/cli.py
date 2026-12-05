@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import argparse
-from typing import Sequence
+import sys
+from typing import Any, NoReturn, Sequence
 
 from . import __version__
 from .actions import register_actions
 from .bridge import register_bridge_commands
-from .contract import EXIT_OK, UsageError, emit_error
+from .contract import CmaError, EXIT_FAIL, EXIT_OK, UsageError, emit_error
 from .guides import register_guides
 from .instance import register_instance
 from .package_ops import register_package_commands
@@ -65,15 +66,37 @@ def _attach_global_flags_recursive(
                 _attach_global_flags_recursive(child, (*path_parts, name))
 
 
+class _CmaArgumentParser(argparse.ArgumentParser):
+    """ArgumentParser subclass that raises UsageError instead of printing raw stderr and exiting."""
+
+    def add_subparsers(self, **kwargs: Any) -> Any:
+        kwargs.setdefault("parser_class", _CmaArgumentParser)
+        return super().add_subparsers(**kwargs)
+
+    def error(self, message: str) -> NoReturn:
+        raise UsageError(message, code="invalid_arguments")
+
+
+def _configure_stdio_utf8() -> None:
+    """Prevent UnicodeEncodeError on Windows cp1252 piped stdout/stderr."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            try:
+                reconfigure(encoding="utf-8", errors="backslashreplace")
+            except (OSError, ValueError):
+                pass
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Build the root `cma` ArgumentParser and register every subcommand group."""
-    parser = argparse.ArgumentParser(
+    parser = _CmaArgumentParser(
         prog="cma",
         description=(
             "Codex Minecraft Augment (CMA) zero-dependency CLI for instances, loopback HTTPv1 bridge, "
             "actions, native plans, edition targets, package updates, evidence sessions, and guides."
         ),
-        epilog="Exit codes: 0=ok, 1=error, 2=usage/safety, 3=bridge",
+        epilog="Exit codes: 0=ok, 1=error, 2=usage/safety, 3=bridge (`session run` propagates child exit code)",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("--version", action="version", version=f"cma {__version__}")
@@ -136,13 +159,52 @@ def _resolve_command_label(args: argparse.Namespace) -> str:
     return "cli"
 
 
+def _guess_command_label_from_argv(raw_argv: Sequence[str]) -> str:
+    parts: list[str] = []
+    skip_next = False
+    value_flags = {"--repo", "--prism", "--shadow"}
+    for tok in raw_argv:
+        if skip_next:
+            skip_next = False
+            continue
+        if tok in value_flags:
+            skip_next = True
+            continue
+        if tok.startswith("-"):
+            continue
+        parts.append(tok)
+        if len(parts) >= 2:
+            break
+    return " ".join(parts) if parts else "cli"
+
+
 def main(argv: Sequence[str] | None = None) -> int:
+    _configure_stdio_utf8()
+    raw_argv = list(argv) if argv is not None else list(sys.argv[1:])
     parser = build_parser()
-    args = parser.parse_args(list(argv) if argv is not None else None)
+    try:
+        args = parser.parse_args(raw_argv)
+    except UsageError as exc:
+        want_json = "--json" in raw_argv
+        return emit_error(_guess_command_label_from_argv(raw_argv), exc, as_json=want_json)
+    except KeyboardInterrupt:
+        want_json = "--json" in raw_argv
+        return emit_error(
+            _guess_command_label_from_argv(raw_argv),
+            CmaError("Interrupted by user.", code="interrupted", exit_code=EXIT_FAIL),
+            as_json=want_json,
+        )
+
     _normalize_global_flags(args)
 
     handler = getattr(args, "handler", None)
     if not callable(handler):
+        if args.json:
+            return emit_error(
+                _resolve_command_label(args),
+                UsageError("No subcommand specified; run with --help to see available commands.", code="missing_subcommand"),
+                as_json=True,
+            )
         parser.print_help()
         return EXIT_OK
 
@@ -150,6 +212,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         result = handler(args)
         return int(result) if isinstance(result, int) else EXIT_OK
+    except KeyboardInterrupt:
+        tokens = discover_bridge_tokens(getattr(args, "prism", None))
+        return emit_error(
+            command_label,
+            CmaError("Interrupted by user.", code="interrupted", exit_code=EXIT_FAIL),
+            as_json=bool(args.json),
+            tokens=tokens,
+        )
     except Exception as exc:
         tokens = discover_bridge_tokens(getattr(args, "prism", None))
         return emit_error(command_label, exc, as_json=bool(args.json), tokens=tokens)

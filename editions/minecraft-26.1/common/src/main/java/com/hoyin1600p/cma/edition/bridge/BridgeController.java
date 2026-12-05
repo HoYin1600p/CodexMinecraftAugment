@@ -30,6 +30,7 @@ public final class BridgeController {
 
     private volatile boolean armed;
     private volatile boolean multiplayerConnected;
+    private long bridgeEpoch;
     private LoopbackBridge bridge;
 
     public BridgeController(
@@ -69,8 +70,10 @@ public final class BridgeController {
             return;
         }
         armed = false;
+        long expectedEpoch = ++bridgeEpoch;
         LoopbackBridge created = new LoopbackBridge(edition, settings.bridge(), tokenStore.loadOrCreate(), catalog, events,
-                artifacts, () -> armed, () -> multiplayerConnected, lifecyclePhase, this::arm, this::disarm);
+                artifacts, () -> armed, () -> multiplayerConnected, lifecyclePhase,
+                () -> armForEpoch(expectedEpoch), () -> disarmForEpoch(expectedEpoch));
         created.start(queue);
         bridge = created;
         events.publish("bridge.started", Map.of("port", created.boundPort()));
@@ -86,14 +89,29 @@ public final class BridgeController {
     }
 
     public synchronized void stop() {
+        bridgeEpoch++;
         if (bridge == null) {
             return;
         }
         armed = false;
-        bridge.revokeAuthorization();
+        bridge.revokeAuthorization(true);
         bridge.close();
         bridge = null;
         events.publish("bridge.stopped", Map.of());
+    }
+
+    private synchronized void armForEpoch(long expectedEpoch) {
+        if (expectedEpoch != bridgeEpoch || bridge == null || !bridge.isRunning()) {
+            throw new IllegalStateException("Bridge token was rotated or bridge was restarted; re-authenticate");
+        }
+        arm();
+    }
+
+    private synchronized void disarmForEpoch(long expectedEpoch) {
+        if (expectedEpoch != bridgeEpoch || bridge == null || !bridge.isRunning()) {
+            throw new IllegalStateException("Bridge token was rotated or bridge was restarted; re-authenticate");
+        }
+        disarm();
     }
 
     public synchronized void arm() {

@@ -101,7 +101,7 @@ class BridgeControllerTest {
             int port = Integer.parseInt(address.substring(address.lastIndexOf(':') + 1));
             HttpClient client = HttpClient.newHttpClient();
 
-            // Arm in singleplayer and submit an admitted mutating action.
+            // Arm in singleplayer and submit BOTH an admitted mutation and an in-flight read-only action.
             controller.arm();
             String mutationId = UUID.randomUUID().toString();
             String mutationBody = "{\"protocolVersion\":1,\"requestId\":\"" + mutationId + "\",\"action\":\"client.hud\",\"arguments\":{\"hidden\":true},\"timeoutTicks\":100}";
@@ -114,7 +114,18 @@ class BridgeControllerTest {
                     HttpResponse.BodyHandlers.ofString());
             assertEquals(202, mutSubmit.statusCode());
 
-            // Transition into restricted multiplayer: disarms once and cancels the admitted mutation.
+            String inFlightReadId = UUID.randomUUID().toString();
+            String inFlightReadBody = "{\"protocolVersion\":1,\"requestId\":\"" + inFlightReadId + "\",\"action\":\"wait\",\"arguments\":{\"ticks\":1},\"timeoutTicks\":100}";
+            HttpResponse<String> inFlightReadSubmit = client.send(
+                    HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/v1/actions"))
+                            .header("Authorization", "Bearer " + token)
+                            .header("Content-Type", "application/json")
+                            .POST(HttpRequest.BodyPublishers.ofString(inFlightReadBody))
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertEquals(202, inFlightReadSubmit.statusCode());
+
+            // Transition into restricted multiplayer: disarms once, cancels the admitted mutation, and preserves in-flight read-only work.
             controller.setMultiplayerConnected(true);
             assertFalse(controller.isArmed());
             HttpResponse<String> mutLookup = client.send(
@@ -125,6 +136,25 @@ class BridgeControllerTest {
                     HttpResponse.BodyHandlers.ofString());
             assertEquals(ActionStatus.CANCELLED.name(),
                     JsonParser.parseString(mutLookup.body()).getAsJsonObject().getAsJsonObject("result").get("status").getAsString());
+            HttpResponse<String> inFlightReadLookup = client.send(
+                    HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/v1/requests/" + inFlightReadId))
+                            .header("Authorization", "Bearer " + token)
+                            .GET()
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertEquals(ActionStatus.QUEUED.name(),
+                    JsonParser.parseString(inFlightReadLookup.body()).getAsJsonObject().getAsJsonObject("result").get("status").getAsString());
+            // Drain the preserved in-flight read so the subsequent read test starts with an empty queue.
+            queue.tick(null);
+            queue.tick(null);
+            HttpResponse<String> inFlightReadDone = client.send(
+                    HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/v1/requests/" + inFlightReadId))
+                            .header("Authorization", "Bearer " + token)
+                            .GET()
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertEquals(ActionStatus.SUCCEEDED.name(),
+                    JsonParser.parseString(inFlightReadDone.body()).getAsJsonObject().getAsJsonObject("result").get("status").getAsString());
             long disarmCountAfterEntry = events.awaitAfter(0L, 64, 0L).events().stream()
                     .filter(e -> "bridge.disarmed".equals(e.type())).count();
             assertEquals(1L, disarmCountAfterEntry);
@@ -195,6 +225,57 @@ class BridgeControllerTest {
         try {
             controller.setMultiplayerConnected(true);
             controller.arm();
+            assertTrue(controller.isArmed());
+        } finally {
+            controller.stop();
+        }
+    }
+
+    @Test
+    void rotateTokenDisarmsAndRejectsOldTokenOnRestartedBridge(@TempDir Path tempDir) throws Exception {
+        Path gameDir = tempDir.resolve("game");
+        Path runtimeDir = tempDir.resolve("runtime");
+        Files.createDirectories(gameDir);
+        Files.createDirectories(runtimeDir);
+
+        BridgeSettings bridgeSettings = new BridgeSettings(0, 65536, 16, 10000, 1000, 64, 1000, 1_048_576, false);
+        EditionSettings settings = new EditionSettings(true, false, bridgeSettings, false, 64, 1000);
+        EditionRuntimePaths paths = new EditionRuntimePaths(gameDir, runtimeDir, runtimeDir.resolve("audit.jsonl"));
+        ActionQueue queue = new ActionQueue(64, 1000, result -> { });
+        BridgeEventLog events = new BridgeEventLog(64);
+        BridgeController controller = new BridgeController(
+                "test-26.1.2", settings, paths, ActionCatalog.standard(), queue, events, () -> "in_world");
+
+        controller.start(false);
+        try {
+            String oldToken = Files.readString(paths.configDirectory().resolve("bridge-token.txt"), StandardCharsets.UTF_8).trim();
+            controller.arm();
+            assertTrue(controller.isArmed());
+
+            controller.rotateToken();
+            assertFalse(controller.isArmed());
+            String newToken = Files.readString(paths.configDirectory().resolve("bridge-token.txt"), StandardCharsets.UTF_8).trim();
+            assertFalse(oldToken.equals(newToken));
+
+            String address = String.valueOf(controller.status().get("address"));
+            int port = Integer.parseInt(address.substring(address.lastIndexOf(':') + 1));
+            HttpClient client = HttpClient.newHttpClient();
+            HttpResponse<String> oldArm = client.send(
+                    HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/v1/auth/arm"))
+                            .header("Authorization", "Bearer " + oldToken)
+                            .POST(HttpRequest.BodyPublishers.noBody())
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertEquals(401, oldArm.statusCode());
+            assertFalse(controller.isArmed());
+
+            HttpResponse<String> newArm = client.send(
+                    HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/v1/auth/arm"))
+                            .header("Authorization", "Bearer " + newToken)
+                            .POST(HttpRequest.BodyPublishers.noBody())
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, newArm.statusCode());
             assertTrue(controller.isArmed());
         } finally {
             controller.stop();
