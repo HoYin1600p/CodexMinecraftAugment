@@ -33,6 +33,7 @@ from cma_cli.process import ProcessInfo  # noqa: E402
 
 EXPECTED_GUIDE_TOPICS: tuple[str, ...] = (
     "commands",
+    "mcp",
     "plans",
     "testing",
     "benchmarks",
@@ -1553,14 +1554,14 @@ class TestWorkflowGaps(IsolatedCmaTestCase):
 class TestBuiltInGuides(IsolatedCmaTestCase):
     """Tests for `cma guide` topic cards, search, required always-on rules, and zero legacy commands."""
 
-    def test_guide_list_returns_all_12_expected_topics(self) -> None:
+    def test_guide_list_returns_all_expected_topics(self) -> None:
         rc, payload, _ = self.run_cma_json(["guide", "list"])
         self.assertEqual(rc, EXIT_OK)
         self.assertTrue(payload["ok"])
         self.assertEqual(payload["command"], "guide list")
         topics = [row["topic"] for row in payload["data"]["topics"]]
         self.assertEqual(tuple(topics), EXPECTED_GUIDE_TOPICS)
-        self.assertEqual(len(topics), 14)
+        self.assertEqual(len(topics), 15)
 
     def test_every_topic_card_is_nonempty_and_concise(self) -> None:
         for topic in EXPECTED_GUIDE_TOPICS:

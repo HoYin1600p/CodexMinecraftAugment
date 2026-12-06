@@ -13,6 +13,7 @@ from .bridge import register_bridge_commands
 from .contract import CmaError, EXIT_FAIL, EXIT_OK, UsageError, emit_error
 from .guides import register_guides
 from .instance import register_instance
+from .mcp_server import register_mcp
 from .package_ops import register_package_commands
 from .redact import is_valid_bridge_token
 from .session import discover_bridge_tokens, register_session
@@ -136,6 +137,7 @@ def build_parser() -> argparse.ArgumentParser:
     register_package_commands(subparsers)
     register_session(subparsers)
     register_guides(subparsers)
+    register_mcp(subparsers)
     _attach_global_flags_recursive(parser)
     return parser
 

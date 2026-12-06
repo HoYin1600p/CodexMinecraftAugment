@@ -6,10 +6,11 @@ Canonical rules for all agents. Codex skill: [`.agents/skills/cma-work/SKILL.md`
 CMA work = develop, test, package, install, or diagnose CMA, or launch, ready, control, observe, or benchmark Minecraft via CMA. **Vault Hunters work is not automatically CMA work**—exclude unrelated mod coding, mixin merging, particles, textures, models, and offline JAR/source inspection.
 
 ## CLI Discovery
-Install via `.\install-cli.ps1` (if not yet on `PATH` in a running IDE shell, invoke `%USERPROFILE%\.local\bin\cma.cmd` on Windows or `~/.local/bin/cma` on POSIX):
+Install via `.\install-cli.ps1` (before PATH refresh: `%USERPROFILE%\.local\bin\cma.cmd` / `~/.local/bin/cma`):
 - `cma --help` / `cma <cmd> --help` — full CLI reference
 - `cma actions list [--offline]` / `cma actions schema <name>` — live `/v1/actions` or offline `protocol/*.json`
-- `cma guide list` / `cma guide <topic>` — `commands`, `plans`, `testing`, `benchmarks`, `gui-epochs`, `pitfalls`, `updates`, `companion`, `safety`, `editions`, `replay`, `vault`, `claude`, `architecture`
+- `cma guide list` / `cma guide <topic>` — `commands`, `mcp`, `plans`, `testing`, `benchmarks`, `gui-epochs`, `pitfalls`, `updates`, `companion`, `safety`, `editions`, `replay`, `vault`, `claude`, `architecture`
+- `cma mcp` / `cma mcp config` — Tier-1 stdio MCP server (`cma guide mcp`)
 
 ## Branch & Evidence
 - Use unified `main` (short-lived task branch/worktree only for concurrent edits); never push/publish without explicit authorization.

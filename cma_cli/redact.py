@@ -124,11 +124,27 @@ def redact_obj(value: Any, *, extra_tokens: Iterable[str] | None = None) -> Any:
     if isinstance(value, tuple):
         return [redact_obj(v, extra_tokens=tok_list) for v in value]
     if isinstance(value, dict):
+        # Reserve all keys that remain unchanged after redaction so a redacted secret key
+        # never steals or renames a legitimate response property (e.g. literal `<redacted>`).
+        key_pairs: list[tuple[Any, Any]] = [
+            (k, redact_text(k, extra_tokens=tok_list) if isinstance(k, str) else k)
+            for k in value.keys()
+        ]
+        reserved: set[Any] = {safe_k for orig_k, safe_k in key_pairs if safe_k == orig_k}
+        used: set[Any] = set()
         out: dict[Any, Any] = {}
-        for k, v in value.items():
-            if _is_secret_key(str(k)) and isinstance(v, str) and v:
-                out[k] = REDACTED
+        for (k, safe_k), v in zip(key_pairs, value.values()):
+            secret_key = _is_secret_key(str(k))
+            if safe_k != k and isinstance(safe_k, str):
+                if safe_k in reserved or safe_k in used:
+                    suffix = 2
+                    while f"{safe_k}_{suffix}" in reserved or f"{safe_k}_{suffix}" in used:
+                        suffix += 1
+                    safe_k = f"{safe_k}_{suffix}"
+            used.add(safe_k)
+            if secret_key and isinstance(v, str) and v:
+                out[safe_k] = REDACTED
             else:
-                out[k] = redact_obj(v, extra_tokens=tok_list)
+                out[safe_k] = redact_obj(v, extra_tokens=tok_list)
         return out
     return value

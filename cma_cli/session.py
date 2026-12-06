@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import errno
 import hashlib
 import json
 import os
@@ -10,6 +11,7 @@ import random
 import re
 import shutil
 import socket
+import stat
 import subprocess
 import sys
 import time
@@ -17,9 +19,10 @@ import uuid
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
 from .config import (
+    FILE_ATTRIBUTE_REPARSE_POINT,
     CmaPaths,
     assert_no_reparse_components,
     assert_path_within,
@@ -123,10 +126,41 @@ _QUIT_CMD_RE = re.compile(
 )
 
 
+def _read_token_file_nofollow(path: Path, *, stop_at: Path | None = None) -> str | None:
+    """Safely read a <=4 KiB regular token file using reparse check + O_NOFOLLOW + fstat."""
+    p = Path(os.path.abspath(str(path)))
+    eff_stop = Path(os.path.abspath(str(stop_at))) if stop_at is not None else p
+    assert_no_reparse_components(p, stop_at=eff_stop)
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(str(p), flags)
+    except OSError:
+        return None
+    try:
+        st = os.fstat(fd)
+        if stat.S_ISLNK(st.st_mode) or bool(getattr(st, "st_file_attributes", 0) & FILE_ATTRIBUTE_REPARSE_POINT):
+            return None
+        if not stat.S_ISREG(st.st_mode) or st.st_size > 4096:
+            return None
+        with os.fdopen(fd, "rb", closefd=False) as handle:
+            raw = handle.read(4097)
+        if len(raw) > 4096:
+            return None
+        return raw.decode("utf-8", errors="replace")
+    except OSError:
+        return None
+    finally:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+
+
 def discover_bridge_tokens(
     prism_root: Path | str | None = None,
     *,
     max_instances: int = 200,
+    stop_at: Path | None = None,
 ) -> list[str]:
     """Best-effort, bounded discovery of active CMA bridge tokens for output/log redaction."""
     tokens: list[str] = []
@@ -141,6 +175,16 @@ def discover_bridge_tokens(
     env_tok = os.environ.get("CMA_BRIDGE_TOKEN", "")
     if env_tok:
         _add(env_tok)
+
+    env_tok_file = (os.environ.get("CMA_TOKEN_FILE") or "").strip()
+    if env_tok_file:
+        try:
+            tf_path = Path(os.path.abspath(str(Path(env_tok_file).expanduser())))
+            text = _read_token_file_nofollow(tf_path, stop_at=stop_at)
+            if text is not None:
+                _add(text)
+        except (OSError, SafetyError):
+            pass
 
     try:
         proot = Path(os.path.abspath(str(Path(prism_root).expanduser()))) if prism_root else resolve_prism_root()
@@ -161,7 +205,7 @@ def discover_bridge_tokens(
         except OSError:
             pass
 
-    if not instances_dir.is_dir() or is_reparse_or_symlink(instances_dir):
+    if not instances_dir.is_dir():
         return tokens
 
     scanned = 0
@@ -171,31 +215,24 @@ def discover_bridge_tokens(
                 if scanned >= max_instances:
                     break
                 try:
-                    if not entry.is_dir(follow_symlinks=False):
+                    if not entry.is_dir(follow_symlinks=True):
                         continue
                 except OSError:
                     continue
                 scanned += 1
                 inst_path = Path(entry.path)
-                if is_reparse_or_symlink(inst_path):
-                    continue
-                for rel in (
-                    ("minecraft", "config", "cma", "bridge-token.txt"),
-                    (".minecraft", "config", "cma", "bridge-token.txt"),
-                    ("config", "cma", "bridge-token.txt"),
-                ):
-                    tok_path = inst_path.joinpath(*rel)
+                for game_root_cand in (inst_path / "minecraft", inst_path / ".minecraft"):
+                    tok_path = game_root_cand / "config" / "cma" / "bridge-token.txt"
+                    eff_stop = stop_at if stop_at is not None else game_root_cand
                     try:
-                        if not tok_path.is_file() or is_reparse_or_symlink(tok_path):
+                        text = _read_token_file_nofollow(tok_path, stop_at=eff_stop)
+                        if text is None:
                             continue
-                        if tok_path.stat().st_size > 4096:
-                            continue
-                        text = tok_path.read_text(encoding="utf-8", errors="replace")
                         for ln in text.splitlines():
                             if ln.strip():
                                 _add(ln)
                                 break
-                    except OSError:
+                    except (OSError, SafetyError):
                         continue
     except OSError:
         return tokens
@@ -2214,7 +2251,12 @@ def _submit_windows_gap(
     }
 
 
-def _cmd_gap(args: argparse.Namespace) -> int:
+def _execute_gap(
+    args: argparse.Namespace,
+    *,
+    extra_tokens: Sequence[str] | None = None,
+) -> tuple[dict[str, Any], str, list[str]]:
+    """Core workflow-gap filing logic shared by CLI (`_cmd_gap`) and MCP (`cma_session_gap`)."""
     paths = _resolve_from_args(args, ensure_shadow=True)
 
     # Standalone submission / draft mode for an existing Windows-control gap ID.
@@ -2234,7 +2276,7 @@ def _cmd_gap(args: argparse.Namespace) -> int:
             if sub_res.get("submitted")
             else f"Drafted sanitized Windows-control gap submission: {sub_res['bodyPath']} (requires explicit user approval + --submit --user-approved)"
         )
-        return emit_success("session gap", sub_res, as_json=_as_json(args), text=msg)
+        return sub_res, msg, []
 
     _, session = get_active_session(paths)
 
@@ -2400,7 +2442,17 @@ def _cmd_gap(args: argparse.Namespace) -> int:
     encoded = json.dumps(record, indent=2, ensure_ascii=False) + "\n"
     if len(encoded) > 60000 or len(encoded.encode("utf-8")) > 120000:
         raise UsageError("Keep the gap report compact; reference private evidence files instead of embedding logs.")
-    if _CREDENTIAL_RE.search(encoded):
+    tokens = list(discover_bridge_tokens(paths.prism_root))
+    if extra_tokens:
+        for tok in extra_tokens:
+            if isinstance(tok, str) and tok and tok not in tokens:
+                tokens.append(tok)
+    win_encoded = json.dumps(win_record, ensure_ascii=False) if win_record is not None else ""
+    if (
+        _CREDENTIAL_RE.search(encoded)
+        or any(tok and len(tok) >= 8 and tok in encoded for tok in tokens)
+        or (win_encoded and any(tok and len(tok) >= 8 and tok in win_encoded for tok in tokens))
+    ):
         raise SafetyError(
             "Do not include credentials, even in a private report. Reference the evidence session instead.",
             code="credential_in_gap",
@@ -2416,7 +2468,6 @@ def _cmd_gap(args: argparse.Namespace) -> int:
     if len(verified) != 1:
         raise CmaError("Private workflow-gap report read-back verification failed.", code="gap_verify_failed")
 
-    tokens = discover_bridge_tokens(paths.prism_root)
     write_event(
         paths,
         session,
@@ -2474,6 +2525,11 @@ def _cmd_gap(args: argparse.Namespace) -> int:
             text += f"\nSubmitted GitHub issue: {submission.get('url', '')}"
         else:
             text += f"\nDrafted submission body: {submission.get('bodyPath', '')}"
+    return result, text, tokens
+
+
+def _cmd_gap(args: argparse.Namespace) -> int:
+    result, text, tokens = _execute_gap(args)
     return emit_success("session gap", result, as_json=_as_json(args), text=text, tokens=tokens)
 
 

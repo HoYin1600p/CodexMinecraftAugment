@@ -43,6 +43,7 @@ class RepositoryPolicyTest {
             "scripts/history/Test-CmaPrivatePaths.ps1",
             "cma_cli/cli.py",
             "cma_cli/guides.py",
+            "cma_cli/mcp_server.py",
             "cma_cli/session.py",
             "install-cli.ps1",
             "pyproject.toml",
@@ -64,6 +65,7 @@ class RepositoryPolicyTest {
 
     private static final List<String> REQUIRED_GUIDE_TOPICS = List.of(
             "commands",
+            "mcp",
             "testing",
             "benchmarks",
             "gui-epochs",

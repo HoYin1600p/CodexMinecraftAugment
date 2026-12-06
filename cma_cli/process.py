@@ -484,6 +484,7 @@ def _posix_live_pid_info_via_ps(pid: int) -> LivePidInfo | None:
     try:
         res = subprocess.run(
             ["ps", "-p", str(pid), "-o", "state=,lstart=,comm="],
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -511,6 +512,7 @@ def _posix_live_pid_info_via_ps(pid: int) -> LivePidInfo | None:
     try:
         res2 = subprocess.run(
             ["ps", "-p", str(pid), "-o", "state=,comm="],
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -589,6 +591,7 @@ def _list_windows_processes(image_pattern: str, *, strict: bool = False) -> list
     try:
         res = subprocess.run(
             [_find_powershell(), "-NoProfile", "-NonInteractive", "-Command", query],
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -693,6 +696,7 @@ def _list_posix_processes_via_ps(image_pattern: str, *, strict: bool = False) ->
         try:
             attempt = subprocess.run(
                 argv,
+                stdin=subprocess.DEVNULL,
                 capture_output=True,
                 text=True,
                 encoding="utf-8",

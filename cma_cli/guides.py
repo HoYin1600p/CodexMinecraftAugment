@@ -227,7 +227,7 @@ GUIDES: dict[str, GuideCard] = {
         body="""# Minecraft Control Companion & Fallback Escalation
 
 ## Strict 3-Tier Escalation Order
-1. **Normal CMA first (ALWAYS):** authenticated semantic actions, native plans (`cma plan`), scripted `mc-check` specs, and repo/Prism CLI commands.
+1. **Normal CMA first (ALWAYS):** authenticated semantic actions, native plans (`cma plan`), Tier-1 stdio MCP (`cma mcp`, `cma_*` tools — see `cma guide mcp`), scripted `mc-check` specs, and repo/Prism CLI commands.
 2. **Optional Windows Minecraft Control MCP companion (Tier 2):** `.NET 10` Windows x64 development candidate (`companion/build/`, MCP server `minecraft-control`; Claude tools `mcp__minecraft-control__minecraft_*`). Use ONLY for a demonstrated execution or verification gap that would otherwise require Windows desktop control.
 3. **Scoped Windows desktop control (Tier 3, last resort):** only when both normal CMA and the companion fail, and only with explicit scoped user authority for the exact target and operation.
 - Availability or background convenience is NEVER a valid reason to switch away from normal CMA.
@@ -450,10 +450,36 @@ GUIDES: dict[str, GuideCard] = {
 - Persists immutable plans, SHA-256, cursors, and checkpoints under `orchestrator-runtime/runs/<run-id>/` (`validate|start|status|pause|continue|cancel|resume|resolve`).
 - Uncertain mutating requests stop at `WAITING_OPERATOR` unless `resumePolicy: "resubmit"` is set; operator resolutions are `resubmit`, `succeeded`, or `failed`.""",
     ),
+    "mcp": GuideCard(
+        topic="mcp",
+        title="Tier-1 CMA MCP Stdio Server (`cma mcp`)",
+        summary="Zero-dependency Python 3.10+ MCP stdio server (cma_* tools, native ImageContent, gated --allow-lifecycle, cma mcp config).",
+        body="""# Tier-1 CMA MCP Stdio Server (`cma mcp`)
+
+## Transport, Registration & Tier Boundary
+- Pure stdlib Python 3.10+ MCP JSON-RPC 2.0 server over **stdio** (`2025-03-26` and `2024-11-05`), speaking CMA `loopback-http-v1` directly to all 7 editions with zero Java JAR rebuilds and zero open network ports.
+- **Explicit registration boundary:** `install-cli.ps1` and `cma self-install` NEVER auto-edit Claude Code, Codex, Antigravity, or Cursor configs. Run read-only `cma mcp config [--client claude|codex|json] [--allow-lifecycle] [--default-instance <id>]` to print copy-paste registration snippets pinned to `cma_cli/_shim_entry.py`.
+- Strictly **Tier 1 (normal CMA)** with `cma_*` tool names (zero collision with Tier-2 Windows companion `minecraft-control` / `minecraft_*`). For multi-case test suites, still prefer `mc-check` specs over 1-action-per-turn driving.
+
+## Tool Surface (22 Default + 3 Gated Lifecycle)
+- **Instances & health:** `cma_instances`, `cma_set_default_instance`, `cma_status` (redacted; never exposes tokens).
+- **Actions & events:** `cma_actions_list`, `cma_action_schema` (live `/v1/actions` authoritative; explicit `offline=true` for golden `protocol/*.json`), `cma_call` (reserves `client.quit` for `cma_instance_quit`), `cma_events`.
+- **Observations, artifacts & bounded export:** `cma_observe` (reads latest observation + frame-matched SHA-256-verified JPEG `ImageContent` under `--max-image-bytes`; when `capture=true`, triggers `observe.capture`, which writes `latest.jpg`, `latest.json`, and capture history), read-only `cma_artifact_read` (`verified=true` only when checked against `expected_sha256` or a bridge digest header), `cma_artifacts_list`, and non-read-only `cma_export` (streams inside `<shadow>/mcp-exports` or `--export-root`, create-new default `overwrite=false`).
+- **Native plans:** `cma_plan_run` (blocks `client.quit` across `steps` and `cleanup`), `cma_plan_commands` (inline command list in `<60 KiB` chunks), `cma_plan_status`, `cma_plan_cancel`.
+- **Auth, leases & reset:** `cma_auth_arm` (`arm|disarm`), `cma_lease` (`status|claim|renew|release` via strict private `lease-<16hex>` handles only), `cma_reset` (requires `confirm=true`).
+- **Guides & active evidence session:** `cma_guide`, `cma_session_status`, `cma_session_event`, `cma_session_gap` (requires an existing active session; never bypasses `cma session start|finish`).
+- **Gated Prism lifecycle (`--allow-lifecycle` ONLY):** `cma_instance_launch`, `cma_instance_ready`, and `cma_instance_quit` are hidden and refused unless `cma mcp --allow-lifecycle` is explicitly enabled, and each requires `confirm=true`. TOML editing (`auth config`) and JAR installation stay on the CLI.
+
+## Resources, Prompts & Security Invariants
+- Read-only `cma://` resources: `cma://instances`, `cma://instances/{id}/{status,actions,observation/latest}`, `cma://guides[/{topic}]`, `cma://protocol/editions[/{edition}]`.
+- Prompts: `cma_preflight`, `cma_inspect_scene`, `cma_plan_batch`.
+- Reuses `BridgeClient` (strict `127.0.0.1`, no redirects/proxies), `redact.py` across every text/error/resource output, private lease handles, `allowMultiplayerControl=false`, and optional `expected_pid`/`expected_start_time` guards.""",
+    ),
 }
 
 TOPIC_ORDER = (
     "commands",
+    "mcp",
     "plans",
     "testing",
     "benchmarks",

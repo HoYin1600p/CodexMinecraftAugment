@@ -3,13 +3,19 @@
 from __future__ import annotations
 
 import argparse
+import ctypes
+import errno
 import hashlib
 import hmac
 import json
+import math
 import os
 import re
+import secrets
+import stat
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -18,10 +24,11 @@ import uuid
 from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable, Sequence
 
 from . import PROTOCOL_VERSION
 from .config import (
+    FILE_ATTRIBUTE_REPARSE_POINT,
     assert_no_reparse_components,
     assert_path_within,
     atomic_write_text,
@@ -53,8 +60,12 @@ from .redact import is_valid_bridge_token, redact_obj, redact_text
 TERMINAL_ACTION_STATUSES = frozenset({"SUCCEEDED", "FAILED", "CANCELLED", "TIMED_OUT"})
 TERMINAL_PLAN_STATUSES = frozenset({"SUCCEEDED", "FAILED", "CANCELLED", "NEEDS_ATTENTION", "TIMED_OUT"})
 MAX_COMMAND_CHUNK_BYTES = 60000
+MAX_ERROR_BODY_BYTES = 256 * 1024
+DEFAULT_MAX_DOWNLOAD_BYTES = 64 * 1024 * 1024
+_STREAM_CHUNK_BYTES = 65536
 POST_BUDGET_PER_MINUTE = 200
 DEFAULT_BRIDGE_PORT = 47653
+MAX_WALL_TIMEOUT_SECONDS = 86400.0
 _PID_START_TOLERANCE_SECONDS = 3.0
 _ASCII_DIGITS_RE = re.compile(r"[0-9]+")
 _ASCII_INT_RE = re.compile(r"-?[0-9]+")
@@ -74,6 +85,7 @@ class BridgeConnection:
     token_file: Path | None = None
     runtime_root: Path | None = None
     registry_path: Path | None = None
+    display_name: str | None = None
 
     def __repr__(self) -> str:
         return (
@@ -122,18 +134,77 @@ def validate_loopback_url(url: str) -> str:
     return f"http://127.0.0.1:{port}"
 
 
-def load_bridge_token(token_file: str | Path) -> str:
-    """Read and validate the 256-bit base64url bridge bearer token without ever echoing it."""
-    path = Path(token_file).expanduser()
+def _validate_wall_timeout(
+    value: float,
+    *,
+    name: str = "wall_timeout",
+    maximum: float = MAX_WALL_TIMEOUT_SECONDS,
+) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise UsageError(
+            f"{name} must be a finite number > 0 and <= {int(maximum)}, got {value!r}.",
+            code="invalid_arguments",
+        )
+    fval = float(value)
+    if not math.isfinite(fval) or fval <= 0 or fval > maximum:
+        raise UsageError(
+            f"{name} must be a finite number > 0 and <= {int(maximum)}, got {value}.",
+            code="invalid_arguments",
+        )
+    return fval
+
+
+def load_bridge_token(token_file: str | Path, *, stop_at: Path | None = None) -> str:
+    """Read and validate the 256-bit base64url bridge bearer token without ever echoing it.
+
+    Enforces the same strict no-symlink / no-reparse-point policy used by credential discovery:
+    - When `stop_at` is provided (e.g. `game_root`), rejects symlinks/reparse points at or inside `stop_at`
+      down to the token file while allowing relocated/junctioned Prism parent folders above `stop_at`.
+    - When `stop_at` is None (e.g. standalone `CMA_TOKEN_FILE`), checks the token file itself with
+      reparse detection + `O_NOFOLLOW` + `fstat`.
+    """
+    path = Path(os.path.abspath(str(Path(token_file).expanduser())))
+    eff_stop = Path(os.path.abspath(str(stop_at))) if stop_at is not None else path
+    assert_no_reparse_components(path, stop_at=eff_stop)
     if not path.is_file():
         raise BridgeError(
             f"Bridge token file not found: {path}. Launch the instance with CMA enabled first.",
             code="token_missing",
         )
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
     try:
-        token = path.read_text(encoding="utf-8").strip()
+        fd = os.open(str(path), flags)
+    except OSError as exc:
+        if exc.errno == getattr(errno, "ELOOP", -1):
+            raise SafetyError(
+                f"Refusing path containing symlink or NTFS reparse point: {path}",
+                code="reparse_point_rejected",
+            ) from None
+        raise BridgeError(f"Unable to read bridge token file {path}: {exc}", code="token_unreadable") from exc
+    try:
+        st = os.fstat(fd)
+        if _is_stat_reparse_or_link(st):
+            raise SafetyError(
+                f"Refusing path containing symlink or NTFS reparse point: {path}",
+                code="reparse_point_rejected",
+            )
+        if not stat.S_ISREG(st.st_mode):
+            raise BridgeError(f"Bridge token file is not a regular file: {path}", code="token_unreadable")
+        with os.fdopen(fd, "rb", closefd=False) as handle:
+            raw = handle.read(4097)
     except OSError as exc:
         raise BridgeError(f"Unable to read bridge token file {path}: {exc}", code="token_unreadable") from exc
+    finally:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+    if len(raw) > 4096:
+        raise BridgeError(f"Bridge token file is unexpectedly large: {path}", code="token_invalid")
+    try:
+        token = raw.decode("utf-8").strip()
+    except UnicodeDecodeError as exc:
+        raise BridgeError(f"Unable to decode bridge token file {path}: {exc}", code="token_invalid") from exc
     if not is_valid_bridge_token(token):
         raise BridgeError(
             f"Bridge token file is malformed (expected 43-char base64url token): {path}",
@@ -196,6 +267,8 @@ def _resolve_shadow_workspace_best_effort(
 ) -> Path:
     try:
         return resolve_paths(repo=repo, prism=prism, shadow=shadow).shadow_workspace
+    except SafetyError:
+        raise
     except CmaError:
         return resolve_shadow_root(shadow) / "CodexMinecraftAugment"
 
@@ -230,6 +303,7 @@ def resolve_bridge(
 ) -> BridgeConnection:
     """Resolve a live CMA bridge from a Prism instance ID or explicit loopback URL + token file."""
     resolved_id: str | None = None
+    resolved_display_name: str | None = None
     game_root: Path | None = None
     runtime_root: Path | None = None
     registry_path: Path | None = None
@@ -238,6 +312,7 @@ def resolve_bridge(
 
     effective_url = (base_url or "").strip() or None
     effective_token_file: Path | None = Path(token_file).expanduser() if token_file else None
+    token_stop_at: Path | None = None
 
     if instance_id:
         p_root = resolve_prism_root(prism_root)
@@ -246,6 +321,8 @@ def resolve_bridge(
 
         inst = resolve_instance(instance_id, p_root, s_ws)
         resolved_id = str(_attr(inst, "instance_id", "instanceId", "id", "name", default=instance_id))
+        raw_disp = _attr(inst, "name", "display_name", "displayName")
+        resolved_display_name = str(raw_disp).strip() if raw_disp else None
         raw_game_root = _attr(inst, "game_root", "gameRoot")
         if not raw_game_root:
             raise BridgeError(f"Resolved instance '{resolved_id}' has no gameRoot.", code="instance_invalid")
@@ -285,6 +362,7 @@ def resolve_bridge(
 
         if effective_token_file is None:
             effective_token_file = game_root / "config" / "cma" / "bridge-token.txt"
+            token_stop_at = game_root
     else:
         if not effective_url:
             effective_url = (os.environ.get("CMA_BASE_URL") or "").strip() or None
@@ -299,8 +377,19 @@ def resolve_bridge(
             )
 
     # Enforce PID / start-time session identity guard when requested (fail closed).
-    expected_start = expected_start_time.strip() if isinstance(expected_start_time, str) else expected_start_time
-    if expected_start == "":
+    if expected_start_time is not None:
+        if not isinstance(expected_start_time, str) or not expected_start_time.strip():
+            raise SafetyError(
+                "Invalid or blank expected start time; refusing request.",
+                code="session_identity_mismatch",
+            )
+        expected_start: str | None = expected_start_time.strip()
+        if parse_utc_timestamp(expected_start) is None:
+            raise SafetyError(
+                f"Invalid or unparseable expected start time '{expected_start}'; refusing request.",
+                code="session_identity_mismatch",
+            )
+    else:
         expected_start = None
     if expected_pid is not None:
         if expected_pid <= 0:
@@ -342,7 +431,7 @@ def resolve_bridge(
             )
 
     validated_url = validate_loopback_url(effective_url)
-    token = load_bridge_token(effective_token_file)
+    token = load_bridge_token(effective_token_file, stop_at=token_stop_at)
     return BridgeConnection(
         base_url=validated_url,
         token=token,
@@ -353,6 +442,7 @@ def resolve_bridge(
         token_file=effective_token_file,
         runtime_root=runtime_root,
         registry_path=registry_path,
+        display_name=resolved_display_name,
     )
 
 
@@ -372,6 +462,963 @@ def _atomic_write_bytes(path: Path, data: bytes) -> None:
         raise
 
 
+def _default_mkdir(path: Path) -> None:
+    path.mkdir(exist_ok=False)
+
+
+_WIN_FILE_LIST_DIRECTORY = 0x0001
+_WIN_FILE_READ_ATTRIBUTES = 0x0080
+_WIN_FILE_SHARE_READ = 0x00000001
+_WIN_FILE_SHARE_WRITE = 0x00000002
+_WIN_OPEN_EXISTING = 3
+_WIN_FILE_FLAG_BACKUP_SEMANTICS = 0x02000000
+_WIN_FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000
+_WIN_FILE_ATTRIBUTE_DIRECTORY = 0x10
+
+_WIN_KERNEL32: Any = None
+_WIN_BY_HANDLE_INFO_CLS: Any = None
+
+
+def _win32_dir_api() -> tuple[Any, Any]:
+    global _WIN_KERNEL32, _WIN_BY_HANDLE_INFO_CLS
+    if _WIN_KERNEL32 is not None and _WIN_BY_HANDLE_INFO_CLS is not None:
+        return _WIN_KERNEL32, _WIN_BY_HANDLE_INFO_CLS
+    import ctypes.wintypes as wt
+
+    class _ByHandleFileInformation(ctypes.Structure):
+        _fields_ = [
+            ("dwFileAttributes", wt.DWORD),
+            ("ftCreationTime", wt.FILETIME),
+            ("ftLastAccessTime", wt.FILETIME),
+            ("ftLastWriteTime", wt.FILETIME),
+            ("dwVolumeSerialNumber", wt.DWORD),
+            ("nFileSizeHigh", wt.DWORD),
+            ("nFileSizeLow", wt.DWORD),
+            ("nNumberOfLinks", wt.DWORD),
+            ("nFileIndexHigh", wt.DWORD),
+            ("nFileIndexLow", wt.DWORD),
+        ]
+
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateFileW.argtypes = [
+        wt.LPCWSTR,
+        wt.DWORD,
+        wt.DWORD,
+        ctypes.c_void_p,
+        wt.DWORD,
+        wt.DWORD,
+        wt.HANDLE,
+    ]
+    k32.CreateFileW.restype = wt.HANDLE
+    k32.GetFileInformationByHandle.argtypes = [wt.HANDLE, ctypes.POINTER(_ByHandleFileInformation)]
+    k32.GetFileInformationByHandle.restype = wt.BOOL
+    k32.CloseHandle.argtypes = [wt.HANDLE]
+    k32.CloseHandle.restype = wt.BOOL
+    _WIN_KERNEL32 = k32
+    _WIN_BY_HANDLE_INFO_CLS = _ByHandleFileInformation
+    return k32, _ByHandleFileInformation
+
+
+def _win32_open_pinned_dir(path: Path) -> tuple[int, tuple[int, int]]:
+    """Open a Win32 directory handle WITHOUT FILE_SHARE_DELETE so neither it nor any ancestor can be renamed or deleted."""
+    k32, info_cls = _win32_dir_api()
+    invalid = ctypes.c_void_p(-1).value
+    handle = k32.CreateFileW(
+        str(path),
+        _WIN_FILE_LIST_DIRECTORY | _WIN_FILE_READ_ATTRIBUTES,
+        _WIN_FILE_SHARE_READ | _WIN_FILE_SHARE_WRITE,
+        None,
+        _WIN_OPEN_EXISTING,
+        _WIN_FILE_FLAG_BACKUP_SEMANTICS | _WIN_FILE_FLAG_OPEN_REPARSE_POINT,
+        None,
+    )
+    if handle in (0, None, invalid):
+        err = ctypes.get_last_error()
+        raise SafetyError(
+            f"Unable to open pinned Win32 handle for export directory {path} (winerror={err}).",
+            code="export_parent_invalid",
+        )
+    try:
+        info = info_cls()
+        if not k32.GetFileInformationByHandle(handle, ctypes.byref(info)):
+            err = ctypes.get_last_error()
+            raise SafetyError(
+                f"Unable to query Win32 handle identity for export directory {path} (winerror={err}).",
+                code="export_parent_invalid",
+            )
+        attrs = int(info.dwFileAttributes)
+        if attrs & FILE_ATTRIBUTE_REPARSE_POINT:
+            raise SafetyError(
+                f"Refusing path containing symlink or NTFS reparse point: {path}",
+                code="reparse_point_rejected",
+            )
+        if not (attrs & _WIN_FILE_ATTRIBUTE_DIRECTORY):
+            raise SafetyError(
+                f"Export parent is not a directory: {path}",
+                code="export_parent_invalid",
+            )
+        file_index = (int(info.nFileIndexHigh) << 32) | int(info.nFileIndexLow)
+        return int(handle), (int(info.dwVolumeSerialNumber), file_index)
+    except BaseException:
+        k32.CloseHandle(handle)
+        raise
+
+
+def _win32_query_handle_info(handle: int, path: Path) -> tuple[int, int]:
+    k32, info_cls = _win32_dir_api()
+    info = info_cls()
+    if not k32.GetFileInformationByHandle(handle, ctypes.byref(info)):
+        err = ctypes.get_last_error()
+        raise SafetyError(
+            f"Export parent directory handle became invalid for {path} (winerror={err}).",
+            code="export_parent_changed",
+        )
+    attrs = int(info.dwFileAttributes)
+    if attrs & FILE_ATTRIBUTE_REPARSE_POINT:
+        raise SafetyError(
+            f"Refusing path containing symlink or NTFS reparse point: {path}",
+            code="reparse_point_rejected",
+        )
+    if not (attrs & _WIN_FILE_ATTRIBUTE_DIRECTORY):
+        raise SafetyError(
+            f"Export parent is not a directory: {path}",
+            code="export_parent_invalid",
+        )
+    file_index = (int(info.nFileIndexHigh) << 32) | int(info.nFileIndexLow)
+    return (int(info.dwVolumeSerialNumber), file_index)
+
+
+def _win32_close_handle(handle: int) -> None:
+    try:
+        k32, _ = _win32_dir_api()
+        k32.CloseHandle(handle)
+    except OSError:
+        pass
+
+
+def _supports_posix_dir_fd() -> bool:
+    return (
+        os.name != "nt"
+        and hasattr(os, "O_DIRECTORY")
+        and os.open in os.supports_dir_fd
+        and os.stat in os.supports_dir_fd
+        and os.unlink in os.supports_dir_fd
+        and os.mkdir in os.supports_dir_fd
+        and os.link in os.supports_dir_fd
+        and os.rename in os.supports_dir_fd
+    )
+
+
+@dataclass(frozen=True)
+class _ExportFs:
+    """Injectable filesystem adapter for handle-bound export pinning, atomic publish, and safe retraction."""
+
+    lstat: Callable[[Any], os.stat_result] = os.lstat
+    fstat: Callable[[int], os.stat_result] = os.fstat
+    link: Callable[[str, str], None] = os.link
+    replace: Callable[[str, str], None] = os.replace
+    unlink: Callable[[str], None] = os.unlink
+    mkdir: Callable[[Path], None] = _default_mkdir
+    open_at: Callable[..., int] | None = None
+    stat_at: Callable[..., os.stat_result] | None = None
+    link_at: Callable[..., None] | None = None
+    replace_at: Callable[..., None] | None = None
+    unlink_at: Callable[..., None] | None = None
+    mkdir_at: Callable[..., None] | None = None
+
+
+_DEFAULT_EXPORT_FS = _ExportFs()
+
+
+class _PinnedDirHandle:
+    """OS-enforced pinned handle to a validated export parent directory (POSIX dir_fd or Win32 non-renameable handle)."""
+
+    def __init__(
+        self,
+        *,
+        path: Path,
+        identity: tuple[int, int],
+        dir_fd: int | None = None,
+        win_handle: int | None = None,
+        win_file_info: tuple[int, int] | None = None,
+    ) -> None:
+        self.path = Path(os.path.abspath(str(path)))
+        self.identity = identity
+        self.dir_fd = dir_fd
+        self.win_handle = win_handle
+        self.win_file_info = win_file_info
+        self._closed = False
+
+    @property
+    def is_open(self) -> bool:
+        return not self._closed and (self.dir_fd is not None or self.win_handle is not None)
+
+    def verify_identity(self, *, fs: _ExportFs = _DEFAULT_EXPORT_FS) -> tuple[int, int]:
+        if self._closed:
+            raise SafetyError(
+                f"Export parent directory handle is already closed for {self.path}.",
+                code="export_parent_changed",
+            )
+        if self.dir_fd is not None:
+            try:
+                st = fs.fstat(self.dir_fd)
+            except OSError as exc:
+                raise SafetyError(
+                    f"Export parent directory handle stat failed for {self.path}: {exc}",
+                    code="export_parent_changed",
+                ) from exc
+            if _is_stat_reparse_or_link(st):
+                raise SafetyError(
+                    f"Refusing path containing symlink or NTFS reparse point: {self.path}",
+                    code="reparse_point_rejected",
+                )
+            if not stat.S_ISDIR(st.st_mode):
+                raise SafetyError(f"Export parent is not a directory: {self.path}", code="export_parent_invalid")
+            cur_id = (int(st.st_dev), int(st.st_ino))
+            if cur_id != self.identity:
+                raise SafetyError(
+                    "Export parent directory identity changed; refusing operation.",
+                    code="export_parent_changed",
+                )
+            if fs.lstat is not os.lstat:
+                if _dir_identity(self.path, fs=fs) != self.identity:
+                    raise SafetyError(
+                        "Export parent directory identity changed; refusing operation.",
+                        code="export_parent_changed",
+                    )
+            return cur_id
+        if self.win_handle is not None:
+            cur_win = _win32_query_handle_info(self.win_handle, self.path)
+            if self.win_file_info is not None and cur_win != self.win_file_info:
+                raise SafetyError(
+                    "Export parent directory Win32 handle identity changed; refusing operation.",
+                    code="export_parent_changed",
+                )
+            cur_id = _dir_identity(self.path, fs=fs)
+            if cur_id != self.identity or (cur_win[1] != 0 and cur_id[1] != 0 and cur_win[1] != cur_id[1]):
+                raise SafetyError(
+                    "Export parent directory identity changed; refusing operation.",
+                    code="export_parent_changed",
+                )
+            return cur_id
+        cur_id = _dir_identity(self.path, fs=fs)
+        if cur_id != self.identity:
+            raise SafetyError(
+                "Export parent directory identity changed; refusing operation.",
+                code="export_parent_changed",
+            )
+        return cur_id
+
+    def stat_entry(self, name: str, *, fs: _ExportFs = _DEFAULT_EXPORT_FS) -> os.stat_result:
+        if self.dir_fd is not None:
+            if fs.stat_at is not None:
+                return fs.stat_at(name, dir_fd=self.dir_fd)
+            if fs.lstat is os.lstat:
+                return os.stat(name, dir_fd=self.dir_fd, follow_symlinks=False)
+        return fs.lstat(self.path / name)
+
+    def open_entry(self, name: str, flags: int, mode: int = 0o600, *, fs: _ExportFs = _DEFAULT_EXPORT_FS) -> int:
+        if self.dir_fd is not None:
+            if fs.open_at is not None:
+                return fs.open_at(name, flags, mode, dir_fd=self.dir_fd)
+            return os.open(name, flags, mode, dir_fd=self.dir_fd)
+        return os.open(str(self.path / name), flags, mode)
+
+    def link_entry(self, src_name: str, dst_name: str, *, fs: _ExportFs = _DEFAULT_EXPORT_FS) -> None:
+        if self.dir_fd is not None:
+            if fs.link_at is not None:
+                fs.link_at(src_name, dst_name, src_dir_fd=self.dir_fd, dst_dir_fd=self.dir_fd)
+                return
+            if fs.link is os.link:
+                os.link(src_name, dst_name, src_dir_fd=self.dir_fd, dst_dir_fd=self.dir_fd, follow_symlinks=False)
+                return
+        fs.link(str(self.path / src_name), str(self.path / dst_name))
+
+    def replace_entry(self, src_name: str, dst_name: str, *, fs: _ExportFs = _DEFAULT_EXPORT_FS) -> None:
+        if self.dir_fd is not None:
+            if fs.replace_at is not None:
+                fs.replace_at(src_name, dst_name, src_dir_fd=self.dir_fd, dst_dir_fd=self.dir_fd)
+                return
+            if fs.replace is os.replace:
+                os.replace(src_name, dst_name, src_dir_fd=self.dir_fd, dst_dir_fd=self.dir_fd)
+                return
+        fs.replace(str(self.path / src_name), str(self.path / dst_name))
+
+    def unlink_entry(self, name: str, *, fs: _ExportFs = _DEFAULT_EXPORT_FS) -> None:
+        if self.dir_fd is not None:
+            if fs.unlink_at is not None:
+                fs.unlink_at(name, dir_fd=self.dir_fd)
+                return
+            if fs.unlink is os.unlink:
+                os.unlink(name, dir_fd=self.dir_fd)
+                return
+        fs.unlink(str(self.path / name))
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        if self.dir_fd is not None:
+            fd = self.dir_fd
+            self.dir_fd = None
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        if self.win_handle is not None:
+            h = self.win_handle
+            self.win_handle = None
+            _win32_close_handle(h)
+
+    def __enter__(self) -> _PinnedDirHandle:
+        return self
+
+    def __exit__(self, _exc_type: Any, _exc: Any, _tb: Any) -> None:
+        self.close()
+
+    def __del__(self) -> None:
+        try:
+            self.close()
+        except Exception:
+            pass
+
+
+def _is_stat_reparse_or_link(st: os.stat_result) -> bool:
+    if stat.S_ISLNK(st.st_mode):
+        return True
+    attrs = getattr(st, "st_file_attributes", 0) or 0
+    return bool(attrs & FILE_ATTRIBUTE_REPARSE_POINT)
+
+
+def _dir_identity(path: Path, *, fs: _ExportFs = _DEFAULT_EXPORT_FS) -> tuple[int, int]:
+    try:
+        st = fs.lstat(path)
+    except OSError as exc:
+        raise SafetyError(f"Export parent directory is inaccessible: {path} ({exc})", code="export_parent_invalid") from exc
+    if _is_stat_reparse_or_link(st):
+        raise SafetyError(
+            f"Refusing path containing symlink or NTFS reparse point: {path}",
+            code="reparse_point_rejected",
+        )
+    if not stat.S_ISDIR(st.st_mode):
+        raise SafetyError(f"Export parent is not a directory: {path}", code="export_parent_invalid")
+    return (int(st.st_dev), int(st.st_ino))
+
+
+def _regular_file_identity(
+    path: Path,
+    *,
+    parent_handle: _PinnedDirHandle | None = None,
+    fs: _ExportFs = _DEFAULT_EXPORT_FS,
+) -> tuple[int, int]:
+    try:
+        st = parent_handle.stat_entry(path.name, fs=fs) if parent_handle is not None else fs.lstat(path)
+    except OSError as exc:
+        raise SafetyError(f"Export file is inaccessible: {path} ({exc})", code="export_file_invalid") from exc
+    if _is_stat_reparse_or_link(st):
+        raise SafetyError(
+            f"Refusing path containing symlink or NTFS reparse point: {path}",
+            code="reparse_point_rejected",
+        )
+    if not stat.S_ISREG(st.st_mode):
+        raise SafetyError(f"Export target is not a regular file: {path}", code="export_file_invalid")
+    return (int(st.st_dev), int(st.st_ino))
+
+
+def _safe_unlink_owned_file(
+    path: Path,
+    *,
+    expected_file_id: tuple[int, int] | None,
+    expected_parent_id: tuple[int, int] | None,
+    parent_handle: _PinnedDirHandle | None = None,
+    fs: _ExportFs = _DEFAULT_EXPORT_FS,
+) -> bool:
+    """Unlink `path` ONLY when both parent directory handle/identity AND file `(st_dev, st_ino)` are verified.
+
+    Fails closed (refuses to unlink) if `expected_file_id` is None or identity verification fails.
+    """
+    if expected_file_id is None:
+        return False
+    try:
+        if parent_handle is not None:
+            cur_parent = parent_handle.verify_identity(fs=fs)
+            if expected_parent_id is not None and cur_parent != expected_parent_id:
+                return False
+            if _regular_file_identity(path, parent_handle=parent_handle, fs=fs) != expected_file_id:
+                return False
+            parent_handle.unlink_entry(path.name, fs=fs)
+            return True
+        if expected_parent_id is None:
+            return False
+        if _dir_identity(path.parent, fs=fs) != expected_parent_id:
+            return False
+        if _regular_file_identity(path, fs=fs) != expected_file_id:
+            return False
+        fs.unlink(str(path))
+        return True
+    except (OSError, SafetyError):
+        return False
+
+
+def _classify_posix_open_dir_error(
+    exc: OSError,
+    path_label: Path | str,
+    *,
+    part: str | None = None,
+    dir_fd: int | None = None,
+    fs: _ExportFs = _DEFAULT_EXPORT_FS,
+) -> SafetyError:
+    """Classify POSIX open/openat(O_DIRECTORY | O_NOFOLLOW) errors, mapping symlink ENOTDIR/ELOOP/EMLINK to reparse_point_rejected."""
+    err_no = exc.errno
+    if err_no in {getattr(errno, "ELOOP", -1), getattr(errno, "EMLINK", -1)}:
+        return SafetyError(
+            f"Refusing path containing symlink or NTFS reparse point: {path_label}",
+            code="reparse_point_rejected",
+        )
+    if err_no == getattr(errno, "ENOTDIR", -1):
+        try:
+            if part is not None and dir_fd is not None:
+                if fs.stat_at is not None:
+                    st = fs.stat_at(part, dir_fd=dir_fd)
+                else:
+                    st = os.stat(part, dir_fd=dir_fd, follow_symlinks=False)
+            else:
+                st = fs.lstat(path_label)
+            if _is_stat_reparse_or_link(st):
+                return SafetyError(
+                    f"Refusing path containing symlink or NTFS reparse point: {path_label}",
+                    code="reparse_point_rejected",
+                )
+        except OSError:
+            pass
+    return SafetyError(
+        f"Export parent directory is inaccessible: {path_label} ({exc})",
+        code="export_parent_invalid",
+    )
+
+
+def _posix_open_dir_component_walk(
+    dir_abs: Path,
+    *,
+    fs: _ExportFs = _DEFAULT_EXPORT_FS,
+) -> int:
+    """Walk POSIX directory components from root anchor using openat(O_DIRECTORY | O_NOFOLLOW).
+
+    Intermediate ancestors use O_PATH (Linux) or O_SEARCH/O_EXEC so search-only (e.g. 0o711/0o111)
+    ancestors traverse without EACCES; the final target directory uses O_RDONLY.
+    """
+    dir_nofollow = getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    final_flags = os.O_RDONLY | dir_nofollow
+    if hasattr(os, "O_PATH"):
+        traverse_flags = getattr(os, "O_PATH") | dir_nofollow
+    else:
+        traverse_flags = getattr(os, "O_SEARCH", getattr(os, "O_EXEC", os.O_RDONLY)) | dir_nofollow
+    parts = dir_abs.parts
+    if not parts:
+        raise SafetyError(f"Export parent directory is invalid: {dir_abs}", code="export_parent_invalid")
+    anchor = parts[0]
+    rel_parts: list[str] = []
+    for part in parts[1:]:
+        if part in ("", "."):
+            continue
+        if part == "..":
+            raise SafetyError(
+                f"Refusing parent traversal in export directory: {dir_abs}",
+                code="export_parent_invalid",
+            )
+        rel_parts.append(part)
+    anchor_flags = final_flags if not rel_parts else traverse_flags
+    try:
+        cur_fd = os.open(anchor, anchor_flags)
+    except OSError as exc:
+        raise _classify_posix_open_dir_error(exc, anchor, fs=fs) from None
+    try:
+        st_anchor = fs.fstat(cur_fd)
+        if _is_stat_reparse_or_link(st_anchor):
+            raise SafetyError(
+                f"Refusing path containing symlink or NTFS reparse point: {anchor}",
+                code="reparse_point_rejected",
+            )
+        if not stat.S_ISDIR(st_anchor.st_mode):
+            raise SafetyError(f"Export parent is not a directory: {anchor}", code="export_parent_invalid")
+        cur_path = Path(anchor)
+        last_idx = len(rel_parts) - 1
+        for idx, part in enumerate(rel_parts):
+            cur_path = cur_path / part
+            step_flags = final_flags if idx == last_idx else traverse_flags
+            try:
+                next_fd = (
+                    fs.open_at(part, step_flags, 0, dir_fd=cur_fd)
+                    if fs.open_at is not None
+                    else os.open(part, step_flags, dir_fd=cur_fd)
+                )
+            except OSError as exc:
+                raise _classify_posix_open_dir_error(exc, cur_path, part=part, dir_fd=cur_fd, fs=fs) from None
+            try:
+                st_next = fs.fstat(next_fd)
+                if _is_stat_reparse_or_link(st_next):
+                    raise SafetyError(
+                        f"Refusing path containing symlink or NTFS reparse point: {cur_path}",
+                        code="reparse_point_rejected",
+                    )
+                if not stat.S_ISDIR(st_next.st_mode):
+                    raise SafetyError(f"Export parent is not a directory: {cur_path}", code="export_parent_invalid")
+            except BaseException:
+                try:
+                    os.close(next_fd)
+                except OSError:
+                    pass
+                raise
+            try:
+                os.close(cur_fd)
+            except OSError:
+                pass
+            cur_fd = next_fd
+        out_fd = cur_fd
+        cur_fd = -1
+        return out_fd
+    finally:
+        if cur_fd >= 0:
+            try:
+                os.close(cur_fd)
+            except OSError:
+                pass
+
+
+def _open_pinned_existing_dir(
+    directory: Path,
+    *,
+    fs: _ExportFs = _DEFAULT_EXPORT_FS,
+) -> _PinnedDirHandle:
+    """Open and verify an OS-enforced handle on an existing non-reparse directory."""
+    dir_abs = Path(os.path.abspath(str(directory)))
+    assert_no_reparse_components(dir_abs)
+    if _supports_posix_dir_fd():
+        fd = _posix_open_dir_component_walk(dir_abs, fs=fs)
+        try:
+            st = fs.fstat(fd)
+            if _is_stat_reparse_or_link(st):
+                raise SafetyError(
+                    f"Refusing path containing symlink or NTFS reparse point: {dir_abs}",
+                    code="reparse_point_rejected",
+                )
+            if not stat.S_ISDIR(st.st_mode):
+                raise SafetyError(f"Export parent is not a directory: {dir_abs}", code="export_parent_invalid")
+            ident = (int(st.st_dev), int(st.st_ino))
+            if fs.lstat is not os.lstat and _dir_identity(dir_abs, fs=fs) != ident:
+                raise SafetyError(
+                    "Export parent directory identity changed; refusing operation.",
+                    code="export_parent_changed",
+                )
+            return _PinnedDirHandle(path=dir_abs, identity=ident, dir_fd=fd)
+        except BaseException:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+            raise
+    if is_windows():
+        win_h, win_info = _win32_open_pinned_dir(dir_abs)
+        try:
+            # Re-verify no reparse components AFTER the handle locks the directory and all ancestors.
+            assert_no_reparse_components(dir_abs)
+            ident = _dir_identity(dir_abs, fs=fs)
+            if win_info[1] != 0 and ident[1] != 0 and win_info[1] != ident[1]:
+                raise SafetyError(
+                    "Export parent directory identity changed; refusing operation.",
+                    code="export_parent_changed",
+                )
+            return _PinnedDirHandle(
+                path=dir_abs,
+                identity=ident,
+                win_handle=win_h,
+                win_file_info=win_info,
+            )
+        except BaseException:
+            _win32_close_handle(win_h)
+            raise
+    ident = _dir_identity(dir_abs, fs=fs)
+    return _PinnedDirHandle(path=dir_abs, identity=ident)
+
+
+def _prepare_pinned_export_parent(
+    dest: Path,
+    *,
+    export_root: Path | None = None,
+    fs: _ExportFs = _DEFAULT_EXPORT_FS,
+) -> _PinnedDirHandle:
+    """Create missing parent subdirectories step-by-step under OS-enforced handles and return a held `_PinnedDirHandle`."""
+    dest_abs = Path(os.path.abspath(str(dest)))
+    if export_root is not None:
+        assert_path_within(export_root, dest_abs, strict=True)
+    assert_no_reparse_components(dest_abs)
+
+    parent = dest_abs.parent
+    missing: list[Path] = []
+    cur = parent
+    while True:
+        try:
+            _dir_identity(cur, fs=fs)
+            break
+        except SafetyError as exc:
+            if exc.error_code == "reparse_point_rejected":
+                raise
+            try:
+                st_exist = fs.lstat(cur)
+                if _is_stat_reparse_or_link(st_exist):
+                    raise SafetyError(
+                        f"Refusing path containing symlink or NTFS reparse point: {cur}",
+                        code="reparse_point_rejected",
+                    ) from None
+                raise SafetyError(f"Export parent is not a directory: {cur}", code="export_parent_invalid") from None
+            except FileNotFoundError:
+                pass
+        missing.append(cur)
+        if cur.parent == cur:
+            break
+        cur = cur.parent
+
+    if _supports_posix_dir_fd():
+        anchor_handle = _open_pinned_existing_dir(cur, fs=fs)
+        cur_fd = anchor_handle.dir_fd
+        assert cur_fd is not None
+        anchor_handle.dir_fd = None  # transfer ownership into step loop
+        anchor_handle._closed = True
+        cur_path = cur
+        open_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+        try:
+            for directory in reversed(missing):
+                seg = directory.name
+                try:
+                    if fs.mkdir_at is not None:
+                        fs.mkdir_at(seg, dir_fd=cur_fd)
+                    else:
+                        os.mkdir(seg, dir_fd=cur_fd)
+                except FileExistsError:
+                    pass
+                try:
+                    next_fd = (
+                        fs.open_at(seg, open_flags, 0, dir_fd=cur_fd)
+                        if fs.open_at is not None
+                        else os.open(seg, open_flags, dir_fd=cur_fd)
+                    )
+                except OSError as exc:
+                    raise _classify_posix_open_dir_error(exc, directory, part=seg, dir_fd=cur_fd, fs=fs) from None
+                try:
+                    st_next = fs.fstat(next_fd)
+                    if _is_stat_reparse_or_link(st_next):
+                        raise SafetyError(
+                            f"Refusing path containing symlink or NTFS reparse point: {directory}",
+                            code="reparse_point_rejected",
+                        )
+                    if not stat.S_ISDIR(st_next.st_mode):
+                        raise SafetyError(
+                            f"Export parent is not a directory: {directory}",
+                            code="export_parent_invalid",
+                        )
+                except BaseException:
+                    try:
+                        os.close(next_fd)
+                    except OSError:
+                        pass
+                    raise
+                try:
+                    os.close(cur_fd)
+                except OSError:
+                    pass
+                cur_fd = next_fd
+                cur_path = directory
+            st_final = fs.fstat(cur_fd)
+            final_id = (int(st_final.st_dev), int(st_final.st_ino))
+            if export_root is not None:
+                assert_path_within(export_root, dest_abs, strict=True)
+            handle = _PinnedDirHandle(path=cur_path, identity=final_id, dir_fd=cur_fd)
+            cur_fd = -1
+            return handle
+        finally:
+            if cur_fd >= 0:
+                try:
+                    os.close(cur_fd)
+                except OSError:
+                    pass
+
+    # Windows (or non-dir_fd fallback): hold OS handle on each validated directory while creating/opening the next.
+    cur_handle = _open_pinned_existing_dir(cur, fs=fs)
+    try:
+        for directory in reversed(missing):
+            try:
+                fs.mkdir(directory)
+            except FileExistsError:
+                pass
+            next_handle = _open_pinned_existing_dir(directory, fs=fs)
+            cur_handle.close()
+            cur_handle = next_handle
+        if export_root is not None:
+            assert_path_within(export_root, dest_abs, strict=True)
+        cur_handle.verify_identity(fs=fs)
+        return cur_handle
+    except BaseException:
+        cur_handle.close()
+        raise
+
+
+def _sha256_file_stream(
+    path: Path,
+    *,
+    expected_file_id: tuple[int, int] | None = None,
+    parent_handle: _PinnedDirHandle | None = None,
+    fs: _ExportFs = _DEFAULT_EXPORT_FS,
+) -> str:
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    if parent_handle is not None:
+        fd = parent_handle.open_entry(path.name, flags, 0, fs=fs)
+    else:
+        fd = os.open(str(path), flags)
+    try:
+        st = fs.fstat(fd)
+        if _is_stat_reparse_or_link(st) or not stat.S_ISREG(st.st_mode):
+            raise SafetyError(
+                f"Export destination is not a regular file during verification: {path}",
+                code="export_file_invalid",
+            )
+        if expected_file_id is not None and (int(st.st_dev), int(st.st_ino)) != expected_file_id:
+            raise SafetyError(
+                "Export destination file identity changed during post-write verification.",
+                code="export_file_changed",
+            )
+        h = hashlib.sha256()
+        with os.fdopen(fd, "rb", closefd=False) as handle:
+            while True:
+                chunk = handle.read(_STREAM_CHUNK_BYTES)
+                if not chunk:
+                    break
+                h.update(chunk)
+        return h.hexdigest().lower()
+    finally:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+
+
+def _commit_verified_temp_file(
+    tmp_path: Path,
+    dest: Path,
+    *,
+    expected_sha256: str,
+    overwrite: bool = False,
+    pinned_parent_id: tuple[int, int] | None = None,
+    expected_tmp_id: tuple[int, int] | None = None,
+    export_root: Path | None = None,
+    parent_handle: _PinnedDirHandle | None = None,
+    fs: _ExportFs = _DEFAULT_EXPORT_FS,
+    sha256_fn: Callable[[Path], str] | None = None,
+) -> None:
+    """Atomically publish a verified temp file to `dest` under a held parent directory handle,
+    with no-clobber hardlink publication (`overwrite=False`), post-write SHA-256 verification, and
+    ownership-verified retraction on ANY verification error (digest mismatch or I/O error).
+    """
+    dest_abs = Path(os.path.abspath(str(dest)))
+    tmp_abs = Path(os.path.abspath(str(tmp_path)))
+    if export_root is not None:
+        assert_path_within(export_root, dest_abs, strict=True)
+    assert_no_reparse_components(dest_abs)
+
+    owned_handle: _PinnedDirHandle | None = None
+    if parent_handle is None:
+        owned_handle = _open_pinned_existing_dir(dest_abs.parent, fs=fs)
+        eff_handle = owned_handle
+    else:
+        eff_handle = parent_handle
+
+    try:
+        cur_parent_id = eff_handle.verify_identity(fs=fs)
+        if pinned_parent_id is not None and cur_parent_id != pinned_parent_id:
+            raise SafetyError(
+                "Export parent directory identity changed before commit; refusing publication.",
+                code="export_parent_changed",
+            )
+        eff_parent_id = pinned_parent_id if pinned_parent_id is not None else cur_parent_id
+
+        cur_tmp_id = _regular_file_identity(tmp_abs, parent_handle=eff_handle, fs=fs)
+        if expected_tmp_id is not None and cur_tmp_id != expected_tmp_id:
+            raise SafetyError(
+                "Export temporary file identity changed before commit; refusing publication.",
+                code="export_file_changed",
+            )
+
+        try:
+            dest_st = eff_handle.stat_entry(dest_abs.name, fs=fs)
+        except FileNotFoundError:
+            dest_st = None
+        if dest_st is not None:
+            if _is_stat_reparse_or_link(dest_st):
+                raise SafetyError(
+                    f"Refusing path containing symlink or NTFS reparse point: {dest_abs}",
+                    code="reparse_point_rejected",
+                )
+            if stat.S_ISDIR(dest_st.st_mode):
+                raise SafetyError(
+                    f"Export destination is an existing directory: {dest_abs}",
+                    code="invalid_export_path",
+                )
+            if not overwrite:
+                raise SafetyError(
+                    f"Destination file already exists: {dest_abs} (pass overwrite=true to replace an existing file).",
+                    code="file_exists",
+                )
+
+        if eff_handle.verify_identity(fs=fs) != eff_parent_id:
+            raise SafetyError(
+                "Export parent directory identity changed before commit; refusing publication.",
+                code="export_parent_changed",
+            )
+
+        backup_name: str | None = None
+        backup_id: tuple[int, int] | None = None
+        if overwrite:
+            # Verify the synced temporary file digest BEFORE touching any existing destination file.
+            pre_sha = _sha256_file_stream(tmp_abs, expected_file_id=cur_tmp_id, parent_handle=eff_handle, fs=fs)
+            if pre_sha != expected_sha256.lower():
+                raise BridgeError(
+                    f"Export pre-commit SHA-256 verification failed ({pre_sha} != {expected_sha256.lower()}).",
+                    code="sha256_mismatch",
+                )
+            # Create a same-directory temporary backup hard link of the existing destination so any
+            # post-replace verification failure restores the previous file intact.
+            if dest_st is not None:
+                for _ in range(4):
+                    cand_backup = f".cma-bak-{secrets.token_hex(8)}.tmp"
+                    try:
+                        eff_handle.link_entry(dest_abs.name, cand_backup, fs=fs)
+                        backup_id = _regular_file_identity(
+                            dest_abs.parent / cand_backup,
+                            parent_handle=eff_handle,
+                            fs=fs,
+                        )
+                        backup_name = cand_backup
+                        break
+                    except FileExistsError:
+                        continue
+                    except OSError:
+                        backup_name = None
+                        backup_id = None
+                        break
+            try:
+                eff_handle.replace_entry(tmp_abs.name, dest_abs.name, fs=fs)
+            except BaseException:
+                if backup_name is not None:
+                    _safe_unlink_owned_file(
+                        dest_abs.parent / backup_name,
+                        expected_file_id=backup_id,
+                        expected_parent_id=eff_parent_id,
+                        parent_handle=eff_handle,
+                        fs=fs,
+                    )
+                raise
+            published_id = cur_tmp_id
+        else:
+            try:
+                eff_handle.link_entry(tmp_abs.name, dest_abs.name, fs=fs)
+            except FileExistsError as exc:
+                raise SafetyError(
+                    f"Destination file already exists: {dest_abs} (pass overwrite=true to replace an existing file).",
+                    code="file_exists",
+                ) from exc
+            except OSError as exc:
+                if exc.errno == errno.EEXIST or getattr(exc, "winerror", None) == 183:
+                    raise SafetyError(
+                        f"Destination file already exists: {dest_abs} (pass overwrite=true to replace an existing file).",
+                        code="file_exists",
+                    ) from exc
+                if exc.errno in {errno.ENOTSUP, getattr(errno, "EOPNOTSUPP", errno.ENOTSUP), errno.EPERM, errno.EXDEV} or getattr(
+                    exc, "winerror", None
+                ) in {1, 50}:
+                    raise SafetyError(
+                        f"Export filesystem does not support atomic no-overwrite publication at {dest_abs}.",
+                        code="atomic_publish_unsupported",
+                    ) from exc
+                raise
+            published_id = cur_tmp_id
+            _safe_unlink_owned_file(
+                tmp_abs,
+                expected_file_id=cur_tmp_id,
+                expected_parent_id=eff_parent_id,
+                parent_handle=eff_handle,
+                fs=fs,
+            )
+
+        # Route ALL post-publication verification failures (digest mismatch OR I/O / identity exceptions)
+        # through ownership-verified restoration (for overwrite=True with backup) or retraction while
+        # the parent handle is still held open.
+        try:
+            if eff_handle.verify_identity(fs=fs) != eff_parent_id:
+                raise SafetyError(
+                    "Export parent directory identity changed after publication.",
+                    code="export_parent_changed",
+                )
+            if _regular_file_identity(dest_abs, parent_handle=eff_handle, fs=fs) != published_id:
+                raise SafetyError(
+                    "Export destination file identity changed during post-write verification.",
+                    code="export_file_changed",
+                )
+
+            disk_sha = (
+                sha256_fn(dest_abs)
+                if sha256_fn is not None
+                else _sha256_file_stream(dest_abs, expected_file_id=published_id, parent_handle=eff_handle, fs=fs)
+            )
+            if disk_sha != expected_sha256.lower():
+                raise BridgeError(
+                    f"Export post-write SHA-256 verification failed ({disk_sha} != {expected_sha256.lower()}).",
+                    code="sha256_mismatch",
+                )
+        except BaseException:
+            restored = False
+            if backup_name is not None and backup_id is not None:
+                try:
+                    if (
+                        eff_handle.verify_identity(fs=fs) == eff_parent_id
+                        and _regular_file_identity(dest_abs, parent_handle=eff_handle, fs=fs) == published_id
+                        and _regular_file_identity(
+                            dest_abs.parent / backup_name, parent_handle=eff_handle, fs=fs
+                        )
+                        == backup_id
+                    ):
+                        eff_handle.replace_entry(backup_name, dest_abs.name, fs=fs)
+                        restored = True
+                except (OSError, SafetyError):
+                    restored = False
+                if not restored:
+                    _safe_unlink_owned_file(
+                        dest_abs.parent / backup_name,
+                        expected_file_id=backup_id,
+                        expected_parent_id=eff_parent_id,
+                        parent_handle=eff_handle,
+                        fs=fs,
+                    )
+            if not restored:
+                _safe_unlink_owned_file(
+                    dest_abs,
+                    expected_file_id=published_id,
+                    expected_parent_id=eff_parent_id,
+                    parent_handle=eff_handle,
+                    fs=fs,
+                )
+            raise
+        if backup_name is not None and backup_id is not None:
+            _safe_unlink_owned_file(
+                dest_abs.parent / backup_name,
+                expected_file_id=backup_id,
+                expected_parent_id=eff_parent_id,
+                parent_handle=eff_handle,
+                fs=fs,
+            )
+    finally:
+        if owned_handle is not None:
+            owned_handle.close()
+
+
 def _parse_retry_after(headers: Any, default_seconds: float) -> float:
     raw = headers.get("Retry-After") if headers is not None else None
     if not raw:
@@ -386,6 +1433,141 @@ def _parse_retry_after(headers: Any, default_seconds: float) -> float:
 
 def _is_hex_sha256(value: str) -> bool:
     return bool(_HEX_SHA256_RE.fullmatch(value))
+
+
+def _parse_content_length(headers: dict[str, str]) -> int | None:
+    raw_cl = (headers.get("content-length") or "").strip()
+    if raw_cl and _ASCII_INT_RE.fullmatch(raw_cl):
+        return int(raw_cl)
+    return None
+
+
+def _sleep_interruptible(seconds: float, cancel_event: threading.Event | None, label: str) -> None:
+    delay = max(0.0, float(seconds))
+    if cancel_event is not None:
+        if cancel_event.wait(timeout=delay) or cancel_event.is_set():
+            raise BridgeError(
+                f"{label} was cancelled.",
+                status_code=None,
+                code="cancelled",
+                details={"cancelledBeforeSubmit": True},
+            )
+    elif delay > 0:
+        time.sleep(delay)
+
+
+def extract_observation_image_sha(obs: dict[str, Any]) -> str | None:
+    """Extract and cross-check ALL valid image SHA-256 digest fields in observation metadata.
+
+    Raises `BridgeError(code="sha256_mismatch")` immediately if any two supported digest fields disagree.
+    """
+    candidates: list[Any] = [
+        obs.get("imageSha256"),
+        obs.get("sha256"),
+    ]
+    img_block = obs.get("image")
+    if isinstance(img_block, dict):
+        candidates.extend([img_block.get("sha256"), img_block.get("imageSha256")])
+    digests: list[str] = []
+    for cand in candidates:
+        if isinstance(cand, str) and _is_hex_sha256(cand.strip()):
+            digests.append(cand.strip().lower())
+    unique = sorted(set(digests))
+    if len(unique) > 1:
+        raise BridgeError(
+            f"Observation metadata contains conflicting image SHA-256 digests ({', '.join(unique)}).",
+            code="sha256_mismatch",
+        )
+    return unique[0] if unique else None
+
+
+def validate_observation_correlation(
+    *,
+    obs_frame: Any,
+    img_frame: Any,
+    meta_sha: str | None,
+    actual_sha: str,
+    caller_sha: str | None = None,
+    require_correlation: bool = True,
+) -> None:
+    """Shared correlation rule for inline `cma_observe` and exported `cma_export(kind='observation')`.
+
+    - Frame ID disagreement is a conflict ONLY when both metadata and image frame IDs exist and differ.
+    - When only one side has a frame ID (or neither), a matching metadata image SHA-256 satisfies positive correlation.
+    - Every supplied digest (metadata and caller) must agree with the fetched image bytes.
+    """
+    obs_frame_clean = str(obs_frame).strip() if obs_frame is not None and str(obs_frame).strip() else None
+    img_frame_clean = str(img_frame).strip() if img_frame is not None and str(img_frame).strip() else None
+    frame_matched = (
+        obs_frame_clean is not None
+        and img_frame_clean is not None
+        and obs_frame_clean == img_frame_clean
+    )
+    frame_conflict = (
+        obs_frame_clean is not None
+        and img_frame_clean is not None
+        and obs_frame_clean != img_frame_clean
+    )
+    if frame_conflict:
+        raise BridgeError(
+            f"Observation frame changed between metadata ({obs_frame_clean}) and image ({img_frame_clean}).",
+            code="observation_frame_mismatch",
+        )
+
+    meta_sha_clean = (meta_sha or "").strip().lower() or None
+    actual_clean = actual_sha.strip().lower()
+    meta_sha_matched = meta_sha_clean is not None and actual_clean == meta_sha_clean
+    if meta_sha_clean is not None and not meta_sha_matched:
+        raise BridgeError(
+            f"Observation image SHA-256 changed between metadata ({meta_sha_clean}) and image fetch ({actual_clean}).",
+            code="observation_frame_mismatch",
+        )
+
+    if require_correlation and not (frame_matched or meta_sha_matched):
+        raise BridgeError(
+            "Observation metadata and image lacked any positive correlation (matching frameId or metadata image SHA-256).",
+            code="observation_frame_mismatch",
+        )
+
+    caller_clean = (caller_sha or "").strip().lower() or None
+    if caller_clean is not None:
+        if meta_sha_clean is not None and caller_clean != meta_sha_clean:
+            raise BridgeError(
+                f"Caller expected_sha256 ({caller_clean}) conflicts with observation metadata digest ({meta_sha_clean}).",
+                code="sha256_mismatch",
+            )
+        if actual_clean != caller_clean:
+            raise BridgeError(
+                f"Observation image SHA-256 ({actual_clean}) does not match caller expected_sha256 ({caller_clean}).",
+                code="sha256_mismatch",
+            )
+
+
+def _resolve_and_verify_artifact_digest(
+    art_id: str,
+    actual_sha: str,
+    headers: dict[str, str],
+    expected_sha256: str | None,
+) -> tuple[str | None, bool]:
+    """Shared artifact digest verification across in-memory read and streaming export."""
+    header_sha = (headers.get("x-cma-artifact-sha256") or "").strip().lower()
+    if not header_sha:
+        etag = (headers.get("etag") or "").strip().strip('"').lower()
+        if _is_hex_sha256(etag):
+            header_sha = etag
+    caller_sha = (expected_sha256 or "").strip().lower() or None
+    if caller_sha and header_sha and caller_sha != header_sha:
+        raise BridgeError(
+            f"Artifact '{art_id}' caller expected_sha256 ({caller_sha}) conflicts with bridge digest ({header_sha}).",
+            code="sha256_mismatch",
+        )
+    expected = caller_sha or header_sha or None
+    if expected and actual_sha.lower() != expected:
+        raise BridgeError(
+            f"Artifact '{art_id}' SHA-256 mismatch (expected={expected}, actual={actual_sha.lower()}).",
+            code="sha256_mismatch",
+        )
+    return expected, bool(expected)
 
 
 class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -444,8 +1626,15 @@ class BridgeClient:
         self._post_times: deque[float] = deque()
         self._max_event_wait_ms: int | None = None
 
-    def _pace_post(self) -> None:
+    def _pace_post(self, *, cancel_event: threading.Event | None = None) -> None:
         while True:
+            if cancel_event is not None and cancel_event.is_set():
+                raise BridgeError(
+                    "Bridge POST was cancelled while waiting for rate budget.",
+                    status_code=None,
+                    code="cancelled",
+                    details={"cancelledBeforeSubmit": True},
+                )
             now = time.monotonic()
             while self._post_times and (now - self._post_times[0]) >= 60.0:
                 self._post_times.popleft()
@@ -453,7 +1642,35 @@ class BridgeClient:
                 self._post_times.append(now)
                 return
             wait_s = max(0.05, 60.0 - (now - self._post_times[0]))
-            time.sleep(wait_s)
+            _sleep_interruptible(wait_s, cancel_event, "Bridge POST rate-limit pacing")
+
+    def _read_bounded(self, stream: Any, max_bytes: int | None, *, headers: dict[str, str], label: str) -> bytes:
+        declared_len = _parse_content_length(headers)
+        if max_bytes is not None and declared_len is not None and declared_len > max_bytes:
+            raise BridgeError(
+                f"Bridge response for {label} Content-Length ({declared_len} bytes) exceeds limit ({max_bytes} bytes).",
+                code="response_too_large",
+            )
+        chunks: list[bytes] = []
+        total = 0
+        while True:
+            read_size = _STREAM_CHUNK_BYTES if max_bytes is None else min(_STREAM_CHUNK_BYTES, max_bytes - total + 1)
+            chunk = stream.read(read_size)
+            if not chunk:
+                break
+            total += len(chunk)
+            if max_bytes is not None and total > max_bytes:
+                raise BridgeError(
+                    f"Bridge response for {label} exceeded maximum allowed size ({max_bytes} bytes).",
+                    code="response_too_large",
+                )
+            chunks.append(chunk)
+        if declared_len is not None and total < declared_len:
+            raise BridgeError(
+                f"Bridge response for {label} was truncated ({total} of {declared_len} declared bytes received).",
+                code="incomplete_response",
+            )
+        return b"".join(chunks)
 
     def _request_raw(
         self,
@@ -466,6 +1683,8 @@ class BridgeClient:
         retry_429: bool = False,
         max_429_wait: float = 60.0,
         rate_limit_delay: float = 5.0,
+        max_bytes: int | None = DEFAULT_MAX_DOWNLOAD_BYTES,
+        cancel_event: threading.Event | None = None,
     ) -> tuple[int, dict[str, str], bytes]:
         if not path.startswith("/"):
             path = "/" + path
@@ -475,14 +1694,32 @@ class BridgeClient:
             if json_body is None:
                 body_bytes = b"{}"
             else:
-                body_bytes = json.dumps(json_body, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+                try:
+                    body_bytes = json.dumps(
+                        json_body,
+                        ensure_ascii=False,
+                        separators=(",", ":"),
+                        allow_nan=False,
+                    ).encode("utf-8")
+                except ValueError as exc:
+                    raise UsageError(
+                        f"Bridge request JSON payload contains non-finite numeric value: {exc}",
+                        code="invalid_arguments",
+                    ) from None
 
         deadline_429 = time.monotonic() + max_429_wait
         eff_timeout = self.socket_timeout if timeout is None else float(timeout)
 
         while True:
+            if cancel_event is not None and cancel_event.is_set():
+                raise BridgeError(
+                    f"Bridge request {method} {path} was cancelled before dispatch.",
+                    status_code=None,
+                    code="cancelled",
+                    details={"cancelledBeforeSubmit": True},
+                )
             if method == "POST":
-                self._pace_post()
+                self._pace_post(cancel_event=cancel_event)
             req = urllib.request.Request(url=url, data=body_bytes, method=method)
             req.add_unredirected_header("Authorization", f"Bearer {self.conn.token}")
             req.add_unredirected_header("Accept", accept)
@@ -495,22 +1732,32 @@ class BridgeClient:
                 with self._opener.open(req, timeout=eff_timeout) as resp:
                     status = int(resp.getcode() or 200)
                     headers = {k.lower(): v for k, v in resp.headers.items()}
-                    return status, headers, resp.read()
+                    return status, headers, self._read_bounded(resp, max_bytes, headers=headers, label=f"{method} {path}")
             except urllib.error.HTTPError as exc:
                 try:
                     status = int(exc.code)
                     err_headers = exc.headers
                     try:
-                        raw_body = exc.read()
+                        raw_body = exc.read(MAX_ERROR_BODY_BYTES + 1)[:MAX_ERROR_BODY_BYTES]
                     except OSError:
                         raw_body = b""
                 finally:
-                    exc.close()
+                    try:
+                        exc.close()
+                    except OSError:
+                        pass
                 if status == 429 and retry_429 and time.monotonic() < deadline_429:
+                    if cancel_event is not None and cancel_event.is_set():
+                        raise BridgeError(
+                            f"Bridge request {method} {path} was cancelled during 429 retry.",
+                            status_code=None,
+                            code="cancelled",
+                            details={"cancelledBeforeSubmit": True},
+                        ) from None
                     delay = _parse_retry_after(err_headers, rate_limit_delay)
                     remaining = deadline_429 - time.monotonic()
                     if remaining > 0:
-                        time.sleep(min(delay, remaining))
+                        _sleep_interruptible(min(delay, remaining), cancel_event, f"Bridge {method} {path} 429 backoff")
                         continue
                 raise self._build_http_error(method, path, status, raw_body) from None
             except (urllib.error.URLError, TimeoutError, OSError) as exc:
@@ -520,6 +1767,158 @@ class BridgeClient:
                     status_code=None,
                     code="bridge_unreachable",
                 ) from None
+
+    def _stream_get_to_temp(
+        self,
+        path: str,
+        *,
+        temp_dir: Path,
+        accept: str = "*/*",
+        max_bytes: int = DEFAULT_MAX_DOWNLOAD_BYTES,
+        timeout: float | None = None,
+        pinned_parent_id: tuple[int, int] | None = None,
+        parent_handle: _PinnedDirHandle | None = None,
+        cancel_event: threading.Event | None = None,
+        fs: _ExportFs = _DEFAULT_EXPORT_FS,
+    ) -> tuple[dict[str, str], Path, int, str, tuple[int, int]]:
+        """Stream a GET response directly to a handle-bound temp file in `temp_dir`, enforcing `max_bytes`, Content-Length completeness, parent pinning, cancellation, and SHA-256."""
+        if cancel_event is not None and cancel_event.is_set():
+            raise BridgeError(
+                f"Bridge GET {path} was cancelled before execution.",
+                status_code=None,
+                code="cancelled",
+                details={"cancelledBeforeSubmit": True},
+            )
+        if not path.startswith("/"):
+            path = "/" + path
+        url = self.conn.base_url + path
+        eff_timeout = self.socket_timeout if timeout is None else float(timeout)
+        req = urllib.request.Request(url=url, data=None, method="GET")
+        req.add_unredirected_header("Authorization", f"Bearer {self.conn.token}")
+        req.add_unredirected_header("Accept", accept)
+        req.add_unredirected_header("Connection", "close")
+
+        owned_handle: _PinnedDirHandle | None = None
+        if parent_handle is None:
+            if not temp_dir.exists():
+                temp_dir.mkdir(parents=True, exist_ok=True)
+            owned_handle = _open_pinned_existing_dir(temp_dir, fs=fs)
+            eff_handle = owned_handle
+        else:
+            eff_handle = parent_handle
+
+        try:
+            cur_parent_id = eff_handle.verify_identity(fs=fs)
+            if pinned_parent_id is not None and cur_parent_id != pinned_parent_id:
+                raise SafetyError(
+                    "Export parent directory identity changed before temp creation.",
+                    code="export_parent_changed",
+                )
+            eff_parent_id = pinned_parent_id if pinned_parent_id is not None else cur_parent_id
+
+            create_flags = (
+                os.O_RDWR
+                | os.O_CREAT
+                | os.O_EXCL
+                | getattr(os, "O_BINARY", 0)
+                | getattr(os, "O_NOFOLLOW", 0)
+            )
+            fd = -1
+            tmp_name = ""
+            for _ in range(16):
+                cand = f".cma-stream-{secrets.token_hex(12)}.tmp"
+                try:
+                    fd = eff_handle.open_entry(cand, create_flags, 0o600, fs=fs)
+                    tmp_name = cand
+                    break
+                except FileExistsError:
+                    continue
+            if fd < 0 or not tmp_name:
+                raise BridgeError("Unable to allocate unique temporary export file.", code="temp_create_failed")
+            tmp_path = eff_handle.path / tmp_name
+            tmp_id: tuple[int, int] | None = None
+            hasher = hashlib.sha256()
+            total = 0
+            try:
+                with os.fdopen(fd, "wb") as handle:
+                    st_tmp = fs.fstat(handle.fileno())
+                    tmp_id = (int(st_tmp.st_dev), int(st_tmp.st_ino))
+                    if eff_handle.verify_identity(fs=fs) != eff_parent_id:
+                        raise SafetyError(
+                            "Export parent directory identity changed during temp creation.",
+                            code="export_parent_changed",
+                        )
+                    try:
+                        with self._opener.open(req, timeout=eff_timeout) as resp:
+                            headers = {k.lower(): v for k, v in resp.headers.items()}
+                            declared_len = _parse_content_length(headers)
+                            if declared_len is not None and declared_len > max_bytes:
+                                raise BridgeError(
+                                    f"Bridge response for GET {path} Content-Length ({declared_len} bytes) exceeds limit ({max_bytes} bytes).",
+                                    code="response_too_large",
+                                )
+                            while True:
+                                if cancel_event is not None and cancel_event.is_set():
+                                    raise BridgeError(
+                                        f"Bridge GET {path} was cancelled during download.",
+                                        status_code=None,
+                                        code="cancelled",
+                                    )
+                                read_size = min(_STREAM_CHUNK_BYTES, max_bytes - total + 1)
+                                chunk = resp.read(read_size)
+                                if not chunk:
+                                    break
+                                total += len(chunk)
+                                if total > max_bytes:
+                                    raise BridgeError(
+                                        f"Bridge response for GET {path} exceeded maximum allowed size ({max_bytes} bytes).",
+                                        code="response_too_large",
+                                    )
+                                handle.write(chunk)
+                                hasher.update(chunk)
+                            if declared_len is not None and total < declared_len:
+                                raise BridgeError(
+                                    f"Bridge response for GET {path} was truncated ({total} of {declared_len} declared bytes received).",
+                                    code="incomplete_response",
+                                )
+                    except urllib.error.HTTPError as exc:
+                        try:
+                            status = int(exc.code)
+                            try:
+                                raw_body = exc.read(MAX_ERROR_BODY_BYTES + 1)[:MAX_ERROR_BODY_BYTES]
+                            except OSError:
+                                raw_body = b""
+                        finally:
+                            try:
+                                exc.close()
+                            except OSError:
+                                pass
+                        raise self._build_http_error("GET", path, status, raw_body) from None
+                    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+                        reason = redact_text(str(exc), extra_tokens=[self.conn.token])
+                        raise BridgeError(
+                            f"CMA bridge request GET {path} failed ({self.conn.base_url}): {reason}",
+                            status_code=None,
+                            code="bridge_unreachable",
+                        ) from None
+                    handle.flush()
+                    try:
+                        os.fsync(handle.fileno())
+                    except OSError:
+                        pass
+                return headers, tmp_path, total, hasher.hexdigest().lower(), tmp_id
+            except BaseException:
+                _safe_unlink_owned_file(
+                    tmp_path,
+                    expected_file_id=tmp_id,
+                    expected_parent_id=eff_parent_id,
+                    parent_handle=eff_handle,
+                    fs=fs,
+                )
+                raise
+        finally:
+            if owned_handle is not None:
+                owned_handle.close()
 
     def _build_http_error(self, method: str, path: str, status: int, raw_body: bytes) -> BridgeError:
         text_body = raw_body.decode("utf-8", errors="replace").strip()
@@ -578,6 +1977,7 @@ class BridgeClient:
         retry_429: bool = False,
         max_429_wait: float = 60.0,
         rate_limit_delay: float = 5.0,
+        cancel_event: threading.Event | None = None,
     ) -> dict[str, Any]:
         status, _, data = self._request_raw(
             method,
@@ -588,6 +1988,7 @@ class BridgeClient:
             retry_429=retry_429,
             max_429_wait=max_429_wait,
             rate_limit_delay=rate_limit_delay,
+            cancel_event=cancel_event,
         )
         if not data:
             return {"protocolVersion": PROTOCOL_VERSION, "status": status}
@@ -782,6 +2183,7 @@ class BridgeClient:
         lease_token: str | None = None,
         expected_screen_epoch: int | None = None,
         request_id: str | None = None,
+        cancel_event: threading.Event | None = None,
     ) -> dict[str, Any]:
         action_name = (action or "").strip()
         if not action_name:
@@ -794,6 +2196,13 @@ class BridgeClient:
             raise UsageError("Action arguments must be a JSON object.")
         if timeout_ticks < 1:
             raise UsageError(f"timeout_ticks must be >= 1, got {timeout_ticks}.")
+        if cancel_event is not None and cancel_event.is_set():
+            raise BridgeError(
+                f"CMA action '{action_name}' was cancelled before submission.",
+                status_code=None,
+                code="cancelled",
+                details={"action": action_name, "cancelledBeforeSubmit": True},
+            )
 
         req_id = _validate_uuid(request_id, "request_id") if request_id else str(uuid.uuid4())
         payload: dict[str, Any] = {
@@ -809,7 +2218,7 @@ class BridgeClient:
             payload["expectedScreenEpoch"] = int(expected_screen_epoch)
 
         try:
-            resp = self._request_json("POST", "/v1/actions", json_body=payload)
+            resp = self._request_json("POST", "/v1/actions", json_body=payload, cancel_event=cancel_event)
         except BridgeError as exc:
             if lease_token:
                 extra = [self.conn.token, lease_token]
@@ -834,12 +2243,20 @@ class BridgeClient:
         lease_token: str | None = None,
         expected_screen_epoch: int | None = None,
         request_id: str | None = None,
+        cancel_event: threading.Event | None = None,
     ) -> dict[str, Any]:
         action_name = (action or "").strip()
         if not action_name:
             raise UsageError("Action name cannot be empty.")
-        if wall_timeout <= 0:
-            raise UsageError(f"wall_timeout must be > 0, got {wall_timeout}.")
+        wall_timeout = _validate_wall_timeout(wall_timeout, name="wall_timeout")
+
+        if cancel_event is not None and cancel_event.is_set():
+            raise BridgeError(
+                f"CMA action '{action_name}' was cancelled before submission.",
+                status_code=None,
+                code="cancelled",
+                details={"action": action_name, "cancelledBeforeSubmit": True},
+            )
 
         submitted = self.submit_action(
             action_name,
@@ -848,13 +2265,25 @@ class BridgeClient:
             lease_token=lease_token,
             expected_screen_epoch=expected_screen_epoch,
             request_id=request_id,
+            cancel_event=cancel_event,
         )
         req_id = str(submitted["requestId"])
 
         deadline = time.monotonic() + float(wall_timeout)
-        poll_cap = self._effective_wait_millis(10000)
+        poll_cap = self._effective_wait_millis(1000 if cancel_event is not None else 10000)
 
         while True:
+            if cancel_event is not None and cancel_event.is_set():
+                try:
+                    self.cancel_request(req_id)
+                except BridgeError:
+                    pass
+                raise BridgeError(
+                    f"CMA action '{action_name}' was cancelled by caller.",
+                    status_code=None,
+                    code="cancelled",
+                    details={"requestId": req_id, "action": action_name, "cancelledAfterSubmit": True},
+                )
             remaining_s = deadline - time.monotonic()
             if remaining_s <= 0:
                 break
@@ -876,7 +2305,10 @@ class BridgeClient:
             if wait_ms == 0:
                 sleep_s = min(0.05, max(0.0, deadline - time.monotonic()))
                 if sleep_s > 0:
-                    time.sleep(sleep_s)
+                    if cancel_event is not None:
+                        cancel_event.wait(timeout=sleep_s)
+                    else:
+                        time.sleep(sleep_s)
 
         try:
             self.cancel_request(req_id)
@@ -911,9 +2343,17 @@ class BridgeClient:
         plan_id: str | None = None,
         retry_429: bool = True,
         rate_limit_delay: float = 5.0,
+        cancel_event: threading.Event | None = None,
     ) -> dict[str, Any]:
         if not isinstance(plan_obj, dict):
             raise UsageError("Plan payload must be a JSON object.")
+        if cancel_event is not None and cancel_event.is_set():
+            raise BridgeError(
+                "Plan submission was cancelled before dispatch.",
+                status_code=None,
+                code="cancelled",
+                details={"cancelledBeforeSubmit": True},
+            )
         pid = _validate_uuid(plan_id, "plan_id") if plan_id else str(uuid.uuid4())
         body: dict[str, Any] = {
             "protocolVersion": PROTOCOL_VERSION,
@@ -930,6 +2370,7 @@ class BridgeClient:
                 retry_429=retry_429,
                 max_429_wait=180.0,
                 rate_limit_delay=rate_limit_delay,
+                cancel_event=cancel_event,
             )
         except BridgeError as exc:
             if lease_token:
@@ -978,13 +2419,25 @@ class BridgeClient:
         *,
         wall_timeout: float = 600.0,
         poll_wait_millis: int = 10000,
+        cancel_event: threading.Event | None = None,
     ) -> dict[str, Any]:
         pid = _validate_uuid(plan_id, "plan_id")
-        if wall_timeout <= 0:
-            raise UsageError(f"wall_timeout must be > 0, got {wall_timeout}.")
-        cap = self._effective_wait_millis(poll_wait_millis)
+        wall_timeout = _validate_wall_timeout(wall_timeout, name="wall_timeout")
+        eff_poll = min(poll_wait_millis, 1000) if cancel_event is not None else poll_wait_millis
+        cap = self._effective_wait_millis(eff_poll)
         deadline = time.monotonic() + float(wall_timeout)
         while True:
+            if cancel_event is not None and cancel_event.is_set():
+                try:
+                    self.cancel_plan(pid)
+                except BridgeError:
+                    pass
+                raise BridgeError(
+                    f"Plan {pid} wait was cancelled by caller.",
+                    status_code=None,
+                    code="cancelled",
+                    details={"planId": pid},
+                )
             remaining_s = deadline - time.monotonic()
             if remaining_s <= 0:
                 break
@@ -997,7 +2450,10 @@ class BridgeClient:
             if wait_ms == 0:
                 sleep_s = min(0.05, max(0.0, deadline - time.monotonic()))
                 if sleep_s > 0:
-                    time.sleep(sleep_s)
+                    if cancel_event is not None:
+                        cancel_event.wait(timeout=sleep_s)
+                    else:
+                        time.sleep(sleep_s)
         try:
             self.cancel_plan(pid)
         except BridgeError:
@@ -1009,9 +2465,15 @@ class BridgeClient:
             details={"planId": pid, "wallTimeout": wall_timeout},
         )
 
-    def cancel_plan(self, plan_id: str) -> dict[str, Any]:
+    def cancel_plan(self, plan_id: str, *, cancel_event: threading.Event | None = None) -> dict[str, Any]:
         pid = _validate_uuid(plan_id, "plan_id")
-        return self._request_json("POST", f"/v1/plans/{pid}/cancel", json_body={}, retry_429=True)
+        return self._request_json(
+            "POST",
+            f"/v1/plans/{pid}/cancel",
+            json_body={},
+            retry_429=True,
+            cancel_event=cancel_event,
+        )
 
     def list_plans(self, *, limit: int = 32) -> dict[str, Any]:
         lim = max(1, min(256, int(limit)))
@@ -1049,16 +2511,18 @@ class BridgeClient:
                 break
         return {"failed": failed, "succeeded": succeeded, "complete": complete}
 
-    def run_commands_file(
+    def run_commands_list(
         self,
-        file_path: str | Path,
+        commands: Sequence[str],
         *,
+        source_label: str = "<inline>",
         chunk: int = 150,
         feedback_ticks: int = 3,
         on_failure: str = "continue",
         lease_token: str | None = None,
         chunk_timeout: float = 600.0,
         rate_limit_delay: float = 5.0,
+        cancel_event: threading.Event | None = None,
     ) -> dict[str, Any]:
         if chunk < 1 or chunk > 500:
             raise UsageError(f"chunk must be in 1..500, got {chunk}.")
@@ -1066,23 +2530,16 @@ class BridgeClient:
             raise UsageError(f"feedback_ticks must be in 1..1200, got {feedback_ticks}.")
         if on_failure not in {"continue", "stop"}:
             raise UsageError(f"on_failure must be 'continue' or 'stop', got '{on_failure}'.")
-
-        path = Path(file_path).expanduser().resolve()
-        if not path.is_file():
-            raise UsageError(f"Commands file not found: {path}")
+        chunk_timeout = _validate_wall_timeout(chunk_timeout, name="chunk_timeout")
 
         entries: list[dict[str, Any]] = []
-        try:
-            raw_lines = path.read_text(encoding="utf-8-sig").splitlines()
-        except (OSError, UnicodeDecodeError) as exc:
-            raise UsageError(f"Failed to read commands file {path}: {exc}") from exc
-        for idx, raw in enumerate(raw_lines, start=1):
-            line = raw.strip()
+        for idx, raw in enumerate(commands, start=1):
+            line = str(raw).strip()
             if not line or line.startswith("#"):
                 continue
             entries.append({"line": idx, "command": line})
         if not entries:
-            raise UsageError(f"No commands found in {path} (blank lines and # comments are skipped).")
+            raise UsageError(f"No commands found in {source_label} (blank lines and # comments are skipped).")
 
         # Pack into chunks strictly under MAX_COMMAND_CHUNK_BYTES (60 KiB) and <= chunk steps.
         chunks: list[dict[str, Any]] = []
@@ -1112,6 +2569,14 @@ class BridgeClient:
         if cur_steps:
             chunks.append({"steps": cur_steps, "entries": cur_entries})
 
+        if cancel_event is not None and cancel_event.is_set():
+            raise BridgeError(
+                "Command batch was cancelled before submission.",
+                status_code=None,
+                code="cancelled",
+                details={"cancelledBeforeSubmit": True},
+            )
+
         # Fail fast if bridge is unreachable or token invalid; also cache maxEventWaitMillis.
         self.status()
 
@@ -1121,6 +2586,25 @@ class BridgeClient:
         for idx, batch in enumerate(chunks, start=1):
             first_line = batch["entries"][0]["line"]
             last_line = batch["entries"][-1]["line"]
+            if not halt and cancel_event is not None and cancel_event.is_set():
+                halt = True
+                summaries.append(
+                    {
+                        "chunk": idx,
+                        "of": total_chunks,
+                        "firstLine": first_line,
+                        "lastLine": last_line,
+                        "steps": len(batch["steps"]),
+                        "ok": 0,
+                        "failed": 0,
+                        "status": "CANCELLED",
+                        "planId": "",
+                        "message": "Cancelled before chunk submission.",
+                        "outcomeComplete": True,
+                        "failures": [],
+                    }
+                )
+                continue
             if halt:
                 summaries.append(
                     {
@@ -1133,7 +2617,7 @@ class BridgeClient:
                         "failed": 0,
                         "status": "NOT_RUN",
                         "planId": "",
-                        "message": "Skipped after an earlier failure.",
+                        "message": "Skipped after an earlier failure or cancellation.",
                         "outcomeComplete": True,
                         "failures": [],
                     }
@@ -1168,8 +2652,9 @@ class BridgeClient:
                     plan_id=pid,
                     retry_429=True,
                     rate_limit_delay=rate_limit_delay,
+                    cancel_event=cancel_event,
                 )
-                snapshot = self.wait_plan(pid, wall_timeout=chunk_timeout)
+                snapshot = self.wait_plan(pid, wall_timeout=chunk_timeout, cancel_event=cancel_event)
                 plan_block = snapshot.get("plan") if isinstance(snapshot.get("plan"), dict) else {}
                 chunk_res["status"] = str(plan_block.get("status") or "UNKNOWN")
                 chunk_res["message"] = str(plan_block.get("message") or "")
@@ -1193,7 +2678,12 @@ class BridgeClient:
                     chunk_res["ok"] = int(outcome["succeeded"])
                     chunk_res["failed"] = max(0, len(batch["steps"]) - chunk_res["ok"])
             except BridgeError as exc:
-                chunk_res["status"] = "TIMED_OUT" if exc.error_code == "plan_timeout" else "REQUEST_FAILED"
+                if exc.error_code == "cancelled":
+                    chunk_res["status"] = "CANCELLED"
+                elif exc.error_code == "plan_timeout":
+                    chunk_res["status"] = "TIMED_OUT"
+                else:
+                    chunk_res["status"] = "REQUEST_FAILED"
                 chunk_res["message"] = redact_text(str(exc), extra_tokens=[self.conn.token])
                 chunk_res["failed"] = len(batch["steps"])
                 chunk_res["ok"] = 0
@@ -1209,7 +2699,7 @@ class BridgeClient:
         failed_steps = sum(int(s["failed"]) for s in summaries)
         not_run = sum(1 for s in summaries if s["status"] == "NOT_RUN")
         return {
-            "file": str(path),
+            "file": source_label,
             "totalCommands": len(entries),
             "chunkCount": total_chunks,
             "ok": ok_steps,
@@ -1218,13 +2708,53 @@ class BridgeClient:
             "chunks": summaries,
         }
 
+    def run_commands_file(
+        self,
+        file_path: str | Path,
+        *,
+        chunk: int = 150,
+        feedback_ticks: int = 3,
+        on_failure: str = "continue",
+        lease_token: str | None = None,
+        chunk_timeout: float = 600.0,
+        rate_limit_delay: float = 5.0,
+        cancel_event: threading.Event | None = None,
+    ) -> dict[str, Any]:
+        path = Path(file_path).expanduser().resolve()
+        if not path.is_file():
+            raise UsageError(f"Commands file not found: {path}")
+        try:
+            raw_lines = path.read_text(encoding="utf-8-sig").splitlines()
+        except (OSError, UnicodeDecodeError) as exc:
+            raise UsageError(f"Failed to read commands file {path}: {exc}") from exc
+        return self.run_commands_list(
+            raw_lines,
+            source_label=str(path),
+            chunk=chunk,
+            feedback_ticks=feedback_ticks,
+            on_failure=on_failure,
+            lease_token=lease_token,
+            chunk_timeout=chunk_timeout,
+            rate_limit_delay=rate_limit_delay,
+            cancel_event=cancel_event,
+        )
+
     # --- Observations & artifacts ---
 
     def latest_observation(self) -> dict[str, Any]:
         return self._request_json("GET", "/v1/observations/latest")
 
-    def download_latest_image(self, output_path: str | Path) -> dict[str, Any]:
-        _, headers, data = self._request_raw("GET", "/v1/observations/latest/image", accept="image/jpeg")
+    def fetch_latest_image_bytes(
+        self,
+        *,
+        max_bytes: int | None = DEFAULT_MAX_DOWNLOAD_BYTES,
+    ) -> tuple[bytes, dict[str, Any]]:
+        _, headers, data = self._request_raw(
+            "GET",
+            "/v1/observations/latest/image",
+            accept="image/jpeg",
+            max_bytes=max_bytes,
+        )
         expected_sha = (headers.get("x-cma-image-sha256") or "").strip().lower()
         if not expected_sha:
             etag = (headers.get("etag") or "").strip().strip('"').lower()
@@ -1241,19 +2771,36 @@ class BridgeClient:
                 f"Observation image SHA-256 mismatch (header={expected_sha}, actual={actual_sha}).",
                 code="sha256_mismatch",
             )
-        dest = Path(output_path).expanduser().resolve()
-        _atomic_write_bytes(dest, data)
         frame_raw = headers.get("x-cma-frame-id")
         frame_id = (
             int(frame_raw.strip())
             if frame_raw and _ASCII_INT_RE.fullmatch(frame_raw.strip())
             else frame_raw
         )
-        return {
-            "path": str(dest),
+        content_type = (headers.get("content-type") or "image/jpeg").split(";", 1)[0].strip() or "image/jpeg"
+        meta = {
             "bytes": len(data),
             "sha256": actual_sha,
             "frameId": frame_id,
+            "contentType": content_type,
+            "verified": True,
+        }
+        return data, meta
+
+    def download_latest_image(
+        self,
+        output_path: str | Path,
+        *,
+        max_bytes: int | None = DEFAULT_MAX_DOWNLOAD_BYTES,
+    ) -> dict[str, Any]:
+        data, meta = self.fetch_latest_image_bytes(max_bytes=max_bytes)
+        dest = Path(output_path).expanduser().resolve()
+        _atomic_write_bytes(dest, data)
+        return {
+            "path": str(dest),
+            "bytes": meta["bytes"],
+            "sha256": meta["sha256"],
+            "frameId": meta["frameId"],
             "verified": True,
         }
 
@@ -1265,13 +2812,13 @@ class BridgeClient:
         qs = urllib.parse.urlencode({"category": cat, "limit": lim})
         return self._request_json("GET", f"/v1/artifacts?{qs}")
 
-    def download_artifact(
+    def fetch_artifact_bytes(
         self,
         artifact_id: str,
-        output_path: str | Path,
         *,
         expected_sha256: str | None = None,
-    ) -> dict[str, Any]:
+        max_bytes: int | None = DEFAULT_MAX_DOWNLOAD_BYTES,
+    ) -> tuple[bytes, dict[str, Any]]:
         art_id_raw = (artifact_id or "").strip()
         if not art_id_raw:
             raise UsageError("artifact_id cannot be empty.")
@@ -1279,40 +2826,263 @@ class BridgeClient:
             raise UsageError(
                 f"artifact_id must be a 64-character hexadecimal SHA-256 ID (got '{art_id_raw}')."
             )
+        if expected_sha256 is not None and not _is_hex_sha256(expected_sha256.strip()):
+            raise UsageError("expected_sha256 must be a 64-character hexadecimal SHA-256 digest.")
         art_id = art_id_raw.upper()
         encoded = urllib.parse.quote(art_id, safe="")
-        _, headers, data = self._request_raw("GET", f"/v1/artifacts/{encoded}", accept="*/*")
+        _, headers, data = self._request_raw(
+            "GET",
+            f"/v1/artifacts/{encoded}",
+            accept="*/*",
+            max_bytes=max_bytes,
+        )
         actual_sha = hashlib.sha256(data).hexdigest().lower()
+        expected, verified = _resolve_and_verify_artifact_digest(
+            art_id,
+            actual_sha,
+            headers,
+            expected_sha256,
+        )
+        meta = {
+            "artifactId": headers.get("x-cma-artifact-id") or art_id,
+            "category": headers.get("x-cma-artifact-category") or "",
+            "bytes": len(data),
+            "sha256": actual_sha,
+            "contentType": (headers.get("content-type") or "").split(";", 1)[0].strip(),
+            "verified": verified,
+            "integrityStatus": "verified" if expected else "unverified_no_expected_digest",
+        }
+        return data, meta
 
-        header_sha = (headers.get("x-cma-artifact-sha256") or "").strip().lower()
-        if not header_sha:
-            etag = (headers.get("etag") or "").strip().strip('"').lower()
-            if _is_hex_sha256(etag):
-                header_sha = etag
-
-        expected = ((expected_sha256 or "").strip() or header_sha).lower()
-        if expected and actual_sha != expected:
+    def stream_latest_image_to_file(
+        self,
+        dest: Path,
+        *,
+        overwrite: bool = False,
+        max_bytes: int = DEFAULT_MAX_DOWNLOAD_BYTES,
+        expected_frame_id: str | None = None,
+        expected_sha256: str | None = None,
+        metadata_sha256: str | None = None,
+        require_correlation: bool = True,
+        export_root: Path | None = None,
+        cancel_event: threading.Event | None = None,
+        fs: _ExportFs = _DEFAULT_EXPORT_FS,
+    ) -> dict[str, Any]:
+        """Stream `/v1/observations/latest/image` directly to `dest` with strict observation correlation, handle-bound parent pinning, and atomic commit."""
+        if cancel_event is not None and cancel_event.is_set():
             raise BridgeError(
-                f"Artifact '{art_id}' SHA-256 mismatch (expected={expected}, actual={actual_sha}).",
-                code="sha256_mismatch",
+                "Observation image export was cancelled before execution.",
+                status_code=None,
+                code="cancelled",
+                details={"cancelledBeforeSubmit": True},
             )
+        caller_sha = (expected_sha256 or "").strip().lower() or None
+        meta_sha = (metadata_sha256 or "").strip().lower() or None
+        exp_frame = str(expected_frame_id).strip() if expected_frame_id is not None and str(expected_frame_id).strip() else None
 
-        dest = Path(output_path).expanduser().resolve()
-        _atomic_write_bytes(dest, data)
-        disk_sha = hashlib.sha256(dest.read_bytes()).hexdigest().lower()
-        if disk_sha != actual_sha:
-            raise BridgeError(
-                f"Artifact '{art_id}' post-write SHA-256 verification failed ({disk_sha} != {actual_sha}).",
-                code="sha256_mismatch",
+        with _prepare_pinned_export_parent(dest, export_root=export_root, fs=fs) as parent_handle:
+            pinned_parent_id = parent_handle.identity
+            headers, tmp_path, size_bytes, actual_sha, tmp_id = self._stream_get_to_temp(
+                "/v1/observations/latest/image",
+                temp_dir=dest.parent,
+                accept="image/jpeg",
+                max_bytes=max_bytes,
+                pinned_parent_id=pinned_parent_id,
+                parent_handle=parent_handle,
+                cancel_event=cancel_event,
+                fs=fs,
             )
+            try:
+                header_sha = (headers.get("x-cma-image-sha256") or "").strip().lower()
+                if not header_sha:
+                    etag = (headers.get("etag") or "").strip().strip('"').lower()
+                    if _is_hex_sha256(etag):
+                        header_sha = etag
+                if not header_sha:
+                    raise BridgeError(
+                        "Bridge response for /v1/observations/latest/image omitted X-CMA-Image-SHA256 header.",
+                        code="sha256_missing",
+                    )
+                if actual_sha != header_sha:
+                    raise BridgeError(
+                        f"Observation image SHA-256 mismatch (header={header_sha}, actual={actual_sha}).",
+                        code="sha256_mismatch",
+                    )
+
+                frame_raw = headers.get("x-cma-frame-id")
+                frame_clean = frame_raw.strip() if isinstance(frame_raw, str) and frame_raw.strip() else None
+                frame_id: Any = (
+                    int(frame_clean)
+                    if frame_clean is not None and _ASCII_INT_RE.fullmatch(frame_clean)
+                    else frame_clean
+                )
+
+                validate_observation_correlation(
+                    obs_frame=exp_frame,
+                    img_frame=frame_clean,
+                    meta_sha=meta_sha,
+                    actual_sha=actual_sha,
+                    caller_sha=caller_sha,
+                    require_correlation=require_correlation,
+                )
+
+                if cancel_event is not None and cancel_event.is_set():
+                    raise BridgeError(
+                        "Observation image export was cancelled before commit.",
+                        status_code=None,
+                        code="cancelled",
+                        details={"cancelledBeforeCommit": True},
+                    )
+                _commit_verified_temp_file(
+                    tmp_path,
+                    dest,
+                    expected_sha256=actual_sha,
+                    overwrite=overwrite,
+                    pinned_parent_id=pinned_parent_id,
+                    expected_tmp_id=tmp_id,
+                    export_root=export_root,
+                    parent_handle=parent_handle,
+                    fs=fs,
+                )
+            except BaseException:
+                _safe_unlink_owned_file(
+                    tmp_path,
+                    expected_file_id=tmp_id,
+                    expected_parent_id=pinned_parent_id,
+                    parent_handle=parent_handle,
+                    fs=fs,
+                )
+                raise
+        content_type = (headers.get("content-type") or "image/jpeg").split(";", 1)[0].strip() or "image/jpeg"
+        return {
+            "path": str(dest),
+            "bytes": size_bytes,
+            "sha256": actual_sha,
+            "frameId": frame_id,
+            "contentType": content_type,
+            "verified": True,
+            "integrityStatus": "verified",
+        }
+
+    def stream_artifact_to_file(
+        self,
+        artifact_id: str,
+        dest: Path,
+        *,
+        expected_sha256: str | None = None,
+        allow_unverified: bool = False,
+        overwrite: bool = False,
+        max_bytes: int = DEFAULT_MAX_DOWNLOAD_BYTES,
+        export_root: Path | None = None,
+        cancel_event: threading.Event | None = None,
+        fs: _ExportFs = _DEFAULT_EXPORT_FS,
+    ) -> dict[str, Any]:
+        """Stream `/v1/artifacts/{id}` directly to `dest` with bounded memory, handle-bound parent pinning, integrity enforcement, and atomic no-clobber default."""
+        art_id_raw = (artifact_id or "").strip()
+        if not art_id_raw:
+            raise UsageError("artifact_id cannot be empty.")
+        if not _is_hex_sha256(art_id_raw):
+            raise UsageError(
+                f"artifact_id must be a 64-character hexadecimal SHA-256 ID (got '{art_id_raw}')."
+            )
+        if expected_sha256 is not None and not _is_hex_sha256(expected_sha256.strip()):
+            raise UsageError("expected_sha256 must be a 64-character hexadecimal SHA-256 digest.")
+        if cancel_event is not None and cancel_event.is_set():
+            raise BridgeError(
+                "Artifact export was cancelled before execution.",
+                status_code=None,
+                code="cancelled",
+                details={"cancelledBeforeSubmit": True},
+            )
+        art_id = art_id_raw.upper()
+        encoded = urllib.parse.quote(art_id, safe="")
+        with _prepare_pinned_export_parent(dest, export_root=export_root, fs=fs) as parent_handle:
+            pinned_parent_id = parent_handle.identity
+            headers, tmp_path, size_bytes, actual_sha, tmp_id = self._stream_get_to_temp(
+                f"/v1/artifacts/{encoded}",
+                temp_dir=dest.parent,
+                accept="*/*",
+                max_bytes=max_bytes,
+                pinned_parent_id=pinned_parent_id,
+                parent_handle=parent_handle,
+                cancel_event=cancel_event,
+                fs=fs,
+            )
+            try:
+                expected, verified = _resolve_and_verify_artifact_digest(
+                    art_id,
+                    actual_sha,
+                    headers,
+                    expected_sha256,
+                )
+                if not expected and not allow_unverified:
+                    raise SafetyError(
+                        "Bridge response omitted a trusted SHA-256 digest header for this artifact. "
+                        "Pass `expected_sha256` to verify integrity, or set `allow_unverified: true` to export unverified bytes.",
+                        code="unverified_artifact_export",
+                    )
+                if cancel_event is not None and cancel_event.is_set():
+                    raise BridgeError(
+                        "Artifact export was cancelled before commit.",
+                        status_code=None,
+                        code="cancelled",
+                        details={"cancelledBeforeCommit": True},
+                    )
+                _commit_verified_temp_file(
+                    tmp_path,
+                    dest,
+                    expected_sha256=actual_sha,
+                    overwrite=overwrite,
+                    pinned_parent_id=pinned_parent_id,
+                    expected_tmp_id=tmp_id,
+                    export_root=export_root,
+                    parent_handle=parent_handle,
+                    fs=fs,
+                )
+            except BaseException:
+                _safe_unlink_owned_file(
+                    tmp_path,
+                    expected_file_id=tmp_id,
+                    expected_parent_id=pinned_parent_id,
+                    parent_handle=parent_handle,
+                    fs=fs,
+                )
+                raise
         return {
             "artifactId": headers.get("x-cma-artifact-id") or art_id,
             "category": headers.get("x-cma-artifact-category") or "",
             "path": str(dest),
-            "bytes": len(data),
+            "bytes": size_bytes,
             "sha256": actual_sha,
-            "contentType": headers.get("content-type") or "",
-            "verified": bool(expected),
+            "contentType": (headers.get("content-type") or "").split(";", 1)[0].strip(),
+            "verified": verified,
+            "integrityStatus": "verified" if expected else "unverified_no_expected_digest",
+        }
+
+    def download_artifact(
+        self,
+        artifact_id: str,
+        output_path: str | Path,
+        *,
+        expected_sha256: str | None = None,
+        max_bytes: int | None = DEFAULT_MAX_DOWNLOAD_BYTES,
+    ) -> dict[str, Any]:
+        data, meta = self.fetch_artifact_bytes(
+            artifact_id,
+            expected_sha256=expected_sha256,
+            max_bytes=max_bytes,
+        )
+        dest = Path(output_path).expanduser().resolve()
+        _atomic_write_bytes(dest, data)
+        disk_sha = hashlib.sha256(dest.read_bytes()).hexdigest().lower()
+        if disk_sha != meta["sha256"]:
+            raise BridgeError(
+                f"Artifact '{meta['artifactId']}' post-write SHA-256 verification failed ({disk_sha} != {meta['sha256']}).",
+                code="sha256_mismatch",
+            )
+        return {
+            **meta,
+            "path": str(dest),
         }
 
 
@@ -1522,10 +3292,11 @@ def _handle_auth_status(args: argparse.Namespace) -> int:
         if raw_gr:
             game_root = Path(raw_gr)
             local_cfg = read_bridge_toml(game_root / "config" / "cma" / "cma-client.toml")
+            tok_stop_at = None if token_file else game_root
             tok_path = Path(token_file).expanduser() if token_file else (game_root / "config" / "cma" / "bridge-token.txt")
             if tok_path.is_file():
                 try:
-                    raw_tok = load_bridge_token(tok_path)
+                    raw_tok = load_bridge_token(tok_path, stop_at=tok_stop_at)
                     tokens.append(raw_tok)
                     token_prefix = token_sha256_prefix(raw_tok)
                 except BridgeError:

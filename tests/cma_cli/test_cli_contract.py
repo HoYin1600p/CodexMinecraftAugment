@@ -41,6 +41,7 @@ EXPECTED_TOP_COMMANDS = (
     "redact",
     "session",
     "guide",
+    "mcp",
 )
 
 
@@ -139,13 +140,13 @@ class TestCliContract(unittest.TestCase):
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
-    def test_help_exit_zero_on_root_and_all_15_top_level_commands(self) -> None:
+    def test_help_exit_zero_on_root_and_all_top_level_commands(self) -> None:
         parser = cli.build_parser()
         sub_actions = [a for a in parser._actions if isinstance(a, argparse._SubParsersAction)]
         self.assertEqual(len(sub_actions), 1)
         registered = set(sub_actions[0].choices.keys())
         self.assertEqual(registered, set(EXPECTED_TOP_COMMANDS))
-        self.assertEqual(len(registered), 15)
+        self.assertEqual(len(registered), 16)
 
         rc, out, err = _run_cli(["--help"], env_overrides=self.env)
         self.assertEqual(rc, 0, f"Root --help failed: {err}")

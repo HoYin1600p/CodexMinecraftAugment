@@ -10,7 +10,7 @@ from typing import Any
 
 from .bridge import BridgeClient, resolve_bridge
 from .config import resolve_paths, resolve_prism_root, resolve_shadow_root
-from .contract import BridgeError, CmaError, UsageError, emit_success
+from .contract import BridgeError, CmaError, SafetyError, UsageError, emit_success
 
 DEFAULT_OFFLINE_EDITION = "root-1.18.2"
 
@@ -83,6 +83,8 @@ def _resolve_shadow_workspace_best_effort(
 ) -> Path:
     try:
         return resolve_paths(repo=repo, prism=prism, shadow=shadow).shadow_workspace
+    except SafetyError:
+        raise
     except CmaError:
         return resolve_shadow_root(shadow) / "CodexMinecraftAugment"
 
@@ -92,31 +94,68 @@ def _infer_edition_for_instance(
     prism_root: str | Path | None,
     shadow: str | Path | None,
     repo: str | Path | None = None,
+    *,
+    shadow_workspace: Path | None = None,
 ) -> str:
-    """Best-effort map a Prism instance's MC version + loader to a manifest edition key."""
-    try:
-        p_root = resolve_prism_root(prism_root)
-        s_ws = _resolve_shadow_workspace_best_effort(repo=repo, prism=p_root, shadow=shadow)
-        from .instance import resolve_instance
+    """Map an explicitly requested Prism instance's MC version + loader to a manifest edition key.
 
-        inst = resolve_instance(instance_id, p_root, s_ws)
-        mc = str(
-            (inst.get("minecraftVersion") if isinstance(inst, dict) else getattr(inst, "minecraft_version", None))
-            or (inst.get("minecraft_version") if isinstance(inst, dict) else getattr(inst, "minecraftVersion", ""))
-            or ""
-        ).strip()
-        loader = str(
-            (inst.get("loader") if isinstance(inst, dict) else getattr(inst, "loader", "")) or ""
-        ).strip().lower()
-        if mc == "1.18.2":
-            return "1.18.2-fabric" if loader == "fabric" else "root-1.18.2"
-        if mc in {"1.20.1", "1.21.1", "1.21.8", "1.21.9"}:
-            return mc
-        if mc.startswith("26."):
-            return "26.1"
-    except Exception:
-        pass
-    return DEFAULT_OFFLINE_EDITION
+    Propagates explicit target resolution errors (`instance_not_found`, `ambiguous_instance`, `SafetyError`)
+    and asks for an explicit `edition` when the resolved instance uses an unsupported Minecraft version.
+    """
+    p_root = resolve_prism_root(prism_root)
+    s_ws = shadow_workspace or _resolve_shadow_workspace_best_effort(repo=repo, prism=p_root, shadow=shadow)
+    from .instance import resolve_instance
+
+    inst = resolve_instance(instance_id, p_root, s_ws)
+    mc = str(
+        (inst.get("minecraftVersion") if isinstance(inst, dict) else getattr(inst, "minecraft_version", None))
+        or (inst.get("minecraft_version") if isinstance(inst, dict) else getattr(inst, "minecraftVersion", ""))
+        or ""
+    ).strip()
+    loader = str(
+        (inst.get("loader") if isinstance(inst, dict) else getattr(inst, "loader", "")) or ""
+    ).strip().lower()
+    if mc == "1.18.2":
+        return "1.18.2-fabric" if loader == "fabric" else "root-1.18.2"
+    if mc in {"1.20.1", "1.21.1", "1.21.8", "1.21.9"}:
+        return mc
+    if mc.startswith("26."):
+        return "26.1"
+    raise UsageError(
+        f"Cannot infer CMA edition for instance '{instance_id}' (Minecraft '{mc or 'unknown'}', loader '{loader or 'unknown'}'); "
+        "pass an explicit `edition`.",
+        code="unsupported_edition",
+    )
+
+
+def lookup_offline_schema(
+    action_name: str,
+    edition: str | None = None,
+    *,
+    repo: str | Path | None = None,
+) -> dict[str, Any]:
+    """Look up a single action schema directly from the golden offline catalog."""
+    needle = (action_name or "").strip().lower()
+    if not needle:
+        raise UsageError("Action name cannot be empty.")
+    cat = load_offline_catalog(edition, repo=repo)
+    schemas = cat["schemas"]
+    by_name = {str(s.get("name", "")).lower(): s for s in schemas if isinstance(s, dict)}
+    match = by_name.get(needle)
+    if match is None:
+        suggestions = difflib.get_close_matches(needle, list(by_name.keys()), n=5, cutoff=0.45)
+        hint = f" Did you mean: {', '.join(suggestions)}?" if suggestions else ""
+        raise UsageError(
+            f"Unknown action '{action_name}' in edition '{cat['edition']}'.{hint}",
+            code="unknown_action",
+        )
+    return {
+        "source": "offline",
+        "edition": cat["edition"],
+        "protocolVersion": cat["protocolVersion"],
+        "schemaFile": cat["schemaFile"],
+        "schema": match,
+    }
 
 
 def _load_catalog(
@@ -129,6 +168,7 @@ def _load_catalog(
     repo: str | Path | None = None,
     prism: str | Path | None = None,
     shadow: str | Path | None = None,
+    shadow_workspace: Path | None = None,
 ) -> tuple[dict[str, Any], list[str]]:
     """Load catalog from live bridge (authoritative) or offline golden schemas (only when offline/untargeted)."""
     targeted = bool(instance or base_url or token_file)
@@ -138,9 +178,9 @@ def _load_catalog(
     if targeted:
         try:
             shadow_ws = (
-                _resolve_shadow_workspace_best_effort(repo=repo, prism=prism, shadow=shadow)
-                if instance
-                else None
+                shadow_workspace
+                if shadow_workspace is not None
+                else (_resolve_shadow_workspace_best_effort(repo=repo, prism=prism, shadow=shadow) if instance else None)
             )
             conn = resolve_bridge(
                 instance_id=instance,
@@ -194,6 +234,7 @@ def _load_single_schema(
     repo: str | Path | None = None,
     prism: str | Path | None = None,
     shadow: str | Path | None = None,
+    shadow_workspace: Path | None = None,
 ) -> tuple[dict[str, Any], list[str]]:
     needle = (action_name or "").strip().lower()
     if not needle:
@@ -206,9 +247,9 @@ def _load_single_schema(
     if targeted:
         try:
             shadow_ws = (
-                _resolve_shadow_workspace_best_effort(repo=repo, prism=prism, shadow=shadow)
-                if instance
-                else None
+                shadow_workspace
+                if shadow_workspace is not None
+                else (_resolve_shadow_workspace_best_effort(repo=repo, prism=prism, shadow=shadow) if instance else None)
             )
             conn = resolve_bridge(
                 instance_id=instance,

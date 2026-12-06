@@ -1037,11 +1037,14 @@ class TestBridgeMockServer(unittest.TestCase):
         class _OkResp:
             headers: dict[str, str] = {}
 
+            def __init__(self) -> None:
+                self._buf = io.BytesIO(b'{"ok":true}')
+
             def getcode(self) -> int:
                 return 200
 
-            def read(self) -> bytes:
-                return b'{"ok":true}'
+            def read(self, size: int = -1) -> bytes:
+                return self._buf.read(size)
 
             def __enter__(self) -> "_OkResp":
                 return self

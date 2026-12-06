@@ -6,9 +6,11 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import stat
 import subprocess
 import tempfile
+import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -91,18 +93,111 @@ def assert_no_reparse_components(path: Path, *, stop_at: Path | None = None) -> 
         cur = cur.parent
 
 
-def assert_path_within(root: Path, target: Path) -> Path:
-    """Resolve target and ensure it stays strictly inside root with no reparse escapes."""
+_WINDOWS_RESERVED_DEVICE_NAMES = frozenset(
+    {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"}
+    | {f"COM{i}" for i in range(1, 10)}
+    | {f"LPT{i}" for i in range(1, 10)}
+    | {f"COM{s}" for s in ("\u00b9", "\u00b2", "\u00b3")}
+    | {f"LPT{s}" for s in ("\u00b9", "\u00b2", "\u00b3")}
+)
+_EXPORT_CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f]")
+_EXPORT_FORBIDDEN_CHARS_RE = re.compile(r'[\x00-\x1f<>:"|?*]')
+
+
+def validate_export_relative_path(relative_path: str) -> Path:
+    """Validate a relative export path before touching the filesystem.
+
+    Rejects root/dot segments, parent traversal, absolute paths, Windows reserved device
+    names (with or without extensions), alternate data streams (`:`), control chars, and trailing dots/spaces.
+    """
+    if not isinstance(relative_path, str):
+        raise UsageError("relative_path must be a non-empty relative path.", code="invalid_export_path")
+    if "\x00" in relative_path:
+        raise UsageError("relative_path must be a non-empty relative path.", code="invalid_export_path")
+    if _EXPORT_CONTROL_CHARS_RE.search(relative_path):
+        raise SafetyError(
+            "Export path must not contain control characters.",
+            code="invalid_export_path",
+        )
+    raw = relative_path.strip()
+    if not raw:
+        raise UsageError("relative_path must be a non-empty relative path.", code="invalid_export_path")
+    if relative_path.endswith((" ", "\t", ".")):
+        raise SafetyError(
+            "Export path component must not end with a dot or space.",
+            code="invalid_export_path",
+        )
+    if raw.startswith(("/", "\\")) or re.match(r"^[A-Za-z]:", raw):
+        raise SafetyError(
+            "relative_path must be relative to the approved export root (absolute paths are refused).",
+            code="export_path_outside_root",
+        )
+    if raw.endswith(("/", "\\")):
+        raise SafetyError(
+            "relative_path must name a file, not a directory.",
+            code="invalid_export_path",
+        )
+    segments = re.split(r"[/\\]", raw)
+    clean_parts: list[str] = []
+    for seg in segments:
+        if not seg:
+            raise SafetyError(
+                "relative_path must not contain empty path components.",
+                code="invalid_export_path",
+            )
+        if seg == "..":
+            raise SafetyError(
+                "relative_path must not escape the approved export root.",
+                code="export_path_outside_root",
+            )
+        if seg == ".":
+            raise SafetyError(
+                "relative_path must not contain '.' or target the export root itself.",
+                code="invalid_export_path",
+            )
+        if ":" in seg or _EXPORT_FORBIDDEN_CHARS_RE.search(seg):
+            raise SafetyError(
+                f"Export path component contains forbidden characters or alternate data stream syntax: {seg!r}",
+                code="invalid_export_path",
+            )
+        if seg.endswith((".", " ")):
+            raise SafetyError(
+                f"Export path component must not end with a dot or space: {seg!r}",
+                code="invalid_export_path",
+            )
+        stem = seg.split(".", 1)[0].rstrip(" ").upper()
+        if stem in _WINDOWS_RESERVED_DEVICE_NAMES:
+            raise SafetyError(
+                f"Export path component uses a reserved Windows device name: {seg!r}",
+                code="invalid_export_path",
+            )
+        clean_parts.append(seg)
+    rel = Path(*clean_parts)
+    if rel.is_absolute():
+        raise SafetyError(
+            "relative_path must not escape the approved export root.",
+            code="export_path_outside_root",
+        )
+    return rel
+
+
+def assert_path_within(root: Path, target: Path, *, strict: bool = False) -> Path:
+    """Resolve target and ensure it stays inside root (strictly inside when strict=True) with no reparse escapes."""
     root_abs = Path(os.path.abspath(str(root)))
     target_abs = Path(os.path.abspath(str(target)))
     assert_no_reparse_components(target_abs, stop_at=root_abs)
     try:
-        target_abs.relative_to(root_abs)
+        rel = target_abs.relative_to(root_abs)
     except ValueError as exc:
         raise SafetyError(
             f"Path escapes allowed root ({root_abs}): {target_abs}",
             code="path_escape",
         ) from exc
+    if strict and (target_abs == root_abs or rel == Path(".")):
+        raise SafetyError(
+            f"Path must be strictly inside allowed root ({root_abs}): {target_abs}",
+            code="invalid_export_path",
+        )
     return target_abs
 
 
@@ -185,7 +280,8 @@ def resolve_repo_root(explicit: str | Path | None = None) -> Path:
                 pass
 
     raise UsageError(
-        "Cannot locate the CMA repository. Run `cma self-install`, set CMA_REPO_ROOT, or pass --repo."
+        "Cannot locate the CMA repository. Run `cma self-install`, set CMA_REPO_ROOT, or pass --repo.",
+        code="repo_not_found",
     )
 
 
@@ -289,6 +385,39 @@ def checkout_sha256(repo_root: Path) -> str:
     return hashlib.sha256(norm.encode("utf-8")).hexdigest()
 
 
+def _verify_existing_shadow_workspace(
+    ws: Path,
+    marker_path: Path,
+    *,
+    ws_name: str,
+    remote_identity: str,
+    chk_hash: str,
+) -> bool:
+    """Verify an existing shadow workspace marker; return True if workspace already exists and matches."""
+    if not ws.exists():
+        return False
+    if not ws.is_dir() or not marker_path.is_file():
+        raise SafetyError(
+            f"Existing shadow workspace has no identity marker at {ws}; verify it before use.",
+            code="shadow_collision",
+        )
+    try:
+        marker = json.loads(marker_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise SafetyError(f"Malformed shadow workspace identity marker: {marker_path}", code="shadow_collision") from exc
+    if (
+        not isinstance(marker, dict)
+        or marker.get("repositoryName") != ws_name
+        or marker.get("remoteIdentity") != remote_identity
+        or (not remote_identity and marker.get("normalizedGitRootSha256") != chk_hash)
+    ):
+        raise SafetyError(
+            f"Shadow workspace identity collision at {ws}; choose a distinct external workspace.",
+            code="shadow_collision",
+        )
+    return True
+
+
 def resolve_shadow_workspace(repo_root: Path, *, shadow_root: Path | None = None, ensure: bool = False) -> Path:
     """Resolve and verify the repo's external shadow workspace (never inside any Git repo)."""
     sroot = resolve_shadow_root(shadow_root)
@@ -317,40 +446,57 @@ def resolve_shadow_workspace(repo_root: Path, *, shadow_root: Path | None = None
     assert_no_reparse_components(ws)
     marker_path = ws / "workspace-identity.json"
     chk_hash = checkout_sha256(repo_abs)
-    if marker_path.is_file():
+    existed = _verify_existing_shadow_workspace(
+        ws,
+        marker_path,
+        ws_name=ws_name,
+        remote_identity=remote_identity,
+        chk_hash=chk_hash,
+    )
+    if not existed and ensure:
+        sroot.mkdir(parents=True, exist_ok=True)
+        assert_no_reparse_components(sroot)
+        stage = sroot / f".cma-ws-init-{uuid.uuid4().hex}"
+        stage_created = False
         try:
-            marker = json.loads(marker_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
-            raise SafetyError(f"Malformed shadow workspace identity marker: {marker_path}", code="shadow_collision") from exc
-        if (
-            marker.get("repositoryName") != ws_name
-            or marker.get("remoteIdentity") != remote_identity
-            or (not remote_identity and marker.get("normalizedGitRootSha256") != chk_hash)
-        ):
-            raise SafetyError(
-                f"Shadow workspace identity collision at {ws}; choose a distinct external workspace.",
-                code="shadow_collision",
+            stage.mkdir(parents=False, exist_ok=False)
+            stage_created = True
+            atomic_write_text(
+                stage / "workspace-identity.json",
+                json.dumps(
+                    {
+                        "repositoryName": ws_name,
+                        "remoteIdentity": remote_identity,
+                        "normalizedGitRootSha256": chk_hash,
+                    },
+                    indent=2,
+                )
+                + "\n",
             )
-    elif ws.exists():
-        raise SafetyError(
-            f"Existing shadow workspace has no identity marker at {ws}; verify it before use.",
-            code="shadow_collision",
-        )
-    elif ensure:
-        ws.mkdir(parents=True, exist_ok=False)
-        atomic_write_text(
-            marker_path,
-            json.dumps(
-                {
-                    "repositoryName": ws_name,
-                    "remoteIdentity": remote_identity,
-                    "normalizedGitRootSha256": chk_hash,
-                },
-                indent=2,
-            ) + "\n",
-        )
+            for sub in ("logs", "artifacts", "scratch", "temp"):
+                (stage / sub).mkdir(parents=True, exist_ok=True)
+            try:
+                os.rename(str(stage), str(ws))
+                stage_created = False
+            except OSError:
+                # Another initializer or external directory appeared concurrently; clean up stage and verify `ws`.
+                shutil.rmtree(stage, ignore_errors=True)
+                stage_created = False
+                assert_no_reparse_components(ws)
+                if not _verify_existing_shadow_workspace(
+                    ws,
+                    marker_path,
+                    ws_name=ws_name,
+                    remote_identity=remote_identity,
+                    chk_hash=chk_hash,
+                ):
+                    raise
+        except BaseException:
+            if stage_created:
+                shutil.rmtree(stage, ignore_errors=True)
+            raise
     if ensure:
-        ws.mkdir(parents=True, exist_ok=True)
+        assert_no_reparse_components(ws)
         for sub in ("logs", "artifacts", "scratch", "temp"):
             (ws / sub).mkdir(parents=True, exist_ok=True)
     return ws

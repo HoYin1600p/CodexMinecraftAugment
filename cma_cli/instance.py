@@ -12,6 +12,7 @@ import os
 import re
 import shutil
 import socket
+import threading
 import time
 import uuid
 import zipfile
@@ -1025,6 +1026,50 @@ def _probe_instance_bridge(
     return None
 
 
+def _check_lifecycle_cancelled(cancel_event: threading.Event | None, step: str) -> None:
+    if cancel_event is not None and cancel_event.is_set():
+        raise BridgeError(
+            f"Instance lifecycle step '{step}' was cancelled.",
+            status_code=None,
+            code="cancelled",
+            details={"step": step},
+        )
+
+
+def _sleep_lifecycle(seconds: float, cancel_event: threading.Event | None, step: str) -> None:
+    delay = max(0.0, float(seconds))
+    if cancel_event is not None:
+        if cancel_event.wait(timeout=delay) or cancel_event.is_set():
+            raise BridgeError(
+                f"Instance lifecycle step '{step}' was cancelled.",
+                status_code=None,
+                code="cancelled",
+                details={"step": step},
+            )
+    elif delay > 0:
+        time.sleep(delay)
+
+
+def _wait_process_exit_cancellable(
+    pid: int,
+    start_utc: datetime | None,
+    *,
+    timeout_seconds: float,
+    cancel_event: threading.Event | None,
+    step: str,
+) -> bool:
+    if cancel_event is None:
+        return wait_for_process_exit(pid, start_utc, timeout_seconds=timeout_seconds)
+    deadline = time.monotonic() + max(0.0, float(timeout_seconds))
+    while True:
+        _check_lifecycle_cancelled(cancel_event, step)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return not is_same_process_alive(pid, start_utc)
+        if wait_for_process_exit(pid, start_utc, timeout_seconds=min(0.1, remaining)):
+            return True
+
+
 def _call_bridge_action(
     client: Any,
     action: str,
@@ -1032,13 +1077,23 @@ def _call_bridge_action(
     *,
     timeout_ticks: int = 1200,
     wall_timeout: int = 180,
+    cancel_event: threading.Event | None = None,
 ) -> dict[str, Any]:
-    res = client.call_action(
-        action,
-        arguments,
-        timeout_ticks=timeout_ticks,
-        wall_timeout=wall_timeout,
-    )
+    _check_lifecycle_cancelled(cancel_event, f"action:{action}")
+    kwargs: dict[str, Any] = {
+        "timeout_ticks": timeout_ticks,
+        "wall_timeout": wall_timeout,
+    }
+    if cancel_event is not None:
+        try:
+            sig = inspect.signature(client.call_action)
+            if "cancel_event" in sig.parameters or any(
+                p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+            ):
+                kwargs["cancel_event"] = cancel_event
+        except (TypeError, ValueError):
+            kwargs["cancel_event"] = cancel_event
+    res = client.call_action(action, arguments, **kwargs)
     return res if isinstance(res, dict) else {}
 
 
@@ -1050,32 +1105,46 @@ def _extract_action_status(result: dict[str, Any]) -> tuple[str, str, dict[str, 
     return status, message, data
 
 
-def _extract_observation(client: Any, reason: str) -> dict[str, Any]:
-    cap = _call_bridge_action(client, "observe.capture", {"reason": reason})
+def _extract_observation(
+    client: Any,
+    reason: str,
+    *,
+    cancel_event: threading.Event | None = None,
+) -> dict[str, Any]:
+    _check_lifecycle_cancelled(cancel_event, f"observe:{reason}")
+    cap = _call_bridge_action(client, "observe.capture", {"reason": reason}, cancel_event=cancel_event)
     status, message, _ = _extract_action_status(cap)
     if status != "SUCCEEDED":
         raise BridgeError(f"Observation capture failed: {message}", code="observe_failed")
+    _check_lifecycle_cancelled(cancel_event, f"observe_latest:{reason}")
     latest = client.latest_observation()
     if isinstance(latest, dict) and isinstance(latest.get("observation"), dict):
         return latest["observation"]
     return latest if isinstance(latest, dict) else {}
 
 
-def _wait_world_after_entry(client: Any, timeout_seconds: int) -> dict[str, Any]:
+def _wait_world_after_entry(
+    client: Any,
+    timeout_seconds: int,
+    *,
+    cancel_event: threading.Event | None = None,
+) -> dict[str, Any]:
     timeout_ticks = min(144000, max(200, timeout_seconds * 20))
     last_res: dict[str, Any] = {}
     for _ in range(4):
+        _check_lifecycle_cancelled(cancel_event, "wait_world")
         last_res = _call_bridge_action(
             client,
             "wait.world",
             {"timeoutTicks": timeout_ticks},
             timeout_ticks=timeout_ticks,
             wall_timeout=timeout_seconds,
+            cancel_event=cancel_event,
         )
         status, _, _ = _extract_action_status(last_res)
         if status != "CANCELLED":
             return last_res
-        time.sleep(0.5)
+        _sleep_lifecycle(0.5, cancel_event, "wait_world_retry")
     return last_res
 
 
@@ -1592,8 +1661,10 @@ def launch_instance(
     server: str = "",
     wait_seconds: int = 0,
     dry_run: bool = False,
+    cancel_event: threading.Event | None = None,
 ) -> dict[str, Any]:
     """Launch a Prism instance using official `--dir <prismRoot> --launch <folderId>`."""
+    _check_lifecycle_cancelled(cancel_event, "launch_start")
     if offline_name and not _OFFLINE_NAME_RE.match(offline_name):
         raise UsageError(
             f"--offline-name must be a 3-16 character Minecraft username ([A-Za-z0-9_]): '{offline_name}'"
@@ -1618,6 +1689,7 @@ def launch_instance(
     submitted = False
 
     if not already_running and not dry_run:
+        _check_lifecycle_cancelled(cancel_event, "launch_spawn")
         log_dir = (
             (shadow_workspace / "logs" / "prism-runtime")
             if shadow_workspace is not None
@@ -1632,6 +1704,7 @@ def launch_instance(
         deadline = time.monotonic() + wait_seconds
         delay = 0.05
         while True:
+            _check_lifecycle_cancelled(cancel_event, "launch_wait")
             refreshed = resolve_instance(inst["instanceId"], prism_root=prism_root, shadow_workspace=shadow_workspace)
             if refreshed["running"]:
                 game_pid = int(refreshed["pid"])
@@ -1652,7 +1725,7 @@ def launch_instance(
                     )
             if time.monotonic() >= deadline:
                 break
-            time.sleep(min(delay, max(0.05, deadline - time.monotonic())))
+            _sleep_lifecycle(min(delay, max(0.05, deadline - time.monotonic())), cancel_event, "launch_wait")
             delay = min(1.0, max(0.1, delay * 2.0))
 
     return {
@@ -1724,8 +1797,10 @@ def _ready_instance(
     create_world_name: str = "",
     create_world_options: dict[str, Any] | None = None,
     timeout_seconds: int = 300,
+    cancel_event: threading.Event | None = None,
 ) -> dict[str, Any]:
     """Ensure instance is running with a live bridge, optionally entering or creating a world."""
+    _check_lifecycle_cancelled(cancel_event, "ready_start")
     if timeout_seconds < 10 or timeout_seconds > 7200:
         raise UsageError("--timeout must be between 10 and 7200 seconds.")
     if world_index is not None and world_index < 0:
@@ -1744,6 +1819,7 @@ def _ready_instance(
     client: Any = None
 
     # First probe live bridge before launching using a short socket timeout.
+    _check_lifecycle_cancelled(cancel_event, "ready_probe")
     probed = _probe_instance_bridge(
         inst,
         prism_root=prism_root,
@@ -1756,12 +1832,14 @@ def _ready_instance(
 
     if bridge_status is None:
         if not inst["running"]:
+            _check_lifecycle_cancelled(cancel_event, "ready_launch")
             launch_res = launch_instance(
                 inst,
                 prism_root=prism_root,
                 shadow_workspace=shadow_workspace,
                 prism_launcher=prism_launcher,
                 wait_seconds=0,
+                cancel_event=cancel_event,
             )
             launched = bool(launch_res["requestSubmitted"])
             log_offset = int(launch_res["prismLogOffset"])
@@ -1770,6 +1848,7 @@ def _ready_instance(
         delay = 0.25
         next_full_resolve = 0.0
         while True:
+            _check_lifecycle_cancelled(cancel_event, "ready_wait_bridge")
             now = time.monotonic()
             probe_timeout = min(5.0, max(1.0, deadline - now))
             allow_full = now >= next_full_resolve
@@ -1800,13 +1879,14 @@ def _ready_instance(
                     f"Timed out waiting {timeout_seconds}s for CMA bridge on '{inst['name']}'.",
                     code="bridge_ready_timeout",
                 )
-            time.sleep(min(delay, max(0.1, deadline - time.monotonic())))
+            _sleep_lifecycle(min(delay, max(0.1, deadline - time.monotonic())), cancel_event, "ready_wait_bridge")
             delay = min(1.0, delay * 1.5)
 
     assert client is not None
     if hasattr(client, "socket_timeout"):
         client.socket_timeout = 35.0
 
+    _check_lifecycle_cancelled(cancel_event, "ready_after_bridge")
     launched_process: dict[str, Any] | None = None
     launched_pid = 0
     launched_start_utc: datetime | None = None
@@ -1826,11 +1906,11 @@ def _ready_instance(
 
     created_world_data: dict[str, Any] | None = None
     if menu_only:
-        observation = _extract_observation(client, "cma-cli-ready-menu")
+        observation = _extract_observation(client, "cma-cli-ready-menu", cancel_event=cancel_event)
     elif create_world_name:
         if any(ord(ch) < 32 for ch in create_world_name):
             raise UsageError("--create-world must not contain control characters.")
-        observation = _extract_observation(client, "cma-cli-create-world-check")
+        observation = _extract_observation(client, "cma-cli-create-world-check", cancel_event=cancel_event)
         player = observation.get("player") if isinstance(observation.get("player"), dict) else {}
         if player.get("present"):
             raise SafetyError(
@@ -1841,24 +1921,26 @@ def _ready_instance(
         if validated_create_opts:
             create_args.update(validated_create_opts)
         timeout_ticks = min(144000, max(200, timeout_seconds * 20))
+        _check_lifecycle_cancelled(cancel_event, "ready_create_world")
         create_res = _call_bridge_action(
             client,
             "screen.create_world",
             create_args,
             timeout_ticks=timeout_ticks,
             wall_timeout=timeout_seconds,
+            cancel_event=cancel_event,
         )
         status, message, data = _extract_action_status(create_res)
         if status != "SUCCEEDED":
             raise BridgeError(f"Unable to create world '{create_world_name}': {message}", code="create_world_failed")
         created_world_data = data
-        world_res = _wait_world_after_entry(client, timeout_seconds)
+        world_res = _wait_world_after_entry(client, timeout_seconds, cancel_event=cancel_event)
         w_status, w_msg, _ = _extract_action_status(world_res)
         if w_status != "SUCCEEDED":
             raise BridgeError(f"World load failed after creating '{create_world_name}': {w_msg}", code="world_load_failed")
-        observation = _extract_observation(client, "cma-cli-world-ready")
+        observation = _extract_observation(client, "cma-cli-world-ready", cancel_event=cancel_event)
     else:
-        observation = _extract_observation(client, "cma-cli-ready-check")
+        observation = _extract_observation(client, "cma-cli-ready-check", cancel_event=cancel_event)
         player = observation.get("player") if isinstance(observation.get("player"), dict) else {}
         if not player.get("present"):
             selector: dict[str, Any] = {}
@@ -1868,16 +1950,17 @@ def _ready_instance(
                 selector["name"] = world_name
             elif world_index is not None:
                 selector["index"] = world_index
-            enter_res = _call_bridge_action(client, "screen.enter_world", selector)
+            _check_lifecycle_cancelled(cancel_event, "ready_enter_world")
+            enter_res = _call_bridge_action(client, "screen.enter_world", selector, cancel_event=cancel_event)
             e_status, e_msg, _ = _extract_action_status(enter_res)
             if e_status != "SUCCEEDED":
                 label = "selected world" if selector else "sole world"
                 raise BridgeError(f"Unable to open {label}: {e_msg}", code="enter_world_failed")
-            world_res = _wait_world_after_entry(client, timeout_seconds)
+            world_res = _wait_world_after_entry(client, timeout_seconds, cancel_event=cancel_event)
             w_status, w_msg, _ = _extract_action_status(world_res)
             if w_status != "SUCCEEDED":
                 raise BridgeError(f"World load failed: {w_msg}", code="world_load_failed")
-            observation = _extract_observation(client, "cma-cli-world-ready")
+            observation = _extract_observation(client, "cma-cli-world-ready", cancel_event=cancel_event)
 
     # Re-verify launched PID and start-time after ready completes; clear if exited or replaced.
     if launched_process is not None:
@@ -1914,14 +1997,17 @@ def _matches_expected_identity(
     pid: int,
     start_time_utc: datetime | None,
     expected_pid: int,
-    expected_start_time: str,
+    expected_start_time: str | None,
 ) -> bool:
-    if expected_pid <= 0 and not expected_start_time:
+    if expected_pid <= 0 and expected_start_time is None:
         return True
     if expected_pid > 0 and pid != expected_pid:
         return False
-    if expected_start_time:
-        expected_dt = parse_utc_timestamp(expected_start_time)
+    if expected_start_time is not None:
+        cleaned = expected_start_time.strip() if isinstance(expected_start_time, str) else ""
+        if not cleaned:
+            return False
+        expected_dt = parse_utc_timestamp(cleaned)
         if expected_dt is None or start_time_utc is None:
             return False
         if abs((start_time_utc - expected_dt).total_seconds()) > START_TIME_TOLERANCE_SECONDS:
@@ -1936,14 +2022,24 @@ def quit_instance(
     shadow_workspace: Path | None = None,
     timeout_seconds: int = 60,
     expected_pid: int = 0,
-    expected_start_time: str = "",
+    expected_start_time: str | None = None,
+    cancel_event: threading.Event | None = None,
 ) -> dict[str, Any]:
     """Gracefully quit an instance via `client.quit`, retrying once, falling back to WM_CLOSE if bridge unreachable.
 
     NEVER force-kills the process.
     """
+    _check_lifecycle_cancelled(cancel_event, "quit_start")
     if timeout_seconds < 1 or timeout_seconds > 600:
         raise UsageError("--timeout must be between 1 and 600 seconds.")
+    if expected_start_time is not None:
+        cleaned_start = expected_start_time.strip() if isinstance(expected_start_time, str) else ""
+        if not cleaned_start or parse_utc_timestamp(cleaned_start) is None:
+            raise UsageError(
+                "expected_start_time must be a valid non-empty ISO-8601 UTC timestamp.",
+                code="invalid_arguments",
+            )
+        expected_start_time = cleaned_start
 
     out: dict[str, Any] = {
         "instance": inst["name"],
@@ -2010,6 +2106,7 @@ def quit_instance(
     errors: list[str] = []
 
     def _send_quit(target_id: str) -> tuple[str, bool]:
+        _check_lifecycle_cancelled(cancel_event, "quit_bridge_action")
         try:
             _, client = _open_bridge_client(
                 target_id,
@@ -2018,12 +2115,28 @@ def quit_instance(
                 expected_pid=pid,
                 expected_start_time=start_iso or None,
             )
-            res = _call_bridge_action(client, "client.quit", {}, timeout_ticks=200, wall_timeout=30)
+            res = _call_bridge_action(
+                client,
+                "client.quit",
+                {},
+                timeout_ticks=200,
+                wall_timeout=30,
+                cancel_event=cancel_event,
+            )
             st, msg, _ = _extract_action_status(res)
             if st and st != "SUCCEEDED":
                 err_msg = msg or f"client.quit returned {st}"
                 return err_msg, bool(_IDENTITY_MISMATCH_RE.search(err_msg))
             return "", False
+        except BridgeError as exc:
+            if exc.error_code == "cancelled":
+                raise
+            err_msg = str(exc)
+            is_mismatch = (
+                exc.error_code in {"session_identity_mismatch", "process_identity_mismatch"}
+                or bool(_IDENTITY_MISMATCH_RE.search(err_msg))
+            )
+            return err_msg, is_mismatch
         except CmaError as exc:
             err_msg = str(exc)
             is_mismatch = (
@@ -2046,13 +2159,14 @@ def quit_instance(
             return out
 
         # Client may close the HTTP socket mid-shutdown after accepting client.quit.
-        if wait_for_process_exit(pid, start_utc, timeout_seconds=3.0):
+        if _wait_process_exit_cancellable(pid, start_utc, timeout_seconds=3.0, cancel_event=cancel_event, step="quit_wait_initial"):
             out["exited"] = True
             out["reason"] = "exited"
             out["clientDisposition"] = "closed"
             out["quitErrors"] = list(dict.fromkeys(errors))
             return out
 
+        _check_lifecycle_cancelled(cancel_event, "quit_window_close_fallback")
         live_before_close = get_live_pid_info(pid)
         if live_before_close is None:
             out["exited"] = True
@@ -2075,6 +2189,7 @@ def quit_instance(
             return out
 
         # No bridge reachable: fall back to graceful WM_CLOSE (never force-kill).
+        _check_lifecycle_cancelled(cancel_event, "quit_window_close_fallback")
         out["bridge"] = "unreachable"
         sent = close_main_window(pid)
         out["windowClose"] = "close_main_window_sent" if sent else (
@@ -2082,19 +2197,19 @@ def quit_instance(
         )
         out["quitErrors"] = list(dict.fromkeys(errors))
         if not sent:
-            exited = wait_for_process_exit(pid, start_utc, timeout_seconds=1.0)
+            exited = _wait_process_exit_cancellable(pid, start_utc, timeout_seconds=1.0, cancel_event=cancel_event, step="quit_wait_no_window")
             out["exited"] = exited
             out["reason"] = "exited" if exited else "no_bridge_window_close_unavailable"
             out["clientDisposition"] = "closed" if exited else None
             return out
 
-        exited = wait_for_process_exit(pid, start_utc, timeout_seconds=float(timeout_seconds))
+        exited = _wait_process_exit_cancellable(pid, start_utc, timeout_seconds=float(timeout_seconds), cancel_event=cancel_event, step="quit_wait_window_close")
         out["exited"] = exited
         out["reason"] = "window_closed_no_bridge" if exited else "still_running_after_window_close"
         out["clientDisposition"] = "closed" if exited else None
         return out
 
-    exited = wait_for_process_exit(pid, start_utc, timeout_seconds=float(timeout_seconds))
+    exited = _wait_process_exit_cancellable(pid, start_utc, timeout_seconds=float(timeout_seconds), cancel_event=cancel_event, step="quit_wait_exit")
     if exited:
         out["exited"] = True
         out["reason"] = "exited"
@@ -2102,6 +2217,7 @@ def quit_instance(
         return out
 
     # Re-verify process identity before retrying client.quit once.
+    _check_lifecycle_cancelled(cancel_event, "quit_retry")
     fresh = resolve_instance(inst["instanceId"], prism_root=prism_root, shadow_workspace=shadow_workspace)
     fresh_pid = int(fresh["pid"]) if fresh["running"] else 0
     fresh_live = get_live_pid_info(fresh_pid) if fresh_pid > 0 else None
@@ -2131,6 +2247,7 @@ def quit_instance(
         out["clientDisposition"] = None
         return out
 
+    _check_lifecycle_cancelled(cancel_event, "quit_retry_send")
     out["retried"] = True
     retry_err, retry_mismatch = _send_quit(fresh["instanceId"])
     if retry_err:
@@ -2142,7 +2259,7 @@ def quit_instance(
             out["quitErrors"] = list(dict.fromkeys(errors))
             return out
 
-    exited = wait_for_process_exit(pid, start_utc, timeout_seconds=float(timeout_seconds))
+    exited = _wait_process_exit_cancellable(pid, start_utc, timeout_seconds=float(timeout_seconds), cancel_event=cancel_event, step="quit_wait_retry_exit")
     out["exited"] = exited
     out["reason"] = "exited_after_retry" if exited else "still_running_after_retry"
     out["clientDisposition"] = "closed" if exited else None
@@ -2386,7 +2503,7 @@ def _handle_quit(args: argparse.Namespace) -> int:
         shadow_workspace=shadow_ws,
         timeout_seconds=int(args.timeout),
         expected_pid=int(args.expected_pid or 0),
-        expected_start_time=args.expected_start_time or "",
+        expected_start_time=args.expected_start_time,
     )
     if not result["exited"]:
         raise CmaError(
@@ -3206,7 +3323,7 @@ def register_instance(subparsers: argparse._SubParsersAction) -> None:
     p_quit.add_argument("--id", "--instance", dest="id", required=True, help="Exact Prism folder ID or display name.")
     p_quit.add_argument("--timeout", type=int, default=60, help="Seconds to wait for exit per attempt (default: 60).")
     p_quit.add_argument("--expected-pid", type=int, default=0, help="Require running client to match this exact PID.")
-    p_quit.add_argument("--expected-start-time", default="", help="Require running client to match this ISO-8601 UTC start time.")
+    p_quit.add_argument("--expected-start-time", default=None, help="Require running client to match this ISO-8601 UTC start time.")
     _add_common_flags(p_quit)
     p_quit.set_defaults(handler=_handle_quit, command="instance quit")
 
