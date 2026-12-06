@@ -14,6 +14,7 @@ import shlex
 import shutil
 import site
 import socket
+import ssl
 import stat
 import subprocess
 import sys
@@ -484,10 +485,28 @@ def _normalize_remote(remote: str) -> str:
     return norm
 
 
+def _build_ssl_context() -> ssl.SSLContext:
+    """Create a verified TLS context, supplementing Windows root/CA stores when available."""
+    ctx = ssl.create_default_context()
+    if is_windows() and hasattr(ssl, "enum_certificates"):
+        for store_name in ("ROOT", "CA"):
+            try:
+                for cert_bytes, encoding, trust in ssl.enum_certificates(store_name):
+                    if encoding == "x509_asn" and (trust is True or (isinstance(trust, set) and "1.3.6.1.5.5.7.3.1" in trust)):
+                        try:
+                            ctx.load_verify_locations(cadata=cert_bytes)
+                        except ssl.SSLError:
+                            continue
+            except OSError:
+                continue
+    return ctx
+
+
 def _is_official_remote(repo_root: Path, manifest: dict[str, Any]) -> bool:
     try:
         proc = subprocess.run(
             ["git", "-C", str(repo_root), "remote", "get-url", "origin"],
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             timeout=5,
@@ -737,6 +756,7 @@ def run_self_install(
                         "-e",
                         str(repo_root),
                     ],
+                    stdin=subprocess.DEVNULL,
                     capture_output=True,
                     text=True,
                     timeout=90,
@@ -1232,6 +1252,7 @@ def _fetch_remote_manifest(repo_root: Path, manifest: dict[str, Any], channel: s
             branch = str(manifest.get("defaultBranch") or "main")
             p1 = subprocess.run(
                 ["git", "-C", str(repo_root), "fetch", "--quiet", "origin", branch],
+                stdin=subprocess.DEVNULL,
                 capture_output=True,
                 text=True,
                 timeout=30,
@@ -1245,6 +1266,7 @@ def _fetch_remote_manifest(repo_root: Path, manifest: dict[str, Any], channel: s
                 }
             p2 = subprocess.run(
                 ["git", "-C", str(repo_root), "show", f"origin/{branch}:updates/manifest.json"],
+                stdin=subprocess.DEVNULL,
                 capture_output=True,
                 text=True,
                 timeout=10,
@@ -1267,8 +1289,9 @@ def _fetch_remote_manifest(repo_root: Path, manifest: dict[str, Any], channel: s
                     "Accept": "application/vnd.github+json",
                 },
             )
+            ssl_ctx = _build_ssl_context()
             try:
-                with urllib.request.urlopen(req, timeout=15) as resp:
+                with urllib.request.urlopen(req, timeout=15, context=ssl_ctx) as resp:
                     release = json.loads(resp.read().decode("utf-8"))
             except urllib.error.HTTPError as exc:
                 try:
@@ -1300,7 +1323,7 @@ def _fetch_remote_manifest(repo_root: Path, manifest: dict[str, Any], channel: s
                 },
             )
             try:
-                with urllib.request.urlopen(asset_req, timeout=15) as resp:
+                with urllib.request.urlopen(asset_req, timeout=15, context=ssl_ctx) as resp:
                     rm = json.loads(resp.read().decode("utf-8"))
             except urllib.error.HTTPError as exc:
                 try:
@@ -1330,6 +1353,7 @@ def _check_private_paths_not_tracked(repo_root: Path) -> None:
     try:
         proc = subprocess.run(
             ["git", "-C", str(repo_root), "ls-files", "--cached", "--", *_PRIVATE_PATHS],
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             timeout=15,
@@ -2091,6 +2115,7 @@ def _cmd_update_apply(args: argparse.Namespace) -> int:
     if status["remoteStatus"] == "update_available":
         dirty_proc = subprocess.run(
             ["git", "-C", str(paths.repo_root), "status", "--porcelain"],
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             timeout=10,
@@ -2108,6 +2133,7 @@ def _cmd_update_apply(args: argparse.Namespace) -> int:
                 branch = str(manifest.get("defaultBranch") or "main")
                 m = subprocess.run(
                     ["git", "-C", str(paths.repo_root), "merge", "--ff-only", f"origin/{branch}"],
+                    stdin=subprocess.DEVNULL,
                     capture_output=True,
                     text=True,
                     timeout=30,
@@ -2121,6 +2147,7 @@ def _cmd_update_apply(args: argparse.Namespace) -> int:
                     raise CmaError("Checked stable release tag is missing or invalid.", code="invalid_release_tag")
                 f_proc = subprocess.run(
                     ["git", "-C", str(paths.repo_root), "fetch", "--quiet", "origin", f"refs/tags/{tag}:refs/tags/{tag}"],
+                    stdin=subprocess.DEVNULL,
                     capture_output=True,
                     text=True,
                     timeout=30,
@@ -2130,6 +2157,7 @@ def _cmd_update_apply(args: argparse.Namespace) -> int:
                     raise CmaError("Failed to fetch the latest stable CMA tag.", code="git_fetch_failed")
                 show_p = subprocess.run(
                     ["git", "-C", str(paths.repo_root), "show", f"refs/tags/{tag}:updates/manifest.json"],
+                    stdin=subprocess.DEVNULL,
                     capture_output=True,
                     text=True,
                     timeout=10,
@@ -2145,6 +2173,7 @@ def _cmd_update_apply(args: argparse.Namespace) -> int:
                     raise SafetyError("Fetched stable tag does not match checked release manifest.", code="tag_mismatch")
                 m = subprocess.run(
                     ["git", "-C", str(paths.repo_root), "merge", "--ff-only", f"refs/tags/{tag}"],
+                    stdin=subprocess.DEVNULL,
                     capture_output=True,
                     text=True,
                     timeout=30,

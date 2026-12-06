@@ -27,6 +27,7 @@ from cma_cli import cli, contract  # noqa: E402
 
 EXPECTED_TOP_COMMANDS = (
     "instance",
+    "instances",
     "status",
     "auth",
     "reset",
@@ -146,7 +147,7 @@ class TestCliContract(unittest.TestCase):
         self.assertEqual(len(sub_actions), 1)
         registered = set(sub_actions[0].choices.keys())
         self.assertEqual(registered, set(EXPECTED_TOP_COMMANDS))
-        self.assertEqual(len(registered), 16)
+        self.assertEqual(len(registered), 17)
 
         rc, out, err = _run_cli(["--help"], env_overrides=self.env)
         self.assertEqual(rc, 0, f"Root --help failed: {err}")
@@ -157,6 +158,11 @@ class TestCliContract(unittest.TestCase):
                 rc, out, err = _run_cli([cmd, "--help"], env_overrides=self.env)
                 self.assertEqual(rc, 0, f"`cma {cmd} --help` failed with rc={rc}, stderr={err}")
                 self.assertIn(f"usage: cma {cmd}", out)
+
+        # Compatibility aliases for ergonomics (Gaps #3 & #8)
+        rc_alias, out_alias, err_alias = _run_cli(["instance", "install-mod", "--help"], env_overrides=self.env)
+        self.assertEqual(rc_alias, 0, f"`cma instance install-mod --help` failed: {err_alias}")
+        self.assertIn("--jar", out_alias)
 
     def test_module_entrypoint_help_subprocess(self) -> None:
         env = dict(os.environ)

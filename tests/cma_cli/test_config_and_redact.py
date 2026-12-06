@@ -566,6 +566,48 @@ class TestConfig(unittest.TestCase):
             config.assert_path_within(root, sibling_prefix)
         self.assertEqual(cm2.exception.error_code, "path_escape")
 
+    def test_resolve_shadow_root_honors_workspaces_env_and_caches_git_origin(self) -> None:
+        ws_dir = self.tmp_path / "env-workspaces"
+        ws_dir.mkdir(parents=True, exist_ok=True)
+        override_dir = self.tmp_path / "cma-shadow-override"
+        override_dir.mkdir(parents=True, exist_ok=True)
+        cfg_file = self.tmp_path / "empty-cli-cfg.json"
+
+        # 1. WORKSPACES env var is honored when CMA_SHADOW_ROOT / config are unset
+        clean_env = {
+            "CMA_CLI_CONFIG": str(cfg_file),
+            "CMA_SHADOW_ROOT": "",
+            "CMA_CODEX_WORKSPACES_ROOT": "",
+            "WORKSPACES": str(ws_dir),
+        }
+        with mock.patch.dict(os.environ, clean_env, clear=False):
+            resolved = config.resolve_shadow_root()
+            self.assertEqual(resolved, Path(os.path.abspath(str(ws_dir))))
+
+        # 2. CMA_SHADOW_ROOT still takes precedence over WORKSPACES
+        with mock.patch.dict(os.environ, {**clean_env, "CMA_SHADOW_ROOT": str(override_dir)}, clear=False):
+            resolved_ov = config.resolve_shadow_root()
+            self.assertEqual(resolved_ov, Path(os.path.abspath(str(override_dir))))
+
+        # 3. _git_origin_identity passes stdin=subprocess.DEVNULL, catches TimeoutExpired, and caches repeat lookups
+        fake_repo = self.tmp_path / "cached-repo"
+        fake_repo.mkdir(parents=True, exist_ok=True)
+        config._clear_git_origin_cache()
+        fake_res = mock.Mock(returncode=0, stdout="https://github.com/HoYin1600p/CodexMinecraftAugment.git\n")
+        with mock.patch.object(config.subprocess, "run", return_value=fake_res) as run_mock:
+            first = config._git_origin_identity(fake_repo)
+            second = config._git_origin_identity(fake_repo)
+            self.assertEqual(first, second)
+            self.assertEqual(first[0], "CodexMinecraftAugment")
+            self.assertEqual(run_mock.call_count, 1)
+            self.assertEqual(run_mock.call_args.kwargs.get("stdin"), config.subprocess.DEVNULL)
+
+        config._clear_git_origin_cache()
+        with mock.patch.object(config.subprocess, "run", side_effect=config.subprocess.TimeoutExpired("git", 5)):
+            fallback = config._git_origin_identity(fake_repo)
+            self.assertEqual(fallback, ("cached-repo", ""))
+        config._clear_git_origin_cache()
+
 
 if __name__ == "__main__":
     unittest.main()

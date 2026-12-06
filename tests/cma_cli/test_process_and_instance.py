@@ -696,6 +696,50 @@ class SyntheticPrismInstanceTests(unittest.TestCase):
                 proc_mod._list_posix_processes(proc_mod.DEFAULT_GAME_IMAGE_PATTERN, strict=True)
             self.assertEqual(cm_live.exception.error_code, "process_enumeration_failed")
 
+    def test_resolve_instance_without_processes_skips_enumeration_and_ready_fails_fast_on_crash(self) -> None:
+        prism = self.tmp_path / "prism-fast"
+        inst_dir = prism / "instances" / "FastTest"
+        game_dir = inst_dir / ".minecraft"
+        (game_dir / "crash-reports").mkdir(parents=True, exist_ok=True)
+        (game_dir / "logs").mkdir(parents=True, exist_ok=True)
+        (prism / "prismlauncher.cfg").write_text("[General]\nInstanceDir=instances\n", encoding="utf-8")
+        (inst_dir / "instance.cfg").write_text("name=FastTest\n", encoding="utf-8")
+        (inst_dir / "mmc-pack.json").write_text(
+            json.dumps({"components": [{"uid": "net.minecraft", "version": "1.18.2"}, {"uid": "net.minecraftforge", "version": "40.2.0"}]}),
+            encoding="utf-8",
+        )
+
+        # 1. include_processes=False skips list_candidate_processes completely (Gap #14)
+        with mock.patch.object(instance, "list_candidate_processes", side_effect=AssertionError("should not enumerate processes")):
+            rec = instance.resolve_instance("FastTest", prism_root=prism, include_processes=False)
+            self.assertEqual(rec["instanceId"], "FastTest")
+            self.assertEqual(rec["processMatch"], "skipped")
+            self.assertEqual(Path(rec["gameRoot"]), game_dir)
+
+        # 2. _ready_instance fails fast with client_crashed when a crash report appears after launch (Gap #13)
+        (game_dir / "logs" / "latest.log").write_text("line1\nFATAL config crash\n", encoding="utf-8")
+        (game_dir / "crash-reports" / "crash-2026-12-06_00.00.01-client.txt").write_text("crash!\n", encoding="utf-8")
+        fake_inst = instance.resolve_instance("FastTest", prism_root=prism, include_processes=False)
+        with (
+            mock.patch.object(instance, "_probe_instance_bridge", return_value=None),
+            mock.patch.object(
+                instance,
+                "launch_instance",
+                return_value={"requestSubmitted": True, "prismLogOffset": 0},
+            ),
+            mock.patch.object(instance, "read_prism_log_since", return_value=""),
+            mock.patch.object(instance, "resolve_instance", return_value=fake_inst),
+        ):
+            with self.assertRaises(BridgeError) as cm_crash:
+                instance._ready_instance(
+                    fake_inst,
+                    prism_root=prism,
+                    menu_only=True,
+                    timeout_seconds=120,
+                )
+            self.assertEqual(cm_crash.exception.error_code, "client_crashed")
+            self.assertIn("crash-2026-12-06_00.00.01-client.txt", str(cm_crash.exception))
+
 
 if __name__ == "__main__":
     unittest.main()

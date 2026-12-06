@@ -331,33 +331,23 @@ def _list_installed_cma_jars(game_root: Path) -> list[str]:
         return []
 
 
-def list_instances(
-    prism_root: CmaPaths | Path | str | None = None,
-    shadow_workspace: Path | str | None = None,
+def _build_instance_record(
+    subdir: Path,
     *,
-    strict_process_check: bool = False,
-) -> list[InstanceRecord]:
-    """Discover all Prism Launcher instances with live process and bridge config status."""
-    if isinstance(prism_root, CmaPaths):
-        if shadow_workspace is None:
-            shadow_workspace = prism_root.shadow_workspace
-        prism_root = prism_root.prism_root
-    proot = resolve_prism_root(prism_root)
-    sws = Path(shadow_workspace) if shadow_workspace is not None else None
-    instances_dir = get_instances_dir(proot)
-    processes = list_candidate_processes(strict=strict_process_check)
+    shadow_workspace: Path | None,
+    processes: list[Any] | None,
+    include_processes: bool,
+) -> InstanceRecord | None:
+    cfg = _read_key_value_file(subdir / "instance.cfg")
+    if not cfg:
+        return None
+    display_name = cfg.get("name", "").strip() or subdir.name
+    game_root = resolve_game_root(subdir, shadow_workspace=shadow_workspace)
+    mc_ver, loader, loader_uid, loader_ver = _read_mmc_pack(subdir)
+    rt_root = resolve_instance_runtime_root(game_root, shadow_workspace=shadow_workspace)
+    runtime_reg = read_cma_runtime_registry(game_root, shadow_workspace=shadow_workspace)
 
-    records: list[InstanceRecord] = []
-    for subdir in sorted((p for p in instances_dir.iterdir() if p.is_dir()), key=lambda p: p.name.lower()):
-        cfg = _read_key_value_file(subdir / "instance.cfg")
-        if not cfg:
-            continue
-        display_name = cfg.get("name", "").strip() or subdir.name
-        game_root = resolve_game_root(subdir, shadow_workspace=sws)
-        mc_ver, loader, loader_uid, loader_ver = _read_mmc_pack(subdir)
-        rt_root = resolve_instance_runtime_root(game_root, shadow_workspace=sws)
-        runtime_reg = read_cma_runtime_registry(game_root, shadow_workspace=sws)
-
+    if include_processes:
         reg_pid = 0
         reg_started = ""
         reg_updated = ""
@@ -368,7 +358,7 @@ def list_instances(
 
         game = resolve_game_process(
             game_root,
-            processes=processes,
+            processes=processes or [],
             registry_pid=reg_pid,
             registry_started_at=reg_started,
             registry_updated_at=reg_updated,
@@ -377,46 +367,86 @@ def list_instances(
             runtime_reg["processActive"] = bool(game.running and game.pid == reg_pid)
             runtime_reg["staleProcessId"] = game.stale_registry_pid
             runtime_reg["staleReason"] = game.stale_reason
+        running_flag = game.running
+        pid_val = game.pid
+        match_method = game.method
+        start_time_str = format_iso_utc(game.start_time_utc)
+        stale_pid = game.stale_registry_pid
+        stale_reason = game.stale_reason
+    else:
+        running_flag = False
+        pid_val = 0
+        match_method = "skipped"
+        start_time_str = ""
+        stale_pid = 0
+        stale_reason = ""
 
-        toml_path = game_root / "config" / "cma" / "cma-client.toml"
-        try:
-            bridge_cfg = read_bridge_toml(toml_path)
-        except (OSError, UnicodeDecodeError, ValueError, CmaError) as exc:
-            bridge_cfg = {
-                "configured": toml_path.exists(),
-                "enabled": False,
-                "port": 0,
-                "autoArmOnStart": False,
-                "allowMultiplayerControl": False,
-                "suppressMouseGrab": False,
-                "allowBackgroundControl": False,
-                "error": str(exc),
-            }
-        records.append(
-            InstanceRecord(
-                {
-                    "instanceId": subdir.name,
-                    "name": display_name,
-                    "instancePath": str(subdir),
-                    "gameRoot": str(game_root),
-                    "minecraftVersion": mc_ver,
-                    "loader": loader,
-                    "loaderUid": loader_uid,
-                    "loaderVersion": loader_ver,
-                    "running": game.running,
-                    "pid": game.pid,
-                    "processId": game.pid,
-                    "processMatch": game.method,
-                    "processStartTimeUtc": format_iso_utc(game.start_time_utc),
-                    "staleRegistryPid": game.stale_registry_pid,
-                    "staleRegistryReason": game.stale_reason,
-                    "runtimeRoot": str(rt_root),
-                    "cmaRuntime": runtime_reg,
-                    "bridge": bridge_cfg,
-                    "cmaJars": _list_installed_cma_jars(game_root),
-                }
-            )
+    toml_path = game_root / "config" / "cma" / "cma-client.toml"
+    try:
+        bridge_cfg = read_bridge_toml(toml_path)
+    except (OSError, UnicodeDecodeError, ValueError, CmaError) as exc:
+        bridge_cfg = {
+            "configured": toml_path.exists(),
+            "enabled": False,
+            "port": 0,
+            "autoArmOnStart": False,
+            "allowMultiplayerControl": False,
+            "suppressMouseGrab": False,
+            "allowBackgroundControl": False,
+            "error": str(exc),
+        }
+    return InstanceRecord(
+        {
+            "instanceId": subdir.name,
+            "name": display_name,
+            "instancePath": str(subdir),
+            "gameRoot": str(game_root),
+            "minecraftVersion": mc_ver,
+            "loader": loader,
+            "loaderUid": loader_uid,
+            "loaderVersion": loader_ver,
+            "running": running_flag,
+            "pid": pid_val,
+            "processId": pid_val,
+            "processMatch": match_method,
+            "processStartTimeUtc": start_time_str,
+            "staleRegistryPid": stale_pid,
+            "staleRegistryReason": stale_reason,
+            "runtimeRoot": str(rt_root),
+            "cmaRuntime": runtime_reg,
+            "bridge": bridge_cfg,
+            "cmaJars": _list_installed_cma_jars(game_root),
+        }
+    )
+
+
+def list_instances(
+    prism_root: CmaPaths | Path | str | None = None,
+    shadow_workspace: Path | str | None = None,
+    *,
+    strict_process_check: bool = False,
+    include_processes: bool = True,
+) -> list[InstanceRecord]:
+    """Discover all Prism Launcher instances with live process and bridge config status."""
+    if isinstance(prism_root, CmaPaths):
+        if shadow_workspace is None:
+            shadow_workspace = prism_root.shadow_workspace
+        prism_root = prism_root.prism_root
+    proot = resolve_prism_root(prism_root)
+    sws = Path(shadow_workspace) if shadow_workspace is not None else None
+    instances_dir = get_instances_dir(proot)
+    processes = list_candidate_processes(strict=strict_process_check) if include_processes else []
+
+    records: list[InstanceRecord] = []
+    for subdir in sorted((p for p in instances_dir.iterdir() if p.is_dir()), key=lambda p: p.name.lower()):
+        rec = _build_instance_record(
+            subdir,
+            shadow_workspace=sws,
+            processes=processes,
+            include_processes=include_processes,
         )
+        if rec is not None:
+            records.append(rec)
     return records
 
 
@@ -426,16 +456,44 @@ def resolve_instance(
     shadow_workspace: Path | str | None = None,
     *,
     strict_process_check: bool = False,
+    include_processes: bool = True,
 ) -> InstanceRecord:
     """Resolve one Prism instance by exact folder ID first, then exact display name; fail closed."""
     selector = (instance_ref or "").strip()
     if not selector:
         raise UsageError("Instance identifier (--id) must not be empty.", code="missing_instance_id")
 
+    # Fast single-directory path when caller only needs metadata/gameRoot (e.g. resolve_bridge on every RPC).
+    if not include_processes and "/" not in selector and "\\" not in selector and selector not in {".", ".."}:
+        eff_prism = prism_root
+        eff_sws = shadow_workspace
+        if isinstance(eff_prism, CmaPaths):
+            if eff_sws is None:
+                eff_sws = eff_prism.shadow_workspace
+            eff_prism = eff_prism.prism_root
+        proot = resolve_prism_root(eff_prism)
+        sws = Path(eff_sws) if eff_sws is not None else None
+        instances_dir = get_instances_dir(proot)
+        exact_dir = instances_dir / selector
+        if exact_dir.is_dir() and (exact_dir / "instance.cfg").is_file():
+            # Ensure no ambiguous case-differing siblings exist before taking fast path.
+            sel_low = selector.lower()
+            exact_hits = [p for p in instances_dir.iterdir() if p.is_dir() and p.name == selector]
+            if len(exact_hits) == 1:
+                rec = _build_instance_record(
+                    exact_hits[0],
+                    shadow_workspace=sws,
+                    processes=None,
+                    include_processes=False,
+                )
+                if rec is not None:
+                    return rec
+
     instances = list_instances(
         prism_root=prism_root,
         shadow_workspace=shadow_workspace,
         strict_process_check=strict_process_check,
+        include_processes=include_processes,
     )
     sel_low = selector.lower()
 
@@ -1784,6 +1842,36 @@ def _validate_create_world_options(options: dict[str, Any]) -> dict[str, Any]:
     return normalized
 
 
+def _tail_latest_log(game_root: Path, max_lines: int = 20) -> list[str]:
+    log_path = game_root / "logs" / "latest.log"
+    if not log_path.is_file():
+        return []
+    try:
+        lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
+        return lines[-max_lines:]
+    except OSError:
+        return []
+
+
+def _find_startup_crash_files(inst_path: Path, game_root: Path, since_epoch: float) -> list[str]:
+    pat = re.compile(r"^(crash-.*\.txt|hs_err_pid\d+\.log)$")
+    found: list[str] = []
+    for folder in (game_root / "crash-reports", game_root, inst_path):
+        if not folder.is_dir():
+            continue
+        try:
+            for entry in folder.iterdir():
+                if entry.is_file() and pat.match(entry.name):
+                    try:
+                        if entry.stat().st_mtime >= since_epoch:
+                            found.append(str(entry))
+                    except OSError:
+                        pass
+        except OSError:
+            continue
+    return sorted(set(found))
+
+
 def _ready_instance(
     inst: InstanceRecord,
     *,
@@ -1847,6 +1935,11 @@ def _ready_instance(
         deadline = time.monotonic() + timeout_seconds
         delay = 0.25
         next_full_resolve = 0.0
+        launch_epoch = attempt_started.timestamp() - 2.0
+        inst_path_obj = Path(str(inst.get("instancePath") or ""))
+        game_root_obj = Path(str(inst.get("gameRoot") or ""))
+        observed_pid = 0
+        observed_start_utc: datetime | None = None
         while True:
             _check_lifecycle_cancelled(cancel_event, "ready_wait_bridge")
             now = time.monotonic()
@@ -1874,6 +1967,65 @@ def _ready_instance(
                         code="prism_launch_failed",
                         details={"instance": inst["name"], "launchFailure": failure},
                     )
+                if allow_full:
+                    # Track spawned JVM so startup crashes fail fast instead of burning the full ready timeout.
+                    if observed_pid <= 0:
+                        try:
+                            ref_live = resolve_instance(
+                                inst["instanceId"],
+                                prism_root=prism_root,
+                                shadow_workspace=shadow_workspace,
+                            )
+                            if ref_live["running"] and ref_live["pid"] > 0:
+                                observed_pid = int(ref_live["pid"])
+                                observed_start_utc = parse_utc_timestamp(ref_live["processStartTimeUtc"])
+                        except Exception:
+                            pass
+                    else:
+                        live_check = get_live_pid_info(observed_pid)
+                        exited = live_check is None or (
+                            observed_start_utc is not None
+                            and live_check.start_time_utc is not None
+                            and abs((live_check.start_time_utc - observed_start_utc).total_seconds()) > 5.0
+                        )
+                        if exited:
+                            crashes = _find_startup_crash_files(inst_path_obj, game_root_obj, launch_epoch)
+                            log_tail = _tail_latest_log(game_root_obj, max_lines=20)
+                            crash_note = f" Crash report(s): {', '.join(Path(c).name for c in crashes)}." if crashes else ""
+                            raise BridgeError(
+                                f"Client process (PID {observed_pid}) for '{inst['name']}' exited before CMA bridge became ready.{crash_note}",
+                                code="client_crashed" if crashes else "client_exited_early",
+                                details={
+                                    "instance": inst["name"],
+                                    "pid": observed_pid,
+                                    "crashFiles": crashes,
+                                    "latestLogTail": log_tail,
+                                },
+                            )
+                    # Also fail fast if a brand-new crash report appeared and no JVM is alive for this instance.
+                    if observed_pid <= 0 and game_root_obj.is_dir():
+                        crashes = _find_startup_crash_files(inst_path_obj, game_root_obj, launch_epoch)
+                        if crashes:
+                            try:
+                                ref_after = resolve_instance(
+                                    inst["instanceId"],
+                                    prism_root=prism_root,
+                                    shadow_workspace=shadow_workspace,
+                                )
+                                still_running = bool(ref_after["running"])
+                            except Exception:
+                                still_running = False
+                            if not still_running:
+                                log_tail = _tail_latest_log(game_root_obj, max_lines=20)
+                                raise BridgeError(
+                                    f"Client for '{inst['name']}' crashed during startup ({', '.join(Path(c).name for c in crashes)}).",
+                                    code="client_crashed",
+                                    details={
+                                        "instance": inst["name"],
+                                        "crashFiles": crashes,
+                                        "latestLogTail": log_tail,
+                                    },
+                                )
             if time.monotonic() >= deadline:
                 raise BridgeError(
                     f"Timed out waiting {timeout_seconds}s for CMA bridge on '{inst['name']}'.",
@@ -3188,6 +3340,17 @@ def register_instance(subparsers: argparse._SubParsersAction) -> None:
     _add_common_flags(p_list)
     p_list.set_defaults(handler=_handle_list, command="instance list")
 
+    # Top-level convenience alias `cma instances` -> `cma instance list` (matches MCP `cma_instances`)
+    p_top_instances = subparsers.add_parser(
+        "instances",
+        help="Alias for `cma instance list`: list all Prism instances with live JVM and bridge config status.",
+        description="Discover all Prism Launcher instances under prismlauncher.cfg InstanceDir (alias for `cma instance list`).",
+        epilog="Exit codes: 0=ok, 2=invalid Prism root.\nExample: cma instances --json",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    _add_common_flags(p_top_instances)
+    p_top_instances.set_defaults(handler=_handle_list, command="instance list")
+
     # status
     p_status = inst_sub.add_parser(
         "status",
@@ -3200,9 +3363,10 @@ def register_instance(subparsers: argparse._SubParsersAction) -> None:
     _add_common_flags(p_status)
     p_status.set_defaults(handler=_handle_status, command="instance status")
 
-    # install
+    # install (alias: install-mod)
     p_install = inst_sub.add_parser(
         "install",
+        aliases=["install-mod"],
         help="Install a mod JAR (or auto-matched CMA edition) into a stopped instance with backup & SHA-256 verification.",
         description=(
             "Safely install a mod JAR into an instance's mods/ folder.\n"

@@ -41,6 +41,7 @@ def get_git_stamp(repo_root: Path | None) -> str:
     try:
         cnt = subprocess.run(
             ["git", "-C", str(repo_root), "rev-list", "--count", "HEAD"],
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             timeout=5,
@@ -50,6 +51,7 @@ def get_git_stamp(repo_root: Path | None) -> str:
             return ""
         sha = subprocess.run(
             ["git", "-C", str(repo_root), "rev-parse", "--short=7", "HEAD"],
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             timeout=5,
@@ -128,6 +130,7 @@ def _probe_jdk_home(candidate_home: Path, source: str) -> dict[str, Any] | None:
         try:
             proc = subprocess.run(
                 [str(java_exe), "-version"],
+                stdin=subprocess.DEVNULL,
                 capture_output=True,
                 text=True,
                 timeout=5,
@@ -634,7 +637,14 @@ def _run_gradle_plan(plan: dict[str, Any], *, as_json: bool = False) -> None:
         cmd = [str(wrapper_path), *plan["arguments"]]
     # Redirect Gradle stdout to stderr in --json mode so stdout remains pure valid JSON.
     stdout_target = sys.stderr if as_json else None
-    proc = subprocess.run(cmd, cwd=plan["projectDir"], env=env, stdout=stdout_target, check=False)
+    proc = subprocess.run(
+        cmd,
+        cwd=plan["projectDir"],
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=stdout_target,
+        check=False,
+    )
     if proc.returncode != 0:
         raise CmaError(
             f"Gradle build failed in {plan['projectDir']} (exit {proc.returncode}).",

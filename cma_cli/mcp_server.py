@@ -1128,6 +1128,7 @@ class CmaMcpServer:
                 "Discover Prism Launcher instances, running status, MC version, loader, bridge port, PID, and current MCP default (never exposes tokens).",
                 {
                     "running_only": {"type": "boolean", "description": "If true, return only currently running instances."},
+                    "query": {"type": "string", "minLength": 1, "description": "Optional case-insensitive substring filter matching instanceId or display name."},
                 },
                 read_only=True,
             ),
@@ -1196,7 +1197,7 @@ class CmaMcpServer:
                     **_target_props(include_session_guard=True),
                     "action": {"type": "string", "minLength": 1, "description": "Exact CMA action name."},
                     "arguments": {"type": "object", "description": "Action argument object matching its schema."},
-                    "timeout_ticks": {"type": "integer", "minimum": 1, "maximum": 144000, "description": "Action timeout in client ticks (1..144000, default 200)."},
+                    "timeout_ticks": {"type": "integer", "minimum": 1, "maximum": 144000, "description": "Action timeout in client ticks (1..144000; when omitted, derives from arguments.timeoutTicks/maximumTicks or explicit wall_timeout, else defaults to 200)."},
                     "wall_timeout": {"type": "number", "exclusiveMinimum": 0, "maximum": 86400, "description": "Max wall-clock wait seconds (<= 86400, default 180)."},
                     "lease_handle": {"type": "string", "minLength": 1, "pattern": _NON_BLANK_PATTERN, "description": "Optional private lease handle (`lease-<16hex>`) from cma_lease(claim)."},
                     "expected_screen_epoch": {"type": "integer", "minimum": 0, "maximum": 9007199254740991, "description": "Optional non-negative screenEpoch guard for GUI mutations."},
@@ -1437,7 +1438,7 @@ class CmaMcpServer:
         _reg(
             _tool_def(
                 "cma_session_gap",
-                "File a private CMA workflow-gap report into the active evidence session. New gaps require task, phase, expected, actual, attempted (non-empty), cma_version, and update_status; repeat gaps with repeat_of (prior gap UUID) require actual and inherit omitted fields.",
+                "File a private CMA workflow-gap report into the active evidence session. New gaps require task, phase, expected, actual, and attempted (non-empty); cma_version defaults to the running CMA version and update_status defaults to 'not-checked' when omitted. Repeat gaps with repeat_of (prior gap UUID) require actual and inherit omitted fields.",
                 {
                     "task": {"type": "string", "minLength": 1, "description": "Intended task being performed (required for new gaps)."},
                     "phase": {
@@ -1453,8 +1454,8 @@ class CmaMcpServer:
                         "minItems": 1,
                         "description": "Non-empty list of CMA routes/actions attempted first (required for new gaps).",
                     },
-                    "cma_version": {"type": "string", "minLength": 1, "description": "Observed CMA version (required for new gaps)."},
-                    "update_status": {"type": "string", "minLength": 1, "description": "Observed package/update check status (required for new gaps)."},
+                    "cma_version": {"type": "string", "minLength": 1, "description": "Optional observed CMA version (defaults to active cma_cli.__version__)."},
+                    "update_status": {"type": "string", "minLength": 1, "description": "Optional package/update check status (defaults to 'not-checked')."},
                     "category": {
                         "type": "string",
                         "enum": list(GAP_CATEGORIES),
@@ -1462,8 +1463,9 @@ class CmaMcpServer:
                     },
                     "workaround": {"type": "string", "description": "Optional workaround used."},
                     "suggested": {
-                        "type": "string",
-                        "description": "Optional suggested CMA capability.",
+                        "type": ["string", "array"],
+                        "items": {"type": "string", "minLength": 1},
+                        "description": "Optional suggested CMA capability (string or list of strings).",
                     },
                     "windows_control": {
                         "type": "string",
@@ -1509,6 +1511,7 @@ class CmaMcpServer:
                         "confirm": {"type": "boolean", "description": "Must be explicitly true (confirms owner authorization for launching/readying this instance)."},
                         "menu_only": {"type": "boolean", "description": "If true, stop once the bridge is ready at the title screen (default false)."},
                         "world_name": {"type": "string", "minLength": 1, "description": "Optional exact singleplayer world name to enter."},
+                        "world_folder_id": {"type": "string", "minLength": 1, "pattern": _NON_BLANK_PATTERN, "description": "Optional exact singleplayer save folder ID to enter (disambiguates copied worlds with duplicate LevelName)."},
                         "world_index": {"type": "integer", "minimum": 0, "maximum": 2147483647, "description": "Optional 0-based singleplayer world index."},
                         "timeout_seconds": {"type": "integer", "minimum": 10, "maximum": 7200, "description": "Timeout in seconds (10..7200, default 300)."},
                     },
@@ -1540,10 +1543,16 @@ class CmaMcpServer:
         prism_root, shadow_ws = self._resolve_prism_and_shadow()
         records = list_instances(prism_root, shadow_ws)
         running_only = bool(args.get("running_only", False))
+        query = (args.get("query") or "").strip().lower()
         items: list[dict[str, Any]] = []
         for rec in records:
             if running_only and not rec.get("running"):
                 continue
+            if query:
+                iid = str(rec.get("instanceId") or "").lower()
+                nm = str(rec.get("name") or "").lower()
+                if query not in iid and query not in nm:
+                    continue
             bridge = rec.get("bridge") if isinstance(rec.get("bridge"), dict) else {}
             items.append(
                 {
@@ -1613,6 +1622,13 @@ class CmaMcpServer:
             {
                 "instanceId": conn.instance_id,
                 "baseUrl": conn.base_url,
+                "pid": conn.pid,
+                "startTimeUtc": conn.start_time_utc,
+                "process": {
+                    "pid": conn.pid,
+                    "startTimeUtc": conn.start_time_utc,
+                    "running": bool(conn.pid),
+                },
                 "tokenSha256Prefix": token_prefix,
                 "health": health,
                 "status": status,
@@ -1764,8 +1780,18 @@ class CmaMcpServer:
         arguments = args.get("arguments")
         if arguments is None:
             arguments = {}
-        timeout_ticks = int(args.get("timeout_ticks", 200))
         wall_timeout = float(args.get("wall_timeout", 180.0))
+        if "timeout_ticks" in args and args["timeout_ticks"] is not None:
+            timeout_ticks = int(args["timeout_ticks"])
+        else:
+            derived = 200
+            for inner_key in ("timeoutTicks", "maximumTicks"):
+                inner_val = arguments.get(inner_key)
+                if isinstance(inner_val, (int, float)) and not isinstance(inner_val, bool) and inner_val > 0:
+                    derived = max(derived, int(inner_val) + 200)
+            if "wall_timeout" in args and args["wall_timeout"] is not None:
+                derived = max(derived, int(wall_timeout * 20))
+            timeout_ticks = min(144000, max(1, derived))
         expected_epoch = args.get("expected_screen_epoch")
         lease_handle = self._extract_optional_lease_handle(args)
         client, conn = self._resolve_bridge_client(args)
@@ -2252,7 +2278,7 @@ class CmaMcpServer:
             except ValueError as exc:
                 raise UsageError("repeat_of must be a valid gap report UUID.", code="invalid_arguments") from exc
         else:
-            for req_field in ("task", "phase", "expected", "cma_version", "update_status"):
+            for req_field in ("task", "phase", "expected"):
                 if not (args.get(req_field) or "").strip():
                     raise UsageError(
                         f"New workflow-gap reports require non-blank `{req_field}` (or pass `repeat_of` to inherit from a prior report).",
@@ -2266,7 +2292,12 @@ class CmaMcpServer:
                 )
 
         raw_suggested = args.get("suggested")
-        suggested_list = [raw_suggested.strip()] if isinstance(raw_suggested, str) and raw_suggested.strip() else []
+        if isinstance(raw_suggested, str):
+            suggested_list = [raw_suggested.strip()] if raw_suggested.strip() else []
+        elif isinstance(raw_suggested, list):
+            suggested_list = [s.strip() for s in raw_suggested if isinstance(s, str) and s.strip()]
+        else:
+            suggested_list = []
         ns = argparse.Namespace(
             repo=self.repo,
             prism=self.prism,
@@ -2353,6 +2384,7 @@ class CmaMcpServer:
             shadow_workspace=shadow_ws,
             menu_only=bool(args.get("menu_only", False)),
             world_name=(args.get("world_name") or "").strip(),
+            world_folder_id=(args.get("world_folder_id") or "").strip(),
             world_index=args.get("world_index"),
             timeout_seconds=int(args.get("timeout_seconds", 300)),
             cancel_event=self._current_cancel_event(),
@@ -3106,7 +3138,22 @@ class CmaMcpServer:
                         return
                     try:
                         resp = h.result()
-                    except Exception:
+                    except Exception as exc:
+                        if not ent.cancel_event.is_set() and not shutting_down.is_set():
+                            try:
+                                self._write_json_frame(
+                                    out_stream,
+                                    self._jsonrpc_error(
+                                        rid,
+                                        _JSONRPC_INTERNAL_ERROR,
+                                        redact_text(
+                                            str(exc) or type(exc).__name__,
+                                            extra_tokens=self._discovered_tokens(),
+                                        ),
+                                    ),
+                                )
+                            except Exception:
+                                pass
                         return
                     if resp is not None and not ent.cancel_event.is_set() and not shutting_down.is_set():
                         try:
@@ -3351,8 +3398,15 @@ class CmaMcpServer:
                                     elif not h.cancelled():
                                         try:
                                             res = h.result()
-                                        except Exception:
-                                            res = None
+                                        except Exception as exc:
+                                            res = self._jsonrpc_error(
+                                                member_id,
+                                                _JSONRPC_INTERNAL_ERROR,
+                                                redact_text(
+                                                    str(exc) or type(exc).__name__,
+                                                    extra_tokens=self._discovered_tokens(),
+                                                ),
+                                            )
                                     if res is not None and not member_ent.cancel_event.is_set():
                                         with batch_lock:
                                             to_cancel_local = _record_slot_locked(slot_i, res)

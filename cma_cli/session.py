@@ -21,6 +21,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Sequence
 
+from . import __version__
 from .config import (
     FILE_ATTRIBUTE_REPARSE_POINT,
     CmaPaths,
@@ -696,6 +697,7 @@ def _run_git(repo_root: Path, args: list[str], *, timeout: int = 60) -> tuple[in
     try:
         res = subprocess.run(
             ["git", "-C", str(repo_root), *args],
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -1419,6 +1421,8 @@ def _cmd_start(args: argparse.Namespace) -> int:
                     or not skill_current
                     or bool(unread_entries)
                 )
+                max_inline_unread = 5
+                compact_unread = unread_entries[:max_inline_unread]
                 update_check = {
                     "checked": True,
                     "feedAgent": feed_agent,
@@ -1433,7 +1437,8 @@ def _cmd_start(args: argparse.Namespace) -> int:
                     "remoteSequence": pkg.get("remoteSequence", 0),
                     "remoteError": pkg.get("remoteError", ""),
                     "unreadCount": len(unread_entries),
-                    "unreadEntries": unread_entries,
+                    "unreadEntries": compact_unread,
+                    "unreadEntriesTruncated": len(unread_entries) > max_inline_unread,
                     "updateAvailable": update_available,
                 }
                 write_event(
@@ -1505,21 +1510,22 @@ def _cmd_start(args: argparse.Namespace) -> int:
     ]
     if update_check and update_check.get("checked"):
         unread_list = update_check.get("unreadEntries") or []
+        total_unread = int(update_check.get("unreadCount", len(unread_list)) or 0)
         if unread_list:
             feed_agent = str(update_check.get("feedAgent") or "cli")
             preview_limit = 5
-            if len(unread_list) <= preview_limit:
-                text_lines.append(f"Unread CMA updates ({len(unread_list)}, agent={feed_agent}):")
+            if total_unread <= preview_limit:
+                text_lines.append(f"Unread CMA updates ({total_unread}, agent={feed_agent}):")
             else:
                 text_lines.append(
-                    f"Unread CMA updates ({len(unread_list)} total, showing first {preview_limit}, agent={feed_agent}):"
+                    f"Unread CMA updates ({total_unread} total, showing first {preview_limit}, agent={feed_agent}):"
                 )
             for entry in unread_list[:preview_limit]:
                 text_lines.append(
                     f"  #{entry.get('sequence')} ({entry.get('packageVersion', '')}): {entry.get('summary', '')}"
                 )
-            if len(unread_list) > preview_limit:
-                remaining = len(unread_list) - preview_limit
+            if total_unread > preview_limit:
+                remaining = total_unread - preview_limit
                 text_lines.append(
                     f"  ... and {remaining} more unread update(s); run `cma update check --agent {feed_agent}` "
                     f"to view all and `cma update ack --agent {feed_agent}` after reviewing."
@@ -1814,6 +1820,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
             shell=False,
             cwd=str(cwd),
             env=env,
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -2230,6 +2237,7 @@ def _submit_windows_gap(
     try:
         res = subprocess.run(
             ["gh", "issue", "create", "--repo", github_repo, "--title", title, "--body-file", str(body_path)],
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -2309,10 +2317,15 @@ def _execute_gap(
     phase = (args.phase or (str(prior_report.get("phase", "")) if prior_report else "")).strip()
     expected = (args.expected or (str(prior_report.get("expected", "")) if prior_report else "")).strip()
     actual = (args.actual or "").strip()
-    cma_version = (args.cma_version or (str(prior_report.get("cmaVersion", "")) if prior_report else "")).strip()
+    cma_version = (
+        args.cma_version
+        or (str(prior_report.get("cmaVersion", "")) if prior_report else "")
+        or __version__
+    ).strip()
     update_status = (
         args.update_status
         or (f"Repeat of {related_id}" if related_id else "")
+        or "not-checked"
     ).strip()
     category = (args.category or (str(prior_report.get("category", "capability")) if prior_report else "capability")).strip()
 

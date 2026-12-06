@@ -54,6 +54,7 @@ _ENV_KEYS_TO_CLEAR = (
     "CMA_ROOT",
     "CMA_SHADOW_ROOT",
     "CMA_CODEX_WORKSPACES_ROOT",
+    "WORKSPACES",
     "CMA_PRISM_ROOT",
     "CMA_SESSION_CONTEXT",
     "CMA_LEGACY_SESSION_ID",
@@ -1714,6 +1715,30 @@ class TestBuiltInGuides(IsolatedCmaTestCase):
                     match,
                     f"Forbidden legacy reference '{label}' found in guide '{topic}': {match.group(0) if match else ''}",
                 )
+
+    def test_session_gap_defaults_version_and_update_status_on_cli(self) -> None:
+        self.start_session(agent="Antigravity", purpose="Verify CLI gap defaults")
+        rc, payload, err = self.run_cma_json(
+            [
+                "session",
+                "gap",
+                "--task",
+                "CLI gap without explicit version",
+                "--phase",
+                "pre-launch",
+                "--expected",
+                "Auto-populates version and update status",
+                "--actual",
+                "Synthetic CLI test",
+                "--attempted",
+                "cma instances --json",
+            ]
+        )
+        self.assertEqual(rc, EXIT_OK, err)
+        self.assertTrue(payload["data"]["filed"])
+        saved = json.loads(Path(payload["data"]["path"]).read_text(encoding="utf-8"))
+        self.assertTrue(saved["cmaVersion"])
+        self.assertEqual(saved["updateStatus"], "not-checked")
 
 
 if __name__ == "__main__":

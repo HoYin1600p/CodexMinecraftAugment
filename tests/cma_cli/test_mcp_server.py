@@ -4562,6 +4562,204 @@ class TestMcpServerEndToEnd(unittest.TestCase):
                 out_stream.close()
                 reader.close()
 
+    def test_live_pipe_stdio_tools_call_does_not_deadlock_on_git_subprocess(self) -> None:
+        """Gap #5 P0 regression: live open stdin pipe on Windows/Linux must never deadlock `tools/call` via git subprocess."""
+        env = os.environ.copy()
+        env["CMA_PRISM_ROOT"] = str(self.prism_root)
+        env["CMA_SHADOW_ROOT"] = str(self.shadow_root)
+        env["PYTHONUNBUFFERED"] = "1"
+        proc = subprocess.Popen(
+            [sys.executable, "-B", "-m", "cma_cli", "mcp", "--default-instance", self.instance_id],
+            cwd=str(REPO_ROOT),
+            env=env,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            bufsize=1,
+        )
+        assert proc.stdin is not None and proc.stdout is not None
+
+        def _rpc(msg: dict[str, Any], timeout: float = 10.0) -> dict[str, Any]:
+            proc.stdin.write(json.dumps(msg) + "\n")
+            proc.stdin.flush()
+            out: list[str] = [""]
+
+            def _rd() -> None:
+                out[0] = proc.stdout.readline()
+
+            t = threading.Thread(target=_rd, daemon=True)
+            t.start()
+            t.join(timeout)
+            self.assertFalse(t.is_alive(), f"MCP stdio deadlocked waiting for response to {msg}")
+            self.assertTrue(out[0], f"MCP stdio closed early on {msg}")
+            return json.loads(out[0])
+
+        try:
+            r_init = _rpc({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": VALID_INIT_PARAMS})
+            self.assertIn("result", r_init)
+            proc.stdin.write(json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}) + "\n")
+            proc.stdin.flush()
+            # Keep stdin open (no EOF!) while calling tools that invoke resolve_paths() -> _git_origin_identity()
+            r_sess = _rpc({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "cma_session_status", "arguments": {}}})
+            self.assertEqual(r_sess["id"], 2)
+            self.assertFalse(r_sess["result"]["isError"])
+            r_inst = _rpc(
+                {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "cma_instances", "arguments": {"query": self.instance_id}}}
+            )
+            self.assertEqual(r_inst["id"], 3)
+            self.assertFalse(r_inst["result"]["isError"])
+            inst_payload = json.loads(r_inst["result"]["content"][0]["text"])
+            self.assertEqual(inst_payload["count"], 1)
+            self.assertEqual(inst_payload["instances"][0]["instanceId"], self.instance_id)
+        finally:
+            try:
+                proc.stdin.close()
+            except OSError:
+                pass
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=5)
+            if proc.stdout:
+                proc.stdout.close()
+            if proc.stderr:
+                proc.stderr.close()
+
+    def test_unhandled_worker_exception_returns_jsonrpc_internal_error(self) -> None:
+        """Gap #6 P0/P1 regression: unhandled worker exceptions in single and batch dispatch must emit -32603, never hang."""
+        srv = CmaMcpServer(
+            repo=REPO_ROOT,
+            prism=self.prism_root,
+            shadow=self.shadow_root,
+            default_instance=self.instance_id,
+            allow_lifecycle=False,
+        )
+        r_in, w_in = os.pipe()
+        r_out, w_out = os.pipe()
+        in_stream = os.fdopen(r_in, "rb", buffering=0)
+        writer = os.fdopen(w_in, "wb", buffering=0)
+        out_stream = os.fdopen(w_out, "wb", buffering=0)
+        reader = os.fdopen(r_out, "rb", buffering=0)
+
+        orig_handle = srv.handle_message
+
+        def _exploding_handle(msg: Any, **kwargs: Any) -> Any:
+            if isinstance(msg, dict) and msg.get("method") == "tools/call":
+                raise RuntimeError(f"synthetic worker crash with secret {VALID_TOKEN}")
+            return orig_handle(msg, **kwargs)
+
+        th = threading.Thread(target=srv.serve_stdio, args=(in_stream, out_stream), daemon=True)
+        with mock.patch.object(srv, "handle_message", side_effect=_exploding_handle):
+            th.start()
+            try:
+                writer.write((json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": VALID_INIT_PARAMS}) + "\n").encode("utf-8"))
+                writer.flush()
+                self.assertIn("result", json.loads(reader.readline().decode("utf-8")))
+                writer.write((json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}) + "\n").encode("utf-8"))
+                writer.flush()
+
+                # Single tools/call crash must return JSON-RPC -32603 (and redact token!)
+                writer.write((json.dumps({"jsonrpc": "2.0", "id": 20, "method": "tools/call", "params": {"name": "cma_guide", "arguments": {}}}) + "\n").encode("utf-8"))
+                writer.flush()
+                r20 = json.loads(reader.readline().decode("utf-8"))
+                self.assertEqual(r20["id"], 20)
+                self.assertEqual(r20["error"]["code"], -32603)
+                self.assertNotIn(VALID_TOKEN, json.dumps(r20))
+
+                # Batch tools/call crash must also return JSON-RPC -32603
+                writer.write((json.dumps([{"jsonrpc": "2.0", "id": 21, "method": "tools/call", "params": {"name": "cma_guide", "arguments": {}}}]) + "\n").encode("utf-8"))
+                writer.flush()
+                r21_batch = json.loads(reader.readline().decode("utf-8"))
+                self.assertIsInstance(r21_batch, list)
+                self.assertEqual(r21_batch[0]["id"], 21)
+                self.assertEqual(r21_batch[0]["error"]["code"], -32603)
+                self.assertNotIn(VALID_TOKEN, json.dumps(r21_batch))
+            finally:
+                try:
+                    writer.close()
+                except OSError:
+                    pass
+                th.join(timeout=3.0)
+                in_stream.close()
+                out_stream.close()
+                reader.close()
+
+    def test_mcp_live_trial_p1_and_p2_enhancements(self) -> None:
+        """Regressions for Gaps #4, #7, #9, #10, #11, #12: status pid, instances query, call timeout_ticks, ready world_folder_id, gap defaults & suggested array."""
+        srv = self._make_server(allow_lifecycle=True)
+
+        # Gap #10: cma_status exposes pid, startTimeUtc, and process object
+        res_st, p_st = self._call_tool(srv, "cma_status")
+        self.assertFalse(res_st["isError"])
+        self.assertEqual(p_st["pid"], os.getpid())
+        self.assertIn("startTimeUtc", p_st)
+        self.assertEqual(p_st["process"]["pid"], os.getpid())
+        self.assertTrue(p_st["process"]["running"])
+
+        # Gap #7: cma_instances supports case-insensitive query filter
+        res_q1, p_q1 = self._call_tool(srv, "cma_instances", {"query": self.instance_id.upper()})
+        self.assertFalse(res_q1["isError"])
+        self.assertEqual(p_q1["count"], 1)
+        res_q0, p_q0 = self._call_tool(srv, "cma_instances", {"query": "no-such-instance-xyz"})
+        self.assertFalse(res_q0["isError"])
+        self.assertEqual(p_q0["count"], 0)
+
+        # Gap #11: cma_call derives timeout_ticks from arguments.timeoutTicks/maximumTicks or explicit wall_timeout
+        captured_ticks: list[int] = []
+        orig_call_action = mcp_mod.BridgeClient.call_action
+
+        def _spy_call_action(client_self: Any, action: str, arguments: Any = None, **kwargs: Any) -> Any:
+            captured_ticks.append(int(kwargs.get("timeout_ticks", -1)))
+            return orig_call_action(client_self, action, arguments, **kwargs)
+
+        with mock.patch.object(mcp_mod.BridgeClient, "call_action", _spy_call_action):
+            self._call_tool(srv, "cma_call", {"action": "client.state", "arguments": {}})
+            self._call_tool(srv, "cma_call", {"action": "client.state", "arguments": {"timeoutTicks": 1200}})
+            self._call_tool(srv, "cma_call", {"action": "client.state", "arguments": {}, "wall_timeout": 90})
+            self._call_tool(srv, "cma_call", {"action": "client.state", "arguments": {"timeoutTicks": 1200}, "timeout_ticks": 500})
+        self.assertEqual(captured_ticks, [200, 1400, 1800, 500])
+
+        # Gap #9: cma_instance_ready forwards world_folder_id
+        with mock.patch.object(mcp_mod, "_ready_instance", return_value={"ready": True}) as ready_mock:
+            res_r, _ = self._call_tool(
+                srv,
+                "cma_instance_ready",
+                {"instance": self.instance_id, "confirm": True, "world_folder_id": "CopiedWorld_01"},
+            )
+            self.assertFalse(res_r["isError"])
+            self.assertEqual(ready_mock.call_args.kwargs.get("world_folder_id"), "CopiedWorld_01")
+
+        # Gaps #4 & #12: cma_session_gap defaults cma_version/update_status and accepts suggested as list[str]
+        out_buf = io.StringIO()
+        with mock.patch.object(session_mod, "sync_audit_history", return_value={"synchronized": 0, "historyRoot": ""}):
+            with contextlib.redirect_stdout(out_buf):
+                rc = cli.main(
+                    ["session", "start", "--agent", "mcp-gap-test", "--purpose", "Verify gap defaults", "--skip-update-check", "--json"]
+                )
+        self.assertEqual(rc, EXIT_OK)
+        res_g, p_g = self._call_tool(
+            srv,
+            "cma_session_gap",
+            {
+                "task": "Verify omitted version and suggested array",
+                "phase": "in-client",
+                "expected": "Defaults applied cleanly",
+                "actual": "Synthetic gap test",
+                "attempted": ["cma_status"],
+                "suggested": ["First suggestion", "Second suggestion"],
+            },
+        )
+        self.assertFalse(res_g["isError"], f"Unexpected gap failure: {p_g}")
+        self.assertTrue(p_g["filed"])
+        saved_gap = json.loads(Path(p_g["path"]).read_text(encoding="utf-8"))
+        self.assertEqual(saved_gap["cmaVersion"], mcp_mod.__version__)
+        self.assertEqual(saved_gap["updateStatus"], "not-checked")
+        self.assertIn("First suggestion", saved_gap["suggestedCapability"])
+        self.assertIn("Second suggestion", saved_gap["suggestedCapability"])
+
 
 if __name__ == "__main__":
     unittest.main()

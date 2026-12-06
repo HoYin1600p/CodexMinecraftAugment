@@ -10,6 +10,8 @@ import shutil
 import stat
 import subprocess
 import tempfile
+import threading
+import time
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -215,6 +217,7 @@ def resolve_canonical_git_root(path: Path) -> Path:
     try:
         res = subprocess.run(
             ["git", "-C", str(path), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             timeout=5,
@@ -225,7 +228,7 @@ def resolve_canonical_git_root(path: Path) -> Path:
             main = common.parent
             if is_cma_repo_root(main):
                 return main
-    except OSError:
+    except (OSError, subprocess.SubprocessError):
         pass
     return path.resolve()
 
@@ -326,8 +329,8 @@ def resolve_shadow_root(explicit: str | Path | None = None) -> Path:
         raw = Path(os.path.abspath(str(Path(explicit).expanduser())))
         assert_no_reparse_components(raw)
         return raw
-    for env_key in ("CMA_SHADOW_ROOT", "CMA_CODEX_WORKSPACES_ROOT"):
-        val = os.environ.get(env_key)
+    for env_key in ("CMA_SHADOW_ROOT", "CMA_CODEX_WORKSPACES_ROOT", "WORKSPACES"):
+        val = (os.environ.get(env_key) or "").strip()
         if val:
             raw = Path(os.path.abspath(str(Path(val).expanduser())))
             assert_no_reparse_components(raw)
@@ -350,11 +353,28 @@ def resolve_shadow_root(explicit: str | Path | None = None) -> Path:
     return raw
 
 
+_GIT_ORIGIN_CACHE_LOCK = threading.Lock()
+_GIT_ORIGIN_CACHE: dict[str, tuple[float, tuple[str, str]]] = {}
+_GIT_ORIGIN_CACHE_TTL_SECONDS = 60.0
+
+
+def _clear_git_origin_cache() -> None:
+    with _GIT_ORIGIN_CACHE_LOCK:
+        _GIT_ORIGIN_CACHE.clear()
+
+
 def _git_origin_identity(repo_root: Path) -> tuple[str, str]:
+    cache_key = os.path.abspath(str(repo_root))
+    now = time.monotonic()
+    with _GIT_ORIGIN_CACHE_LOCK:
+        cached = _GIT_ORIGIN_CACHE.get(cache_key)
+        if cached is not None and (now - cached[0]) < _GIT_ORIGIN_CACHE_TTL_SECONDS:
+            return cached[1]
     remote = ""
     try:
         res = subprocess.run(
             ["git", "-C", str(repo_root), "remote", "get-url", "origin"],
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             timeout=5,
@@ -362,7 +382,7 @@ def _git_origin_identity(repo_root: Path) -> tuple[str, str]:
         )
         if res.returncode == 0:
             remote = res.stdout.strip()
-    except OSError:
+    except (OSError, subprocess.SubprocessError):
         remote = ""
     identity = re.sub(r"\.git$", "", remote)
     ssh_m = re.match(r"^git@([^:]+):(.+)$", identity)
@@ -377,7 +397,12 @@ def _git_origin_identity(repo_root: Path) -> tuple[str, str]:
     name = identity.rsplit("/", 1)[-1] if remote else repo_root.name
     if not re.match(r"^[A-Za-z0-9._-]+$", name):
         name = "CodexMinecraftAugment"
-    return name, identity
+    result = (name, identity)
+    with _GIT_ORIGIN_CACHE_LOCK:
+        if len(_GIT_ORIGIN_CACHE) >= 64:
+            _GIT_ORIGIN_CACHE.clear()
+        _GIT_ORIGIN_CACHE[cache_key] = (now, result)
+    return result
 
 
 def checkout_sha256(repo_root: Path) -> str:
