@@ -7,7 +7,8 @@ param(
     [switch]$NoFetch,
     # Which managed user skill copies to refresh. 'all' keeps the Codex and Claude Code copies current.
     [ValidateSet('codex', 'claude', 'all')]
-    [string]$SkillAgent = 'all'
+    [string]$SkillAgent = 'all',
+    [switch]$AllowNonOfficialRemote
 )
 
 Set-StrictMode -Version Latest
@@ -49,7 +50,9 @@ if ($status.remoteStatus -eq 'update_available') {
     $manifest = Get-CmaPackageManifest -RepositoryRoot $root
 }
 
-$validation = (& (Join-Path $PSScriptRoot 'Test-CmaPackage.ps1') -RepositoryRoot $root) | ConvertFrom-Json
+$verifyArgs = @{ RepositoryRoot = $root }
+if ($AllowNonOfficialRemote) { $verifyArgs.AllowNonOfficialRemote = $true }
+$validation = (& (Join-Path $PSScriptRoot 'Test-CmaPackage.ps1') @verifyArgs) | ConvertFrom-Json
 # Verified refresh of the managed user skill copies; each is replaced only when its fingerprint differs
 # from the manifest (backup first), exactly as the Codex copy always was. A manifest without a Claude
 # skill binding (older package) refreshes only the Codex copy.

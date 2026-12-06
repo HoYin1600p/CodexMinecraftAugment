@@ -27,7 +27,7 @@ REGISTRY_UPDATE_GRACE_SECONDS = 5.0
 _PRISM_ENTRY_RE = re.compile(
     r"(?i)NewLaunch\.jar|org\.prismlauncher\.EntryPoint|org\.multimc\.EntryPoint"
 )
-_GAME_DIR_OPT_RE = re.compile(r"(?:^|\s)--gameDir(?:\s+|=)")
+_GAME_DIR_OPT_RE = re.compile(r'(?:^|\s)(?:(")--gameDir=|--gameDir(?:\s+|=))')
 _JAVA_LIB_PATH_RE = re.compile(
     r'"-Djava\.library\.path=([^"]+)"|(?:^|\s)-Djava\.library\.path=(\S+)'
 )
@@ -207,7 +207,11 @@ def extract_game_dir_values(command_line: str) -> list[tuple[bool, str]]:
         return results
     for match in _GAME_DIR_OPT_RE.finditer(command_line):
         rest = command_line[match.end() :]
-        if rest.startswith('"'):
+        if match.group(1) == '"':
+            close = rest.find('"')
+            if close > 0:
+                results.append((True, rest[:close]))
+        elif rest.startswith('"'):
             close = rest.find('"', 1)
             if close > 0:
                 results.append((True, rest[1:close]))
@@ -755,6 +759,8 @@ def _list_posix_processes(image_pattern: str, *, strict: bool = False) -> list[P
     compiled = re.compile(image_pattern, re.IGNORECASE)
     btime = _posix_boot_time()
     clk_tck = _posix_clk_tck()
+    geteuid_fn = getattr(os, "geteuid", None)
+    my_euid = geteuid_fn() if callable(geteuid_fn) else None
     out: list[ProcessInfo] = []
     try:
         entries = list(os.scandir(proc_root))
@@ -770,7 +776,13 @@ def _list_posix_processes(image_pattern: str, *, strict: bool = False) -> list[P
         try:
             comm = (Path(entry.path) / "comm").read_text(encoding="utf-8", errors="replace").strip()
         except PermissionError as exc:
-            if strict and Path(entry.path).exists():
+            try:
+                entry_stat = os.stat(entry.path)
+            except OSError:
+                continue
+            if my_euid is not None and entry_stat.st_uid != my_euid:
+                continue
+            if strict:
                 raise SafetyError(
                     f"Cannot inspect /proc/{pid}/comm ({exc}; /proc may be mounted with hidepid); "
                     "refusing to assume the client is stopped.",
@@ -784,6 +796,9 @@ def _list_posix_processes(image_pattern: str, *, strict: bool = False) -> list[P
             continue
         cmd = _posix_read_cmdline(pid)
         if not cmd.strip():
+            recheck_stat = _posix_read_stat(pid, btime=btime, clk_tck=clk_tck)
+            if recheck_stat is not None and recheck_stat[0] in _ZOMBIE_STATES:
+                continue
             if strict and Path(entry.path).exists():
                 raise SafetyError(
                     f"Cannot inspect /proc/{pid}/cmdline for running process '{name}' (PID {pid}); "

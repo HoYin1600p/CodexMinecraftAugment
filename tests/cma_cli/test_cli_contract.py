@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import ast
 import contextlib
+import gc
 import http.server
 import io
 import json
@@ -14,6 +15,7 @@ import sys
 import tempfile
 import threading
 import unittest
+import warnings
 from pathlib import Path
 from unittest import mock
 
@@ -241,18 +243,21 @@ class TestCliContract(unittest.TestCase):
         thread.start()
         try:
             port = server.server_address[1]
-            rc, out, err = _run_cli(
-                [
-                    "auth",
-                    "arm",
-                    "--base-url",
-                    f"http://127.0.0.1:{port}",
-                    "--token-file",
-                    str(token_file),
-                    "--json",
-                ],
-                env_overrides=self.env,
-            )
+            with warnings.catch_warnings():
+                warnings.simplefilter("error", ResourceWarning)
+                rc, out, err = _run_cli(
+                    [
+                        "auth",
+                        "arm",
+                        "--base-url",
+                        f"http://127.0.0.1:{port}",
+                        "--token-file",
+                        str(token_file),
+                        "--json",
+                    ],
+                    env_overrides=self.env,
+                )
+                gc.collect()
         finally:
             server.shutdown()
             server.server_close()

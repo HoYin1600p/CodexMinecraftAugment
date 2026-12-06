@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import ctypes
+import errno
 import hashlib
 import importlib.util
 import json
@@ -90,7 +91,7 @@ def _safe_repo_subpath(repo_root: Path, raw_rel: str, label: str) -> Path:
 def _safe_skill_dest(dest_root: Path, raw_name: str, label: str) -> tuple[Path, Path]:
     """Validate skill directory name and destination root (no traversal, no reparse points)."""
     name = (raw_name or "").strip()
-    if not name or name in {".", ".."} or "/" in name or "\\" in name or ":" in name:
+    if not name or name in {".", ".."} or "/" in name or "\\" in name or ":" in name or "\x00" in name:
         raise SafetyError(f"Invalid manifest skill name for {label}: {raw_name!r}", code="skill_invalid")
     dest_root_abs = Path(os.path.abspath(str(dest_root)))
     assert_no_reparse_components(dest_root_abs)
@@ -101,10 +102,198 @@ def _safe_skill_dest(dest_root: Path, raw_name: str, label: str) -> tuple[Path, 
     return dest_root_abs, dest
 
 
-def compute_tree_fingerprint(skill_dir: Path | str) -> str:
+def _path_has_reparse_component(path: Path) -> bool:
+    cur = Path(os.path.abspath(str(path)))
+    while True:
+        if is_reparse_or_symlink(cur):
+            return True
+        if cur.parent == cur:
+            break
+        cur = cur.parent
+    return False
+
+
+def _inspect_installed_skill_fingerprint(dest_root: Path, raw_name: str, label: str) -> dict[str, Any]:
+    """Inspect an installed skill copy read-only, allowing symlinked skill roots/dirs.
+
+    Returns a dict with keys: path (Path), fingerprint (str), exists (bool),
+    symlinked (bool), state ('ok'|'missing'|'broken_symlink'|'unreadable'), detail (str).
+    Raises SafetyError for invalid skill names, path escapes, or unsafe entries inside
+    the walked skill directory.
+    """
+    name = (raw_name or "").strip()
+    if not name or name in {".", ".."} or "/" in name or "\\" in name or ":" in name or "\x00" in name:
+        raise SafetyError(f"Invalid manifest skill name for {label}: {raw_name!r}", code="skill_invalid")
+    dest_root_abs = Path(os.path.abspath(str(dest_root)))
+    dest = Path(os.path.abspath(str(dest_root_abs / name)))
+    if dest.parent != dest_root_abs:
+        raise SafetyError(f"Skill destination escapes root for {label}: {dest}", code="path_escape")
+
+    symlinked = _path_has_reparse_component(dest)
+    try:
+        os.lstat(dest)
+    except PermissionError as exc:
+        return {
+            "path": dest,
+            "fingerprint": "",
+            "exists": False,
+            "symlinked": symlinked,
+            "state": "unreadable",
+            "detail": str(exc),
+        }
+    except OSError as exc:
+        if symlinked:
+            if getattr(exc, "errno", None) == errno.ELOOP:
+                return {
+                    "path": dest,
+                    "fingerprint": "",
+                    "exists": False,
+                    "symlinked": True,
+                    "state": "broken_symlink",
+                    "detail": str(exc),
+                }
+            try:
+                resolved_root = dest_root_abs.resolve(strict=True)
+                root_st = os.stat(resolved_root)
+                if not stat.S_ISDIR(root_st.st_mode):
+                    return {
+                        "path": dest,
+                        "fingerprint": "",
+                        "exists": False,
+                        "symlinked": True,
+                        "state": "broken_symlink",
+                        "detail": f"Skill root symlink target is not a directory: {resolved_root}",
+                    }
+            except PermissionError as root_exc:
+                return {
+                    "path": dest,
+                    "fingerprint": "",
+                    "exists": False,
+                    "symlinked": True,
+                    "state": "unreadable",
+                    "detail": str(root_exc),
+                }
+            except (RuntimeError, OSError) as root_exc:
+                return {
+                    "path": dest,
+                    "fingerprint": "",
+                    "exists": False,
+                    "symlinked": True,
+                    "state": "broken_symlink",
+                    "detail": str(root_exc),
+                }
+        return {
+            "path": dest,
+            "fingerprint": "",
+            "exists": False,
+            "symlinked": symlinked,
+            "state": "missing",
+            "detail": "",
+        }
+
+    try:
+        resolved_dest = dest.resolve(strict=True)
+    except PermissionError as exc:
+        return {
+            "path": dest,
+            "fingerprint": "",
+            "exists": False,
+            "symlinked": symlinked,
+            "state": "unreadable",
+            "detail": str(exc),
+        }
+    except (RuntimeError, OSError) as exc:
+        if symlinked:
+            return {
+                "path": dest,
+                "fingerprint": "",
+                "exists": False,
+                "symlinked": True,
+                "state": "broken_symlink",
+                "detail": str(exc),
+            }
+        if isinstance(exc, FileNotFoundError):
+            return {
+                "path": dest,
+                "fingerprint": "",
+                "exists": False,
+                "symlinked": False,
+                "state": "missing",
+                "detail": "",
+            }
+        return {
+            "path": dest,
+            "fingerprint": "",
+            "exists": False,
+            "symlinked": False,
+            "state": "unreadable",
+            "detail": str(exc),
+        }
+
+    try:
+        st = os.stat(resolved_dest)
+    except PermissionError as exc:
+        return {
+            "path": dest,
+            "fingerprint": "",
+            "exists": False,
+            "symlinked": symlinked,
+            "state": "unreadable",
+            "detail": str(exc),
+        }
+    except OSError as exc:
+        return {
+            "path": dest,
+            "fingerprint": "",
+            "exists": False,
+            "symlinked": symlinked,
+            "state": "broken_symlink" if symlinked else "unreadable",
+            "detail": str(exc),
+        }
+
+    if not stat.S_ISDIR(st.st_mode):
+        return {
+            "path": dest,
+            "fingerprint": "",
+            "exists": False,
+            "symlinked": symlinked,
+            "state": "broken_symlink" if symlinked else "missing",
+            "detail": f"Target is not a directory: {resolved_dest}" if symlinked else "",
+        }
+
+    try:
+        fp = compute_tree_fingerprint(resolved_dest, allow_root_reparse=True)
+    except SafetyError:
+        raise
+    except OSError as exc:
+        return {
+            "path": dest,
+            "fingerprint": "",
+            "exists": False,
+            "symlinked": symlinked,
+            "state": "unreadable",
+            "detail": str(exc),
+        }
+
+    return {
+        "path": dest,
+        "fingerprint": fp,
+        "exists": True,
+        "symlinked": symlinked,
+        "state": "ok",
+        "detail": "",
+    }
+
+
+def _raise_walk_error(exc: OSError) -> None:
+    raise exc
+
+
+def compute_tree_fingerprint(skill_dir: Path | str, *, allow_root_reparse: bool = False) -> str:
     """Compute SHA-256 tree fingerprint matching scripts/package/CmaPackage.Common.ps1 byte-for-byte."""
     raw_root = Path(os.path.abspath(str(Path(skill_dir).expanduser())))
-    assert_no_reparse_components(raw_root)
+    if not allow_root_reparse:
+        assert_no_reparse_components(raw_root)
     root_path = raw_root.resolve()
     if not root_path.is_dir():
         raise CmaError(f"Directory does not exist for tree fingerprint: {root_path}", code="dir_missing")
@@ -113,9 +302,34 @@ def compute_tree_fingerprint(skill_dir: Path | str) -> str:
     prefix_len = len(root_str) + 1
 
     files: list[Path] = []
-    for dirpath, _dirnames, filenames in os.walk(root_str):
+    for dirpath, dirnames, filenames in os.walk(root_str, followlinks=False, onerror=_raise_walk_error):
+        for dname in dirnames:
+            dpath = Path(dirpath) / dname
+            if is_reparse_or_symlink(dpath):
+                raise SafetyError(
+                    f"Refusing symlink or reparse directory inside skill tree: {dpath}",
+                    code="reparse_point_rejected",
+                )
         for fname in filenames:
-            files.append(Path(dirpath) / fname)
+            fpath = Path(dirpath) / fname
+            if is_reparse_or_symlink(fpath):
+                raise SafetyError(
+                    f"Refusing symlink or reparse file inside skill tree: {fpath}",
+                    code="reparse_point_rejected",
+                )
+            try:
+                st = os.lstat(fpath)
+            except OSError as exc:
+                raise SafetyError(
+                    f"Cannot stat file inside skill tree: {fpath} ({exc})",
+                    code="non_regular_file_rejected",
+                ) from exc
+            if not stat.S_ISREG(st.st_mode):
+                raise SafetyError(
+                    f"Refusing non-regular file inside skill tree: {fpath}",
+                    code="non_regular_file_rejected",
+                )
+            files.append(fpath)
 
     # Match PowerShell `Sort-Object FullName` (case-insensitive full path ordering).
     files.sort(key=lambda p: (os.path.abspath(str(p)).lower(), os.path.abspath(str(p))))
@@ -252,18 +466,14 @@ def _save_package_state(state: dict[str, Any]) -> Path:
 def _get_user_skill_root() -> Path:
     override = os.environ.get("CMA_USER_SKILLS_ROOT")
     if override and override.strip():
-        raw = Path(os.path.abspath(str(Path(override.strip()).expanduser())))
-        assert_no_reparse_components(raw)
-        return raw
+        return Path(os.path.abspath(str(Path(override.strip()).expanduser())))
     return Path(os.path.abspath(str(Path.home() / ".agents" / "skills")))
 
 
 def _get_claude_skill_root() -> Path:
     override = os.environ.get("CMA_CLAUDE_SKILLS_ROOT")
     if override and override.strip():
-        raw = Path(os.path.abspath(str(Path(override.strip()).expanduser())))
-        assert_no_reparse_components(raw)
-        return raw
+        return Path(os.path.abspath(str(Path(override.strip()).expanduser())))
     return Path(os.path.abspath(str(Path.home() / ".claude" / "skills")))
 
 
@@ -584,8 +794,7 @@ def run_self_install(
     atomic_write_text(posix_shim, posix_content)
     if not is_windows():
         try:
-            mode = posix_shim.stat().st_mode
-            posix_shim.chmod(mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+            posix_shim.chmod(0o755)
         except OSError:
             pass
     shims_written.append(str(posix_shim))
@@ -870,8 +1079,12 @@ def run_doctor(
     # 7. Installed skill fingerprint checks
     skill_status: dict[str, Any] = {}
     if repo_root is not None:
+        manifest: dict[str, Any] | None = None
         try:
             manifest = _load_package_manifest(repo_root)
+        except CmaError as exc:
+            warnings.append(f"Could not load CMA package manifest for skill check: {exc}")
+        if manifest is not None:
             for label, entry_key, root_fn in (
                 ("codex", "skill", _get_user_skill_root),
                 ("claude", "claudeSkill", _get_claude_skill_root),
@@ -879,21 +1092,93 @@ def run_doctor(
                 entry = manifest.get(entry_key)
                 if not isinstance(entry, dict):
                     continue
-                _, dest = _safe_skill_dest(root_fn(), str(entry.get("name", "cma-work")), label)
+                skill_name = str(entry.get("name", "cma-work"))
                 expected_fp = str(entry.get("sha256", "")).lower()
-                installed_fp = compute_tree_fingerprint(dest) if dest.is_dir() else ""
-                current = bool(installed_fp and installed_fp == expected_fp)
-                skill_status[label] = {
+                skill_root = root_fn()
+                try:
+                    info = _inspect_installed_skill_fingerprint(skill_root, skill_name, label)
+                except SafetyError as exc:
+                    is_path_err = exc.error_code in {"skill_invalid", "path_escape"}
+                    dest_fallback = str(
+                        Path(os.path.abspath(str(skill_root)))
+                        if is_path_err
+                        else Path(os.path.abspath(str(skill_root / skill_name)))
+                    )
+                    skill_status[label] = {
+                        "path": dest_fallback,
+                        "exists": not is_path_err,
+                        "current": False,
+                        "version": entry.get("version"),
+                        "errorCode": exc.error_code,
+                        "error": str(exc),
+                    }
+                    errors.append(f"Unsafe {label} skill installation ({exc.error_code}): {exc}")
+                    remediations.append(
+                        f"Remove unsafe symlinks or non-regular files inside the {label} skill directory, "
+                        f"then run `cma package install-skill --agent {label}`."
+                    )
+                    continue
+                except (CmaError, OSError) as exc:
+                    dest_fallback = str(Path(os.path.abspath(str(skill_root / skill_name))))
+                    skill_status[label] = {
+                        "path": dest_fallback,
+                        "exists": False,
+                        "current": False,
+                        "version": entry.get("version"),
+                        "error": str(exc),
+                    }
+                    warnings.append(f"Failed to inspect installed {label} skill at {dest_fallback}: {exc}")
+                    continue
+
+                dest = info["path"]
+                installed_fp = info["fingerprint"]
+                state = info["state"]
+                symlinked = bool(info["symlinked"])
+                current = bool(state == "ok" and installed_fp and installed_fp == expected_fp)
+                status_entry: dict[str, Any] = {
                     "path": str(dest),
-                    "exists": dest.is_dir(),
+                    "exists": bool(info["exists"]),
                     "current": current,
                     "version": entry.get("version"),
                 }
-                if not current:
-                    warnings.append(f"Installed {label} skill at {dest} is missing or out of date.")
-                    remediations.append(f"Run `cma package install-skill --agent {label}` to refresh.")
-        except CmaError:
-            pass
+                if symlinked:
+                    status_entry["symlinked"] = True
+                if state != "ok":
+                    status_entry["state"] = state
+                skill_status[label] = status_entry
+
+                if state == "broken_symlink":
+                    detail = f" ({info['detail']})" if info.get("detail") else ""
+                    warnings.append(f"Installed {label} skill symlink at {dest} is broken or cyclic{detail}.")
+                    remediations.append(
+                        f"Update the {label} skill symlink target at {dest} or remove the symlink before running "
+                        f"`cma package install-skill --agent {label}`."
+                    )
+                elif state == "unreadable":
+                    detail = f" ({info['detail']})" if info.get("detail") else ""
+                    warnings.append(f"Installed {label} skill at {dest} is unreadable{detail}.")
+                    if symlinked:
+                        remediations.append(
+                            f"Fix permissions on the {label} skill symlink target at {dest} or remove the symlink "
+                            f"before running `cma package install-skill --agent {label}`."
+                        )
+                    else:
+                        remediations.append(
+                            f"Fix permissions on {dest} and run `cma package install-skill --agent {label}`."
+                        )
+                elif not current:
+                    if symlinked:
+                        if state == "missing":
+                            warnings.append(f"Installed {label} skill at symlinked path {dest} is missing.")
+                        else:
+                            warnings.append(f"Installed {label} skill symlink at {dest} is out of date.")
+                        remediations.append(
+                            f"Update the symlinked {label} skill target for {dest} or remove the symlink before "
+                            f"running `cma package install-skill --agent {label}`."
+                        )
+                    else:
+                        warnings.append(f"Installed {label} skill at {dest} is missing or out of date.")
+                        remediations.append(f"Run `cma package install-skill --agent {label}` to refresh.")
 
     healthy = len(errors) == 0
     return {
@@ -986,13 +1271,17 @@ def _fetch_remote_manifest(repo_root: Path, manifest: dict[str, Any], channel: s
                 with urllib.request.urlopen(req, timeout=15) as resp:
                     release = json.loads(resp.read().decode("utf-8"))
             except urllib.error.HTTPError as exc:
-                if exc.code == 404:
+                try:
+                    code = int(exc.code)
+                finally:
+                    exc.close()
+                if code == 404:
                     return {
                         "remoteStatus": "no_stable_release",
                         "remoteManifest": None,
                         "remoteError": "No published stable release is available.",
                     }
-                return {"remoteStatus": "unavailable", "remoteManifest": None, "remoteError": f"HTTP {exc.code}"}
+                return {"remoteStatus": "unavailable", "remoteManifest": None, "remoteError": f"HTTP {code}"}
             tag = str(release.get("tag_name") or "")
             if not _RELEASE_TAG_RE.match(tag):
                 raise CmaError(f"Invalid release tag: {tag}", code="invalid_release_tag")
@@ -1010,8 +1299,15 @@ def _fetch_remote_manifest(repo_root: Path, manifest: dict[str, Any], channel: s
                     "Accept": "application/octet-stream",
                 },
             )
-            with urllib.request.urlopen(asset_req, timeout=15) as resp:
-                rm = json.loads(resp.read().decode("utf-8"))
+            try:
+                with urllib.request.urlopen(asset_req, timeout=15) as resp:
+                    rm = json.loads(resp.read().decode("utf-8"))
+            except urllib.error.HTTPError as exc:
+                try:
+                    code = int(exc.code)
+                finally:
+                    exc.close()
+                return {"remoteStatus": "unavailable", "remoteManifest": None, "remoteError": f"HTTP {code}"}
             if rm.get("releaseTag") and str(rm["releaseTag"]) != tag:
                 raise CmaError("Release manifest tag does not match GitHub release tag.", code="release_tag_mismatch")
             rm["releaseTag"] = tag
@@ -1021,6 +1317,8 @@ def _fetch_remote_manifest(repo_root: Path, manifest: dict[str, Any], channel: s
         status = "update_available" if remote_seq > local_seq else "current"
         return {"remoteStatus": status, "remoteManifest": rm, "remoteError": ""}
     except (OSError, ValueError, json.JSONDecodeError, subprocess.SubprocessError, CmaError) as exc:
+        if isinstance(exc, urllib.error.HTTPError):
+            exc.close()
         return {"remoteStatus": "unavailable", "remoteManifest": None, "remoteError": str(exc)}
 
 
@@ -1522,17 +1820,23 @@ def get_package_status(
 
     rm = remote_info.get("remoteManifest")
     skill = manifest.get("skill") or {}
-    _, skill_dest = _safe_skill_dest(_get_user_skill_root(), str(skill.get("name") or "cma-work"), "codex")
-    installed_skill_fp = compute_tree_fingerprint(skill_dest) if skill_dest.is_dir() else ""
+    skill_info = _inspect_installed_skill_fingerprint(
+        _get_user_skill_root(), str(skill.get("name") or "cma-work"), "codex"
+    )
+    skill_dest = skill_info["path"]
+    installed_skill_fp = skill_info["fingerprint"]
 
     claude = manifest.get("claudeSkill")
     claude_bound = isinstance(claude, dict)
-    claude_dest = (
-        _safe_skill_dest(_get_claude_skill_root(), str(claude.get("name") or "cma-work"), "claude")[1]
-        if claude_bound
-        else None
-    )
-    installed_claude_fp = compute_tree_fingerprint(claude_dest) if (claude_dest and claude_dest.is_dir()) else ""
+    if claude_bound:
+        claude_info = _inspect_installed_skill_fingerprint(
+            _get_claude_skill_root(), str(claude.get("name") or "cma-work"), "claude"
+        )
+        claude_dest: Path | None = claude_info["path"]
+        installed_claude_fp = claude_info["fingerprint"]
+    else:
+        claude_dest = None
+        installed_claude_fp = ""
 
     feed_path = _safe_repo_subpath(repo_root, str(manifest.get("feedPath") or "updates/feed.jsonl"), "feedPath")
     if shadow_workspace is not None and agent:

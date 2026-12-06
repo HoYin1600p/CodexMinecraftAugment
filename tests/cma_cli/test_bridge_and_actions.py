@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import gc
 import hashlib
 import http.server
 import io
@@ -12,8 +13,10 @@ import sys
 import tempfile
 import threading
 import unittest
+import urllib.error
 import urllib.parse
 import uuid
+import warnings
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -1004,6 +1007,74 @@ class TestBridgeMockServer(unittest.TestCase):
             self.client.download_artifact(bad_id.lower(), bad_dest)
         self.assertEqual(cm.exception.error_code, "sha256_mismatch")
         self.assertFalse(bad_dest.exists())
+
+    def test_request_raw_closes_http_error_on_failure_and_429_retry_without_resource_warning(self) -> None:
+        class _SpyHTTPError(urllib.error.HTTPError):
+            def __init__(self, code: int, body: bytes, hdrs: dict[str, str] | None = None) -> None:
+                from email.message import Message
+
+                msg = Message()
+                for k, v in (hdrs or {}).items():
+                    msg[k] = v
+                super().__init__("http://127.0.0.1/v1/test", code, "err", msg, io.BytesIO(body))
+                self.close_calls = 0
+
+            def close(self) -> None:
+                self.close_calls += 1
+                super().close()
+
+        # 1. HTTP 500 closes HTTPError cleanly before raising BridgeError.
+        err_500 = _SpyHTTPError(500, b'{"error":"boom","message":"internal error"}')
+        with mock.patch.object(self.client._opener, "open", side_effect=err_500):
+            with self.assertRaises(BridgeError) as cm500:
+                self.client._request_raw("GET", "/v1/status", retry_429=False)
+        self.assertEqual(cm500.exception.status_code, 500)
+        self.assertGreaterEqual(err_500.close_calls, 1)
+
+        # 2. HTTP 429 retry closes the first HTTPError before sleeping/retrying.
+        err_429 = _SpyHTTPError(429, b'{"error":"rate_limited"}', {"Retry-After": "0"})
+
+        class _OkResp:
+            headers: dict[str, str] = {}
+
+            def getcode(self) -> int:
+                return 200
+
+            def read(self) -> bytes:
+                return b'{"ok":true}'
+
+            def __enter__(self) -> "_OkResp":
+                return self
+
+            def __exit__(self, *_args: object) -> None:
+                return None
+
+        calls = {"n": 0}
+
+        def _retry_open(*_args: object, **_kwargs: object) -> Any:
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise err_429
+            return _OkResp()
+
+        with (
+            mock.patch.object(self.client._opener, "open", side_effect=_retry_open),
+            mock.patch("cma_cli.bridge.time.sleep") as mock_sleep,
+        ):
+            status, _headers, body = self.client._request_raw("GET", "/v1/status", retry_429=True, max_429_wait=5.0)
+        self.assertEqual(status, 200)
+        self.assertEqual(body, b'{"ok":true}')
+        self.assertGreaterEqual(err_429.close_calls, 1)
+        mock_sleep.assert_called_once()
+
+        # 3. Live loopback HTTP 500 emits zero ResourceWarning on GC.
+        self.state.arm_status = 500
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", ResourceWarning)
+            with self.assertRaises(BridgeError) as cm_live:
+                self.client.arm()
+            self.assertEqual(cm_live.exception.status_code, 500)
+            gc.collect()
 
 
 class TestOfflineActionsCatalog(unittest.TestCase):

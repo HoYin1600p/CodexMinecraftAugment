@@ -497,12 +497,15 @@ class BridgeClient:
                     headers = {k.lower(): v for k, v in resp.headers.items()}
                     return status, headers, resp.read()
             except urllib.error.HTTPError as exc:
-                status = int(exc.code)
-                err_headers = exc.headers
                 try:
-                    raw_body = exc.read()
-                except OSError:
-                    raw_body = b""
+                    status = int(exc.code)
+                    err_headers = exc.headers
+                    try:
+                        raw_body = exc.read()
+                    except OSError:
+                        raw_body = b""
+                finally:
+                    exc.close()
                 if status == 429 and retry_429 and time.monotonic() < deadline_429:
                     delay = _parse_retry_after(err_headers, rate_limit_delay)
                     remaining = deadline_429 - time.monotonic()

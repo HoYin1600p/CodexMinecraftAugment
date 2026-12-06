@@ -3,15 +3,21 @@
 from __future__ import annotations
 
 import contextlib
+import errno
+import gc
 import hashlib
 import io
 import json
 import os
 import shlex
+import shutil
+import stat
 import subprocess
 import sys
 import tempfile
 import unittest
+import urllib.error
+import warnings
 import zipfile
 from pathlib import Path
 from unittest import mock
@@ -22,7 +28,14 @@ if str(REPO_ROOT) not in sys.path:
 
 from cma_cli import cli, package_ops, targets  # noqa: E402
 from cma_cli.contract import CmaError, EXIT_FAIL, EXIT_OK, EXIT_USAGE, SafetyError  # noqa: E402
-from cma_cli.package_ops import compute_tree_fingerprint, run_self_install, verify_package  # noqa: E402
+from cma_cli.package_ops import (  # noqa: E402
+    compute_tree_fingerprint,
+    get_package_status,
+    install_skill,
+    run_doctor,
+    run_self_install,
+    verify_package,
+)
 from cma_cli.targets import discover_targets, select_jdk_for_target, verify_jar  # noqa: E402
 from cma_cli.redact import REDACTED  # noqa: E402
 
@@ -327,18 +340,31 @@ class PackageVerificationAndOpsTests(unittest.TestCase):
         self.assertEqual(compute_tree_fingerprint(claude_dir), manifest["claudeSkill"]["sha256"].lower())
 
     def test_verify_package_passes_on_repo_and_rejects_out_of_order_feed(self) -> None:
-        repo_res = verify_package(REPO_ROOT)
+        repo_res = verify_package(REPO_ROOT, allow_non_official_remote=True)
         self.assertTrue(repo_res["valid"])
         self.assertTrue(repo_res["privatePathsSafe"])
-        self.assertTrue(repo_res["officialRemote"])
+        self.assertIsInstance(repo_res["officialRemote"], bool)
 
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
-            # Valid temp package passes
+            # Valid temp package passes strictly without override
             valid_repo = _create_temp_package_repo(tmp_path / "good")
             good_res = verify_package(valid_repo)
             self.assertTrue(good_res["valid"])
             self.assertTrue(good_res["privatePathsSafe"])
+            self.assertTrue(good_res["officialRemote"])
+
+            # Synthetic contributor fork refuses by default, passes with explicit override
+            fork_repo = _create_temp_package_repo(
+                tmp_path / "fork",
+                remote_url="https://example.com/fork/CodexMinecraftAugment.git",
+            )
+            with self.assertRaises(CmaError) as fork_ctx:
+                verify_package(fork_repo)
+            self.assertEqual(fork_ctx.exception.error_code, "untrusted_remote")
+            fork_res = verify_package(fork_repo, allow_non_official_remote=True)
+            self.assertTrue(fork_res["valid"])
+            self.assertFalse(fork_res["officialRemote"])
 
             # Out-of-order feed.jsonl (sequence 2 before sequence 1) is rejected
             bad_repo = _create_temp_package_repo(
@@ -693,6 +719,7 @@ class PackageVerificationAndOpsTests(unittest.TestCase):
                             "update",
                             "apply",
                             "--no-fetch",
+                            "--allow-non-official-remote",
                             "--approve-jar-install",
                             "--instance",
                             "strict-pack",
@@ -705,6 +732,7 @@ class PackageVerificationAndOpsTests(unittest.TestCase):
                             "--json",
                         ]
                     )
+                self.assertEqual(rc2, EXIT_OK, msg=out2.getvalue() + err2.getvalue())
                 payload2 = json.loads(out2.getvalue())
                 self.assertTrue(payload2["data"]["jarResults"])
                 self.assertEqual(payload2["data"]["jarResults"][0]["errorCode"], "process_enumeration_failed")
@@ -733,6 +761,427 @@ class PackageVerificationAndOpsTests(unittest.TestCase):
                 self.assertEqual(rc3, EXIT_USAGE, msg=out3.getvalue() + err3.getvalue())
                 self.assertEqual(json.loads(out3.getvalue())["error"]["code"], "process_enumeration_failed")
                 self.assertFalse(toml_path.exists())
+
+    @staticmethod
+    def _make_dir_link(target: Path, link: Path) -> None:
+        link.parent.mkdir(parents=True, exist_ok=True)
+        if os.name == "nt":
+            try:
+                os.symlink(target, link, target_is_directory=True)
+                return
+            except OSError:
+                res = subprocess.run(
+                    ["cmd.exe", "/c", "mklink", "/J", str(link), str(target)],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                if res.returncode != 0:
+                    raise OSError(f"mklink /J failed: {res.stderr}")
+                return
+        os.symlink(target, link, target_is_directory=True)
+
+    @staticmethod
+    def _remove_dir_link(link: Path) -> None:
+        if not (link.exists() or link.is_symlink() or package_ops.is_reparse_or_symlink(link)):
+            return
+        if os.name == "nt":
+            subprocess.run(["cmd.exe", "/c", "rmdir", str(link)], capture_output=True, check=False)
+        else:
+            link.unlink(missing_ok=True)
+
+    def test_run_self_install_posix_sets_0755_mode_and_skips_cmd_shim(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            fake_home = tmp_path / "home"
+            fake_site = tmp_path / "user-site"
+            fake_venv_site = tmp_path / "venv-site"
+            fake_cfg = tmp_path / "cma-config" / "config.json"
+            fake_prism = tmp_path / "PrismLauncher"
+            fake_shadow = tmp_path / "shadow"
+            fake_home.mkdir(parents=True, exist_ok=True)
+            fake_prism.mkdir(parents=True, exist_ok=True)
+            fake_shadow.mkdir(parents=True, exist_ok=True)
+
+            fake_py = "/usr/bin/python3"
+            chmod_calls: list[int] = []
+            orig_chmod = Path.chmod
+
+            def _record_chmod(path_self: Path, mode: int, *args: object, **kwargs: object) -> None:
+                if path_self.name == "cma":
+                    chmod_calls.append(mode)
+                return orig_chmod(path_self, mode, *args, **kwargs)
+
+            with (
+                mock.patch.dict(os.environ, {"CMA_CLI_CONFIG": str(fake_cfg)}, clear=False),
+                mock.patch.object(package_ops, "is_windows", return_value=False),
+                mock.patch.object(package_ops.site, "getusersitepackages", return_value=str(fake_site)),
+                mock.patch.object(package_ops.sysconfig, "get_path", return_value=str(fake_venv_site)),
+                mock.patch.object(package_ops.sys, "executable", fake_py),
+                mock.patch.object(Path, "home", return_value=fake_home),
+                mock.patch.object(Path, "chmod", _record_chmod),
+            ):
+                run_self_install(
+                    repo=REPO_ROOT,
+                    prism=fake_prism,
+                    shadow=fake_shadow,
+                    skip_pip=True,
+                )
+
+            bin_dir = fake_home / ".local" / "bin"
+            posix_shim = bin_dir / "cma"
+            self.assertFalse((bin_dir / "cma.cmd").exists())
+            self.assertTrue(posix_shim.is_file())
+            self.assertNotIn(b"\r\n", posix_shim.read_bytes())
+            self.assertEqual(chmod_calls, [0o755])
+            if os.name != "nt":
+                self.assertEqual(stat.S_IMODE(posix_shim.stat().st_mode), 0o755)
+
+    def test_symlinked_skill_dir_and_root_status_ok_but_install_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = _create_temp_package_repo(tmp_path / "repo")
+            shadow = tmp_path / "shadow"
+            shadow.mkdir()
+            state_dir = tmp_path / "state"
+
+            # 1. Symlinked skill directory inside normal root
+            codex_root = tmp_path / "codex-skills"
+            codex_root.mkdir()
+            codex_link = codex_root / "cma-work"
+            claude_root_target = tmp_path / "claude-skills-target"
+            shutil.copytree(repo / ".claude" / "skills" / "cma-work", claude_root_target / "cma-work")
+            # 2. Symlinked skill root itself (CMA_CLAUDE_SKILLS_ROOT -> target)
+            claude_root_link = tmp_path / "claude-skills-link"
+
+            self._make_dir_link(repo / ".agents" / "skills" / "cma-work", codex_link)
+            self._make_dir_link(claude_root_target, claude_root_link)
+            try:
+                env_patch = {
+                    "CMA_USER_SKILLS_ROOT": str(codex_root),
+                    "CMA_CLAUDE_SKILLS_ROOT": str(claude_root_link),
+                    "LOCALAPPDATA": str(state_dir),
+                    "XDG_STATE_HOME": str(state_dir),
+                }
+                with mock.patch.dict(os.environ, env_patch, clear=False):
+                    status = get_package_status(repo, fetch_remote=False)
+                    self.assertTrue(status["installedSkillCurrent"])
+                    self.assertTrue(status["installedClaudeSkillCurrent"])
+
+                    with self.assertRaises(SafetyError) as cm_codex:
+                        install_skill(repo, shadow, agent="codex", force=True)
+                    self.assertEqual(cm_codex.exception.error_code, "reparse_point_rejected")
+
+                    with self.assertRaises(SafetyError) as cm_claude:
+                        install_skill(repo, shadow, agent="claude", force=True)
+                    self.assertEqual(cm_claude.exception.error_code, "reparse_point_rejected")
+            finally:
+                self._remove_dir_link(codex_link)
+                self._remove_dir_link(claude_root_link)
+
+    def test_internal_skill_symlinks_and_non_regular_files_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = _create_temp_package_repo(tmp_path / "repo")
+            state_dir = tmp_path / "state"
+            codex_root = tmp_path / "codex-skills"
+            installed_dir = codex_root / "cma-work"
+            shutil.copytree(repo / ".agents" / "skills" / "cma-work", installed_dir)
+
+            # External target directory and file
+            ext_dir = tmp_path / "external-dir"
+            ext_dir.mkdir()
+            (ext_dir / "secret.txt").write_text("external\n", encoding="utf-8")
+            ext_file = tmp_path / "external.md"
+            ext_file.write_text("outside\n", encoding="utf-8")
+
+            # 1. Symlinked subdirectory / NTFS junction inside skill dir must raise reparse_point_rejected
+            evil_subdir = installed_dir / "evil_sub"
+            self._make_dir_link(ext_dir, evil_subdir)
+            try:
+                with self.assertRaises(SafetyError) as cm_sub1:
+                    compute_tree_fingerprint(installed_dir)
+                self.assertEqual(cm_sub1.exception.error_code, "reparse_point_rejected")
+
+                with self.assertRaises(SafetyError) as cm_sub2:
+                    compute_tree_fingerprint(installed_dir, allow_root_reparse=True)
+                self.assertEqual(cm_sub2.exception.error_code, "reparse_point_rejected")
+
+                env_patch = {
+                    "CMA_USER_SKILLS_ROOT": str(codex_root),
+                    "CMA_CLAUDE_SKILLS_ROOT": str(tmp_path / "claude-empty"),
+                    "LOCALAPPDATA": str(state_dir),
+                    "XDG_STATE_HOME": str(state_dir),
+                }
+                with mock.patch.dict(os.environ, env_patch, clear=False):
+                    with self.assertRaises(SafetyError) as cm_status:
+                        get_package_status(repo, fetch_remote=False)
+                    self.assertEqual(cm_status.exception.error_code, "reparse_point_rejected")
+            finally:
+                self._remove_dir_link(evil_subdir)
+
+            # 2. Symlinked file inside skill dir must raise reparse_point_rejected
+            evil_file = installed_dir / "evil.md"
+            created_real_file_link = False
+            try:
+                os.symlink(ext_file, evil_file)
+                created_real_file_link = True
+            except OSError:
+                evil_file.write_text("placeholder\n", encoding="utf-8")
+
+            try:
+                if created_real_file_link:
+                    with self.assertRaises(SafetyError) as cm_file:
+                        compute_tree_fingerprint(installed_dir, allow_root_reparse=True)
+                    self.assertEqual(cm_file.exception.error_code, "reparse_point_rejected")
+                else:
+                    orig_is_reparse = package_ops.is_reparse_or_symlink
+
+                    def _mark_evil(p: Path) -> bool:
+                        if os.path.abspath(str(p)) == os.path.abspath(str(evil_file)):
+                            return True
+                        return orig_is_reparse(p)
+
+                    with mock.patch.object(package_ops, "is_reparse_or_symlink", side_effect=_mark_evil):
+                        with self.assertRaises(SafetyError) as cm_file:
+                            compute_tree_fingerprint(installed_dir, allow_root_reparse=True)
+                        self.assertEqual(cm_file.exception.error_code, "reparse_point_rejected")
+            finally:
+                evil_file.unlink(missing_ok=True)
+
+            # 3. Non-regular file (FIFO / device) inside skill dir must raise non_regular_file_rejected
+            special_file = installed_dir / "pipe.dat"
+            special_file.write_text("x", encoding="utf-8")
+            orig_lstat = package_ops.os.lstat
+
+            def _fake_fifo_lstat(p: object, *args: object, **kwargs: object) -> object:
+                res = orig_lstat(p, *args, **kwargs)
+                if os.path.abspath(str(p)) == os.path.abspath(str(special_file)):
+                    return mock.MagicMock(st_mode=stat.S_IFIFO | 0o600, st_file_attributes=0)
+                return res
+
+            with mock.patch.object(package_ops.os, "lstat", side_effect=_fake_fifo_lstat):
+                with self.assertRaises(SafetyError) as cm_fifo:
+                    compute_tree_fingerprint(installed_dir, allow_root_reparse=True)
+                self.assertEqual(cm_fifo.exception.error_code, "non_regular_file_rejected")
+            special_file.unlink(missing_ok=True)
+
+            # 4. NUL byte in skill name is rejected by both _safe_skill_dest and _inspect_installed_skill_fingerprint
+            with self.assertRaises(SafetyError) as cm_nul1:
+                package_ops._safe_skill_dest(codex_root, "cma-work\x00bad", "codex")
+            self.assertEqual(cm_nul1.exception.error_code, "skill_invalid")
+            with self.assertRaises(SafetyError) as cm_nul2:
+                package_ops._inspect_installed_skill_fingerprint(codex_root, "cma-work\x00bad", "codex")
+            self.assertEqual(cm_nul2.exception.error_code, "skill_invalid")
+
+    def test_broken_cyclic_and_unreadable_skill_symlinks_handled_in_status_and_doctor(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = _create_temp_package_repo(tmp_path / "repo")
+            state_dir = tmp_path / "state"
+            prism_root = tmp_path / "prism"
+            shadow_root = tmp_path / "shadow"
+            prism_root.mkdir()
+            shadow_root.mkdir()
+            codex_root = tmp_path / "codex-skills"
+            codex_root.mkdir()
+            claude_root = tmp_path / "claude-skills"
+            shutil.copytree(repo / ".claude" / "skills" / "cma-work", claude_root / "cma-work")
+
+            # 1. Broken symlink (target deleted after link creation)
+            ephemeral_target = tmp_path / "ephemeral-target"
+            ephemeral_target.mkdir()
+            broken_link = codex_root / "cma-work"
+            self._make_dir_link(ephemeral_target, broken_link)
+            shutil.rmtree(ephemeral_target)
+
+            env_patch = {
+                "CMA_USER_SKILLS_ROOT": str(codex_root),
+                "CMA_CLAUDE_SKILLS_ROOT": str(claude_root),
+                "LOCALAPPDATA": str(state_dir),
+                "XDG_STATE_HOME": str(state_dir),
+                "CMA_CLI_CONFIG": str(tmp_path / "cli-cfg.json"),
+            }
+            try:
+                with mock.patch.dict(os.environ, env_patch, clear=False):
+                    status = get_package_status(repo, fetch_remote=False)
+                    self.assertFalse(status["installedSkillCurrent"])
+                    self.assertTrue(status["installedClaudeSkillCurrent"])
+
+                    doc = run_doctor(repo=repo, prism=prism_root, shadow=shadow_root)
+                    self.assertEqual(doc["skills"]["codex"]["state"], "broken_symlink")
+                    self.assertTrue(doc["skills"]["codex"]["symlinked"])
+                    self.assertFalse(doc["skills"]["codex"]["current"])
+                    self.assertTrue(doc["skills"]["claude"]["current"])
+                    self.assertTrue(any("broken or cyclic" in w for w in doc["warnings"]), doc["warnings"])
+                    self.assertTrue(any("symlink" in r.lower() for r in doc["remediations"]), doc["remediations"])
+
+                # 2. Cyclic symlink (real on POSIX/Dev-Mode, simulated ELOOP on restricted Windows)
+                self._remove_dir_link(broken_link)
+                created_real_cycle = False
+                cycle_b = codex_root / "cycle-b"
+                try:
+                    os.symlink(cycle_b, broken_link)
+                    os.symlink(broken_link, cycle_b)
+                    created_real_cycle = True
+                except OSError:
+                    real_dir = tmp_path / "real-for-cycle"
+                    real_dir.mkdir()
+                    self._make_dir_link(real_dir, broken_link)
+
+                with mock.patch.dict(os.environ, env_patch, clear=False):
+                    if created_real_cycle:
+                        cyc_status = get_package_status(repo, fetch_remote=False)
+                        cyc_doc = run_doctor(repo=repo, prism=prism_root, shadow=shadow_root)
+                    else:
+                        orig_resolve = Path.resolve
+
+                        def _eloop_resolve(path_self: Path, strict: bool = False) -> Path:
+                            if os.path.abspath(str(path_self)) == os.path.abspath(str(broken_link)):
+                                raise OSError(errno.ELOOP, "Too many levels of symbolic links")
+                            return orig_resolve(path_self, strict=strict)
+
+                        with mock.patch.object(Path, "resolve", _eloop_resolve):
+                            cyc_status = get_package_status(repo, fetch_remote=False)
+                            cyc_doc = run_doctor(repo=repo, prism=prism_root, shadow=shadow_root)
+
+                    self.assertFalse(cyc_status["installedSkillCurrent"])
+                    self.assertEqual(cyc_doc["skills"]["codex"]["state"], "broken_symlink")
+                    self.assertTrue(any("broken or cyclic" in w for w in cyc_doc["warnings"]), cyc_doc["warnings"])
+                    self.assertTrue(any("symlink" in r.lower() for r in cyc_doc["remediations"]), cyc_doc["remediations"])
+
+                # 3. Unreadable target (PermissionError) handled cleanly without crash
+                orig_compute = package_ops.compute_tree_fingerprint
+                with (
+                    mock.patch.dict(os.environ, env_patch, clear=False),
+                    mock.patch.object(
+                        package_ops,
+                        "compute_tree_fingerprint",
+                        side_effect=[PermissionError(13, "Permission denied"), orig_compute(claude_root / "cma-work")],
+                    ),
+                ):
+                    if created_real_cycle:
+                        broken_link.unlink(missing_ok=True)
+                        cycle_b.unlink(missing_ok=True)
+                        shutil.copytree(repo / ".agents" / "skills" / "cma-work", broken_link)
+                    unr_doc = run_doctor(repo=repo, prism=prism_root, shadow=shadow_root)
+                    self.assertEqual(unr_doc["skills"]["codex"]["state"], "unreadable")
+                    self.assertTrue(any("unreadable" in w for w in unr_doc["warnings"]), unr_doc["warnings"])
+                    self.assertTrue(unr_doc["skills"]["claude"]["current"])
+            finally:
+                self._remove_dir_link(broken_link)
+                if (codex_root / "cycle-b").is_symlink():
+                    (codex_root / "cycle-b").unlink(missing_ok=True)
+
+    def test_run_doctor_reports_codex_safety_error_without_skipping_claude(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = _create_temp_package_repo(tmp_path / "repo")
+            state_dir = tmp_path / "state"
+            prism_root = tmp_path / "prism"
+            shadow_root = tmp_path / "shadow"
+            prism_root.mkdir()
+            shadow_root.mkdir()
+
+            codex_root = tmp_path / "codex-skills"
+            codex_dir = codex_root / "cma-work"
+            shutil.copytree(repo / ".agents" / "skills" / "cma-work", codex_dir)
+            ext_dir = tmp_path / "ext"
+            ext_dir.mkdir()
+            evil_sub = codex_dir / "evil_escape"
+            self._make_dir_link(ext_dir, evil_sub)
+
+            claude_root = tmp_path / "claude-skills"
+            shutil.copytree(repo / ".claude" / "skills" / "cma-work", claude_root / "cma-work")
+
+            env_patch = {
+                "CMA_USER_SKILLS_ROOT": str(codex_root),
+                "CMA_CLAUDE_SKILLS_ROOT": str(claude_root),
+                "LOCALAPPDATA": str(state_dir),
+                "XDG_STATE_HOME": str(state_dir),
+                "CMA_CLI_CONFIG": str(tmp_path / "cli-cfg.json"),
+            }
+            try:
+                with mock.patch.dict(os.environ, env_patch, clear=False):
+                    doc = run_doctor(repo=repo, prism=prism_root, shadow=shadow_root)
+                self.assertFalse(doc["healthy"])
+                self.assertEqual(doc["skills"]["codex"]["errorCode"], "reparse_point_rejected")
+                self.assertFalse(doc["skills"]["codex"]["current"])
+                self.assertTrue(any("reparse_point_rejected" in e for e in doc["errors"]), doc["errors"])
+                self.assertIn("claude", doc["skills"])
+                self.assertTrue(doc["skills"]["claude"]["current"])
+            finally:
+                self._remove_dir_link(evil_sub)
+
+    def test_fetch_remote_manifest_closes_http_error_on_latest_and_asset_endpoints(self) -> None:
+        class _SpyHTTPError(urllib.error.HTTPError):
+            def __init__(self, url: str, code: int) -> None:
+                from email.message import Message
+
+                super().__init__(url, code, f"HTTP {code}", Message(), io.BytesIO(b"error"))
+                self.close_calls = 0
+
+            def close(self) -> None:
+                self.close_calls += 1
+                super().close()
+
+        class _JsonResp:
+            def __init__(self, payload: dict[str, object]) -> None:
+                self._data = json.dumps(payload).encode("utf-8")
+
+            def read(self) -> bytes:
+                return self._data
+
+            def __enter__(self) -> "_JsonResp":
+                return self
+
+            def __exit__(self, *_args: object) -> None:
+                return None
+
+        manifest = {
+            "sequence": 10,
+            "releaseManifestAsset": "cma-package-manifest.json",
+            "officialRemotes": ["https://github.com/HoYin1600p/CodexMinecraftAugment.git"],
+        }
+
+        with (
+            warnings.catch_warnings(),
+            mock.patch.object(package_ops, "_is_official_remote", return_value=True),
+        ):
+            warnings.simplefilter("error", ResourceWarning)
+
+            # 1. /releases/latest returns HTTP 404
+            err_404 = _SpyHTTPError("https://api.github.com/repos/x/y/releases/latest", 404)
+            with mock.patch.object(package_ops.urllib.request, "urlopen", side_effect=err_404):
+                res_404 = package_ops._fetch_remote_manifest(REPO_ROOT, manifest, "stable")
+            self.assertEqual(res_404["remoteStatus"], "no_stable_release")
+            self.assertGreaterEqual(err_404.close_calls, 1)
+
+            # 2. /releases/latest returns HTTP 500
+            err_500_latest = _SpyHTTPError("https://api.github.com/repos/x/y/releases/latest", 500)
+            with mock.patch.object(package_ops.urllib.request, "urlopen", side_effect=err_500_latest):
+                res_500 = package_ops._fetch_remote_manifest(REPO_ROOT, manifest, "stable")
+            self.assertEqual(res_500["remoteStatus"], "unavailable")
+            self.assertEqual(res_500["remoteError"], "HTTP 500")
+            self.assertGreaterEqual(err_500_latest.close_calls, 1)
+
+            # 3. /releases/latest succeeds, /releases/assets/{id} returns HTTP 500
+            err_500_asset = _SpyHTTPError("https://api.github.com/repos/x/y/releases/assets/123", 500)
+            latest_ok = _JsonResp(
+                {
+                    "tag_name": "v0.18.4",
+                    "assets": [{"name": "cma-package-manifest.json", "id": 123}],
+                }
+            )
+            with mock.patch.object(
+                package_ops.urllib.request, "urlopen", side_effect=[latest_ok, err_500_asset]
+            ):
+                res_asset = package_ops._fetch_remote_manifest(REPO_ROOT, manifest, "stable")
+            self.assertEqual(res_asset["remoteStatus"], "unavailable")
+            self.assertEqual(res_asset["remoteError"], "HTTP 500")
+            self.assertGreaterEqual(err_500_asset.close_calls, 1)
+
+            gc.collect()
 
 
 if __name__ == "__main__":

@@ -59,6 +59,8 @@ _ENV_KEYS_TO_CLEAR = (
     "CMA_BRIDGE_TOKEN",
     "CMA_CLI_CONFIG",
     "CMA_RUNTIME_ROOT",
+    "CMA_USER_SKILLS_ROOT",
+    "CMA_CLAUDE_SKILLS_ROOT",
     "CODEX_THREAD_ID",
     "CLAUDE_CODE_SESSION_ID",
 )
@@ -128,6 +130,8 @@ class IsolatedCmaTestCase(unittest.TestCase):
         env["CMA_SESSION_CONTEXT"] = context if context is not None else self.default_context
         env["CMA_CLI_CONFIG"] = str(self.cli_config)
         env["CMA_RUNTIME_ROOT"] = str(self.legacy_runtime)
+        env["CMA_USER_SKILLS_ROOT"] = str(self.tmp_root / "user-skills")
+        env["CMA_CLAUDE_SKILLS_ROOT"] = str(self.tmp_root / "claude-skills")
         if extra:
             env.update(extra)
         return env
@@ -865,12 +869,16 @@ class TestSessionLifecycle(IsolatedCmaTestCase):
         started = self.start_session(agent="Codex", purpose="Script redaction test")
         secret_tok = "Z" * 43
         secret_pw = "SuperSecretPassword987654"
-        ps_script = self.tmp_root / "secret_cmd.ps1"
-        ps_raw = f"# Authorization: Bearer {secret_tok}\n# password={secret_pw}\nWrite-Output 'script-ran-ok'\n"
-        ps_script.write_text(ps_raw, encoding="utf-8", newline="\n")
-        orig_sha = hashlib.sha256(ps_script.read_bytes()).hexdigest()
+        if os.name == "nt":
+            script_file = self.tmp_root / "secret_cmd.ps1"
+            script_raw = f"# Authorization: Bearer {secret_tok}\n# password={secret_pw}\nWrite-Output 'script-ran-ok'\n"
+        else:
+            script_file = self.tmp_root / "secret_cmd.sh"
+            script_raw = f"#!/usr/bin/env sh\n# Authorization: Bearer {secret_tok}\n# password={secret_pw}\necho 'script-ran-ok'\n"
+        script_file.write_text(script_raw, encoding="utf-8", newline="\n")
+        orig_sha = hashlib.sha256(script_file.read_bytes()).hexdigest()
 
-        rc_run, p_run, err_run = self.run_cma_json(["session", "run", "--file", str(ps_script)])
+        rc_run, p_run, err_run = self.run_cma_json(["session", "run", "--file", str(script_file)])
         self.assertEqual(rc_run, EXIT_OK, err_run)
         transcript_text = (Path(started["sessionDirectory"]) / p_run["data"]["transcript"]).read_text(encoding="utf-8")
         self.assertIn(orig_sha, transcript_text)

@@ -34,7 +34,7 @@ from cma_cli.instance import (  # noqa: E402
     validate_private_server_address,
     version_in_range,
 )
-from cma_cli.process import LivePidInfo, parse_utc_timestamp  # noqa: E402
+from cma_cli.process import LivePidInfo, extract_game_dir_values, matches_game_dir, parse_utc_timestamp  # noqa: E402
 
 DOTNET_EPOCH_TICKS = 621355968000000000
 
@@ -603,6 +603,98 @@ class SyntheticPrismInstanceTests(unittest.TestCase):
         self.assertTrue(old_jar.is_file(), "Existing CMA JAR must remain intact after interrupted staging copy")
         self.assertEqual(old_jar.read_bytes(), old_bytes)
         self.assertEqual(list(mods_dir.glob("*.tmp.*")), [], "Temp staging file must be cleaned up on interrupt")
+
+    def test_matches_game_dir_handles_linux_quoted_equals_with_spaces(self) -> None:
+        from cma_cli import process as proc_mod
+
+        game_root = "/home/user/Vault Hunters/.minecraft"
+        cmdline = f'/usr/bin/java -Xmx4G "--gameDir={game_root}" --version 1.18.2'
+        self.assertEqual(extract_game_dir_values(cmdline), [(True, game_root)])
+        with mock.patch.object(proc_mod, "is_windows", return_value=False):
+            self.assertTrue(matches_game_dir(cmdline, game_root))
+            self.assertFalse(matches_game_dir(cmdline, "/home/user/Vault Hunters 2/.minecraft"))
+            self.assertTrue(matches_game_dir(f'/usr/bin/java --gameDir="{game_root}" --version 1.18.2', game_root))
+            self.assertTrue(matches_game_dir(f'/usr/bin/java --gameDir "{game_root}" --version 1.18.2', game_root))
+
+    def test_list_posix_processes_hidepid_and_zombie_race(self) -> None:
+        from cma_cli import process as proc_mod
+
+        class _FakeEntry:
+            def __init__(self, name: str, path: str) -> None:
+                self.name = name
+                self.path = path
+
+        # 1. hidepid=1: PermissionError on non-owned /proc/1/comm is ignored even in strict=True.
+        fake_root_dir = self.tmp_path / "proc_hidepid"
+        (fake_root_dir / "1").mkdir(parents=True)
+        entry_root = _FakeEntry("1", str(fake_root_dir / "1"))
+
+        orig_read_text = Path.read_text
+
+        def _deny_comm(path_self: Path, *args: object, **kwargs: object) -> str:
+            if path_self.name == "comm":
+                raise PermissionError(13, "Permission denied", str(path_self))
+            return orig_read_text(path_self, *args, **kwargs)
+
+        root_stat = mock.MagicMock(st_uid=0)
+        user_stat = mock.MagicMock(st_uid=1000)
+
+        with (
+            mock.patch.object(proc_mod.Path, "is_dir", return_value=True),
+            mock.patch.object(proc_mod.os, "scandir", return_value=[entry_root]),
+            mock.patch.object(proc_mod, "_posix_boot_time", return_value=0.0),
+            mock.patch.object(proc_mod, "_posix_clk_tck", return_value=100.0),
+            mock.patch.object(proc_mod, "_posix_read_stat", return_value=None),
+            mock.patch.object(proc_mod.os, "geteuid", return_value=1000, create=True),
+            mock.patch.object(proc_mod.os, "stat", return_value=root_stat),
+            mock.patch.object(Path, "read_text", _deny_comm),
+        ):
+            self.assertEqual(proc_mod._list_posix_processes(proc_mod.DEFAULT_GAME_IMAGE_PATTERN, strict=True), [])
+
+        # Same-user PermissionError on /proc/<pid>/comm must still fail closed under strict=True.
+        with (
+            mock.patch.object(proc_mod.Path, "is_dir", return_value=True),
+            mock.patch.object(proc_mod.os, "scandir", return_value=[entry_root]),
+            mock.patch.object(proc_mod, "_posix_boot_time", return_value=0.0),
+            mock.patch.object(proc_mod, "_posix_clk_tck", return_value=100.0),
+            mock.patch.object(proc_mod, "_posix_read_stat", return_value=None),
+            mock.patch.object(proc_mod.os, "geteuid", return_value=1000, create=True),
+            mock.patch.object(proc_mod.os, "stat", return_value=user_stat),
+            mock.patch.object(Path, "read_text", _deny_comm),
+        ):
+            with self.assertRaises(SafetyError) as cm_own:
+                proc_mod._list_posix_processes(proc_mod.DEFAULT_GAME_IMAGE_PATTERN, strict=True)
+            self.assertEqual(cm_own.exception.error_code, "process_enumeration_failed")
+
+        # 2. Zombie race: java turns 'Z' between _posix_read_stat and _posix_read_cmdline -> skipped cleanly.
+        (fake_root_dir / "4242").mkdir(parents=True)
+        (fake_root_dir / "4242" / "comm").write_text("java\n", encoding="utf-8")
+        entry_java = _FakeEntry("4242", str(fake_root_dir / "4242"))
+
+        with (
+            mock.patch.object(proc_mod.Path, "is_dir", return_value=True),
+            mock.patch.object(proc_mod.os, "scandir", return_value=[entry_java]),
+            mock.patch.object(proc_mod, "_posix_boot_time", return_value=0.0),
+            mock.patch.object(proc_mod, "_posix_clk_tck", return_value=100.0),
+            mock.patch.object(proc_mod, "_posix_read_stat", side_effect=[("S", None), ("Z", None)]),
+            mock.patch.object(proc_mod, "_posix_read_cmdline", return_value=""),
+            mock.patch.object(proc_mod.os, "geteuid", return_value=1000, create=True),
+        ):
+            self.assertEqual(proc_mod._list_posix_processes(proc_mod.DEFAULT_GAME_IMAGE_PATTERN, strict=True), [])
+
+        # Still-running java ('S' on recheck) with empty cmdline still fails closed under strict=True.
+        with (
+            mock.patch.object(proc_mod.Path, "is_dir", return_value=True),
+            mock.patch.object(proc_mod.os, "scandir", return_value=[entry_java]),
+            mock.patch.object(proc_mod, "_posix_boot_time", return_value=0.0),
+            mock.patch.object(proc_mod, "_posix_clk_tck", return_value=100.0),
+            mock.patch.object(proc_mod, "_posix_read_stat", side_effect=[("S", None), ("S", None)]),
+            mock.patch.object(proc_mod, "_posix_read_cmdline", return_value=""),
+            mock.patch.object(proc_mod.os, "geteuid", return_value=1000, create=True),
+        ):
+            with self.assertRaises(SafetyError) as cm_live:
+                proc_mod._list_posix_processes(proc_mod.DEFAULT_GAME_IMAGE_PATTERN, strict=True)
+            self.assertEqual(cm_live.exception.error_code, "process_enumeration_failed")
 
 
 if __name__ == "__main__":
