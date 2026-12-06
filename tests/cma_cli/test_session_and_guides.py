@@ -510,8 +510,11 @@ class TestSessionLifecycle(IsolatedCmaTestCase):
             while not stop_reading.is_set():
                 try:
                     raw = events_path.read_text(encoding="utf-8")
-                    for line in raw.splitlines():
-                        if line.strip():
+                    # An unlocked concurrent read may observe an in-flight trailing append
+                    # split across a filesystem page boundary before its terminating '\n';
+                    # every newline-terminated line must already be valid JSON.
+                    for line in raw.splitlines(keepends=True):
+                        if line.endswith("\n") and line.strip():
                             json.loads(line)
                     read_snapshots += 1
                 except Exception as exc:
@@ -541,6 +544,13 @@ class TestSessionLifecycle(IsolatedCmaTestCase):
 
         self.assertEqual(errors, [], f"Concurrent read failed: {errors}")
         self.assertGreater(read_snapshots, 0)
+        initial_count = len([line for line in initial_text.splitlines() if line.strip()])
+        final_text = events_path.read_text(encoding="utf-8")
+        self.assertTrue(final_text.endswith("\n"))
+        final_lines = [line for line in final_text.splitlines() if line.strip()]
+        self.assertEqual(len(final_lines), initial_count + 12)
+        for line in final_lines:
+            json.loads(line)
 
         # 3. Finish session and confirm events.jsonl.lock is NOT in manifest.json or archive ZIP.
         rc_fin, fin, _ = self.run_cma_json(

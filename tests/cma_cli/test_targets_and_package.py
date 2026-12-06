@@ -783,10 +783,16 @@ class PackageVerificationAndOpsTests(unittest.TestCase):
 
     @staticmethod
     def _remove_dir_link(link: Path) -> None:
-        if not (link.exists() or link.is_symlink() or package_ops.is_reparse_or_symlink(link)):
+        is_link = link.is_symlink() or package_ops.is_reparse_or_symlink(link)
+        if not (is_link or link.exists()):
             return
-        if os.name == "nt":
-            subprocess.run(["cmd.exe", "/c", "rmdir", str(link)], capture_output=True, check=False)
+        if is_link:
+            if os.name == "nt":
+                subprocess.run(["cmd.exe", "/c", "rmdir", str(link)], capture_output=True, check=False)
+            else:
+                link.unlink(missing_ok=True)
+        elif link.is_dir():
+            shutil.rmtree(link)
         else:
             link.unlink(missing_ok=True)
 
@@ -951,20 +957,28 @@ class PackageVerificationAndOpsTests(unittest.TestCase):
 
             # 3. Non-regular file (FIFO / device) inside skill dir must raise non_regular_file_rejected
             special_file = installed_dir / "pipe.dat"
-            special_file.write_text("x", encoding="utf-8")
-            orig_lstat = package_ops.os.lstat
+            try:
+                if hasattr(os, "mkfifo"):
+                    os.mkfifo(special_file)
+                    with self.assertRaises(SafetyError) as cm_fifo:
+                        compute_tree_fingerprint(installed_dir, allow_root_reparse=True)
+                    self.assertEqual(cm_fifo.exception.error_code, "non_regular_file_rejected")
+                else:
+                    special_file.write_text("x", encoding="utf-8")
+                    orig_lstat = package_ops.os.lstat
 
-            def _fake_fifo_lstat(p: object, *args: object, **kwargs: object) -> object:
-                res = orig_lstat(p, *args, **kwargs)
-                if os.path.abspath(str(p)) == os.path.abspath(str(special_file)):
-                    return mock.MagicMock(st_mode=stat.S_IFIFO | 0o600, st_file_attributes=0)
-                return res
+                    def _fake_fifo_lstat(p: object, *args: object, **kwargs: object) -> object:
+                        res = orig_lstat(p, *args, **kwargs)
+                        if os.path.abspath(str(p)) == os.path.abspath(str(special_file)):
+                            return mock.MagicMock(st_mode=stat.S_IFIFO | 0o600, st_file_attributes=0)
+                        return res
 
-            with mock.patch.object(package_ops.os, "lstat", side_effect=_fake_fifo_lstat):
-                with self.assertRaises(SafetyError) as cm_fifo:
-                    compute_tree_fingerprint(installed_dir, allow_root_reparse=True)
-                self.assertEqual(cm_fifo.exception.error_code, "non_regular_file_rejected")
-            special_file.unlink(missing_ok=True)
+                    with mock.patch.object(package_ops.os, "lstat", side_effect=_fake_fifo_lstat):
+                        with self.assertRaises(SafetyError) as cm_fifo:
+                            compute_tree_fingerprint(installed_dir, allow_root_reparse=True)
+                        self.assertEqual(cm_fifo.exception.error_code, "non_regular_file_rejected")
+            finally:
+                special_file.unlink(missing_ok=True)
 
             # 4. NUL byte in skill name is rejected by both _safe_skill_dest and _inspect_installed_skill_fingerprint
             with self.assertRaises(SafetyError) as cm_nul1:
@@ -1069,7 +1083,12 @@ class PackageVerificationAndOpsTests(unittest.TestCase):
                     self.assertTrue(any("unreadable" in w for w in unr_doc["warnings"]), unr_doc["warnings"])
                     self.assertTrue(unr_doc["skills"]["claude"]["current"])
             finally:
-                self._remove_dir_link(broken_link)
+                if broken_link.is_symlink() or package_ops.is_reparse_or_symlink(broken_link):
+                    self._remove_dir_link(broken_link)
+                elif broken_link.is_dir():
+                    shutil.rmtree(broken_link)
+                else:
+                    broken_link.unlink(missing_ok=True)
                 if (codex_root / "cycle-b").is_symlink():
                     (codex_root / "cycle-b").unlink(missing_ok=True)
 
