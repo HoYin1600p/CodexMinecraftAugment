@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "upstreamSkillPath": ".agents/skills/cma-work",
-  "skillVersion": "2.0.0",
-  "packageSequence": 30,
-  "skillSha256": "04da236efef1c870c3df6f28f50ec4a49933b100416c805094b1a75c1790e2f8",
+  "skillVersion": "2.0.1",
+  "packageSequence": 31,
+  "skillSha256": "a70ac69c72988d121ca3484771d860c65ae46c2da849022f2d821a16f2fc8c99",
   "verbatimCopies": [
     "scripts/Finish-CmaWork.ps1"
   ],
