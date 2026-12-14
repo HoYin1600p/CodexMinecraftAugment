@@ -319,10 +319,7 @@ def resolve_bridge(
         s_ws = shadow_workspace or _resolve_shadow_workspace_best_effort(prism=p_root)
         from .instance import resolve_instance  # Lazy import to avoid circular dependency
 
-        try:
-            inst = resolve_instance(instance_id, p_root, s_ws, include_processes=False)
-        except TypeError:
-            inst = resolve_instance(instance_id, p_root, s_ws)
+        inst = resolve_instance(instance_id, p_root, s_ws, include_processes=False)
         resolved_id = str(_attr(inst, "instance_id", "instanceId", "id", "name", default=instance_id))
         raw_disp = _attr(inst, "name", "display_name", "displayName")
         resolved_display_name = str(raw_disp).strip() if raw_disp else None

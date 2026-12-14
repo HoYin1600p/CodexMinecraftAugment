@@ -4574,7 +4574,7 @@ class TestMcpServerEndToEnd(unittest.TestCase):
             env=env,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
             text=True,
             encoding="utf-8",
             bufsize=1,
@@ -4625,8 +4625,6 @@ class TestMcpServerEndToEnd(unittest.TestCase):
                 proc.wait(timeout=5)
             if proc.stdout:
                 proc.stdout.close()
-            if proc.stderr:
-                proc.stderr.close()
 
     def test_unhandled_worker_exception_returns_jsonrpc_internal_error(self) -> None:
         """Gap #6 P0/P1 regression: unhandled worker exceptions in single and batch dispatch must emit -32603, never hang."""
@@ -4707,20 +4705,24 @@ class TestMcpServerEndToEnd(unittest.TestCase):
         self.assertFalse(res_q0["isError"])
         self.assertEqual(p_q0["count"], 0)
 
-        # Gap #11: cma_call derives timeout_ticks from arguments.timeoutTicks/maximumTicks or explicit wall_timeout
-        captured_ticks: list[int] = []
+        # Gap #11: cma_call derives timeout_ticks and matching wall_timeout when omitted
+        captured_timeouts: list[tuple[int, float]] = []
         orig_call_action = mcp_mod.BridgeClient.call_action
 
         def _spy_call_action(client_self: Any, action: str, arguments: Any = None, **kwargs: Any) -> Any:
-            captured_ticks.append(int(kwargs.get("timeout_ticks", -1)))
+            captured_timeouts.append((int(kwargs.get("timeout_ticks", -1)), float(kwargs.get("wall_timeout", -1.0))))
             return orig_call_action(client_self, action, arguments, **kwargs)
 
         with mock.patch.object(mcp_mod.BridgeClient, "call_action", _spy_call_action):
             self._call_tool(srv, "cma_call", {"action": "client.state", "arguments": {}})
             self._call_tool(srv, "cma_call", {"action": "client.state", "arguments": {"timeoutTicks": 1200}})
+            self._call_tool(srv, "cma_call", {"action": "client.state", "arguments": {"timeoutTicks": 6000}})
             self._call_tool(srv, "cma_call", {"action": "client.state", "arguments": {}, "wall_timeout": 90})
             self._call_tool(srv, "cma_call", {"action": "client.state", "arguments": {"timeoutTicks": 1200}, "timeout_ticks": 500})
-        self.assertEqual(captured_ticks, [200, 1400, 1800, 500])
+        self.assertEqual(
+            captured_timeouts,
+            [(200, 180.0), (1400, 180.0), (6200, 340.0), (1800, 90.0), (500, 180.0)],
+        )
 
         # Gap #9: cma_instance_ready forwards world_folder_id
         with mock.patch.object(mcp_mod, "_ready_instance", return_value={"ready": True}) as ready_mock:
@@ -4948,17 +4950,21 @@ class TestMcpServerEndToEnd(unittest.TestCase):
         tok_val = "R6L2LateCustomDirT0k3n_AbCdEfGhIjKlMnOpQrSt"
         (target_cma / "bridge-token.txt").write_text(tok_val + "\n", encoding="utf-8")
 
-        # prismlauncher.cfg has duplicate InstanceDir entries (last-wins) and is simulated as linked.
-        cfg_path = r6_prism / "prismlauncher.cfg"
-        cfg_path.write_text(
+        # prismlauncher.cfg has duplicate InstanceDir entries (last-wins) and uses a real symlink when OS permits.
+        real_cfg_path = self.tmp_root / "r6-l2-real-prismlauncher.cfg"
+        real_cfg_path.write_text(
             f"InstanceDir=ignored-first\nInstanceDir={custom_instances}\n",
             encoding="utf-8",
         )
-        with mock.patch.object(
-            config_mod,
-            "is_reparse_or_symlink",
-            side_effect=lambda p: Path(p) == cfg_path,
-        ):
+        cfg_path = r6_prism / "prismlauncher.cfg"
+        created_cfg_symlink = False
+        try:
+            os.symlink(str(real_cfg_path), str(cfg_path))
+            created_cfg_symlink = True
+        except (OSError, NotImplementedError):
+            cfg_path.write_text(real_cfg_path.read_text(encoding="utf-8"), encoding="utf-8")
+
+        try:
             conn = bridge_mod.resolve_bridge(
                 instance_id="zzz-late-pack",
                 base_url="http://127.0.0.1:47669",
@@ -4968,6 +4974,9 @@ class TestMcpServerEndToEnd(unittest.TestCase):
             self.assertEqual(conn.token, tok_val)
             discovered = session_mod.discover_bridge_tokens(r6_prism)
             self.assertIn(tok_val, discovered)
+        finally:
+            if created_cfg_symlink:
+                cfg_path.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

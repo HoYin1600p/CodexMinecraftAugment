@@ -329,7 +329,7 @@ def resolve_shadow_root(explicit: str | Path | None = None) -> Path:
         raw = Path(os.path.abspath(str(Path(explicit).expanduser())))
         assert_no_reparse_components(raw)
         return raw
-    for env_key in ("CMA_SHADOW_ROOT", "CMA_CODEX_WORKSPACES_ROOT", "WORKSPACES"):
+    for env_key in ("CMA_SHADOW_ROOT", "CMA_CODEX_WORKSPACES_ROOT"):
         val = (os.environ.get(env_key) or "").strip()
         if val:
             raw = Path(os.path.abspath(str(Path(val).expanduser())))
@@ -339,6 +339,11 @@ def resolve_shadow_root(explicit: str | Path | None = None) -> Path:
     saved = cfg.get("shadowWorkspaceRoot")
     if isinstance(saved, str) and saved.strip():
         raw = Path(os.path.abspath(str(Path(saved).expanduser())))
+        assert_no_reparse_components(raw)
+        return raw
+    ws_env = (os.environ.get("WORKSPACES") or "").strip()
+    if ws_env:
+        raw = Path(os.path.abspath(str(Path(ws_env).expanduser())))
         assert_no_reparse_components(raw)
         return raw
     if is_windows():
@@ -398,10 +403,11 @@ def _git_origin_identity(repo_root: Path) -> tuple[str, str]:
     if not re.match(r"^[A-Za-z0-9._-]+$", name):
         name = "CodexMinecraftAugment"
     result = (name, identity)
-    with _GIT_ORIGIN_CACHE_LOCK:
-        if len(_GIT_ORIGIN_CACHE) >= 64:
-            _GIT_ORIGIN_CACHE.clear()
-        _GIT_ORIGIN_CACHE[cache_key] = (now, result)
+    if remote:
+        with _GIT_ORIGIN_CACHE_LOCK:
+            if len(_GIT_ORIGIN_CACHE) >= 64:
+                _GIT_ORIGIN_CACHE.clear()
+            _GIT_ORIGIN_CACHE[cache_key] = (now, result)
     return result
 
 

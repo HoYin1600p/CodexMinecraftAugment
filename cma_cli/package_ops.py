@@ -486,20 +486,8 @@ def _normalize_remote(remote: str) -> str:
 
 
 def _build_ssl_context() -> ssl.SSLContext:
-    """Create a verified TLS context, supplementing Windows root/CA stores when available."""
-    ctx = ssl.create_default_context()
-    if is_windows() and hasattr(ssl, "enum_certificates"):
-        for store_name in ("ROOT", "CA"):
-            try:
-                for cert_bytes, encoding, trust in ssl.enum_certificates(store_name):
-                    if encoding == "x509_asn" and (trust is True or (isinstance(trust, set) and "1.3.6.1.5.5.7.3.1" in trust)):
-                        try:
-                            ctx.load_verify_locations(cadata=cert_bytes)
-                        except ssl.SSLError:
-                            continue
-            except OSError:
-                continue
-    return ctx
+    """Create a verified TLS context using OS default trust stores."""
+    return ssl.create_default_context()
 
 
 def _is_official_remote(repo_root: Path, manifest: dict[str, Any]) -> bool:
@@ -1342,6 +1330,17 @@ def _fetch_remote_manifest(repo_root: Path, manifest: dict[str, Any], channel: s
     except (OSError, ValueError, json.JSONDecodeError, subprocess.SubprocessError, CmaError) as exc:
         if isinstance(exc, urllib.error.HTTPError):
             exc.close()
+        reason = getattr(exc, "reason", None)
+        if isinstance(exc, ssl.SSLCertVerificationError) or isinstance(reason, ssl.SSLCertVerificationError):
+            return {
+                "remoteStatus": "unavailable",
+                "remoteManifest": None,
+                "remoteError": (
+                    f"TLS certificate verification failed ({exc}). "
+                    "Check system root certificates / proxy CA (or configure SSL_CERT_FILE), "
+                    "or pass --skip-update-check to bypass remote checks."
+                ),
+            }
         return {"remoteStatus": "unavailable", "remoteManifest": None, "remoteError": str(exc)}
 
 

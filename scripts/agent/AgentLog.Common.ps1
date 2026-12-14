@@ -21,8 +21,12 @@ function Get-CmaShadowWorkspace {
     }
     $name = if ($remote) { ($identity -split '/')[-1] } else { Split-Path $root -Leaf }
     if ($name -notmatch '^[A-Za-z0-9._-]+$') { throw 'Remote repository name cannot safely name a shadow workspace.' }
-    $base = if ($env:CMA_CODEX_WORKSPACES_ROOT) {
+    $base = if ($env:CMA_SHADOW_ROOT) {
+        $env:CMA_SHADOW_ROOT
+    } elseif ($env:CMA_CODEX_WORKSPACES_ROOT) {
         $env:CMA_CODEX_WORKSPACES_ROOT
+    } elseif ($env:WORKSPACES) {
+        $env:WORKSPACES
     } elseif ([OperatingSystem]::IsWindows()) {
         if ([string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) {
             throw 'LOCALAPPDATA is not set; set CMA_CODEX_WORKSPACES_ROOT to an external directory.'

@@ -50,7 +50,7 @@ Build from source with `cma targets build` (or `.\gradlew.bat build` for root Fo
 - **Protocol & Schemas:** [`protocol/manifest.json`](protocol/manifest.json) (offline golden-tested `/v1/actions` & route specs; live `/v1/actions` is authoritative when running)
 - **Bundled Tools & Testing:** [`tools/`](tools/) (`mc-check`, `cma-drive`, `mc-logscan`, `mcworld`, `cma-cake-soak`) · [`tests/cma-selftest/README.md`](tests/cma-selftest/README.md)
 - **History & Releases:** [`history/CHANGE_FINGERPRINTS.md`](history/CHANGE_FINGERPRINTS.md) · [`updates/manifest.json`](updates/manifest.json)
-- **Shadow Workspace:** Runtime data (`controller-runtime/`), evidence sessions, logs, and captures are written outside Git under `%LOCALAPPDATA%\codex-workspaces` (Windows) or `${XDG_DATA_HOME:-$HOME/.local/share}/codex-workspaces` (POSIX); override via `CMA_CODEX_WORKSPACES_ROOT`.
+- **Shadow Workspace:** Runtime data (`controller-runtime/`), evidence sessions, logs, and captures are written outside Git using precedence `CMA_SHADOW_ROOT` / `CMA_CODEX_WORKSPACES_ROOT` > saved `shadowWorkspaceRoot` > `WORKSPACES` > `%LOCALAPPDATA%\codex-workspaces` (Windows) or `${XDG_DATA_HOME:-$HOME/.local/share}/codex-workspaces` (POSIX).
 
 ## License & Attribution
 

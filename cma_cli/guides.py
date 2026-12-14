@@ -423,7 +423,7 @@ GUIDES: dict[str, GuideCard] = {
 - `config/cma/cma-client.toml` sections: `[control]`, `[spark]`, `[diagnostics]`, `[observations]` (`heartbeatEnabled=false` default), `[baritone]` (destructive flags `false`), `[worldInteraction]`, `[bridge]` (`enabled=false`, `port=47653`, `autoArmOnStart=false`, `allowMultiplayerControl=false`, `suppressMouseGrab=false`).
 
 ## External Shadow Layout & Release Checklist
-- Shadow workspace (`<shadowWorkspace>` = `%LOCALAPPDATA%\\codex-workspaces\\CodexMinecraftAugment` or `$XDG_DATA_HOME/codex-workspaces/CodexMinecraftAugment`; override `CMA_SHADOW_ROOT` / `CMA_CODEX_WORKSPACES_ROOT`): `logs/client-runtime/instances/<gameRootSha256>/` (pointed to by `config/cma/shadow-runtime-root.txt`), `logs/agent-evidence/`, `logs/workflow-gaps/`, `logs/controller-runtime/`, `logs/campaign-runtime/`, `artifacts/agent-archives/`.
+- Shadow workspace (`<shadowWorkspace>` = `CMA_SHADOW_ROOT` / `CMA_CODEX_WORKSPACES_ROOT` > saved `shadowWorkspaceRoot` > `WORKSPACES` > `%LOCALAPPDATA%\\codex-workspaces` or `$XDG_DATA_HOME/codex-workspaces`, appended with `<repo>`): `logs/client-runtime/instances/<gameRootSha256>/` (pointed to by `config/cma/shadow-runtime-root.txt`), `logs/agent-evidence/`, `logs/workflow-gaps/`, `logs/controller-runtime/`, `logs/campaign-runtime/`, `artifacts/agent-archives/`.
 - Release checklist: run `gradlew clean build` (Java/mixin/resource changes), select ONLY the single complete non-`-slim` JAR (verifying Baritone JarJar + production refmap + SHA-256), copy to `libs/`, run `cma targets parity` + `Publish-CmaEditionJars.ps1`, run `cma session check-private`, prepend `cma session fingerprint`, commit source + artifact together, never push without user approval.""",
     ),
     "plans": GuideCard(

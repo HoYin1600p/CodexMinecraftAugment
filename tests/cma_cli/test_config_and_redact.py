@@ -569,13 +569,20 @@ class TestConfig(unittest.TestCase):
     def test_resolve_shadow_root_honors_workspaces_env_and_caches_git_origin(self) -> None:
         ws_dir = self.tmp_path / "env-workspaces"
         ws_dir.mkdir(parents=True, exist_ok=True)
+        saved_dir = self.tmp_path / "saved-shadow-root"
+        saved_dir.mkdir(parents=True, exist_ok=True)
         override_dir = self.tmp_path / "cma-shadow-override"
         override_dir.mkdir(parents=True, exist_ok=True)
-        cfg_file = self.tmp_path / "empty-cli-cfg.json"
+        empty_cfg_file = self.tmp_path / "empty-cli-cfg.json"
+        saved_cfg_file = self.tmp_path / "saved-cli-cfg.json"
+        saved_cfg_file.write_text(
+            json.dumps({"shadowWorkspaceRoot": str(saved_dir)}),
+            encoding="utf-8",
+        )
 
-        # 1. WORKSPACES env var is honored when CMA_SHADOW_ROOT / config are unset
+        # 1. WORKSPACES env var is honored when CMA_SHADOW_ROOT / CMA_CODEX_WORKSPACES_ROOT / saved config are unset
         clean_env = {
-            "CMA_CLI_CONFIG": str(cfg_file),
+            "CMA_CLI_CONFIG": str(empty_cfg_file),
             "CMA_SHADOW_ROOT": "",
             "CMA_CODEX_WORKSPACES_ROOT": "",
             "WORKSPACES": str(ws_dir),
@@ -584,28 +591,41 @@ class TestConfig(unittest.TestCase):
             resolved = config.resolve_shadow_root()
             self.assertEqual(resolved, Path(os.path.abspath(str(ws_dir))))
 
-        # 2. CMA_SHADOW_ROOT still takes precedence over WORKSPACES
-        with mock.patch.dict(os.environ, {**clean_env, "CMA_SHADOW_ROOT": str(override_dir)}, clear=False):
+        # 2. Saved shadowWorkspaceRoot in config.json takes precedence over generic WORKSPACES env var
+        with mock.patch.dict(os.environ, {**clean_env, "CMA_CLI_CONFIG": str(saved_cfg_file)}, clear=False):
+            resolved_saved = config.resolve_shadow_root()
+            self.assertEqual(resolved_saved, Path(os.path.abspath(str(saved_dir))))
+
+        # 3. CMA_SHADOW_ROOT takes precedence over both saved config and WORKSPACES
+        with mock.patch.dict(
+            os.environ,
+            {**clean_env, "CMA_CLI_CONFIG": str(saved_cfg_file), "CMA_SHADOW_ROOT": str(override_dir)},
+            clear=False,
+        ):
             resolved_ov = config.resolve_shadow_root()
             self.assertEqual(resolved_ov, Path(os.path.abspath(str(override_dir))))
 
-        # 3. _git_origin_identity passes stdin=subprocess.DEVNULL, catches TimeoutExpired, and caches repeat lookups
+        # 4. _git_origin_identity passes stdin=subprocess.DEVNULL, does NOT cache failures, and caches successes
         fake_repo = self.tmp_path / "cached-repo"
         fake_repo.mkdir(parents=True, exist_ok=True)
         config._clear_git_origin_cache()
         fake_res = mock.Mock(returncode=0, stdout="https://github.com/HoYin1600p/CodexMinecraftAugment.git\n")
-        with mock.patch.object(config.subprocess, "run", return_value=fake_res) as run_mock:
-            first = config._git_origin_identity(fake_repo)
-            second = config._git_origin_identity(fake_repo)
-            self.assertEqual(first, second)
-            self.assertEqual(first[0], "CodexMinecraftAugment")
-            self.assertEqual(run_mock.call_count, 1)
-            self.assertEqual(run_mock.call_args.kwargs.get("stdin"), config.subprocess.DEVNULL)
-
-        config._clear_git_origin_cache()
-        with mock.patch.object(config.subprocess, "run", side_effect=config.subprocess.TimeoutExpired("git", 5)):
+        with mock.patch.object(
+            config.subprocess,
+            "run",
+            side_effect=[config.subprocess.TimeoutExpired("git", 5), fake_res],
+        ) as run_mock:
             fallback = config._git_origin_identity(fake_repo)
             self.assertEqual(fallback, ("cached-repo", ""))
+            # Second call MUST retry (failure not cached) and succeed, caching the real remote
+            recovered = config._git_origin_identity(fake_repo)
+            self.assertEqual(recovered[0], "CodexMinecraftAugment")
+            self.assertEqual(recovered[1], "https://github.com/HoYin1600p/CodexMinecraftAugment")
+            # Third call hits the cache without running git again
+            cached_again = config._git_origin_identity(fake_repo)
+            self.assertEqual(cached_again, recovered)
+            self.assertEqual(run_mock.call_count, 2)
+            self.assertEqual(run_mock.call_args.kwargs.get("stdin"), config.subprocess.DEVNULL)
         config._clear_git_origin_cache()
 
 

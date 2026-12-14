@@ -11,6 +11,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import zipfile
 from datetime import datetime, timedelta, timezone
@@ -716,19 +717,41 @@ class SyntheticPrismInstanceTests(unittest.TestCase):
             self.assertEqual(rec["processMatch"], "skipped")
             self.assertEqual(Path(rec["gameRoot"]), game_dir)
 
-        # 2. _ready_instance fails fast with client_crashed when a crash report appears after launch (Gap #13)
-        (game_dir / "logs" / "latest.log").write_text("line1\nFATAL config crash\n", encoding="utf-8")
-        (game_dir / "crash-reports" / "crash-2026-12-06_00.00.01-client.txt").write_text("crash!\n", encoding="utf-8")
+        # 2. _tail_latest_log reads bounded tail bytes and caps per-line length
+        big_log = game_dir / "logs" / "latest.log"
+        long_line = "X" * 900
+        big_content = ("early-line-0123456789\n" * 6000) + f"penultimate\n{long_line}\nFATAL config crash\n"
+        big_log.write_text(big_content, encoding="utf-8")
+        tail = instance._tail_latest_log(game_dir, max_lines=3, max_bytes=65536, max_line_chars=500)
+        self.assertEqual(len(tail), 3)
+        self.assertEqual(tail[0], "penultimate")
+        self.assertEqual(len(tail[1]), 503)  # 500 + "..."
+        self.assertTrue(tail[1].endswith("..."))
+        self.assertEqual(tail[2], "FATAL config crash")
+
+        # 3. _ready_instance fails fast with client_crashed after 2 consecutive confirmed not-running polls
+        crash_file = game_dir / "crash-reports" / "crash-2026-12-06_00.00.01-client.txt"
+
+        def _launch_and_write_crash(*_a: object, **_kw: object) -> dict[str, object]:
+            crash_file.write_text("crash!\n", encoding="utf-8")
+            future_mtime = time.time() + 1.0
+            os.utime(crash_file, (future_mtime, future_mtime))
+            return {"requestSubmitted": True, "prismLogOffset": 0}
+
         fake_inst = instance.resolve_instance("FastTest", prism_root=prism, include_processes=False)
+        mono_t = [100.0]
+
+        def _step_mono() -> float:
+            mono_t[0] += 4.0
+            return mono_t[0]
+
         with (
             mock.patch.object(instance, "_probe_instance_bridge", return_value=None),
-            mock.patch.object(
-                instance,
-                "launch_instance",
-                return_value={"requestSubmitted": True, "prismLogOffset": 0},
-            ),
+            mock.patch.object(instance, "launch_instance", side_effect=_launch_and_write_crash),
             mock.patch.object(instance, "read_prism_log_since", return_value=""),
             mock.patch.object(instance, "resolve_instance", return_value=fake_inst),
+            mock.patch.object(instance, "_sleep_lifecycle", return_value=None),
+            mock.patch.object(instance.time, "monotonic", side_effect=_step_mono),
         ):
             with self.assertRaises(BridgeError) as cm_crash:
                 instance._ready_instance(
@@ -739,6 +762,51 @@ class SyntheticPrismInstanceTests(unittest.TestCase):
                 )
             self.assertEqual(cm_crash.exception.error_code, "client_crashed")
             self.assertIn("crash-2026-12-06_00.00.01-client.txt", str(cm_crash.exception))
+
+        # 4. Negative crash test: transient process-enumeration error + running JVM must NOT false-positive client_crashed
+        alive_inst = instance.InstanceRecord({**dict(fake_inst), "running": True, "pid": os.getpid(), "processId": os.getpid()})
+        probe_calls = [0]
+        fake_client = mock.MagicMock()
+
+        def _probe_becomes_ready(*_a: object, **_kw: object) -> object:
+            probe_calls[0] += 1
+            if probe_calls[0] <= 3:
+                return None
+            return (mock.MagicMock(base_url="http://127.0.0.1:47653"), fake_client, {"armed": True})
+
+        resolve_seq = [RuntimeError("transient WMI error"), alive_inst, alive_inst]
+        resolve_idx = [0]
+
+        def _flaky_resolve(*_a: object, **_kw: object) -> object:
+            idx = min(resolve_idx[0], len(resolve_seq) - 1)
+            resolve_idx[0] += 1
+            val = resolve_seq[idx]
+            if isinstance(val, BaseException):
+                raise val
+            return val
+
+        mono_t2 = [500.0]
+
+        def _step_mono2() -> float:
+            mono_t2[0] += 4.0
+            return mono_t2[0]
+
+        with (
+            mock.patch.object(instance, "_probe_instance_bridge", side_effect=_probe_becomes_ready),
+            mock.patch.object(instance, "launch_instance", side_effect=_launch_and_write_crash),
+            mock.patch.object(instance, "read_prism_log_since", return_value=""),
+            mock.patch.object(instance, "resolve_instance", side_effect=_flaky_resolve),
+            mock.patch.object(instance, "_extract_observation", return_value={"screen": "TitleScreen"}),
+            mock.patch.object(instance, "_sleep_lifecycle", return_value=None),
+            mock.patch.object(instance.time, "monotonic", side_effect=_step_mono2),
+        ):
+            res_ok = instance._ready_instance(
+                fake_inst,
+                prism_root=prism,
+                menu_only=True,
+                timeout_seconds=120,
+            )
+            self.assertEqual(res_ok["bridge"], {"armed": True})
 
 
 if __name__ == "__main__":

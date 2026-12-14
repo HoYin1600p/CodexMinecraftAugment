@@ -866,6 +866,7 @@ class CmaMcpServer:
         # Unresolved "__implicit__" entries are left to resolve concrete keys and re-check `_target_reset_seq`
         # before dispatching any bridge/instance side effects, so resets on B never cancel queued implicit A.
         to_cancel: list[_WorkHandle] = []
+        # Defensive wildcard fallback if a barrier call ever lacks concrete keys.
         implicit_reset = "__implicit__" in norm_keys
         with self._inflight_lock:
             for ent in self._inflight.values():
@@ -1782,7 +1783,8 @@ class CmaMcpServer:
         arguments = args.get("arguments")
         if arguments is None:
             arguments = {}
-        wall_timeout = float(args.get("wall_timeout", 180.0))
+        explicit_wall = "wall_timeout" in args and args["wall_timeout"] is not None
+        wall_timeout = float(args["wall_timeout"]) if explicit_wall else 180.0
         if "timeout_ticks" in args and args["timeout_ticks"] is not None:
             timeout_ticks = int(args["timeout_ticks"])
         else:
@@ -1791,9 +1793,11 @@ class CmaMcpServer:
                 inner_val = arguments.get(inner_key)
                 if isinstance(inner_val, (int, float)) and not isinstance(inner_val, bool) and inner_val > 0:
                     derived = max(derived, int(inner_val) + 200)
-            if "wall_timeout" in args and args["wall_timeout"] is not None:
+            if explicit_wall:
                 derived = max(derived, int(wall_timeout * 20))
             timeout_ticks = min(144000, max(1, derived))
+        if not explicit_wall:
+            wall_timeout = min(86400.0, max(180.0, (timeout_ticks / 20.0) + 30.0))
         expected_epoch = args.get("expected_screen_epoch")
         lease_handle = self._extract_optional_lease_handle(args)
         client, conn = self._resolve_bridge_client(args)
@@ -3148,10 +3152,7 @@ class CmaMcpServer:
                                     self._jsonrpc_error(
                                         rid,
                                         _JSONRPC_INTERNAL_ERROR,
-                                        redact_text(
-                                            str(exc) or type(exc).__name__,
-                                            extra_tokens=self._discovered_tokens(),
-                                        ),
+                                        f"Internal server error ({type(exc).__name__})",
                                     ),
                                 )
                             except Exception:
@@ -3404,10 +3405,7 @@ class CmaMcpServer:
                                             res = self._jsonrpc_error(
                                                 member_id,
                                                 _JSONRPC_INTERNAL_ERROR,
-                                                redact_text(
-                                                    str(exc) or type(exc).__name__,
-                                                    extra_tokens=self._discovered_tokens(),
-                                                ),
+                                                f"Internal server error ({type(exc).__name__})",
                                             )
                                     if res is not None and not member_ent.cancel_event.is_set():
                                         with batch_lock:

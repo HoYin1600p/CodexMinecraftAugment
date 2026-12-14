@@ -1200,6 +1200,16 @@ class PackageVerificationAndOpsTests(unittest.TestCase):
             self.assertEqual(res_asset["remoteError"], "HTTP 500")
             self.assertGreaterEqual(err_500_asset.close_calls, 1)
 
+            # 4. TLS verification failure returns actionable remoteError without weakening verification
+            import ssl as ssl_mod
+
+            tls_err = urllib.error.URLError(ssl_mod.SSLCertVerificationError(1, "unable to get local issuer certificate"))
+            with mock.patch.object(package_ops.urllib.request, "urlopen", side_effect=tls_err):
+                res_tls = package_ops._fetch_remote_manifest(REPO_ROOT, manifest, "stable")
+            self.assertEqual(res_tls["remoteStatus"], "unavailable")
+            self.assertIn("SSL_CERT_FILE", res_tls["remoteError"])
+            self.assertIn("--skip-update-check", res_tls["remoteError"])
+
             gc.collect()
 
 

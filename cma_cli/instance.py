@@ -476,8 +476,7 @@ def resolve_instance(
         instances_dir = get_instances_dir(proot)
         exact_dir = instances_dir / selector
         if exact_dir.is_dir() and (exact_dir / "instance.cfg").is_file():
-            # Ensure no ambiguous case-differing siblings exist before taking fast path.
-            sel_low = selector.lower()
+            # Verify exact folder name match before taking fast path.
             exact_hits = [p for p in instances_dir.iterdir() if p.is_dir() and p.name == selector]
             if len(exact_hits) == 1:
                 rec = _build_instance_record(
@@ -1842,13 +1841,30 @@ def _validate_create_world_options(options: dict[str, Any]) -> dict[str, Any]:
     return normalized
 
 
-def _tail_latest_log(game_root: Path, max_lines: int = 20) -> list[str]:
+def _tail_latest_log(
+    game_root: Path,
+    max_lines: int = 20,
+    *,
+    max_bytes: int = 65536,
+    max_line_chars: int = 500,
+) -> list[str]:
     log_path = game_root / "logs" / "latest.log"
     if not log_path.is_file():
         return []
     try:
-        lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
-        return lines[-max_lines:]
+        with log_path.open("rb") as handle:
+            handle.seek(0, os.SEEK_END)
+            size = handle.tell()
+            offset = max(0, size - max(1, int(max_bytes)))
+            handle.seek(offset, os.SEEK_SET)
+            raw = handle.read(max(1, int(max_bytes)))
+        if offset > 0:
+            nl = raw.find(b"\n")
+            if nl >= 0:
+                raw = raw[nl + 1 :]
+        lines = raw.decode("utf-8", errors="replace").splitlines()[-max(1, int(max_lines)) :]
+        cap = max(16, int(max_line_chars))
+        return [(ln[:cap] + "..." if len(ln) > cap else ln) for ln in lines]
     except OSError:
         return []
 
@@ -1935,11 +1951,12 @@ def _ready_instance(
         deadline = time.monotonic() + timeout_seconds
         delay = 0.25
         next_full_resolve = 0.0
-        launch_epoch = attempt_started.timestamp() - 2.0
+        launch_epoch = attempt_started.timestamp()
         inst_path_obj = Path(str(inst.get("instancePath") or ""))
         game_root_obj = Path(str(inst.get("gameRoot") or ""))
         observed_pid = 0
         observed_start_utc: datetime | None = None
+        consecutive_crash_not_running = 0
         while True:
             _check_lifecycle_cancelled(cancel_event, "ready_wait_bridge")
             now = time.monotonic()
@@ -1970,6 +1987,7 @@ def _ready_instance(
                 if allow_full:
                     # Track spawned JVM so startup crashes fail fast instead of burning the full ready timeout.
                     if observed_pid <= 0:
+                        ref_live: InstanceRecord | None = None
                         try:
                             ref_live = resolve_instance(
                                 inst["instanceId"],
@@ -1979,8 +1997,28 @@ def _ready_instance(
                             if ref_live["running"] and ref_live["pid"] > 0:
                                 observed_pid = int(ref_live["pid"])
                                 observed_start_utc = parse_utc_timestamp(ref_live["processStartTimeUtc"])
+                                consecutive_crash_not_running = 0
                         except Exception:
-                            pass
+                            ref_live = None
+                        # Only fail fast without an observed PID when a brand-new crash report exists AND two
+                        # consecutive successful process checks confirm the instance is not running.
+                        if observed_pid <= 0 and ref_live is not None and not ref_live["running"] and game_root_obj.is_dir():
+                            crashes = _find_startup_crash_files(inst_path_obj, game_root_obj, launch_epoch)
+                            if crashes:
+                                consecutive_crash_not_running += 1
+                                if consecutive_crash_not_running >= 2:
+                                    log_tail = _tail_latest_log(game_root_obj, max_lines=20)
+                                    raise BridgeError(
+                                        f"Client for '{inst['name']}' crashed during startup ({', '.join(Path(c).name for c in crashes)}).",
+                                        code="client_crashed",
+                                        details={
+                                            "instance": inst["name"],
+                                            "crashFiles": crashes,
+                                            "latestLogTail": log_tail,
+                                        },
+                                    )
+                            else:
+                                consecutive_crash_not_running = 0
                     else:
                         live_check = get_live_pid_info(observed_pid)
                         exited = live_check is None or (
@@ -2002,30 +2040,6 @@ def _ready_instance(
                                     "latestLogTail": log_tail,
                                 },
                             )
-                    # Also fail fast if a brand-new crash report appeared and no JVM is alive for this instance.
-                    if observed_pid <= 0 and game_root_obj.is_dir():
-                        crashes = _find_startup_crash_files(inst_path_obj, game_root_obj, launch_epoch)
-                        if crashes:
-                            try:
-                                ref_after = resolve_instance(
-                                    inst["instanceId"],
-                                    prism_root=prism_root,
-                                    shadow_workspace=shadow_workspace,
-                                )
-                                still_running = bool(ref_after["running"])
-                            except Exception:
-                                still_running = False
-                            if not still_running:
-                                log_tail = _tail_latest_log(game_root_obj, max_lines=20)
-                                raise BridgeError(
-                                    f"Client for '{inst['name']}' crashed during startup ({', '.join(Path(c).name for c in crashes)}).",
-                                    code="client_crashed",
-                                    details={
-                                        "instance": inst["name"],
-                                        "crashFiles": crashes,
-                                        "latestLogTail": log_tail,
-                                    },
-                                )
             if time.monotonic() >= deadline:
                 raise BridgeError(
                     f"Timed out waiting {timeout_seconds}s for CMA bridge on '{inst['name']}'.",
