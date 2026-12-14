@@ -121,6 +121,7 @@ def sharedEditionSources = [
     'com/hoyin1600p/cma/edition/state/PlayerSafety.java',
 ]
 def sharedEditionTests = [
+    'com/hoyin1600p/cma/edition/actions/ActionSchemaGoldenTest.java',
     'com/hoyin1600p/cma/edition/actions/ArgumentsTest.java',
     'com/hoyin1600p/cma/edition/bridge/LoopbackBridgeTest.java',
     'com/hoyin1600p/cma/edition/clientsettings/ClientSettingsSchemaTest.java',

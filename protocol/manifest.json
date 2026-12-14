@@ -1,0 +1,214 @@
+{
+  "protocolVersion": 1,
+  "endpointsFile": "endpoints.json",
+  "runtimeAuthority": "GET /v1/actions on the running Minecraft client is always authoritative at runtime; these exported golden files power offline validation, CLI help/discovery, and Gradle drift checks.",
+  "regeneration": {
+    "systemProperty": "-Dcma.updateSchemas=true",
+    "gradleProperty": "-PupdateSchemas",
+    "rootCommand": "./gradlew test --tests com.hoyin1600p.cma.transport.ActionSchemaGoldenTest -Dcma.updateSchemas=true",
+    "editionCommandTemplate": "./gradlew :fabric:test --tests com.hoyin1600p.cma.edition.actions.ActionSchemaGoldenTest -Dcma.updateSchemas=true"
+  },
+  "schemaProfiles": {
+    "root-1.18.2": {
+      "editions": [
+        "root-1.18.2"
+      ],
+      "actionCount": 192,
+      "nullFieldsSerialized": false,
+      "summary": "Full Forge 1.18.2 bridge catalog including Vault Hunters (vault.*), Baritone (baritone.*), native benchmarks (benchmark.*), Oculus/DH (shader.*, dh.*), JEI (jei.*), ReplayMod (replay.*), Spark (profile.*), scripted actors (actor.*), background control leases, and private clipboard."
+    },
+    "edition-1.18.2": {
+      "editions": [
+        "1.18.2-fabric"
+      ],
+      "actionCount": 117,
+      "nullFieldsSerialized": true,
+      "summary": "Fabric 1.18.2 edition catalog. Compared to 26.1: omits ui.hover; screen.create_world uses gameMode enum [survival, creative, adventure, hardcore] without confirmExperimental; inventory.tooltip item description uses 1.18.2 SNBT syntax; screen.creative_tab notes language-key matching."
+    },
+    "edition-1.20-1.21": {
+      "editions": [
+        "1.20.1",
+        "1.21.1",
+        "1.21.8",
+        "1.21.9"
+      ],
+      "actionCount": 117,
+      "nullFieldsSerialized": true,
+      "summary": "Multi-loader 1.20.1 through 1.21.9 edition catalogs share identical action names, summaries, and argument schemas (only runtime Minecraft API implementations differ across loaders/versions). Compared to 26.1: omits ui.hover; screen.create_world uses gameMode enum [survival, creative, hardcore]."
+    },
+    "edition-26.1": {
+      "editions": [
+        "26.1"
+      ],
+      "actionCount": 118,
+      "nullFieldsSerialized": true,
+      "summary": "Multi-loader 26.1.2 / 26.2 / 26.3 edition catalog. Adds ui.hover and uses gameMode enum [survival, creative, adventure, spectator] on screen.create_world."
+    }
+  },
+  "editions": {
+    "root-1.18.2": {
+      "file": "actions-root-1.18.2.json",
+      "schemaProfile": "root-1.18.2",
+      "minecraftVersion": "1.18.2",
+      "loaders": [
+        "forge"
+      ],
+      "javaVersion": 17,
+      "actionCount": 192,
+      "nullFieldsSerialized": false,
+      "sourceRoot": ".",
+      "gradleProjectDir": ".",
+      "gradleTestTask": ":test",
+      "goldenTestClass": "com.hoyin1600p.cma.transport.ActionSchemaGoldenTest"
+    },
+    "1.18.2-fabric": {
+      "file": "actions-1.18.2-fabric.json",
+      "schemaProfile": "edition-1.18.2",
+      "minecraftVersion": "1.18.2",
+      "loaders": [
+        "fabric"
+      ],
+      "javaVersion": 17,
+      "actionCount": 117,
+      "nullFieldsSerialized": true,
+      "sourceRoot": "editions/minecraft-1.18.2",
+      "gradleProjectDir": "editions/minecraft-1.18.2",
+      "gradleTestTask": ":fabric:test",
+      "goldenTestClass": "com.hoyin1600p.cma.edition.actions.ActionSchemaGoldenTest",
+      "differencesFrom26_1": [
+        "missing action ui.hover",
+        "screen.create_world gameMode enum is [survival, creative, adventure, hardcore] and omits confirmExperimental",
+        "inventory.tooltip item argument description uses 1.18.2 NBT syntax",
+        "screen.creative_tab tab argument description notes 1.18.2 language-key matching"
+      ]
+    },
+    "1.20.1": {
+      "file": "actions-1.20.1.json",
+      "schemaProfile": "edition-1.20-1.21",
+      "minecraftVersion": "1.20.1",
+      "loaders": [
+        "fabric",
+        "forge"
+      ],
+      "javaVersion": 17,
+      "actionCount": 117,
+      "nullFieldsSerialized": true,
+      "sourceRoot": "editions/minecraft-1.20.1",
+      "gradleProjectDir": "editions/minecraft-1.20.1",
+      "gradleTestTask": ":fabric:test",
+      "goldenTestClass": "com.hoyin1600p.cma.edition.actions.ActionSchemaGoldenTest",
+      "identicalSchemaGroup": [
+        "1.20.1",
+        "1.21.1",
+        "1.21.8",
+        "1.21.9"
+      ],
+      "differencesFrom26_1": [
+        "missing action ui.hover",
+        "screen.create_world gameMode enum is [survival, creative, hardcore]"
+      ]
+    },
+    "1.21.1": {
+      "file": "actions-1.21.1.json",
+      "schemaProfile": "edition-1.20-1.21",
+      "minecraftVersion": "1.21.1",
+      "loaders": [
+        "fabric",
+        "forge",
+        "neoforge"
+      ],
+      "javaVersion": 21,
+      "actionCount": 117,
+      "nullFieldsSerialized": true,
+      "sourceRoot": "editions/minecraft-1.21.1",
+      "gradleProjectDir": "editions/minecraft-1.21.1",
+      "gradleTestTask": ":fabric:test",
+      "goldenTestClass": "com.hoyin1600p.cma.edition.actions.ActionSchemaGoldenTest",
+      "identicalSchemaGroup": [
+        "1.20.1",
+        "1.21.1",
+        "1.21.8",
+        "1.21.9"
+      ],
+      "differencesFrom26_1": [
+        "missing action ui.hover",
+        "screen.create_world gameMode enum is [survival, creative, hardcore]"
+      ]
+    },
+    "1.21.8": {
+      "file": "actions-1.21.8.json",
+      "schemaProfile": "edition-1.20-1.21",
+      "minecraftVersion": "1.21.8",
+      "loaders": [
+        "fabric",
+        "neoforge"
+      ],
+      "javaVersion": 21,
+      "actionCount": 117,
+      "nullFieldsSerialized": true,
+      "sourceRoot": "editions/minecraft-1.21.8",
+      "gradleProjectDir": "editions/minecraft-1.21.8",
+      "gradleTestTask": ":fabric:test",
+      "goldenTestClass": "com.hoyin1600p.cma.edition.actions.ActionSchemaGoldenTest",
+      "identicalSchemaGroup": [
+        "1.20.1",
+        "1.21.1",
+        "1.21.8",
+        "1.21.9"
+      ],
+      "differencesFrom26_1": [
+        "missing action ui.hover",
+        "screen.create_world gameMode enum is [survival, creative, hardcore]"
+      ]
+    },
+    "1.21.9": {
+      "file": "actions-1.21.9.json",
+      "schemaProfile": "edition-1.20-1.21",
+      "minecraftVersion": "1.21.9",
+      "loaders": [
+        "fabric",
+        "neoforge"
+      ],
+      "javaVersion": 21,
+      "actionCount": 117,
+      "nullFieldsSerialized": true,
+      "sourceRoot": "editions/minecraft-1.21.9",
+      "gradleProjectDir": "editions/minecraft-1.21.9",
+      "gradleTestTask": ":fabric:test",
+      "goldenTestClass": "com.hoyin1600p.cma.edition.actions.ActionSchemaGoldenTest",
+      "identicalSchemaGroup": [
+        "1.20.1",
+        "1.21.1",
+        "1.21.8",
+        "1.21.9"
+      ],
+      "differencesFrom26_1": [
+        "missing action ui.hover",
+        "screen.create_world gameMode enum is [survival, creative, hardcore]"
+      ]
+    },
+    "26.1": {
+      "file": "actions-26.1.json",
+      "schemaProfile": "edition-26.1",
+      "minecraftVersion": "26.1.2",
+      "supportedMinecraftVersions": [
+        "26.1.2",
+        "26.2",
+        "26.3"
+      ],
+      "loaders": [
+        "fabric",
+        "forge",
+        "neoforge"
+      ],
+      "javaVersion": 25,
+      "actionCount": 118,
+      "nullFieldsSerialized": true,
+      "sourceRoot": "editions/minecraft-26.1",
+      "gradleProjectDir": "editions/minecraft-26.1",
+      "gradleTestTask": ":fabric:test",
+      "goldenTestClass": "com.hoyin1600p.cma.edition.actions.ActionSchemaGoldenTest",
+      "differencesFrom26_1": []
+    }
+  }
+}

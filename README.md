@@ -1,92 +1,57 @@
 # Codex Minecraft Augment (CMA)
 
-CMA (`0.18.3-dev`, package sequence `29` in [`updates/manifest.json`](updates/manifest.json)) is a client-only Minecraft mod and self-contained PowerShell/Python tooling suite that lets coding agents and scripts play, observe, benchmark, and test real Minecraft clients through an authenticated IPv4 loopback (`127.0.0.1`) HTTP/1.1 bridge. The bridge is off and disarmed by default with a separate multiplayer mutation gate, supporting **192 actions** on Forge 1.18.2 (root) and **117–118 actions** across six standalone editions on unified `main`.
+CMA (`0.18.3-dev`) is a client-only Minecraft mod and zero-dependency Python 3.10+ CLI (`cma`) that lets coding agents and scripts play, observe, benchmark, and test real Minecraft clients over an authenticated IPv4 loopback (`127.0.0.1`) HTTP/1.1 bridge. The bridge is off and disarmed by default, guarded by a 256-bit Bearer token (`config/cma/bridge-token.txt`) and `allowMultiplayerControl = false`.
 
-## Navigation Index & How to Use It
+## Supported Targets
 
-**Instructions for agents (progressive disclosure):**
-1. **Pick one branch** from the chart or table below that matches your task.
-2. **Stop at your leaf document** — never bulk-load `docs/` or `docs/handbook/`.
-3. **Query the running client** (`GET /v1/actions?index=true` and `GET /v1/actions/{name}`) instead of loading static action tables.
+All targets are client-side only and share protocol v1, `PlayerSafety`/`IncidentTracker` telemetry, `teleport.safe`, fail-fast `MoveProgress`, and headless `suppressMouseGrab`.
 
-```mermaid
-flowchart TD
-  Start["Start: Pick one task branch"]
-  Start --> Setup["Setup, install, or updates"]
-  Start --> Drive["Drive, observe, or diagnose"]
-  Start --> Test["Scripted, bulk, or soak tests"]
-  Start --> Mods["Mod integrations & benchmarks"]
-  Start --> Dev["Editions, build, or full spec"]
+| Minecraft | Loaders | Java | Path | Actions |
+| --- | --- | --- | --- | --- |
+| `1.18.2` | Forge (root, embedded Baritone 1.8.6) | 17 | `.` | **192** |
+| `1.18.2` | Fabric | 17 | [`editions/minecraft-1.18.2`](editions/minecraft-1.18.2/README.md) | **117** |
+| `1.20.1` | Fabric, Forge | 17 | [`editions/minecraft-1.20.1`](editions/minecraft-1.20.1/README.md) | **117** |
+| `1.21.1` | Fabric, NeoForge, Forge | 21 | [`editions/minecraft-1.21.1`](editions/minecraft-1.21.1/README.md) | **117** |
+| `1.21.8` | Fabric, NeoForge | 21 | [`editions/minecraft-1.21.8`](editions/minecraft-1.21.8/README.md) | **117** |
+| `1.21.9` | Fabric, NeoForge | 21 | [`editions/minecraft-1.21.9`](editions/minecraft-1.21.9/README.md) | **117** |
+| `26.1.2`, `26.2`, `26.3` | Fabric, NeoForge, Forge | 25 | [`editions/minecraft-26.1`](editions/minecraft-26.1/README.md) | **118** |
 
-  Setup --> QS["docs/agent/AGENT_QUICKSTART.md"]
-  Drive --> IdxDrive["docs/agent/README.md (#2) / docs/BRIDGE.md"]
-  Test --> Scripted["docs/agent/SCRIPTED_TESTING.md"]
-  Mods --> IdxMods["docs/agent/README.md (#4)"]
-  Dev --> Handbook["docs/agent/EDITIONS.md / CMA_AGENT_HANDBOOK.md"]
+## Requirements & Quick Start
+
+Requires **Python 3.10+** (stdlib only; optional `pip`/`pipx`/`setuptools` editable install supported via [`pyproject.toml`](pyproject.toml)) and Prism Launcher (or Gradle dev-run).
+
+```powershell
+# 1. Install the global `cma` CLI (pip-free fallback if setuptools is absent)
+.\install-cli.ps1
+# Or cross-platform: python -B -m cma_cli self-install
+
+# 2. Verify environment, targets, offline action schemas, and built-in guides
+cma doctor
+cma targets list
+cma actions list --offline
+cma guide list
 ```
 
-| If you need to… | Go straight to (≤2 hops) |
-| --- | --- |
-| Onboard an external agent, configure shadow workspace, or use raw HTTP | [`docs/agent/AGENT_QUICKSTART.md`](docs/agent/AGENT_QUICKSTART.md) · [`docs/agent/README.md#1-setup-install--updates`](docs/agent/README.md#1-setup-install--updates) |
-| Drive, observe, or diagnose a client (CLI, native plans, HTTP bridge) | [`docs/BRIDGE.md`](docs/BRIDGE.md) · [`docs/agent/README.md#2-driving--observing-clients`](docs/agent/README.md#2-driving--observing-clients) |
-| Run scripted `mc-check` specs, bulk suites, soak runs, or 17-target self-tests | [`docs/agent/SCRIPTED_TESTING.md`](docs/agent/SCRIPTED_TESTING.md) · [`docs/agent/README.md#3-scripted-bulk--soak-testing--bundled-tools`](docs/agent/README.md#3-scripted-bulk--soak-testing--bundled-tools) |
-| Use ReplayMod/actors, Vault Hunters, Sophisticated Storage, or benchmarks | [`docs/agent/README.md#4-mod-integrations--benchmarks`](docs/agent/README.md#4-mod-integrations--benchmarks) |
-| Check supported Minecraft versions, loaders, or build/select edition JARs | [`docs/agent/EDITIONS.md`](docs/agent/EDITIONS.md) · [`docs/agent/README.md#5-development-editions-architecture--governance`](docs/agent/README.md#5-development-editions-architecture--governance) |
-| Look up exhaustive contracts, commands, config keys, or safety rules | [`CMA_AGENT_HANDBOOK.md`](CMA_AGENT_HANDBOOK.md) (thin router to 10 focused chapters in `docs/handbook/`) |
-| Browse every document in the repository (zero-orphan master index) | [`docs/agent/README.md`](docs/agent/README.md) |
+Manage Prism instances and live clients directly from `cma`:
 
-## Platform Summary
+```powershell
+cma instance list
+cma auth config --instance "<Prism name>" --enable --port 47653 --auto-arm true --suppress-mouse-grab true
+cma instance ready --instance "<Prism name>" --menu-only
+cma status --instance "<Prism name>"
+cma instance quit --instance "<Prism name>"
+```
 
-All targets are client-side only and share protocol v1, player-safety/incident telemetry (`IncidentTracker`, `PlayerSafety`, `teleport.safe`, fail-fast `MoveProgress`), and headless `suppressMouseGrab`.
+Build from source with `cma targets build` (or `.\gradlew.bat build` for root Forge 1.18.2). Always install the complete (non-`-slim`) JAR while the client is stopped; never install a separate Baritone JAR alongside root CMA.
 
-| Minecraft | Loaders | Java | Folder | Mod version | Actions |
-| --- | --- | --- | --- | --- | --- |
-| `1.18.2` | Forge (repository root) | 17 | `.` | `0.18.3-dev` | **192** |
-| `1.18.2` | Fabric | 17 | [`editions/minecraft-1.18.2`](editions/minecraft-1.18.2/README.md) | `0.2.4+1.18.2` | **117** |
-| `1.20.1` | Fabric, Forge | 17 | [`editions/minecraft-1.20.1`](editions/minecraft-1.20.1/README.md) | `0.2.4+1.20.1` | **117** |
-| `1.21.1` | Fabric, NeoForge, Forge | 21 | [`editions/minecraft-1.21.1`](editions/minecraft-1.21.1/README.md) | `0.2.4+1.21.1` | **117** |
-| `1.21.8` | Fabric, NeoForge | 21 | [`editions/minecraft-1.21.8`](editions/minecraft-1.21.8/README.md) | `0.2.4+1.21.8` | **117** |
-| `1.21.9` | Fabric, NeoForge | 21 | [`editions/minecraft-1.21.9`](editions/minecraft-1.21.9/README.md) | `0.2.4+1.21.9` | **117** |
-| `26.1.2`, `26.2`, `26.3` | Fabric, NeoForge, Forge | 25 | [`editions/minecraft-26.1`](editions/minecraft-26.1/README.md) | `0.2.5+<version>` | **118** |
+## Repository Pointers
 
-See [`docs/agent/EDITIONS.md`](docs/agent/EDITIONS.md) and [`docs/handbook/02-install-and-first-launch.md`](docs/handbook/02-install-and-first-launch.md) for the full loader matrix, root-only actions (`baritone.*`, `replay.*`, `actor.*`, `vault.*`, `benchmark.*`, `shader.*`, `dh.*`, `jei.*`, `defense.*`, `clipboard.*`, `world.inspect.box`), and platform notes (`1.21.9` NeoForge beta range, `26.3` SDL3, Linux `setsid`).
+- **AI Agents:** [`AGENTS.md`](AGENTS.md) (canonical bootstrap) · [`CLAUDE.md`](CLAUDE.md) (Claude Code) · `cma guide <topic>`
+- **Protocol & Schemas:** [`protocol/manifest.json`](protocol/manifest.json) (offline golden-tested `/v1/actions` & route specs; live `/v1/actions` is authoritative when running)
+- **Bundled Tools & Testing:** [`tools/`](tools/) (`mc-check`, `cma-drive`, `mc-logscan`, `mcworld`, `cma-cake-soak`) · [`tests/cma-selftest/README.md`](tests/cma-selftest/README.md)
+- **History & Releases:** [`history/CHANGE_FINGERPRINTS.md`](history/CHANGE_FINGERPRINTS.md) · [`updates/manifest.json`](updates/manifest.json)
+- **Shadow Workspace:** Runtime data (`controller-runtime/`), evidence sessions, logs, and captures are written outside Git using precedence `CMA_SHADOW_ROOT` / `CMA_CODEX_WORKSPACES_ROOT` > saved `shadowWorkspaceRoot` > `WORKSPACES` > `%LOCALAPPDATA%\codex-workspaces` (Windows) or `${XDG_DATA_HOME:-$HOME/.local/share}/codex-workspaces` (POSIX).
 
-## Quick Start
+## License & Attribution
 
-Requires PowerShell 7 (`pwsh`), Python 3 (`3.10+`; `3.11+` for `tools/mcworld/`), and Prism Launcher (or Gradle dev-run).
-
-1. **Clone `main`:**
-   ```powershell
-   git clone https://github.com/HoYin1600p/CodexMinecraftAugment.git
-   cd CodexMinecraftAugment
-   ```
-2. **List instances, install the mod, and enable the bridge on a dedicated port (while stopped; fresh instances default to port `0`, so `-BridgePort` is required):**
-   ```powershell
-   pwsh -NoProfile -File scripts/cma-instance.ps1 list
-   pwsh -NoProfile -File scripts/cma-instance.ps1 install-mod -Instance "<Prism name>" -Auto
-   pwsh -NoProfile -File scripts/cma-instance.ps1 configure-bridge `
-     -Instance "<Prism name>" -BridgePort 47653 -AutoArmOnStart true -SuppressMouseGrab true
-   ```
-   > **Note:** Until the next binary release updates `libs/`, `-Auto` installs the sequence-27 JARs pinned in `updates/manifest.json` (which predate `suppressMouseGrab`, shared `PlayerSafety`/incidents, `actor.*`, and `1.20.1`/`1.21.8`/`1.21.9`); build from source and install with `-Jar` for the current feature set — see [`docs/agent/AGENT_QUICKSTART.md`](docs/agent/AGENT_QUICKSTART.md).
-3. **Launch, wait for bridge readiness, and inspect (or install bundled skills with `scripts/package/Install-CmaSkill.ps1 -Agent all`):**
-   ```powershell
-   pwsh -NoProfile -File scripts/cma-fast-session.ps1 ready -InstanceName "<Prism name>" -MenuOnly
-   pwsh -NoProfile -File scripts/cma-cli.ps1 status -InstanceName "<Prism name>"
-   ```
-   *(If you use `cma-instance.ps1 launch` directly, poll `cma-cli.ps1 status -InstanceName "<Prism name>"` until it exits `0` — `launch` returns before CMA publishes its bridge registry.)*
-4. **Shut down cleanly when finished (never force-kill):**
-   ```powershell
-   pwsh -NoProfile -File scripts/cma-instance.ps1 quit -Instance "<Prism name>"
-   ```
-
-## Runtime, Bridge & Build
-
-- **Bridge & safety:** Loopback HTTP/1.1 (`127.0.0.1`, random 256-bit bearer token in `config/cma/bridge-token.txt`, disarmed by default, `allowMultiplayerControl = false`) is specified in [`docs/BRIDGE.md`](docs/BRIDGE.md).
-- **Shadow workspace & runtime data:** Logs, observations, captures, evidence sessions, and `controller-runtime/` are written outside Git under `%LOCALAPPDATA%\codex-workspaces` (Windows) or `${XDG_DATA_HOME:-$HOME/.local/share}/codex-workspaces` (POSIX); override with `CMA_CODEX_WORKSPACES_ROOT` (full layout in [`docs/handbook/07-diagnostics-config-and-files.md`](docs/handbook/07-diagnostics-config-and-files.md)).
-- **Build from source:** Run `.\gradlew.bat build` (Windows) or `./gradlew build` (Linux) for root Forge 1.18.2 and always install the complete (non-`-slim`) JAR from `build/libs/`. Build standalone editions with `scripts/cma-edition-build.ps1` (`-List` shows targets; output under `build/editions/<mc>/`).
-- **Embedded Baritone:** Root Forge 1.18.2 bundles intact Baritone `1.8.6` (`third_party/baritone/`, pinned SHA-256) via Forge JarJar with destructive options disabled by default; do not install a separate standalone Baritone JAR alongside CMA.
-- **Full capabilities & `/cma` commands:** See [`docs/handbook/01-overview-and-safety.md`](docs/handbook/01-overview-and-safety.md) and [`docs/handbook/03-local-commands.md`](docs/handbook/03-local-commands.md). Codex (`.agents/skills/*` + `AGENTS.md`) and Claude Code (`.claude/skills/*` + `CLAUDE.md`) share unified `main` alongside bundled `tools/` and [`tests/cma-selftest/`](tests/cma-selftest/README.md).
-
-## License & Audited Inspiration
-
-CMA is licensed under the GNU General Public License v3 (`HoYin1600p`). Its atomic composite-control and lightweight state APIs were designed after auditing [Codex Client Control](https://github.com/q761070659/Codex-Client-Control) — see [`docs/CODEX_CLIENT_CONTROL_AUDIT.md`](docs/CODEX_CLIENT_CONTROL_AUDIT.md).
+Licensed under the GNU General Public License v3 (`HoYin1600p`, see [`LICENSE`](LICENSE)). Atomic composite-control and lightweight state APIs were designed after auditing [Codex Client Control](https://github.com/q761070659/Codex-Client-Control) — see [`third_party/codex-client-control/AUDIT.md`](third_party/codex-client-control/AUDIT.md).

@@ -82,6 +82,8 @@ public final class LoopbackHttpTransport implements ControlTransport {
     private final BooleanSupplier armed;
     private final java.util.concurrent.atomic.AtomicLong authorizationEpoch = new java.util.concurrent.atomic.AtomicLong();
     private final BooleanSupplier multiplayerConnected;
+    private final Runnable armHandler;
+    private final Runnable disarmHandler;
     private final Map<UUID, Submission> submissions = new LinkedHashMap<>();
     private final FixedWindowRateLimiter rateLimiter;
 
@@ -103,13 +105,35 @@ public final class LoopbackHttpTransport implements ControlTransport {
                 settings,
                 token,
                 catalog,
+                armed,
+                multiplayerConnected,
+                null,
+                null
+        );
+    }
+
+    public LoopbackHttpTransport(
+            BridgeSettings settings,
+            String token,
+            ActionCatalog catalog,
+            BooleanSupplier armed,
+            BooleanSupplier multiplayerConnected,
+            Runnable armHandler,
+            Runnable disarmHandler
+    ) {
+        this(
+                settings,
+                token,
+                catalog,
                 new BridgeActionSchemas(catalog),
                 new BridgeEventLog(settings.eventHistoryLimit()),
                 null,
                 null,
                 null,
                 armed,
-                multiplayerConnected
+                multiplayerConnected,
+                armHandler,
+                disarmHandler
         );
     }
 
@@ -125,7 +149,7 @@ public final class LoopbackHttpTransport implements ControlTransport {
             BooleanSupplier multiplayerConnected
     ) {
         this(settings, token, catalog, schemas, events, observations, artifacts, null,
-                armed, multiplayerConnected);
+                armed, multiplayerConnected, null, null);
     }
 
     public LoopbackHttpTransport(
@@ -140,6 +164,24 @@ public final class LoopbackHttpTransport implements ControlTransport {
             BooleanSupplier armed,
             BooleanSupplier multiplayerConnected
     ) {
+        this(settings, token, catalog, schemas, events, observations, artifacts, plans,
+                armed, multiplayerConnected, null, null);
+    }
+
+    public LoopbackHttpTransport(
+            BridgeSettings settings,
+            String token,
+            ActionCatalog catalog,
+            BridgeActionSchemas schemas,
+            BridgeEventLog events,
+            BridgeObservationAccess observations,
+            BridgeArtifactStore artifacts,
+            PlanService plans,
+            BooleanSupplier armed,
+            BooleanSupplier multiplayerConnected,
+            Runnable armHandler,
+            Runnable disarmHandler
+    ) {
         this.settings = Objects.requireNonNull(settings, "settings");
         this.token = Objects.requireNonNull(token, "token");
         this.catalog = Objects.requireNonNull(catalog, "catalog");
@@ -150,6 +192,8 @@ public final class LoopbackHttpTransport implements ControlTransport {
         this.plans = plans;
         this.armed = Objects.requireNonNull(armed, "armed");
         this.multiplayerConnected = Objects.requireNonNull(multiplayerConnected, "multiplayerConnected");
+        this.armHandler = armHandler;
+        this.disarmHandler = disarmHandler;
         this.rateLimiter = new FixedWindowRateLimiter(settings.requestsPerMinute());
     }
 
@@ -376,6 +420,9 @@ public final class LoopbackHttpTransport implements ControlTransport {
         if (request.method().equals("GET") && path.equals("/v1/status")) {
             return json(200, status());
         }
+        if (path.equals("/v1/auth/arm") || path.equals("/v1/auth/disarm")) {
+            return authRoute(request);
+        }
         if (path.equals("/v1/control") && request.method().equals("GET")) return json(200, gateway.controlSession());
         if (path.startsWith("/v1/control/") && request.method().equals("POST")) return controlRoute(request);
         if (request.method().equals("GET") && path.equals("/v1/actions")) {
@@ -453,6 +500,34 @@ public final class LoopbackHttpTransport implements ControlTransport {
             return requestRoute(request);
         }
         throw new HttpFailure(404, "Unknown bridge endpoint");
+    }
+
+    private HttpResponse authRoute(HttpRequest request) throws HttpFailure {
+        if (!request.method().equals("POST")) {
+            throw new HttpFailure(405, "Bridge auth endpoints require POST");
+        }
+        boolean arming = request.path().equals("/v1/auth/arm");
+        Runnable handler = arming ? armHandler : disarmHandler;
+        if (handler == null) {
+            throw new HttpFailure(503, "Bridge arming over HTTP is unavailable");
+        }
+        try {
+            handler.run();
+        } catch (IllegalStateException exception) {
+            if (arming && multiplayerConnected.getAsBoolean() && !settings.allowMultiplayerControl()) {
+                throw new HttpFailure(403, exception.getMessage());
+            }
+            if (!running) {
+                throw new HttpFailure(503, exception.getMessage());
+            }
+            throw new HttpFailure(409, exception.getMessage());
+        }
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("protocolVersion", PROTOCOL_VERSION);
+        response.put("armed", armed.getAsBoolean());
+        response.put("allowMultiplayerControl", settings.allowMultiplayerControl());
+        response.put("message", arming ? "Bridge armed" : "Bridge disarmed");
+        return json(200, response);
     }
 
     private HttpResponse planRoute(HttpRequest request) throws HttpFailure {
@@ -569,7 +644,7 @@ public final class LoopbackHttpTransport implements ControlTransport {
             throw new HttpFailure(400, "Unsupported protocolVersion: " + version);
         }
         if (!armed.getAsBoolean()) {
-            throw new HttpFailure(423, "Bridge is disarmed; arm it locally with /cma bridge arm");
+            throw new HttpFailure(423, "Bridge is disarmed; arm it with POST /v1/auth/arm or /cma bridge arm");
         }
         if (multiplayerConnected.getAsBoolean() && !settings.allowMultiplayerControl()) {
             throw new HttpFailure(403, "Bridge multiplayer control is disabled by configuration");
@@ -745,7 +820,7 @@ public final class LoopbackHttpTransport implements ControlTransport {
         if(leaseToken!=null && actionName.startsWith("ui.") && screenEpoch==null) throw new HttpFailure(400,"Background GUI actions require expectedScreenEpoch");
         if (!readOnly && gateway.resetPending()) throw new HttpFailure(409, "Client reset cleanup is pending");
         if (!readOnly && !armed.getAsBoolean()) {
-            throw new HttpFailure(423, "Bridge is disarmed; arm it locally with /cma bridge arm");
+            throw new HttpFailure(423, "Bridge is disarmed; arm it with POST /v1/auth/arm or /cma bridge arm");
         }
         if (!readOnly && multiplayerConnected.getAsBoolean() && !settings.allowMultiplayerControl()) {
             throw new HttpFailure(403, "Bridge multiplayer control is disabled by configuration");

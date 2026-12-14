@@ -106,6 +106,32 @@ try {
     $fileModeAfterQuit = Assert-CmaClientDisposition -ClientDisposition closed -Session $session -JavaProcesses @($fileModeClient)
     Assert-Client ($fileModeAfterQuit.runningClients.Count -eq 0 -and $fileModeAfterQuit.startedAfterSessionQuit.Count -eq 1 -and $fileModeAfterQuit.startedAfterSessionQuit[0].processId -eq 4201) 'file-mode single-quoted cma-instance.ps1 quit records a valid quit cutoff'
 
+    # Unified cma CLI commands (--id, --ids, --instance, and `instance quit`).
+    $cliPackName = 'CMA Cli Pack'
+    $cliClient = [pscustomobject]@{ ProcessId = 4301; StartTimeUtc = $now.AddMinutes(15); CommandLine = "/usr/bin/java -Djava.library.path=/p/instances/$cliPackName/natives -cp x net.minecraft.client.main.Main" }
+    Write-CmaAgentEventInternal -Type 'command.start' -Message "cma instance launch --id '$cliPackName'" -Data @{ commandId = 'cli1' }
+    $cliInstances = @(Get-CmaSessionInstanceNames -Session $session)
+    Assert-Client ($cliInstances -contains $cliPackName) "cma CLI --id is detected by Get-CmaSessionInstanceNames (got $($cliInstances -join '|'))"
+    Assert-ClientThrows { Assert-CmaClientDisposition -ClientDisposition closed -Session $session -JavaProcesses @($cliClient) } 'a running client launched via cma CLI --id blocks closed'
+    Write-CmaAgentEventInternal -Type 'command.start' -Message "cma --json instance quit --id '$cliPackName'" -Data @{ commandId = 'cli2' }
+    Write-CmaAgentEventInternal -Type 'command.end' -Message 'quit' -Data @{ commandId = 'cli2'; succeeded = $true; exitCode = 0 }
+    $cliCutoffs = Get-CmaSessionQuitCutoffs -Session $session
+    Assert-Client ($cliCutoffs.ContainsKey($cliPackName.ToLowerInvariant())) 'cma --json instance quit --id records a quit cutoff'
+    $cliAfterQuit = Assert-CmaClientDisposition -ClientDisposition closed -Session $session -JavaProcesses @($cliClient)
+    Assert-Client ($cliAfterQuit.runningClients.Count -eq 0 -and $cliAfterQuit.startedAfterSessionQuit.Count -eq 1 -and $cliAfterQuit.startedAfterSessionQuit[0].processId -eq 4301) 'cma --json instance quit excuses a client started after quit'
+    Write-CmaAgentEventInternal -Type 'command.start' -Message ('python -B -m cma_cli instance status --instance "' + $cliPackName + '"') -Data @{ commandId = 'cli3' }
+    $cliInstancesAfterStatus = @(Get-CmaSessionInstanceNames -Session $session)
+    Assert-Client ($cliInstancesAfterStatus -contains $cliPackName) 'python -B -m cma_cli --instance is detected by Get-CmaSessionInstanceNames'
+    $cliCutoffsAfterStatus = Get-CmaSessionQuitCutoffs -Session $session
+    Assert-Client (-not $cliCutoffsAfterStatus.ContainsKey($cliPackName.ToLowerInvariant())) 'python -B -m cma_cli --instance after quit clears the quit cutoff'
+    Assert-ClientThrows { Assert-CmaClientDisposition -ClientDisposition closed -Session $session -JavaProcesses @($cliClient) } 'using the instance via python -B -m cma_cli --instance after quit makes it blocking again'
+    Write-CmaAgentEventInternal -Type 'command.start' -Message "python -B -m cma_cli instance quit --id='$cliPackName'" -Data @{ commandId = 'cli4' }
+    Write-CmaAgentEventInternal -Type 'command.end' -Message 'quit' -Data @{ commandId = 'cli4'; succeeded = $true; exitCode = 0 }
+    $cliCutoffsAfterPyQuit = Get-CmaSessionQuitCutoffs -Session $session
+    Assert-Client ($cliCutoffsAfterPyQuit.ContainsKey($cliPackName.ToLowerInvariant())) 'python -B -m cma_cli instance quit --id= records a quit cutoff'
+    $idsParsed = @(Get-CmaCommandInstanceNames -CommandText "cma instance status --ids 'CMA Alpha, CMA Beta' --ids=CMA-One,CMA-Two")
+    Assert-Client ($idsParsed.Count -eq 4 -and $idsParsed -contains 'CMA Alpha' -and $idsParsed -contains 'CMA Beta' -and $idsParsed -contains 'CMA-One' -and $idsParsed -contains 'CMA-Two') "cma CLI --ids splits comma-separated names (got $($idsParsed -join '|'))"
+
     Assert-ClientThrows {
         & (Join-Path $repository '.agents\skills\cma-work\scripts\Finish-CmaWork.ps1') -RepositoryRoot $repository -Outcome complete -Summary test -GapReview no_gaps
     } 'finish rejects a missing client disposition'

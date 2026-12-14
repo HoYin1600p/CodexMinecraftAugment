@@ -1,11 +1,20 @@
 package com.hoyin1600p.cma.scenario;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.hoyin1600p.cma.transport.BridgeActionSchemas;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -221,56 +230,58 @@ class ActionCatalogTest {
     }
 
     @Test
-    void agentHandbookDocumentsEveryScenarioAction() throws IOException {
-        String chapter06 = Files.readString(Path.of("docs/handbook/06-action-catalog-and-scenarios.md"));
-        int sectionStart = chapter06.indexOf("### 9.5 ");
-        int sectionEnd = chapter06.indexOf("### Action areas");
-        assertTrue(sectionStart >= 0 && sectionEnd > sectionStart,
-                "Expected ### 9.5 catalog before ### Action areas in docs/handbook/06-action-catalog-and-scenarios.md");
-        String section95 = chapter06.substring(sectionStart, sectionEnd);
-        ActionCatalog catalog = new ActionCatalog();
+    void protocolSchemaDocumentsEveryScenarioAction() throws IOException {
+        Path schemaPath = Path.of("protocol/actions-root-1.18.2.json");
+        JsonObject root = JsonParser.parseString(Files.readString(schemaPath)).getAsJsonObject();
 
-        java.util.Map<String, String> rowArgsByAction = new java.util.LinkedHashMap<>();
-        for (String line : section95.split("\\R")) {
-            if (!line.startsWith("| `")) {
-                continue;
-            }
-            String[] parts = line.split("\\|");
-            if (parts.length < 4) {
-                continue;
-            }
-            String actionCell = parts[1].trim();
-            if (actionCell.startsWith("`") && actionCell.endsWith("`")) {
-                rowArgsByAction.put(actionCell.substring(1, actionCell.length() - 1), parts[2].trim());
-            }
+        Set<String> documentedActions = new LinkedHashSet<>();
+        JsonArray actionsArray = root.getAsJsonArray("actions");
+        assertNotNull(actionsArray, "protocol/actions-root-1.18.2.json must contain an 'actions' array");
+        for (JsonElement element : actionsArray) {
+            documentedActions.add(element.getAsString());
         }
 
-        var schemas = com.hoyin1600p.cma.transport.BridgeActionSchemas.definitionsByName();
-        var backtickPattern = java.util.regex.Pattern.compile("`([^`]+)`");
+        Map<String, JsonObject> schemaByAction = new LinkedHashMap<>();
+        JsonArray schemasArray = root.getAsJsonArray("schemas");
+        assertNotNull(schemasArray, "protocol/actions-root-1.18.2.json must contain a 'schemas' array");
+        for (JsonElement element : schemasArray) {
+            JsonObject schemaObj = element.getAsJsonObject();
+            schemaByAction.put(schemaObj.get("name").getAsString(), schemaObj);
+        }
+
+        ActionCatalog catalog = new ActionCatalog();
+        Map<String, BridgeActionSchemas.ActionSchema> definitions = BridgeActionSchemas.definitionsByName();
+
+        assertEquals(catalog.actionNames(), documentedActions,
+                "protocol/actions-root-1.18.2.json 'actions' set must match ActionCatalog.actionNames()");
+        assertEquals(catalog.actionNames(), schemaByAction.keySet(),
+                "protocol/actions-root-1.18.2.json 'schemas' set must match ActionCatalog.actionNames()");
 
         for (String action : catalog.actionNames()) {
-            assertTrue(section95.contains("`" + action + "`"),
-                    () -> "docs/handbook/06-action-catalog-and-scenarios.md (§9.5) does not document scenario action: " + action);
+            assertTrue(documentedActions.contains(action),
+                    () -> "protocol/actions-root-1.18.2.json does not document scenario action: " + action);
 
-            if (action.startsWith("jei.") || action.startsWith("replay.")
-                    || action.startsWith("actor.") || action.startsWith("vault.")) {
-                String argsCell = rowArgsByAction.get(action);
-                assertNotNull(argsCell, () -> "Missing explicit §9.5 table row for action: " + action);
-                var expectedArgs = schemas.get(action).arguments().stream()
-                        .map(com.hoyin1600p.cma.transport.BridgeActionSchemas.ArgumentSchema::name)
-                        .collect(java.util.stream.Collectors.toCollection(java.util.LinkedHashSet::new));
-                if (expectedArgs.isEmpty()) {
-                    assertEquals("none", argsCell, () -> "§9.5 arguments cell for " + action + " must be 'none'");
-                } else {
-                    var documentedArgs = new java.util.LinkedHashSet<String>();
-                    var matcher = backtickPattern.matcher(argsCell);
-                    while (matcher.find()) {
-                        documentedArgs.add(matcher.group(1));
-                    }
-                    assertEquals(expectedArgs, documentedArgs,
-                            () -> "§9.5 arguments cell for " + action + " does not match BridgeActionSchemas");
-                }
+            JsonObject jsonSchema = schemaByAction.get(action);
+            assertNotNull(jsonSchema,
+                    () -> "Missing schema object in protocol/actions-root-1.18.2.json for action: " + action);
+
+            BridgeActionSchemas.ActionSchema definition = definitions.get(action);
+            assertNotNull(definition, () -> "Missing BridgeActionSchemas definition for action: " + action);
+
+            Set<String> expectedArgs = definition.arguments().stream()
+                    .map(BridgeActionSchemas.ArgumentSchema::name)
+                    .collect(Collectors.toCollection(LinkedHashSet::new));
+
+            JsonArray jsonArgs = jsonSchema.getAsJsonArray("arguments");
+            assertNotNull(jsonArgs,
+                    () -> "Missing 'arguments' array in protocol/actions-root-1.18.2.json for action: " + action);
+            Set<String> documentedArgs = new LinkedHashSet<>();
+            for (JsonElement argElement : jsonArgs) {
+                documentedArgs.add(argElement.getAsJsonObject().get("name").getAsString());
             }
+
+            assertEquals(expectedArgs, documentedArgs,
+                    () -> "protocol/actions-root-1.18.2.json arguments for " + action + " do not match BridgeActionSchemas");
         }
     }
 }

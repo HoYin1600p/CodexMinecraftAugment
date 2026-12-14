@@ -12,7 +12,13 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'AgentLog.Common.ps1')
 
 if ([string]::IsNullOrWhiteSpace($RepositoryRoot)) { $RepositoryRoot = Get-CmaRepositoryRoot }
-$fingerprintPath = Join-Path $RepositoryRoot 'docs/agent/CHANGE_FINGERPRINTS.md'
+$fingerprintPath = Join-Path $RepositoryRoot 'history/CHANGE_FINGERPRINTS.md'
+if (-not (Test-Path -LiteralPath $fingerprintPath -PathType Leaf)) {
+    $legacyFingerprintPath = Join-Path $RepositoryRoot 'docs/agent/CHANGE_FINGERPRINTS.md'
+    if (Test-Path -LiteralPath $legacyFingerprintPath -PathType Leaf) {
+        $fingerprintPath = $legacyFingerprintPath
+    }
+}
 if (-not (Test-Path -LiteralPath $fingerprintPath -PathType Leaf)) { throw "Change fingerprint file not found: $fingerprintPath" }
 
 if ([string]::IsNullOrWhiteSpace($EvidenceSession)) {

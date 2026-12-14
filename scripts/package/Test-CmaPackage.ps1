@@ -1,5 +1,8 @@
 [CmdletBinding()]
-param([string]$RepositoryRoot = '')
+param(
+    [string]$RepositoryRoot = '',
+    [switch]$AllowNonOfficialRemote
+)
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -10,7 +13,8 @@ $root = Get-CmaRepositoryRoot -RepositoryRoot $RepositoryRoot
 $manifest = Get-CmaPackageManifest -RepositoryRoot $root
 if ([int]$manifest.schemaVersion -ne 1) { throw 'Unsupported CMA package manifest schema.' }
 if ([int]$manifest.sequence -lt 1) { throw 'Package sequence must be positive.' }
-if (-not (Test-CmaOfficialRemote -RepositoryRoot $root -Manifest $manifest)) {
+$officialRemote = Test-CmaOfficialRemote -RepositoryRoot $root -Manifest $manifest
+if (-not $officialRemote -and -not $AllowNonOfficialRemote) {
     throw 'Repository origin does not match an official remote in the package manifest.'
 }
 
@@ -100,6 +104,7 @@ if (Test-Path -LiteralPath $gapPath -PathType Leaf) {
 [ordered]@{
     schemaVersion = 1
     valid = $true
+    officialRemote = $officialRemote
     packageVersion = [string]$manifest.packageVersion
     sequence = [int]$manifest.sequence
     modVersion = [string]$manifest.mod.version

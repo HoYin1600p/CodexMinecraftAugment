@@ -7,3 +7,6 @@ out/
 companion/**/bin/
 companion/**/obj/
 logs/
+__pycache__/
+*.py[cod]
+*.egg-info/

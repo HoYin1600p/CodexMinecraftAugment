@@ -30,6 +30,7 @@ public final class BridgeController {
 
     private volatile boolean armed;
     private volatile boolean multiplayerConnected;
+    private long bridgeEpoch;
     private LoopbackBridge bridge;
 
     public BridgeController(
@@ -52,8 +53,12 @@ public final class BridgeController {
         this.tokenStore = new BridgeTokenStore(paths.configDirectory());
     }
 
-    public void setMultiplayerConnected(boolean connected) {
+    public synchronized void setMultiplayerConnected(boolean connected) {
+        boolean wasMultiplayer = multiplayerConnected;
         multiplayerConnected = connected;
+        if (connected && !settings.bridge().allowMultiplayerControl() && (!wasMultiplayer || armed)) {
+            disarm();
+        }
     }
 
     public boolean isArmed() {
@@ -65,31 +70,59 @@ public final class BridgeController {
             return;
         }
         armed = false;
+        long expectedEpoch = ++bridgeEpoch;
         LoopbackBridge created = new LoopbackBridge(edition, settings.bridge(), tokenStore.loadOrCreate(), catalog, events,
-                artifacts, () -> armed, () -> multiplayerConnected, lifecyclePhase);
+                artifacts, () -> armed, () -> multiplayerConnected, lifecyclePhase,
+                () -> armForEpoch(expectedEpoch), () -> disarmForEpoch(expectedEpoch));
         created.start(queue);
         bridge = created;
         events.publish("bridge.started", Map.of("port", created.boundPort()));
         if (armOnStart) {
-            armed = true;
-            LOGGER.info("CMA bridge was armed automatically by autoArmOnStart; use only in isolated automation instances");
-            events.publish("bridge.armed", Map.of("automatic", true));
+            if (multiplayerConnected && !settings.bridge().allowMultiplayerControl()) {
+                LOGGER.info("CMA bridge skipped autoArmOnStart because multiplayer control is disabled by configuration");
+            } else {
+                armed = true;
+                LOGGER.info("CMA bridge was armed automatically by autoArmOnStart; use only in isolated automation instances");
+                events.publish("bridge.armed", Map.of("automatic", true));
+            }
         }
     }
 
     public synchronized void stop() {
+        bridgeEpoch++;
         if (bridge == null) {
             return;
         }
         armed = false;
-        bridge.revokeAuthorization();
+        bridge.revokeAuthorization(true);
         bridge.close();
         bridge = null;
         events.publish("bridge.stopped", Map.of());
     }
 
+    synchronized long currentBridgeEpoch() {
+        return bridgeEpoch;
+    }
+
+    synchronized void armForEpoch(long expectedEpoch) {
+        if (expectedEpoch != bridgeEpoch || bridge == null || !bridge.isRunning()) {
+            throw new IllegalStateException("Bridge token was rotated or bridge was restarted; re-authenticate");
+        }
+        arm();
+    }
+
+    synchronized void disarmForEpoch(long expectedEpoch) {
+        if (expectedEpoch != bridgeEpoch || bridge == null || !bridge.isRunning()) {
+            throw new IllegalStateException("Bridge token was rotated or bridge was restarted; re-authenticate");
+        }
+        disarm();
+    }
+
     public synchronized void arm() {
         requireRunning();
+        if (multiplayerConnected && !settings.bridge().allowMultiplayerControl()) {
+            throw new IllegalStateException("Bridge multiplayer control is disabled by configuration");
+        }
         armed = true;
         events.publish("bridge.armed", Map.of("automatic", false));
     }

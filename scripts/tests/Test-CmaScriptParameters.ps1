@@ -11,7 +11,7 @@ $scriptsRoot = Split-Path -Parent $PSScriptRoot
 $repository = Split-Path -Parent $scriptsRoot
 
 # "<path relative to scripts/>:<parameter>" -> the documented -File strategy. Keep these in step with
-# .claude/skills/cma-work/references/script-parameters.md.
+# `cma <cmd> --help` and the Test-CmaScriptParameters.ps1 allowlist.
 $allowedStringArrays = @{
     'benchmark/Invoke-CmaFourPackCampaign.ps1:InstanceKeys' = 'comma-joined single value is split (Split-CmaListParameter)'
     'package/Set-CmaPackagePreference.ps1:InstanceName' = 'comma-joined single value is split (Split-CmaListParameter)'
@@ -48,7 +48,7 @@ foreach ($file in Get-ChildItem -LiteralPath $scriptsRoot -Filter '*.ps1' -Recur
         if ($typeNames -contains 'string[]' -or $typeNames -contains 'system.string[]') {
             $key = "${relative}:$name"
             if ($allowedStringArrays.ContainsKey($key)) { [void]$used.Add($key) }
-            else { $failures.Add("${relative}: -$name is [string[]] without a documented -File strategy (add it to the allowlist and to script-parameters.md).") }
+            else { $failures.Add("${relative}: -$name is [string[]] without a documented -File strategy (add it to the Test-CmaScriptParameters.ps1 allowlist and cma <cmd> --help).") }
         }
     }
 }
@@ -56,13 +56,8 @@ foreach ($key in $allowedStringArrays.Keys) {
     if (-not $used.Contains($key)) { $failures.Add("Allowlist entry '$key' no longer matches a [string[]] parameter; remove or update it.") }
 }
 
-# The documented -File strategies are exercised by the owning scripts' tests; here only check both skill docs name them.
-foreach ($docRel in @('.agents/skills/cma-work/references/script-parameters.md', '.claude/skills/cma-work/references/script-parameters.md')) {
-    $doc = Get-Content -LiteralPath (Join-Path $repository $docRel) -Raw
-    foreach ($needle in @('AttemptedRoutesJson', 'EvidenceReferencesJson', 'ConvertTo-CmaBool', 'JvmArgument')) {
-        if ($doc -notmatch [regex]::Escape($needle)) { $failures.Add("$docRel does not mention $needle.") }
-    }
-}
+# The documented -File strategies are surfaced via `cma <cmd> --help`, enforced by the
+# Test-CmaScriptParameters.ps1 allowlist above, and exercised by the owning scripts' tests.
 
 # --- helper behavior ---
 . (Join-Path $scriptsRoot 'cma-parameters.ps1')

@@ -51,8 +51,27 @@ try {
     Assert-CmaTest ($skillText.Contains('mixin merging, particles, textures, models')) `
         'The CMA skill does not document the required unrelated-mod exclusions.'
 
-    $validation = (& (Join-Path $root 'scripts\package\Test-CmaPackage.ps1') -RepositoryRoot $root) | ConvertFrom-Json
+    $validation = (& (Join-Path $root 'scripts\package\Test-CmaPackage.ps1') -RepositoryRoot $root -AllowNonOfficialRemote) | ConvertFrom-Json
     Assert-CmaTest $validation.valid 'Package validation did not return valid=true.'
+
+    # A non-official fork remote must still fail Test-CmaPackage.ps1 when -AllowNonOfficialRemote is omitted.
+    $forkFixture = Join-Path $temporaryRoot 'fork-remote-fixture'
+    New-Item -ItemType Directory -Force -Path (Join-Path $forkFixture 'updates') | Out-Null
+    Copy-Item -LiteralPath (Join-Path $root 'updates\manifest.json') -Destination (Join-Path $forkFixture 'updates\manifest.json')
+    & git -C $forkFixture init --quiet
+    if ($LASTEXITCODE -ne 0) { throw 'Could not initialize the fork-remote fixture.' }
+    & git -C $forkFixture remote add origin 'https://example.com/fork/CodexMinecraftAugment.git'
+    if ($LASTEXITCODE -ne 0) { throw 'Could not add non-official origin to the fork-remote fixture.' }
+    $forkRejected = $false
+    $forkError = ''
+    try {
+        & (Join-Path $root 'scripts\package\Test-CmaPackage.ps1') -RepositoryRoot $forkFixture | Out-Null
+    } catch {
+        $forkRejected = $true
+        $forkError = $_.Exception.Message
+    }
+    Assert-CmaTest ($forkRejected -and $forkError -match 'Repository origin does not match an official remote in the package manifest\.') `
+        "Test-CmaPackage.ps1 did not reject a non-official fork remote without -AllowNonOfficialRemote (got: $forkError)."
 
     $firstInstall = (& (Join-Path $root 'scripts\package\Install-CmaSkill.ps1') -RepositoryRoot $root) | ConvertFrom-Json
     Assert-CmaTest $firstInstall.installed 'The first isolated skill installation did not install.'
@@ -96,7 +115,7 @@ try {
     & git -C $canonicalFixture init --quiet
     if ($LASTEXITCODE -ne 0) { throw 'Could not initialize the canonical-checkout fixture.' }
     & git -C $canonicalFixture add .
-    & git -C $canonicalFixture commit --quiet -m 'Add resolver fixture'
+    & git -C $canonicalFixture -c user.name='CMA Test' -c user.email='cma-test@example.invalid' commit --quiet -m 'Add resolver fixture'
     if ($LASTEXITCODE -ne 0) { throw 'Could not commit the resolver fixture.' }
     & git -C $canonicalFixture worktree add --detach --quiet $worktreeFixture HEAD
     if ($LASTEXITCODE -ne 0) { throw 'Could not create the saved worktree fixture.' }
@@ -178,7 +197,7 @@ try {
     Assert-CmaTest ($dryModified.wouldReplaceExisting -and -not $dryModified.installed) 'Dry run did not report the replacement.'
     Assert-CmaTest ((Get-Content -LiteralPath (Join-Path $claudeDest 'SKILL.md') -Raw).Contains('local edit')) 'Dry run changed the modified Claude copy.'
     # The automatic update path (no network) restores it and keeps the Codex copy current.
-    $updated = (& (Join-Path $root 'scripts\package\Update-CmaPackage.ps1') -Operation auto -RepositoryRoot $root -NoFetch) | ConvertFrom-Json
+    $updated = (& (Join-Path $root 'scripts\package\Update-CmaPackage.ps1') -Operation auto -RepositoryRoot $root -NoFetch -AllowNonOfficialRemote) | ConvertFrom-Json
     Assert-CmaTest ($updated.skill.current -and $updated.skill.claude.installed -and $updated.skill.claude.backup) 'Automatic update did not refresh the modified Claude copy with a backup.'
     Assert-CmaTest ((Get-CmaTreeFingerprint -Path $claudeDest) -eq [string]$manifest.claudeSkill.sha256) 'Automatic update left a stale Claude copy.'
     Assert-CmaTest (Test-Path -LiteralPath $updated.skill.claude.backup) 'The Claude skill backup was not retained.'

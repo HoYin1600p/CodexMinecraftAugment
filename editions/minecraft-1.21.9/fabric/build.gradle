@@ -27,6 +27,19 @@ processResources {
     }
 }
 tasks.named('test') {
+    def updateSchemasFlag = providers.gradleProperty('updateSchemas')
+            .map { !'false'.equalsIgnoreCase(it.toString().trim()) }
+            .orElse(providers.systemProperty('cma.updateSchemas')
+                    .map { 'true'.equalsIgnoreCase(it.toString().trim()) })
+            .getOrElse(false)
+    def protocolDir = rootProject.file('../../protocol')
+    systemProperty 'cma.schemaEdition', '1.21.9'
+    systemProperty 'cma.protocolDir', protocolDir.absolutePath
+    systemProperty 'cma.updateSchemas', updateSchemasFlag.toString()
+    inputs.files(new File(protocolDir, 'actions-1.21.9.json'))
+    if (updateSchemasFlag) {
+        outputs.upToDateWhen { false }
+    }
     useJUnitPlatform()
     def testRunDirectory = layout.buildDirectory.dir('test-run').get().asFile
     workingDir = testRunDirectory

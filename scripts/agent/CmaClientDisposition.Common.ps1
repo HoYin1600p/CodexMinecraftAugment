@@ -9,8 +9,8 @@ $script:CmaClientShutdownMarkers = @(
 )
 $script:CmaClientShutdownMarker = $script:CmaClientShutdownMarkers[0]
 
-# Prism instance names referenced by this session's logged commands (-InstanceName/-Instance arguments and
-# ...\instances\<name>\ paths such as bridge token files).
+# Prism instance names referenced by this session's logged commands (-InstanceName/-Instance, cma CLI
+# --id/--ids/--instance arguments, and ...\instances\<name>\ paths such as bridge token files).
 function Get-CmaSessionInstanceNames {
     param([Parameter(Mandatory = $true)]$Session)
     $names = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
@@ -29,15 +29,27 @@ function Get-CmaCommandInstanceNames {
             Where-Object { $_ } | Select-Object -First 1
         if ($value -and $value -notmatch '^\$') { [void]$names.Add($value) }
     }
+    foreach ($match in [regex]::Matches($CommandText, '(?i)(?:^|\s)(?:''--(ids?|instance)=((?:[^'']|'''')+)''|"--(ids?|instance)=([^"]+)"|[''"]?--(ids?|instance)(?:[''"]?\s+|=)(?:''((?:[^'']|'''')+)''|"([^"]+)"|([^\s''"`]+)))')) {
+        $flag = @($match.Groups[1].Value, $match.Groups[3].Value, $match.Groups[5].Value) |
+            Where-Object { $_ } | Select-Object -First 1
+        $raw = @($match.Groups[2].Value.Replace("''", "'"), $match.Groups[4].Value, $match.Groups[6].Value.Replace("''", "'"), $match.Groups[7].Value, $match.Groups[8].Value) |
+            Where-Object { $_ } | Select-Object -First 1
+        if (-not $raw) { continue }
+        $values = if ($flag -ieq 'ids') { @($raw -split ',' | ForEach-Object { $_.Trim() }) } else { @($raw) }
+        foreach ($value in $values) {
+            if ($value -and $value -notmatch '^\$') { [void]$names.Add($value) }
+        }
+    }
     foreach ($match in [regex]::Matches($CommandText, '(?i)[\\/]instances[\\/]+([^\\/''"]+)[\\/]')) {
         [void]$names.Add($match.Groups[1].Value)
     }
     return @($names)
 }
 
-# Instances whose latest naming command in this session was a successful `cma-instance.ps1 quit`, with the UTC time that
-# quit ended. A client of such an instance that started later was launched by someone else (another agent session on a
-# shared QA instance, or the owner), so it is not this session's to close.
+# Instances whose latest naming command in this session was a successful `cma-instance.ps1 quit` or
+# `cma instance quit`, with the UTC time that quit ended. A client of such an instance that started later
+# was launched by someone else (another agent session on a shared QA instance, or the owner), so it is not
+# this session's to close.
 function Get-CmaSessionQuitCutoffs {
     param([Parameter(Mandatory = $true)]$Session)
     $latestCommand = @{}
@@ -46,8 +58,10 @@ function Get-CmaSessionQuitCutoffs {
         $data = if ($event.PSObject.Properties['data']) { $event.data } else { $null }
         $commandId = if ($data -and $data.PSObject.Properties['commandId']) { [string]$data.commandId } else { '' }
         if ($event.type -eq 'command.start') {
-            $isQuit = ([string]$event.message) -match '(?i)cma-instance\.ps1[''"]?\s+[''"]?quit[''"]?(?:\s|$)'
-            foreach ($name in Get-CmaCommandInstanceNames -CommandText ([string]$event.message)) {
+            $commandText = [string]$event.message
+            $isQuit = ($commandText -match '(?i)cma-instance\.ps1[''"]?\s+[''"]?quit[''"]?(?:\s|$)') -or
+                ($commandText -match '(?i)(?:^|[\s"''`\\/])(?:cma(?:\.cmd)?|python3?(?:\.exe)?[''"]?\s+(?:[''"]?-B[''"]?\s+)?[''"]?-m[''"]?\s+[''"]?cma_cli)\b.*?\binstance[''"]?\s+[''"]?quit\b')
+            foreach ($name in Get-CmaCommandInstanceNames -CommandText $commandText) {
                 $key = $name.ToLowerInvariant()
                 $latestCommand[$key] = @{ commandId = $commandId; isQuit = $isQuit }
                 $cutoffs.Remove($key)

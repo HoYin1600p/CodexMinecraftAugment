@@ -49,6 +49,7 @@ public final class BridgeService implements AutoCloseable {
     private ScheduledExecutorService bindRetryScheduler;
     private ScheduledFuture<?> pendingBindRetry;
     private int failedBindAttempts;
+    private long transportEpoch;
 
     public synchronized void initialize(
             ControlGateway gateway,
@@ -114,6 +115,7 @@ public final class BridgeService implements AutoCloseable {
     }
 
     public synchronized int stop() {
+        transportEpoch++;
         cancelPendingBindRetry();
         armed = false;
         MouseGrabPolicy.setBridgeArmed(false);
@@ -398,6 +400,7 @@ public final class BridgeService implements AutoCloseable {
     }
 
     private LoopbackHttpTransport createTransport(BridgeSettings settings, String token) {
+        long expectedEpoch = ++transportEpoch;
         return new LoopbackHttpTransport(
                 settings,
                 token,
@@ -408,8 +411,24 @@ public final class BridgeService implements AutoCloseable {
                 artifactStore,
                 planService,
                 () -> armed,
-                () -> multiplayerConnected
+                () -> multiplayerConnected,
+                () -> armForEpoch(expectedEpoch),
+                () -> disarmForEpoch(expectedEpoch)
         );
+    }
+
+    private synchronized void armForEpoch(long expectedEpoch) {
+        if (expectedEpoch != transportEpoch || !isRunning()) {
+            throw new IllegalStateException("Bridge token was rotated or bridge was restarted; re-authenticate");
+        }
+        arm();
+    }
+
+    private synchronized void disarmForEpoch(long expectedEpoch) {
+        if (expectedEpoch != transportEpoch || !isRunning()) {
+            throw new IllegalStateException("Bridge token was rotated or bridge was restarted; re-authenticate");
+        }
+        disarm();
     }
 
     private static String instant(java.time.Instant value) {
