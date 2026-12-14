@@ -160,10 +160,10 @@ def _read_token_file_nofollow(path: Path, *, stop_at: Path | None = None) -> str
 def discover_bridge_tokens(
     prism_root: Path | str | None = None,
     *,
-    max_instances: int = 200,
+    max_instances: int | None = None,
     stop_at: Path | None = None,
 ) -> list[str]:
-    """Best-effort, bounded discovery of active CMA bridge tokens for output/log redaction."""
+    """Best-effort discovery of active CMA bridge tokens for output/log redaction."""
     tokens: list[str] = []
     seen: set[str] = set()
 
@@ -192,49 +192,48 @@ def discover_bridge_tokens(
     except Exception:
         return tokens
 
-    instances_dir = proot / "instances"
+    # Resolve instances_dir through the shared get_instances_dir() helper whenever prismlauncher.cfg exists
+    # so symlinked configs, last-wins InstanceDir parsing, and relative/absolute paths match auth exactly.
+    from .instance import get_instances_dir
+
     cfg_path = proot / "prismlauncher.cfg"
-    if cfg_path.is_file() and not is_reparse_or_symlink(cfg_path):
+    if cfg_path.is_file():
         try:
-            for line in cfg_path.read_text(encoding="utf-8", errors="replace").splitlines():
-                if "=" in line:
-                    k, v = line.split("=", 1)
-                    if k.strip() == "InstanceDir" and v.strip():
-                        cand = Path(v.strip())
-                        instances_dir = cand if cand.is_absolute() else (proot / cand)
-                        break
-        except OSError:
-            pass
+            instances_dir = get_instances_dir(proot)
+        except (OSError, CmaError):
+            return tokens
+    else:
+        instances_dir = proot / "instances"
+        if not instances_dir.is_dir():
+            return tokens
 
-    if not instances_dir.is_dir():
-        return tokens
-
-    scanned = 0
     try:
+        dir_entries: list[tuple[str, Path]] = []
         with os.scandir(instances_dir) as it:
             for entry in it:
-                if scanned >= max_instances:
-                    break
                 try:
                     if not entry.is_dir(follow_symlinks=True):
                         continue
                 except OSError:
                     continue
-                scanned += 1
-                inst_path = Path(entry.path)
-                for game_root_cand in (inst_path / "minecraft", inst_path / ".minecraft"):
-                    tok_path = game_root_cand / "config" / "cma" / "bridge-token.txt"
-                    eff_stop = stop_at if stop_at is not None else game_root_cand
-                    try:
-                        text = _read_token_file_nofollow(tok_path, stop_at=eff_stop)
-                        if text is None:
-                            continue
-                        for ln in text.splitlines():
-                            if ln.strip():
-                                _add(ln)
-                                break
-                    except (OSError, SafetyError):
+                dir_entries.append((entry.name.lower(), Path(entry.path)))
+        dir_entries.sort(key=lambda item: item[0])
+        if max_instances is not None:
+            dir_entries = dir_entries[: max(0, int(max_instances))]
+        for _name_key, inst_path in dir_entries:
+            for game_root_cand in (inst_path / "minecraft", inst_path / ".minecraft"):
+                tok_path = game_root_cand / "config" / "cma" / "bridge-token.txt"
+                eff_stop = stop_at if stop_at is not None else game_root_cand
+                try:
+                    text = _read_token_file_nofollow(tok_path, stop_at=eff_stop)
+                    if text is None:
                         continue
+                    for ln in text.splitlines():
+                        if ln.strip():
+                            _add(ln)
+                            break
+                except (OSError, SafetyError):
+                    continue
     except OSError:
         return tokens
     return tokens

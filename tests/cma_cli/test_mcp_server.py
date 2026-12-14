@@ -4760,6 +4760,215 @@ class TestMcpServerEndToEnd(unittest.TestCase):
         self.assertIn("First suggestion", saved_gap["suggestedCapability"])
         self.assertIn("Second suggestion", saved_gap["suggestedCapability"])
 
+    # --- R6-L1: Queued unresolved implicit request survives unrelated target reset and still aborts on same-target reset ---
+
+    def test_r6_l1_queued_implicit_reset_precision(self) -> None:
+        from cma_cli.bridge import BridgeClient, BridgeConnection
+
+        fake_tok = "R6L1FakeT0k3n_AbCdEfGhIjKlMnOpQrStUvWxYz123"
+        pack_a_conn = BridgeConnection(
+            base_url="http://127.0.0.1:47661",
+            token=fake_tok,
+            instance_id="pack-a",
+            display_name="Pack A",
+        )
+        pack_b_conn = BridgeConnection(
+            base_url="http://127.0.0.1:47662",
+            token=fake_tok,
+            instance_id="pack-b",
+            display_name="Pack B",
+        )
+
+        def _fake_resolve_bridge(instance_id: str | None = None, **_kw: Any) -> BridgeConnection:
+            ref = (instance_id or "").strip().lower()
+            if ref in {"", "pack-a"}:
+                return pack_a_conn
+            if ref == "pack-b":
+                return pack_b_conn
+            raise UsageError(f"Unknown instance: {instance_id}", code="instance_not_found")
+
+        def _fake_list_instances(_prism_root: Path, _shadow_ws: Path) -> list[dict[str, Any]]:
+            return [
+                {
+                    "instanceId": "pack-a",
+                    "name": "Pack A",
+                    "running": True,
+                    "bridge": {"enabled": True, "port": 47661},
+                }
+            ]
+
+        # Scenario 1: Queued implicit mutation (resolves to pack-a) while reset targets pack-b -> runs to completion!
+        # Scenario 2: Queued implicit mutation (resolves to pack-a) while reset targets pack-a -> rejected before any submit_plan!
+        for label, reset_target, expect_error in (
+            ("queued_implicit_a_vs_reset_b", "pack-b", False),
+            ("queued_implicit_a_vs_reset_a", "pack-a", True),
+        ):
+            with self.subTest(scenario=label):
+                srv = self._make_server(initialize=False, default_instance=None)
+                srv.max_outstanding_requests = 8
+                blocker_started = threading.Event()
+                release_blocker = threading.Event()
+                submitted: list[str] = []
+
+                def _hold(_args: dict[str, Any]) -> dict[str, Any]:
+                    blocker_started.set()
+                    release_blocker.wait(timeout=5.0)
+                    return srv._text_tool_result({"held": True})
+
+                srv._tool_handlers["_test_hold"] = _hold
+                srv._tool_schemas["_test_hold"] = {"type": "object", "properties": {}, "additionalProperties": False}
+
+                def _fake_status(self_client: BridgeClient) -> dict[str, Any]:
+                    return {"armed": True, "maxEventWaitMillis": 5000}
+
+                def _fake_submit_plan(self_client: BridgeClient, plan_obj: dict[str, Any], **_kw: Any) -> dict[str, Any]:
+                    submitted.append(str(plan_obj.get("name") or ""))
+                    return {"planId": str(uuid.uuid4())}
+
+                def _fake_wait_plan(self_client: BridgeClient, _plan_id: str, **_kw: Any) -> dict[str, Any]:
+                    return {"plan": {"status": "SUCCEEDED", "message": "ok"}}
+
+                def _fake_collect(self_client: BridgeClient, _plan_id: str) -> dict[str, Any]:
+                    return {"failed": [], "succeeded": 1, "complete": True}
+
+                def _fake_reset(self_client: BridgeClient) -> dict[str, Any]:
+                    return {"reset": True}
+
+                in_r, in_w = os.pipe()
+                out_r, out_w = os.pipe()
+                in_stream = os.fdopen(in_r, "rb", buffering=0)
+                out_stream = os.fdopen(out_w, "wb", buffering=0)
+                writer = os.fdopen(in_w, "wb", buffering=0)
+                reader = os.fdopen(out_r, "rb", buffering=0)
+
+                with mock.patch.object(mcp_mod, "_MAX_STDIO_WORKERS", 1), mock.patch.object(
+                    mcp_mod, "resolve_bridge", side_effect=_fake_resolve_bridge
+                ), mock.patch.object(
+                    mcp_mod, "list_instances", side_effect=_fake_list_instances
+                ), mock.patch.object(
+                    BridgeClient, "status", _fake_status
+                ), mock.patch.object(
+                    BridgeClient, "submit_plan", _fake_submit_plan
+                ), mock.patch.object(
+                    BridgeClient, "wait_plan", _fake_wait_plan
+                ), mock.patch.object(
+                    BridgeClient, "_collect_plan_step_outcomes", _fake_collect
+                ), mock.patch.object(
+                    BridgeClient, "reset", _fake_reset
+                ):
+                    th = threading.Thread(target=srv.serve_stdio, args=(in_stream, out_stream), daemon=True)
+                    th.start()
+
+                    def _send(obj: Any) -> None:
+                        writer.write((json.dumps(obj) + "\n").encode("utf-8"))
+                        writer.flush()
+
+                    def _recv() -> Any:
+                        raw = reader.readline()
+                        self.assertTrue(raw, f"Unexpected EOF in {label}")
+                        return json.loads(raw.decode("utf-8"))
+
+                    try:
+                        _send({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": VALID_INIT_PARAMS})
+                        _recv()
+                        _send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+
+                        # Hold sole worker so implicit mutation stays queued & unresolved.
+                        _send({"jsonrpc": "2.0", "id": 10, "method": "tools/call", "params": {"name": "_test_hold", "arguments": {}}})
+                        self.assertTrue(blocker_started.wait(timeout=3.0))
+
+                        # Queue implicit cma_plan_commands (no `instance`, no default_instance).
+                        _send(
+                            {
+                                "jsonrpc": "2.0",
+                                "id": 11,
+                                "method": "tools/call",
+                                "params": {"name": "cma_plan_commands", "arguments": {"commands": ["/say hi"], "chunk": 1}},
+                            }
+                        )
+                        time.sleep(0.05)
+
+                        # Priority reset on reset_target while worker is still blocked.
+                        _send(
+                            {
+                                "jsonrpc": "2.0",
+                                "id": 12,
+                                "method": "tools/call",
+                                "params": {"name": "cma_reset", "arguments": {"confirm": True, "instance": reset_target}},
+                            }
+                        )
+                        r12 = _recv()
+                        self.assertEqual(r12["id"], 12)
+                        self.assertFalse(r12["result"]["isError"], r12)
+
+                        # Release worker and collect hold (10) + queued implicit call (11).
+                        release_blocker.set()
+                        got: dict[int, Any] = {}
+                        for _ in range(2):
+                            r = _recv()
+                            got[r["id"]] = r
+                        self.assertFalse(got[10]["result"]["isError"])
+                        if expect_error:
+                            self.assertTrue(got[11]["result"]["isError"], got[11])
+                            err = json.loads(got[11]["result"]["content"][0]["text"])["error"]
+                            self.assertIn(err["code"], {"reset_aborted", "reset_superseded"})
+                            self.assertEqual(submitted, [], "Queued implicit call targeting reset instance must never submit_plan")
+                        else:
+                            self.assertFalse(got[11]["result"]["isError"], got[11])
+                            self.assertEqual(len(submitted), 1, "Queued implicit call targeting pack-a must run after reset of pack-b")
+                    finally:
+                        release_blocker.set()
+                        try:
+                            writer.close()
+                        except OSError:
+                            pass
+                        th.join(timeout=3.0)
+                        in_stream.close()
+                        out_stream.close()
+                        reader.close()
+
+    # --- R6-L2: Token discovery parity for linked prismlauncher.cfg, last-wins InstanceDir, and >200 instances ---
+
+    def test_r6_l2_token_discovery_parity_linked_cfg_last_wins_and_over_200_instances(self) -> None:
+        r6_prism = self.tmp_root / "r6-l2-prism"
+        r6_prism.mkdir(parents=True, exist_ok=True)
+        custom_instances = self.tmp_root / "r6-l2-custom-instances"
+        custom_instances.mkdir(parents=True, exist_ok=True)
+        r6_shadow = self.tmp_root / "r6-l2-shadow"
+        r6_shadow.mkdir(parents=True, exist_ok=True)
+
+        # Create 205 instances so an alphabetical late entry exceeds the legacy 200 cap.
+        for i in range(205):
+            (custom_instances / f"inst-{i:03d}").mkdir(exist_ok=True)
+        target_inst = custom_instances / "zzz-late-pack"
+        target_cma = target_inst / "minecraft" / "config" / "cma"
+        target_cma.mkdir(parents=True, exist_ok=True)
+        (target_inst / "instance.cfg").write_text("name=Late Pack\n", encoding="utf-8")
+        (target_cma / "cma-client.toml").write_text("enabled = true\nport = 47669\n", encoding="utf-8")
+        tok_val = "R6L2LateCustomDirT0k3n_AbCdEfGhIjKlMnOpQrSt"
+        (target_cma / "bridge-token.txt").write_text(tok_val + "\n", encoding="utf-8")
+
+        # prismlauncher.cfg has duplicate InstanceDir entries (last-wins) and is simulated as linked.
+        cfg_path = r6_prism / "prismlauncher.cfg"
+        cfg_path.write_text(
+            f"InstanceDir=ignored-first\nInstanceDir={custom_instances}\n",
+            encoding="utf-8",
+        )
+        with mock.patch.object(
+            config_mod,
+            "is_reparse_or_symlink",
+            side_effect=lambda p: Path(p) == cfg_path,
+        ):
+            conn = bridge_mod.resolve_bridge(
+                instance_id="zzz-late-pack",
+                base_url="http://127.0.0.1:47669",
+                prism_root=r6_prism,
+                shadow_workspace=r6_shadow,
+            )
+            self.assertEqual(conn.token, tok_val)
+            discovered = session_mod.discover_bridge_tokens(r6_prism)
+            self.assertIn(tok_val, discovered)
+
 
 if __name__ == "__main__":
     unittest.main()

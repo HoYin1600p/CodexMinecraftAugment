@@ -766,12 +766,13 @@ class CmaMcpServer:
         tripped = False
         with self._reset_lock:
             for k in keys:
+                if k == "__implicit__":
+                    continue
                 if self._target_reset_seq.get(k, 0) > admitted_seq:
                     tripped = True
                     break
-            if not tripped and "__implicit__" in keys:
-                if any(v > admitted_seq for v in self._target_reset_seq.values()):
-                    tripped = True
+            if not tripped and self._target_reset_seq.get("__implicit__", 0) > admitted_seq:
+                tripped = True
         if tripped:
             aborted = False
             if isinstance(ent, _InflightEntry):
@@ -861,8 +862,9 @@ class CmaMcpServer:
                 if seq > self._target_reset_seq.get(k, 0):
                     self._target_reset_seq[k] = seq
 
-        # Supersede/abort any older queued or running mutating entries targeting any matching canonical key
-        # (or carrying an unresolved "__implicit__" target).
+        # Supersede/abort any older queued or running mutating entries targeting any matching canonical key.
+        # Unresolved "__implicit__" entries are left to resolve concrete keys and re-check `_target_reset_seq`
+        # before dispatching any bridge/instance side effects, so resets on B never cancel queued implicit A.
         to_cancel: list[_WorkHandle] = []
         implicit_reset = "__implicit__" in norm_keys
         with self._inflight_lock:
@@ -874,7 +876,7 @@ class CmaMcpServer:
                 ent_keys = ent.target_keys
                 if not ent_keys and ent.target_key:
                     ent_keys = {ent.target_key}
-                if (ent_keys & norm_keys) or ("__implicit__" in ent_keys) or implicit_reset:
+                if (ent_keys & norm_keys) or implicit_reset:
                     ent.reset_superseded = True
                     if ent.started:
                         ent.reset_aborted = True
