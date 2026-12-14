@@ -12,6 +12,8 @@ import os
 import re
 import shutil
 import socket
+import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -823,8 +825,11 @@ def check_jar_fits_instance(
 # --- Prism Launcher executable & log fast-fail ---
 
 
+_FLATPAK_PRISM_APP_ID = "org.prismlauncher.PrismLauncher"
+
+
 def resolve_prism_executable(explicit: str | Path | None = None) -> Path:
-    """Locate the Prism Launcher executable on Windows or Linux/macOS."""
+    """Locate the Prism Launcher executable on Windows, macOS, or Linux."""
     if explicit:
         candidate = Path(explicit).expanduser().resolve()
         if not candidate.is_file():
@@ -845,6 +850,16 @@ def resolve_prism_executable(explicit: str | Path | None = None) -> Path:
         on_path = shutil.which("prismlauncher") or shutil.which("prismlauncher.exe")
         if on_path:
             candidates.append(Path(on_path))
+    elif sys.platform == "darwin":
+        candidates.extend(
+            [
+                Path("/Applications/Prism Launcher.app/Contents/MacOS/prismlauncher"),
+                Path.home() / "Applications" / "Prism Launcher.app" / "Contents" / "MacOS" / "prismlauncher",
+            ]
+        )
+        on_path = shutil.which("prismlauncher")
+        if on_path:
+            candidates.append(Path(on_path))
     else:
         on_path = shutil.which("prismlauncher")
         if on_path:
@@ -858,6 +873,41 @@ def resolve_prism_executable(explicit: str | Path | None = None) -> Path:
         "Unable to locate Prism Launcher executable. Pass --prism-launcher explicitly.",
         code="prism_exe_missing",
     )
+
+
+def _resolve_flatpak_prism_command() -> list[str] | None:
+    """Return `[flatpak, 'run', 'org.prismlauncher.PrismLauncher']` on Linux when installed."""
+    if is_windows() or sys.platform == "darwin":
+        return None
+    flatpak_bin = shutil.which("flatpak")
+    if not flatpak_bin:
+        return None
+    try:
+        res = subprocess.run(
+            [flatpak_bin, "info", _FLATPAK_PRISM_APP_ID],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if res.returncode != 0:
+        return None
+    return [flatpak_bin, "run", _FLATPAK_PRISM_APP_ID]
+
+
+def resolve_prism_launch_command(explicit: str | Path | None = None) -> list[str]:
+    """Resolve the Prism Launcher command prefix (native executable or Linux Flatpak argv)."""
+    try:
+        return [str(resolve_prism_executable(explicit))]
+    except UsageError as exc:
+        if not explicit and exc.error_code == "prism_exe_missing":
+            flatpak_cmd = _resolve_flatpak_prism_command()
+            if flatpak_cmd is not None:
+                return flatpak_cmd
+        raise
 
 
 def prism_log_path(prism_root: Path) -> Path:
@@ -1731,8 +1781,8 @@ def launch_instance(
     if server:
         validate_private_server_address(server)
 
-    launcher = resolve_prism_executable(prism_launcher)
-    argv: list[str] = [str(launcher), "--dir", str(prism_root), "--launch", inst["instanceId"]]
+    launcher_cmd = resolve_prism_launch_command(prism_launcher)
+    argv: list[str] = [*launcher_cmd, "--dir", str(prism_root), "--launch", inst["instanceId"]]
     if server:
         argv.extend(["--server", server])
     if offline_name:
@@ -1789,7 +1839,7 @@ def launch_instance(
         "instanceId": inst["instanceId"],
         "instance": inst["name"],
         "prismRoot": str(prism_root),
-        "prismLauncher": str(launcher),
+        "prismLauncher": argv[0],
         "arguments": argv[1:],
         "dryRun": dry_run,
         "alreadyRunning": already_running,

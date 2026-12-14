@@ -45,7 +45,7 @@ from .config import (
     save_cli_config,
 )
 from .contract import EXIT_FAIL, EXIT_OK, CmaError, SafetyError, UsageError, emit_success
-from .instance import install_mod_into_instance, resolve_instance
+from .instance import get_instances_dir, install_mod_into_instance, resolve_instance
 from .process import get_live_pid_info, is_same_process_alive
 from .redact import REDACTED, redact_text
 from .targets import find_jdks
@@ -837,7 +837,14 @@ def run_self_install(
 
 
 def _count_prism_instances(prism_root: Path) -> tuple[int, list[str]]:
-    inst_dir = prism_root / "instances"
+    cfg_path = prism_root / "prismlauncher.cfg"
+    if cfg_path.is_file():
+        try:
+            inst_dir = get_instances_dir(prism_root)
+        except UsageError:
+            return 0, []
+    else:
+        inst_dir = prism_root / "instances"
     if not inst_dir.is_dir():
         return 0, []
     names: list[str] = []
@@ -2227,19 +2234,22 @@ def _cmd_update_apply(args: argparse.Namespace) -> int:
                 )
                 jar_results.append({"ok": True, "installed": not args.dry_run, "result": "dry-run" if args.dry_run else "installed", **res})
             except SafetyError as exc:
+                is_skipped = exc.error_code in {"no_matching_edition", "edition_not_found", "manifest_edition_missing"}
+                is_pending = exc.error_code == "client_running"
                 jar_results.append(
                     {
                         "ok": False,
                         "installed": False,
+                        "skipped": is_skipped,
                         "instance": inst_name,
-                        "result": "pending" if exc.error_code == "client_running" else "blocked",
-                        "pending": exc.error_code == "client_running",
+                        "result": "pending" if is_pending else ("skipped" if is_skipped else "blocked"),
+                        "pending": is_pending,
                         "errorCode": exc.error_code,
                         "reason": str(exc),
                     }
                 )
             except CmaError as exc:
-                is_skipped = exc.error_code in {"edition_not_found", "manifest_edition_missing"}
+                is_skipped = exc.error_code in {"no_matching_edition", "edition_not_found", "manifest_edition_missing"}
                 jar_results.append(
                     {
                         "ok": False,

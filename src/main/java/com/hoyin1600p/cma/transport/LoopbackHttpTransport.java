@@ -390,10 +390,10 @@ public final class LoopbackHttpTransport implements ControlTransport {
             HttpResponse response;
             try {
                 HttpRequest request = readRequest(input);
+                authenticate(request);
                 if (request.method().equals("POST") && !rateLimiter.tryAcquire()) {
                     throw new HttpFailure(429, "Bridge rate limit exceeded");
                 }
-                authenticate(request);
                 response = route(request);
             } catch (HttpFailure failure) {
                 response = error(failure.status(), failure.getMessage());

@@ -204,7 +204,9 @@ class _BoundedDaemonPool:
         if removed:
             try:
                 handle._fire_done()
-            except Exception:
+            except (KeyboardInterrupt, SystemExit):
+                raise
+            except BaseException:
                 pass
         return removed
 
@@ -221,9 +223,13 @@ class _BoundedDaemonPool:
                 handle._fn = None
                 self._running.add(handle)
 
+            fatal_exc: BaseException | None = None
             try:
                 if fn is not None:
                     handle._result = fn()
+            except (KeyboardInterrupt, SystemExit) as exc:
+                handle._exc = exc
+                fatal_exc = exc
             except BaseException as exc:
                 handle._exc = exc
             finally:
@@ -233,8 +239,12 @@ class _BoundedDaemonPool:
                     handle._done_event.set()
                 try:
                     handle._fire_done()
-                except Exception:
+                except (KeyboardInterrupt, SystemExit):
+                    raise
+                except BaseException:
                     pass
+            if fatal_exc is not None:
+                raise fatal_exc
 
     def shutdown(self, *, wait_timeout: float) -> None:
         drained: list[_WorkHandle] = []
@@ -252,7 +262,9 @@ class _BoundedDaemonPool:
         for h in drained:
             try:
                 h._fire_done()
-            except Exception:
+            except (KeyboardInterrupt, SystemExit):
+                raise
+            except BaseException:
                 pass
         deadline = time.monotonic() + max(0.0, float(wait_timeout))
         for h in running_snap:
@@ -3144,7 +3156,9 @@ class CmaMcpServer:
                         return
                     try:
                         resp = h.result()
-                    except Exception as exc:
+                    except (KeyboardInterrupt, SystemExit):
+                        raise
+                    except BaseException as exc:
                         if not ent.cancel_event.is_set() and not shutting_down.is_set():
                             try:
                                 self._write_json_frame(
@@ -3401,7 +3415,9 @@ class CmaMcpServer:
                                     elif not h.cancelled():
                                         try:
                                             res = h.result()
-                                        except Exception as exc:
+                                        except (KeyboardInterrupt, SystemExit):
+                                            raise
+                                        except BaseException as exc:
                                             res = self._jsonrpc_error(
                                                 member_id,
                                                 _JSONRPC_INTERNAL_ERROR,
@@ -3410,7 +3426,9 @@ class CmaMcpServer:
                                     if res is not None and not member_ent.cancel_event.is_set():
                                         with batch_lock:
                                             to_cancel_local = _record_slot_locked(slot_i, res)
-                            except Exception as exc:
+                            except (KeyboardInterrupt, SystemExit):
+                                raise
+                            except BaseException as exc:
                                 _cleanup_worker_entry(member_id, member_ent, release_id=False)
                                 with batch_lock:
                                     if not batch_overflowed[0]:

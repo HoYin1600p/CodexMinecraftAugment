@@ -43,8 +43,11 @@ class LoopbackBridgeTest {
 
     @BeforeEach
     void startBridge() throws IOException {
-        BridgeSettings settings = new BridgeSettings(0, 65536, 16, 10000, 1000, 64, 1000, 1_048_576, false);
-        events = new BridgeEventLog(64);
+        startBridge(new BridgeSettings(0, 65536, 16, 10000, 1000, 64, 1000, 1_048_576, false));
+    }
+
+    private void startBridge(BridgeSettings settings) throws IOException {
+        events = new BridgeEventLog(settings.eventHistoryLimit());
         bridge = new LoopbackBridge("test-26.1.2", settings, TOKEN, ActionCatalog.standard(), events, null,
                 armed::get, multiplayer::get, () -> "title_screen",
                 () -> {
@@ -59,6 +62,11 @@ class LoopbackBridgeTest {
         bridge.start(gateway);
     }
 
+    private void restart(BridgeSettings settings) throws IOException {
+        bridge.close();
+        startBridge(settings);
+    }
+
     @AfterEach
     void stopBridge() {
         bridge.close();
@@ -71,6 +79,26 @@ class LoopbackBridgeTest {
         HttpResponse<String> health = get("/v1/health", TOKEN);
         assertEquals(200, health.statusCode());
         assertEquals("test-26.1.2", json(health).get("edition").getAsString());
+    }
+
+    @Test
+    void unauthenticatedPostFloodCannotExhaustRateLimit() throws Exception {
+        restart(new BridgeSettings(0, 65536, 16, 2, 1000, 64, 1000, 1_048_576, false));
+        String wrongToken = "B".repeat(43);
+
+        for (int index = 0; index < 5; index++) {
+            assertEquals(401, post("/v1/reset", "{}", null).statusCode());
+            assertEquals(401, post("/v1/reset", "{}", wrongToken).statusCode());
+        }
+
+        assertEquals(200, get("/v1/health", TOKEN).statusCode());
+        assertEquals(202, post("/v1/reset", "{}").statusCode());
+        assertEquals(202, post("/v1/reset", "{}").statusCode());
+        assertEquals(429, post("/v1/reset", "{}").statusCode());
+        assertEquals(200, get("/v1/health", TOKEN).statusCode());
+
+        assertEquals(401, post("/v1/reset", "{}", null).statusCode());
+        assertEquals(401, post("/v1/reset", "{}", wrongToken).statusCode());
     }
 
     @Test

@@ -78,6 +78,57 @@ try {
     try { Assert-CmaWindowsOnly -Operation 'Platform guard probe' } catch { $guardFailed = $true }
     Assert-True ($guardFailed -ne (Test-CmaWindowsPlatform)) 'Windows-only guard must reject exactly non-Windows platforms.'
 
+    # Verify macOS Prism root and executable candidates (works on every OS via platform predicate override).
+    Assert-True ((Test-CmaMacOSPlatform) -is [bool]) 'Test-CmaMacOSPlatform must return a boolean under strict mode.'
+    $origWinFn = (Get-Item Function:Test-CmaWindowsPlatform).ScriptBlock
+    $origMacFn = (Get-Item Function:Test-CmaMacOSPlatform).ScriptBlock
+    $savedHome = $HOME
+    try {
+        Set-Item Function:Test-CmaWindowsPlatform -Value { return $false }
+        Set-Item Function:Test-CmaMacOSPlatform -Value { return $true }
+        Remove-Item Env:XDG_DATA_HOME -ErrorAction SilentlyContinue
+        $macRoot = Get-CmaDefaultPrismRoot
+        $expectedMacRoot = Join-Path $savedHome 'Library/Application Support/PrismLauncher'
+        Assert-True ([System.IO.Path]::GetFullPath($macRoot) -eq [System.IO.Path]::GetFullPath($expectedMacRoot)) "macOS Prism root mismatch: $macRoot"
+        $macCandidates = @(Get-CmaPrismLauncherCandidates)
+        Assert-True ($macCandidates -contains '/Applications/Prism Launcher.app/Contents/MacOS/prismlauncher') 'macOS candidates must include /Applications Prism Launcher.app.'
+        $expectedUserApp = Join-Path $savedHome 'Applications/Prism Launcher.app/Contents/MacOS/prismlauncher'
+        Assert-True ($macCandidates -contains $expectedUserApp) 'macOS candidates must include ~/Applications Prism Launcher.app.'
+    } finally {
+        Set-Item Function:Test-CmaWindowsPlatform -Value $origWinFn
+        Set-Item Function:Test-CmaMacOSPlatform -Value $origMacFn
+    }
+
+    # Verify POSIX detached launch fallback order: setsid -> python3 (start_new_session=True) -> nohup -> error.
+    $specSetsid = Resolve-CmaPosixDetachedLaunch -FilePath '/bin/true' -LogPath '/tmp/test.log' -SetsidCommand '/usr/bin/setsid' -PythonCommand '/usr/bin/python3' -NohupCommand '/usr/bin/nohup'
+    Assert-True ($specSetsid.Strategy -eq 'setsid') 'POSIX detach must prefer setsid when available.'
+    $specPython = Resolve-CmaPosixDetachedLaunch -FilePath '/bin/true' -LogPath '/tmp/test.log' -PythonCommand '/usr/bin/python3' -NohupCommand '/usr/bin/nohup'
+    Assert-True ($specPython.Strategy -eq 'python3' -and (($specPython.ArgumentList -join ' ') -match 'start_new_session=True')) 'POSIX detach must fall back to python3 with start_new_session=True when setsid is absent.'
+    $specNohup = Resolve-CmaPosixDetachedLaunch -FilePath '/bin/true' -LogPath '/tmp/test.log' -NohupCommand '/usr/bin/nohup'
+    Assert-True ($specNohup.Strategy -eq 'nohup') 'POSIX detach must fall back to nohup when setsid and python3 are absent.'
+    $detachRejected = $false
+    try { Resolve-CmaPosixDetachedLaunch -FilePath '/bin/true' -LogPath '/tmp/test.log' | Out-Null } catch { $detachRejected = $true }
+    Assert-True $detachRejected 'POSIX detach must throw when setsid, python3, and nohup are all absent.'
+
+    # Verify legacy cma-cli.ps1 shim exposes arm and disarm operations.
+    $cliPath = Join-Path (Split-Path -Parent $PSScriptRoot) 'cma-cli.ps1'
+    $cliCmd = Get-Command -Name $cliPath
+    $opValidateSet = @($cliCmd.Parameters['Operation'].Attributes | Where-Object { $_ -is [System.Management.Automation.ValidateSetAttribute] }) | Select-Object -First 1
+    Assert-True ($null -ne $opValidateSet -and ($opValidateSet.ValidValues -contains 'arm') -and ($opValidateSet.ValidValues -contains 'disarm')) 'scripts/cma-cli.ps1 must support arm and disarm operations.'
+
+    # Verify Install-CmaCompanion.ps1 returns an actionable error when the git-ignored zip is missing.
+    if (Test-CmaWindowsPlatform) {
+        $companionInstaller = Join-Path (Split-Path -Parent $PSScriptRoot) 'package\Install-CmaCompanion.ps1'
+        $missingZip = Join-Path $workspace 'missing-companion.zip'
+        $companionErr = ''
+        try {
+            & $companionInstaller -ArchivePath $missingZip -DryRun | Out-Null
+        } catch {
+            $companionErr = $_.Exception.Message
+        }
+        Assert-True ($companionErr -match 'companion/' -and $companionErr -match '-ArchivePath') "Install-CmaCompanion.ps1 missing-archive error was not actionable: $companionErr"
+    }
+
     Write-Output 'CMA platform helper test passed.'
 } finally {
     if ($null -eq $previousDataHome) {

@@ -1,18 +1,30 @@
 [CmdletBinding()]
 param([string]$ArchivePath='',[switch]$DryRun)
 $ErrorActionPreference='Stop'
-if (-not [OperatingSystem]::IsWindows()) { throw 'The Minecraft Control companion installer is Windows-only; it depends on Win32 window, process or companion APIs.' }
+if ([System.Environment]::OSVersion.Platform -ne [System.PlatformID]::Win32NT) { throw 'The Minecraft Control companion installer is Windows-only; it depends on Win32 window, process or companion APIs.' }
 . (Join-Path $PSScriptRoot 'CmaPackage.Common.ps1')
 . (Join-Path $PSScriptRoot '..\agent\AgentLog.Common.ps1')
 $root=Get-CmaRepositoryRoot
 $manifest=Get-CmaPackageManifest -RepositoryRoot $root
 $shadow=Get-CmaShadowWorkspace
-if(-not $ArchivePath){$ArchivePath=Join-Path $root $manifest.companion.artifactPath}
+$companion=if($manifest.PSObject.Properties['companion']){$manifest.companion}else{$null}
+$manifestArtifactPath=if($null -ne $companion -and $companion.PSObject.Properties['artifactPath']){[string]$companion.artifactPath}else{''}
+if([string]::IsNullOrWhiteSpace($ArchivePath)){
+    if([string]::IsNullOrWhiteSpace($manifestArtifactPath)){
+        throw 'Companion archive is not bundled in this checkout (manifest.companion.artifactPath is empty or omitted). Build the optional Windows .NET 10 companion locally from companion/ (for example, `dotnet publish companion/MinecraftControl/MinecraftControl.csproj -c Release -r win-x64` and zip the output), or pass `-ArchivePath <zip>`.'
+    }
+    $ArchivePath=Join-Path $root $manifestArtifactPath
+}
+if(-not (Test-Path -LiteralPath $ArchivePath -PathType Leaf)){
+    throw "Companion archive not found at '$ArchivePath'. Companion build archives under companion/build/ are git-ignored and not bundled in fresh checkouts. Build the optional Windows .NET 10 companion locally from companion/ (for example, `dotnet publish companion/MinecraftControl/MinecraftControl.csproj -c Release -r win-x64` and zip the output), or pass `-ArchivePath <zip>`."
+}
 $archive=Get-Item -LiteralPath $ArchivePath
 $hash=(Get-FileHash -LiteralPath $archive.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-if($hash -cne $manifest.companion.sha256){throw 'Companion archive hash does not match the package manifest.'}
-$version=[string]$manifest.companion.version
-if($version -notmatch '^\d+\.\d+\.\d+$' -or $manifest.companion.platform -ne 'win-x64'){throw 'Unsupported companion package identity.'}
+$manifestSha256=if($null -ne $companion -and $companion.PSObject.Properties['sha256']){[string]$companion.sha256}else{''}
+if([string]::IsNullOrWhiteSpace($manifestSha256) -or $hash -cne $manifestSha256){throw 'Companion archive hash does not match the package manifest.'}
+$version=if($null -ne $companion -and $companion.PSObject.Properties['version']){[string]$companion.version}else{''}
+$platform=if($null -ne $companion -and $companion.PSObject.Properties['platform']){[string]$companion.platform}else{''}
+if($version -notmatch '^\d+\.\d+\.\d+$' -or $platform -ne 'win-x64'){throw 'Unsupported companion package identity.'}
 $destination=Join-Path $shadow ('artifacts\minecraft-control\'+$version+'-'+$hash.Substring(0,12))
 $ancestor=Split-Path -Parent $destination
 while($ancestor){

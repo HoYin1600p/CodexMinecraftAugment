@@ -659,6 +659,52 @@ class TestConfig(unittest.TestCase):
             self.assertEqual(run_mock.call_args.kwargs.get("stdin"), config.subprocess.DEVNULL)
         config._clear_git_origin_cache()
 
+    def test_resolve_prism_root_macos_prefers_application_support_before_xdg(self) -> None:
+        fake_home = self.tmp_path / "mac-home"
+        mac_prism = fake_home / "Library" / "Application Support" / "PrismLauncher"
+        xdg_data = self.tmp_path / "xdg-data"
+        xdg_prism = xdg_data / "PrismLauncher"
+        empty_cfg = self.tmp_path / "empty-cli-config.json"
+
+        env_clean = {
+            "CMA_PRISM_ROOT": "",
+            "CMA_CLI_CONFIG": str(empty_cfg),
+            "XDG_DATA_HOME": str(xdg_data),
+        }
+
+        with (
+            mock.patch.dict(os.environ, env_clean, clear=False),
+            mock.patch.object(config, "is_windows", return_value=False),
+            mock.patch.object(config.sys, "platform", "darwin"),
+            mock.patch.object(Path, "home", return_value=fake_home),
+        ):
+            # Neither exists -> defaults to ~/Library/Application Support/PrismLauncher
+            self.assertEqual(config.resolve_prism_root(), mac_prism)
+
+            # Only XDG exists -> falls back to XDG_DATA_HOME/PrismLauncher
+            xdg_prism.mkdir(parents=True, exist_ok=True)
+            self.assertEqual(config.resolve_prism_root(), xdg_prism)
+
+            # Both exist -> prefers ~/Library/Application Support/PrismLauncher
+            mac_prism.mkdir(parents=True, exist_ok=True)
+            self.assertEqual(config.resolve_prism_root(), mac_prism)
+
+        # Linux behavior stays intact (Flatpak data fallback when XDG dir is absent)
+        flatpak_prism = fake_home / ".var" / "app" / "org.prismlauncher.PrismLauncher" / "data" / "PrismLauncher"
+        flatpak_prism.mkdir(parents=True, exist_ok=True)
+        missing_xdg = self.tmp_path / "missing-xdg"
+        with (
+            mock.patch.dict(
+                os.environ,
+                {"CMA_PRISM_ROOT": "", "CMA_CLI_CONFIG": str(empty_cfg), "XDG_DATA_HOME": str(missing_xdg)},
+                clear=False,
+            ),
+            mock.patch.object(config, "is_windows", return_value=False),
+            mock.patch.object(config.sys, "platform", "linux"),
+            mock.patch.object(Path, "home", return_value=fake_home),
+        ):
+            self.assertEqual(config.resolve_prism_root(), flatpak_prism)
+
 
 if __name__ == "__main__":
     unittest.main()

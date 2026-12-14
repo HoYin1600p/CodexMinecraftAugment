@@ -1,6 +1,6 @@
 # Codex Minecraft Augment (CMA)
 
-CMA (`0.18.3-dev`) is a client-only Minecraft mod and zero-dependency Python 3.10+ CLI (`cma`) that lets coding agents and scripts play, observe, benchmark, and test real Minecraft clients over an authenticated IPv4 loopback (`127.0.0.1`) HTTP/1.1 bridge. The bridge is off and disarmed by default, guarded by a 256-bit Bearer token (`config/cma/bridge-token.txt`) and `allowMultiplayerControl = false`.
+CMA (`0.18.3-dev`) is a client-only Minecraft mod with a zero-dependency Python 3.10+ CLI (`cma`) and stdio MCP server (`cma mcp`) for **Windows, Linux, and macOS** that lets coding agents and scripts play, observe, benchmark, and test real Minecraft clients over an authenticated IPv4 loopback (`127.0.0.1`) HTTP/1.1 bridge. The bridge is off and disarmed by default, guarded by a 256-bit Bearer token (`config/cma/bridge-token.txt`) and `allowMultiplayerControl = false`.
 
 ## Supported Targets
 
@@ -18,12 +18,12 @@ All targets are client-side only and share protocol v1, `PlayerSafety`/`Incident
 
 ## Requirements & Quick Start
 
-Requires **Python 3.10+** (stdlib only; optional `pip`/`pipx`/`setuptools` editable install supported via [`pyproject.toml`](pyproject.toml)) and Prism Launcher (or Gradle dev-run).
+Runs cross-platform on **Windows, Linux, and macOS** with **Python 3.10+** (stdlib only; optional `pip`/`pipx`/`setuptools` editable install via [`pyproject.toml`](pyproject.toml)) and Prism Launcher (or Gradle dev-run).
 
 ```powershell
 # 1. Install the global `cma` CLI (pip-free fallback if setuptools is absent)
-.\install-cli.ps1
-# Or cross-platform: python -B -m cma_cli self-install
+.\install-cli.ps1                                # Windows
+# Cross-platform (Windows, Linux, macOS): python -B -m cma_cli self-install
 
 # 2. Verify environment, targets, offline action schemas, and built-in guides
 cma doctor
@@ -32,21 +32,28 @@ cma actions list --offline
 cma guide list
 ```
 
-Manage Prism instances and live clients directly from `cma`:
+Install the matching prebuilt complete JAR, configure, and drive Prism instances directly from `cma`:
 
 ```powershell
 cma instance list
+cma instance install --id "<Prism name>" --auto
 cma auth config --instance "<Prism name>" --enable --port 47653 --auto-arm true --suppress-mouse-grab true
 cma instance ready --instance "<Prism name>" --menu-only
 cma status --instance "<Prism name>"
 cma instance quit --instance "<Prism name>"
 ```
 
-Build from source with `cma targets build` (or `.\gradlew.bat build` for root Forge 1.18.2). Always install the complete (non-`-slim`) JAR while the client is stopped; never install a separate Baritone JAR alongside root CMA.
+**Stdio MCP Server:** Run `cma mcp` for the zero-dependency Tier-1 MCP server (`cma_*` tools, native screenshots, read-only `cma://` resources). Print copy-paste registration snippets (never auto-edits configs):
+
+```powershell
+cma mcp config --client claude   # or: codex (TOML), json, all
+```
+
+`cma instance install --auto` installs the hash-verified prebuilt complete JAR for the instance's MC version and loader; build from source with `cma targets build` (or `.\gradlew.bat build` for root Forge 1.18.2). Always install the complete (non-`-slim`) JAR while the client is stopped; never install a separate Baritone JAR alongside root CMA.
 
 ## Repository Pointers
 
-- **AI Agents:** [`AGENTS.md`](AGENTS.md) (canonical bootstrap) · [`CLAUDE.md`](CLAUDE.md) (Claude Code) · `cma guide <topic>`
+- **AI Agents & MCP:** [`AGENTS.md`](AGENTS.md) (canonical bootstrap) · [`CLAUDE.md`](CLAUDE.md) (Claude Code) · `cma guide <topic>` · `cma guide mcp`
 - **Protocol & Schemas:** [`protocol/manifest.json`](protocol/manifest.json) (offline golden-tested `/v1/actions` & route specs; live `/v1/actions` is authoritative when running)
 - **Bundled Tools & Testing:** [`tools/`](tools/) (`mc-check`, `cma-drive`, `mc-logscan`, `mcworld`, `cma-cake-soak`) · [`tests/cma-selftest/README.md`](tests/cma-selftest/README.md)
 - **History & Releases:** [`history/CHANGE_FINGERPRINTS.md`](history/CHANGE_FINGERPRINTS.md) · [`updates/manifest.json`](updates/manifest.json)

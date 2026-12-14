@@ -4978,6 +4978,124 @@ class TestMcpServerEndToEnd(unittest.TestCase):
             if created_cfg_symlink:
                 cfg_path.unlink(missing_ok=True)
 
+    def test_bounded_daemon_pool_survives_custom_base_exception_and_emits_32603(self) -> None:
+        class _CustomBaseBoom(BaseException):
+            pass
+
+        # 1. Direct _BoundedDaemonPool resilience: sole worker survives a custom BaseException
+        #    even when on_done calls h.result() without catching BaseException.
+        pool = mcp_mod._BoundedDaemonPool(max_workers=1, max_outstanding=4, thread_name_prefix="cma-test-base")
+        try:
+            done1 = threading.Event()
+            done2 = threading.Event()
+            res2: list[Any] = []
+
+            def _boom_fn() -> Any:
+                raise _CustomBaseBoom("direct-pool-boom")
+
+            def _boom_done(h: Any) -> None:
+                try:
+                    h.result()
+                finally:
+                    done1.set()
+
+            def _ok_done(h: Any) -> None:
+                res2.append(h.result())
+                done2.set()
+
+            h1 = pool.submit(_boom_fn, _boom_done)
+            self.assertIsNotNone(h1)
+            self.assertTrue(done1.wait(timeout=3.0))
+
+            h2 = pool.submit(lambda: "still-alive", _ok_done)
+            self.assertIsNotNone(h2)
+            self.assertTrue(done2.wait(timeout=3.0), "Sole worker thread died after custom BaseException")
+            self.assertEqual(res2, ["still-alive"])
+        finally:
+            pool.shutdown(wait_timeout=1.0)
+
+        # 2. serve_stdio single & batch async requests on a 1-worker pool:
+        #    custom BaseException returns JSON-RPC -32603 and keeps the sole worker alive!
+        srv = self._make_server()
+
+        def _raise_custom_base(_args: dict[str, Any]) -> dict[str, Any]:
+            raise _CustomBaseBoom("worker-custom-base")
+
+        def _return_ok(_args: dict[str, Any]) -> dict[str, Any]:
+            return srv._text_tool_result({"ok": True})
+
+        srv._tool_handlers["_test_base_boom"] = _raise_custom_base
+        srv._tool_schemas["_test_base_boom"] = {"type": "object", "properties": {}, "additionalProperties": False}
+        srv._tool_handlers["_test_ok"] = _return_ok
+        srv._tool_schemas["_test_ok"] = {"type": "object", "properties": {}, "additionalProperties": False}
+
+        r_in, w_in = os.pipe()
+        r_out, w_out = os.pipe()
+        in_stream = os.fdopen(r_in, "rb", buffering=0)
+        writer = os.fdopen(w_in, "wb", buffering=0)
+        out_stream = os.fdopen(w_out, "wb", buffering=0)
+        reader = os.fdopen(r_out, "rb", buffering=0)
+
+        with mock.patch.object(mcp_mod, "_MAX_STDIO_WORKERS", 1):
+            th = threading.Thread(target=srv.serve_stdio, args=(in_stream, out_stream), daemon=True)
+            th.start()
+
+            def _send(obj: Any) -> None:
+                writer.write((json.dumps(obj) + "\n").encode("utf-8"))
+                writer.flush()
+
+            def _recv() -> Any:
+                raw = reader.readline()
+                self.assertTrue(raw, "Unexpected EOF waiting for MCP response")
+                return json.loads(raw.decode("utf-8"))
+
+            try:
+                _send({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": VALID_INIT_PARAMS})
+                _recv()
+                _send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+
+                # Single request raising custom BaseException -> -32603 error frame
+                _send({"jsonrpc": "2.0", "id": 10, "method": "tools/call", "params": {"name": "_test_base_boom", "arguments": {}}})
+                r10 = _recv()
+                self.assertEqual(r10["id"], 10)
+                self.assertEqual(r10["error"]["code"], -32603)
+                self.assertIn("_CustomBaseBoom", r10["error"]["message"])
+
+                # Follow-up request proves the sole worker thread is still alive
+                _send({"jsonrpc": "2.0", "id": 11, "method": "tools/call", "params": {"name": "_test_ok", "arguments": {}}})
+                r11 = _recv()
+                self.assertEqual(r11["id"], 11)
+                self.assertFalse(r11["result"]["isError"])
+
+                # Batch containing a custom BaseException member + a healthy member -> -32603 + ok
+                _send(
+                    [
+                        {"jsonrpc": "2.0", "id": 20, "method": "tools/call", "params": {"name": "_test_base_boom", "arguments": {}}},
+                        {"jsonrpc": "2.0", "id": 21, "method": "tools/call", "params": {"name": "_test_ok", "arguments": {}}},
+                    ]
+                )
+                batch_resp = _recv()
+                self.assertIsInstance(batch_resp, list)
+                by_id = {item["id"]: item for item in batch_resp}
+                self.assertEqual(by_id[20]["error"]["code"], -32603)
+                self.assertIn("_CustomBaseBoom", by_id[20]["error"]["message"])
+                self.assertFalse(by_id[21]["result"]["isError"])
+
+                # Final request proves sole worker is still alive after batch BaseException
+                _send({"jsonrpc": "2.0", "id": 22, "method": "tools/call", "params": {"name": "_test_ok", "arguments": {}}})
+                r22 = _recv()
+                self.assertEqual(r22["id"], 22)
+                self.assertFalse(r22["result"]["isError"])
+            finally:
+                try:
+                    writer.close()
+                except OSError:
+                    pass
+                th.join(timeout=3.0)
+                in_stream.close()
+                out_stream.close()
+                reader.close()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,5 +1,9 @@
 Set-StrictMode -Version Latest
 
+function Test-CmaIsWindows {
+    return [System.Environment]::OSVersion.Platform -eq [System.PlatformID]::Win32NT
+}
+
 function Get-CmaRepositoryRoot {
     return (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 }
@@ -11,7 +15,7 @@ function Get-CmaEvidenceRoot {
 function Get-CmaSavedShadowWorkspaceRoot {
     $cfgPath = if (-not [string]::IsNullOrWhiteSpace($env:CMA_CLI_CONFIG)) {
         $env:CMA_CLI_CONFIG.Trim()
-    } elseif ([OperatingSystem]::IsWindows()) {
+    } elseif (Test-CmaIsWindows) {
         $localBase = if (-not [string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) { $env:LOCALAPPDATA } else { Join-Path $HOME 'AppData\Local' }
         Join-Path $localBase 'CMA\config.json'
     } else {
@@ -53,25 +57,32 @@ function Get-CmaShadowWorkspace {
         $savedShadow
     } elseif (-not [string]::IsNullOrWhiteSpace($env:WORKSPACES)) {
         $env:WORKSPACES.Trim()
-    } elseif ([OperatingSystem]::IsWindows()) {
+    } elseif (Test-CmaIsWindows) {
         if ([string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) {
             throw 'LOCALAPPDATA is not set; set CMA_CODEX_WORKSPACES_ROOT to an external directory.'
         }
-        $default = Join-Path $env:LOCALAPPDATA 'codex-workspaces'
-        [IO.Directory]::CreateDirectory($default) | Out-Null
-        $default
+        Join-Path $env:LOCALAPPDATA 'codex-workspaces'
     } else {
         # The per-user XDG data directory always exists on Linux.
         $dataHome = if ($env:XDG_DATA_HOME) { $env:XDG_DATA_HOME } else { Join-Path $HOME '.local/share' }
-        $default = Join-Path $dataHome 'codex-workspaces'
-        [IO.Directory]::CreateDirectory($default) | Out-Null
-        $default
+        Join-Path $dataHome 'codex-workspaces'
     }
-    if (-not (Test-Path -LiteralPath $base -PathType Container)) { throw 'External shadow workspace root is unavailable. Set CMA_CODEX_WORKSPACES_ROOT to an external directory.' }
-    $workspace = Join-Path $base $name
+    $baseFull = [IO.Path]::GetFullPath($base)
+    if ((Test-Path -LiteralPath $baseFull) -and -not (Test-Path -LiteralPath $baseFull -PathType Container)) {
+        throw 'External shadow workspace root is unavailable. Set CMA_CODEX_WORKSPACES_ROOT to an external directory.'
+    }
+    $workspace = Join-Path $baseFull $name
     for ($ancestor = [IO.Path]::GetFullPath($workspace); $ancestor; $ancestor = Split-Path -Parent $ancestor) {
         if (Test-Path -LiteralPath (Join-Path $ancestor '.git')) { throw 'A shadow workspace cannot live inside a Git repository.' }
-        if ((Test-Path -LiteralPath $ancestor) -and ((Get-Item -LiteralPath $ancestor -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        $existingAncestor = Get-Item -LiteralPath $ancestor -Force -ErrorAction SilentlyContinue
+        if ($null -ne $existingAncestor -and ($existingAncestor.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw 'Shadow workspace ancestors must not be symlinks or junctions.'
+        }
+    }
+    if (-not (Test-Path -LiteralPath $baseFull -PathType Container)) {
+        [IO.Directory]::CreateDirectory($baseFull) | Out-Null
+        $createdBase = Get-Item -LiteralPath $baseFull -Force -ErrorAction SilentlyContinue
+        if ($null -ne $createdBase -and ($createdBase.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
             throw 'Shadow workspace ancestors must not be symlinks or junctions.'
         }
     }
@@ -162,7 +173,7 @@ function Read-CmaSessionPointer {
 function Assert-CmaNoReparsePoint {
     param([Parameter(Mandatory = $true)][string]$Path)
     $separator = [IO.Path]::DirectorySeparatorChar
-    $comparison = if ([OperatingSystem]::IsWindows()) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+    $comparison = if (Test-CmaIsWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
     $shadow = [IO.Path]::GetFullPath((Split-Path -Parent (Split-Path -Parent (Get-CmaEvidenceRoot)))).TrimEnd($separator)
     $full = [IO.Path]::GetFullPath($Path).TrimEnd($separator)
     if (-not $full.StartsWith($shadow + $separator, $comparison)) {
@@ -300,7 +311,7 @@ function Add-CmaUtf8Line {
     # Exclusive append with bounded retry, so concurrent writers (such as closes sharing the
     # archive index) never interleave lines or fail on a transient sharing violation.
     # Off Windows, FileShare.Read maps to a shared advisory lock, so only FileShare.None serializes appenders.
-    $share = if ([OperatingSystem]::IsWindows()) { [System.IO.FileShare]::Read } else { [System.IO.FileShare]::None }
+    $share = if (Test-CmaIsWindows) { [System.IO.FileShare]::Read } else { [System.IO.FileShare]::None }
     for ($attempt = 1; ; $attempt++) {
         try {
             $stream = [System.IO.File]::Open($Path, [System.IO.FileMode]::Append, [System.IO.FileAccess]::Write, $share)
@@ -479,6 +490,33 @@ function Get-CmaRelativePath {
         [Parameter(Mandatory = $true)][string]$Path
     )
 
-    $relative = [System.IO.Path]::GetRelativePath((Resolve-Path -LiteralPath $BasePath).Path, (Resolve-Path -LiteralPath $Path).Path)
-    return $relative.Replace('\', '/')
+    $resolvedBase = [System.IO.Path]::GetFullPath((Resolve-Path -LiteralPath $BasePath).Path)
+    $resolvedPath = [System.IO.Path]::GetFullPath((Resolve-Path -LiteralPath $Path).Path)
+    $comparison = if (Test-CmaIsWindows) { [System.StringComparison]::OrdinalIgnoreCase } else { [System.StringComparison]::Ordinal }
+    $baseRoot = [System.IO.Path]::GetPathRoot($resolvedBase)
+    $pathRoot = [System.IO.Path]::GetPathRoot($resolvedPath)
+    if (-not [string]::Equals($baseRoot, $pathRoot, $comparison)) {
+        return $resolvedPath.Replace('\', '/')
+    }
+    $separators = [char[]]@([System.IO.Path]::DirectorySeparatorChar, [System.IO.Path]::AltDirectorySeparatorChar)
+    $baseRest = $resolvedBase.Substring($baseRoot.Length).Trim($separators)
+    $pathRest = $resolvedPath.Substring($pathRoot.Length).Trim($separators)
+    $baseParts = if ([string]::IsNullOrEmpty($baseRest)) { @() } else { @($baseRest.Split($separators, [System.StringSplitOptions]::RemoveEmptyEntries)) }
+    $pathParts = if ([string]::IsNullOrEmpty($pathRest)) { @() } else { @($pathRest.Split($separators, [System.StringSplitOptions]::RemoveEmptyEntries)) }
+    $common = 0
+    $limit = [Math]::Min($baseParts.Count, $pathParts.Count)
+    while ($common -lt $limit -and [string]::Equals($baseParts[$common], $pathParts[$common], $comparison)) {
+        $common++
+    }
+    $relativeParts = [System.Collections.Generic.List[string]]::new()
+    for ($i = $common; $i -lt $baseParts.Count; $i++) {
+        $relativeParts.Add('..')
+    }
+    for ($i = $common; $i -lt $pathParts.Count; $i++) {
+        $relativeParts.Add($pathParts[$i])
+    }
+    if ($relativeParts.Count -eq 0) {
+        return '.'
+    }
+    return ($relativeParts.ToArray() -join '/')
 }

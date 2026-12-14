@@ -1,9 +1,20 @@
 Set-StrictMode -Version Latest
 
-# Windows keeps its original APPDATA/CIM/user32 behavior; these helpers add the equivalent Linux routes.
+# Windows keeps its original APPDATA/CIM/user32 behavior; these helpers add the equivalent Linux and macOS routes.
 
 function Test-CmaWindowsPlatform {
-    return [System.OperatingSystem]::IsWindows()
+    return [System.Environment]::OSVersion.Platform -eq [System.PlatformID]::Win32NT
+}
+
+function Test-CmaMacOSPlatform {
+    if (Test-Path -LiteralPath Variable:IsMacOS) {
+        return [bool]$IsMacOS
+    }
+    try {
+        return [System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::OSX)
+    } catch {
+        return $false
+    }
 }
 
 function Get-CmaEphemeralPortRange {
@@ -37,6 +48,19 @@ function Get-CmaDefaultPrismRoot {
         }
         return Join-Path $env:APPDATA 'PrismLauncher'
     }
+    if (Test-CmaMacOSPlatform) {
+        $macRoot = Join-Path $HOME 'Library/Application Support/PrismLauncher'
+        if (Test-Path -LiteralPath (Join-Path $macRoot 'prismlauncher.cfg') -PathType Leaf) {
+            return $macRoot
+        }
+        if (-not [string]::IsNullOrWhiteSpace($env:XDG_DATA_HOME)) {
+            $xdgNative = Join-Path (Get-CmaXdgDataHome) 'PrismLauncher'
+            if (Test-Path -LiteralPath (Join-Path $xdgNative 'prismlauncher.cfg') -PathType Leaf) {
+                return $xdgNative
+            }
+        }
+        return $macRoot
+    }
     $native = Join-Path (Get-CmaXdgDataHome) 'PrismLauncher'
     $flatpak = Join-Path $HOME '.var/app/org.prismlauncher.PrismLauncher/data/PrismLauncher'
     foreach ($candidate in @($native, $flatpak)) {
@@ -64,8 +88,25 @@ function Get-CmaPrismLauncherCandidates {
     $candidates = @()
     $onPath = Get-Command -Name 'prismlauncher' -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($null -ne $onPath) { $candidates += [string]$onPath.Source }
+    if (Test-CmaMacOSPlatform) {
+        $candidates += '/Applications/Prism Launcher.app/Contents/MacOS/prismlauncher'
+        if (-not [string]::IsNullOrWhiteSpace($HOME)) {
+            $candidates += Join-Path $HOME 'Applications/Prism Launcher.app/Contents/MacOS/prismlauncher'
+        }
+        $candidates += '/opt/homebrew/bin/prismlauncher', '/usr/local/bin/prismlauncher'
+        return $candidates
+    }
     $candidates += '/usr/bin/prismlauncher', '/usr/local/bin/prismlauncher'
     return $candidates
+}
+
+function Get-CmaPrismExecutable {
+    foreach ($candidate in @(Get-CmaPrismLauncherCandidates)) {
+        if (-not [string]::IsNullOrWhiteSpace($candidate) -and (Test-Path -LiteralPath $candidate -PathType Leaf)) {
+            return $candidate
+        }
+    }
+    return $null
 }
 
 function Get-CmaJavaProcesses {
@@ -96,6 +137,41 @@ function Get-CmaHiddenWindowParameters {
     return @{}
 }
 
+function Resolve-CmaPosixDetachedLaunch {
+    param(
+        [Parameter(Mandatory = $true)][string]$FilePath,
+        [string[]]$Arguments = @(),
+        [Parameter(Mandatory = $true)][string]$LogPath,
+        [string]$SetsidCommand = '',
+        [string]$PythonCommand = '',
+        [string]$NohupCommand = ''
+    )
+    if (-not [string]::IsNullOrWhiteSpace($SetsidCommand)) {
+        return [pscustomobject]@{
+            Strategy = 'setsid'
+            Shell = '/bin/sh'
+            ArgumentList = @('-c', 'log="$1"; shift; exec setsid "$@" </dev/null >>"$log" 2>&1', 'cma-detached', $LogPath, $FilePath) + $Arguments
+        }
+    }
+    if (-not [string]::IsNullOrWhiteSpace($PythonCommand)) {
+        # macOS and minimal POSIX environments lack util-linux setsid; use setsid(2) / start_new_session=True via Python.
+        $pyCode = "import os, subprocess, sys`ncmd = sys.argv[1:]`ntry:`n    os.setsid()`n    os.execvp(cmd[0], cmd)`nexcept PermissionError:`n    subprocess.Popen(cmd, start_new_session=True, close_fds=True)"
+        return [pscustomobject]@{
+            Strategy = 'python3'
+            Shell = '/bin/sh'
+            ArgumentList = @('-c', 'log="$1"; py="$2"; code="$3"; shift 3; exec "$py" -B -c "$code" "$@" </dev/null >>"$log" 2>&1', 'cma-detached', $LogPath, $PythonCommand, $pyCode, $FilePath) + $Arguments
+        }
+    }
+    if (-not [string]::IsNullOrWhiteSpace($NohupCommand)) {
+        return [pscustomobject]@{
+            Strategy = 'nohup'
+            Shell = '/bin/sh'
+            ArgumentList = @('-c', 'log="$1"; shift; exec nohup "$@" </dev/null >>"$log" 2>&1', 'cma-detached', $LogPath, $FilePath) + $Arguments
+        }
+    }
+    throw 'setsid (util-linux), python3, or nohup is required to launch Minecraft independently of the calling process.'
+}
+
 function Start-CmaDetachedProcess {
     param(
         [Parameter(Mandatory = $true)][string]$FilePath,
@@ -113,14 +189,18 @@ function Start-CmaDetachedProcess {
     # Without a new session and private stdio, the launcher and game inherit the caller's pipes (so a logged
     # caller never completes) and its process group (so stopping the caller also stops Minecraft). Start-Process
     # redirection is not enough: it hands the child pipes that PowerShell itself must keep draining.
-    if ($null -eq (Get-Command -Name 'setsid' -CommandType Application -ErrorAction SilentlyContinue)) {
-        throw 'setsid (util-linux) is required to launch Minecraft independently of the calling process.'
-    }
+    $setsidCmd = Get-Command -Name 'setsid' -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    $pythonCmd = Get-Command -Name 'python3' -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    $nohupCmd = Get-Command -Name 'nohup' -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     [System.IO.Directory]::CreateDirectory($LogDirectory) | Out-Null
     $log = Join-Path $LogDirectory ([DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ') + "-$LogName.log")
-    $startInfo = [System.Diagnostics.ProcessStartInfo]::new('/bin/sh')
+    $spec = Resolve-CmaPosixDetachedLaunch -FilePath $FilePath -Arguments $Arguments -LogPath $log `
+        -SetsidCommand $(if ($null -ne $setsidCmd) { [string]$setsidCmd.Source } else { '' }) `
+        -PythonCommand $(if ($null -ne $pythonCmd) { [string]$pythonCmd.Source } else { '' }) `
+        -NohupCommand $(if ($null -ne $nohupCmd) { [string]$nohupCmd.Source } else { '' })
+    $startInfo = [System.Diagnostics.ProcessStartInfo]::new($spec.Shell)
     $startInfo.UseShellExecute = $false
-    foreach ($value in @('-c', 'log="$1"; shift; exec setsid "$@" </dev/null >>"$log" 2>&1', 'cma-detached', $log, $FilePath) + $Arguments) {
+    foreach ($value in $spec.ArgumentList) {
         $startInfo.ArgumentList.Add($value)
     }
     return [System.Diagnostics.Process]::Start($startInfo)

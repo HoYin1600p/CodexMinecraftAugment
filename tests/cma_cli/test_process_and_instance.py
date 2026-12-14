@@ -808,6 +808,155 @@ class SyntheticPrismInstanceTests(unittest.TestCase):
             )
             self.assertEqual(res_ok["bridge"], {"armed": True})
 
+    def test_resolve_prism_executable_macos_and_linux_flatpak_launch(self) -> None:
+        fake_home = self.tmp_path / "home-macos"
+        user_app_bin = (
+            fake_home / "Applications" / "Prism Launcher.app" / "Contents" / "MacOS" / "prismlauncher"
+        )
+        user_app_bin.parent.mkdir(parents=True, exist_ok=True)
+        user_app_bin.write_text("#!/bin/sh\n", encoding="utf-8")
+
+        sys_app_bin = Path("/Applications/Prism Launcher.app/Contents/MacOS/prismlauncher")
+        orig_is_file = Path.is_file
+
+        # 1. macOS: checks /Applications first, then ~/Applications, then shutil.which("prismlauncher")
+        with (
+            mock.patch.object(instance, "is_windows", return_value=False),
+            mock.patch.object(instance.sys, "platform", "darwin"),
+            mock.patch.object(Path, "home", return_value=fake_home),
+            mock.patch.object(instance.shutil, "which", return_value=None),
+            mock.patch.object(
+                Path,
+                "is_file",
+                side_effect=lambda p: False if p == sys_app_bin else orig_is_file(p),
+                autospec=True,
+            ),
+        ):
+            found_user = instance.resolve_prism_executable()
+            self.assertEqual(found_user, Path(os.path.abspath(str(user_app_bin))))
+
+        # macOS: /Applications preferred over ~/Applications when present
+        with (
+            mock.patch.object(instance, "is_windows", return_value=False),
+            mock.patch.object(instance.sys, "platform", "darwin"),
+            mock.patch.object(Path, "home", return_value=fake_home),
+            mock.patch.object(instance.shutil, "which", return_value=None),
+            mock.patch.object(
+                Path,
+                "is_file",
+                side_effect=lambda p: True if p == sys_app_bin else orig_is_file(p),
+                autospec=True,
+            ),
+        ):
+            found_sys = instance.resolve_prism_executable()
+            self.assertEqual(found_sys, Path(os.path.abspath(str(sys_app_bin))))
+
+        # macOS: falls back to shutil.which("prismlauncher") when neither .app bundle exists
+        path_bin = self.tmp_path / "homebrew-bin" / "prismlauncher"
+        path_bin.parent.mkdir(parents=True, exist_ok=True)
+        path_bin.write_text("#!/bin/sh\n", encoding="utf-8")
+        with (
+            mock.patch.object(instance, "is_windows", return_value=False),
+            mock.patch.object(instance.sys, "platform", "darwin"),
+            mock.patch.object(Path, "home", return_value=self.tmp_path / "empty-mac-home"),
+            mock.patch.object(instance.shutil, "which", return_value=str(path_bin)),
+            mock.patch.object(
+                Path,
+                "is_file",
+                side_effect=lambda p: False if p == sys_app_bin else orig_is_file(p),
+                autospec=True,
+            ),
+        ):
+            found_path = instance.resolve_prism_executable()
+            self.assertEqual(found_path, Path(os.path.abspath(str(path_bin))))
+
+        # 2. Linux Flatpak fallback when native prismlauncher is absent
+        inst = resolve_instance("test-inst", prism_root=self.prism_root, shadow_workspace=self.shadow_ws)
+        std_linux_bins = {Path("/usr/bin/prismlauncher"), Path("/usr/local/bin/prismlauncher")}
+
+        def _which_flatpak(cmd: str) -> str | None:
+            return "/usr/bin/flatpak" if cmd == "flatpak" else None
+
+        fake_info_ok = subprocess.CompletedProcess(
+            args=["/usr/bin/flatpak", "info", "org.prismlauncher.PrismLauncher"],
+            returncode=0,
+            stdout="Prism Launcher\n",
+            stderr="",
+        )
+        with (
+            mock.patch.object(instance, "is_windows", return_value=False),
+            mock.patch.object(instance.sys, "platform", "linux"),
+            mock.patch.object(instance.shutil, "which", side_effect=_which_flatpak),
+            mock.patch.object(
+                Path,
+                "is_file",
+                side_effect=lambda p: False if p in std_linux_bins else orig_is_file(p),
+                autospec=True,
+            ),
+            mock.patch.object(instance.subprocess, "run", return_value=fake_info_ok) as m_fp_run,
+            mock.patch.object(instance, "spawn_detached", return_value=(43210, None)) as m_spawn,
+        ):
+            launch_res = launch_instance(
+                inst,
+                prism_root=self.prism_root,
+                shadow_workspace=self.shadow_ws,
+                dry_run=False,
+            )
+            m_fp_run.assert_called_once()
+            self.assertEqual(
+                m_fp_run.call_args.args[0],
+                ["/usr/bin/flatpak", "info", "org.prismlauncher.PrismLauncher"],
+            )
+            self.assertEqual(m_fp_run.call_args.kwargs.get("stdin"), subprocess.DEVNULL)
+            expected_argv = [
+                "/usr/bin/flatpak",
+                "run",
+                "org.prismlauncher.PrismLauncher",
+                "--dir",
+                str(self.prism_root),
+                "--launch",
+                "test-inst",
+            ]
+            m_spawn.assert_called_once()
+            self.assertEqual(m_spawn.call_args.args[0], expected_argv)
+            self.assertEqual(launch_res["prismLauncher"], "/usr/bin/flatpak")
+            self.assertEqual(launch_res["arguments"], expected_argv[1:])
+
+            # Explicit --prism-launcher override pointing to a missing file MUST NOT fall back to Flatpak
+            with self.assertRaises(UsageError) as bad_ctx:
+                launch_instance(
+                    inst,
+                    prism_root=self.prism_root,
+                    shadow_workspace=self.shadow_ws,
+                    prism_launcher=self.tmp_path / "does-not-exist-prism",
+                    dry_run=True,
+                )
+            self.assertEqual(bad_ctx.exception.error_code, "prism_exe_missing")
+
+    def test_list_posix_processes_via_ps_uses_ww_flags(self) -> None:
+        from cma_cli import process as process_mod
+
+        long_game_dir = "/Users/tester/Library/Application Support/PrismLauncher/instances/very-long-instance-name/.minecraft"
+        long_line = (
+            f" 98765 Mon Dec 14 15:00:00 2026 /Library/Java/JavaVirtualMachines/temurin-17.jdk/Contents/Home/bin/java "
+            f"-Xmx4096m -Duser.dir=/tmp --gameDir \"{long_game_dir}\" --version 1.18.2\n"
+        )
+        fail_first = subprocess.CompletedProcess(args=[], returncode=1, stdout="", stderr="invalid option")
+        ok_second = subprocess.CompletedProcess(args=[], returncode=0, stdout=long_line, stderr="")
+
+        with mock.patch.object(process_mod.subprocess, "run", side_effect=[fail_first, ok_second]) as m_ps:
+            procs = process_mod._list_posix_processes_via_ps(process_mod.DEFAULT_GAME_IMAGE_PATTERN)
+
+        self.assertEqual(m_ps.call_count, 2)
+        self.assertEqual(m_ps.call_args_list[0].args[0], ["ps", "-ww", "-eo", "pid=,lstart=,args="])
+        self.assertEqual(m_ps.call_args_list[1].args[0], ["ps", "-ww", "-ax", "-o", "pid=,lstart=,args="])
+        for call in m_ps.call_args_list:
+            self.assertEqual(call.kwargs.get("stdin"), subprocess.DEVNULL)
+        self.assertEqual(len(procs), 1)
+        self.assertEqual(procs[0].pid, 98765)
+        self.assertEqual(procs[0].name, "java")
+        self.assertIn(long_game_dir, procs[0].command_line)
+
 
 if __name__ == "__main__":
     unittest.main()

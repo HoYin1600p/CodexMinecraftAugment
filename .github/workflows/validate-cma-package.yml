@@ -30,6 +30,9 @@ jobs:
       - name: Run cma_cli unittest suite
         shell: pwsh
         run: python -B -m unittest discover -s tests/cma_cli -v
+      - name: Run tools unittest suite
+        shell: pwsh
+        run: python -B -m unittest discover -s tools/tests -v
       - name: Verify script shim reachability
         shell: pwsh
         run: python -B scripts/tests/check_shim_reachability.py
@@ -72,6 +75,9 @@ jobs:
       - name: Run cma_cli unittest suite
         shell: pwsh
         run: python3 -B -m unittest discover -s tests/cma_cli -v
+      - name: Run tools unittest suite
+        shell: pwsh
+        run: python3 -B -m unittest discover -s tools/tests -v
       - name: Verify script shim reachability
         shell: pwsh
         run: python3 -B scripts/tests/check_shim_reachability.py
@@ -94,3 +100,22 @@ jobs:
         run: ./scripts/tests/Test-CmaAuditRemediation.ps1
       - name: Build and test
         run: ./gradlew clean build
+
+  validate-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare external test workspace
+        run: |
+          shadow_root="$RUNNER_TEMP/cma-shadow-workspaces"
+          mkdir -p "$shadow_root"
+          echo "CMA_CODEX_WORKSPACES_ROOT=$shadow_root" >> "$GITHUB_ENV"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run cma_cli unittest suite
+        run: python3 -B -m unittest discover -s tests/cma_cli -v
+      - name: Run tools unittest suite
+        run: python3 -B -m unittest discover -s tools/tests -v
+      - name: Verify script shim reachability
+        run: python3 -B scripts/tests/check_shim_reachability.py

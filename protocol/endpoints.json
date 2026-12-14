@@ -34,7 +34,7 @@
         1,
         10000
       ],
-      "rateLimitScope": "POST requests only, fixed 60-second window checked before authentication",
+      "rateLimitScope": "POST requests only, fixed 60-second window checked after authentication",
       "rateLimitStatus": 429,
       "maxQueueDepthRange": [
         1,

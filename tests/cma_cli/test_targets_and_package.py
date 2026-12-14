@@ -1212,6 +1212,120 @@ class PackageVerificationAndOpsTests(unittest.TestCase):
 
             gc.collect()
 
+    def test_doctor_honors_custom_prism_instance_dir_and_falls_back_when_cfg_absent(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            prism_root = tmp_path / "PrismLauncher"
+            custom_instances = tmp_path / "ExternalInstances"
+            for name in ("alpha-pack", "beta-pack"):
+                inst_dir = custom_instances / name
+                inst_dir.mkdir(parents=True, exist_ok=True)
+                (inst_dir / "instance.cfg").write_text(f"name={name}\n", encoding="utf-8")
+            prism_root.mkdir(parents=True, exist_ok=True)
+            (prism_root / "prismlauncher.cfg").write_text(
+                f"[General]\nInstanceDir={custom_instances}\n",
+                encoding="utf-8",
+            )
+            fake_shadow = tmp_path / "shadow"
+            fake_cfg = tmp_path / "cli-config.json"
+
+            with (
+                mock.patch.dict(os.environ, {"CMA_CLI_CONFIG": str(fake_cfg)}, clear=False),
+                mock.patch.object(package_ops, "find_jdks", return_value=[]),
+                mock.patch.object(package_ops, "_discover_running_bridges", return_value=[]),
+            ):
+                doc = run_doctor(repo=REPO_ROOT, prism=prism_root, shadow=fake_shadow)
+
+            self.assertEqual(doc["prismInstanceCount"], 2)
+            self.assertEqual(doc["prismInstances"], ["alpha-pack", "beta-pack"])
+
+            # Missing custom InstanceDir in prismlauncher.cfg -> returns (0, []) without crashing
+            (prism_root / "prismlauncher.cfg").write_text(
+                f"[General]\nInstanceDir={tmp_path / 'nonexistent-dir'}\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(package_ops._count_prism_instances(prism_root), (0, []))
+
+            # When prismlauncher.cfg is absent -> falls back to prism_root/instances
+            (prism_root / "prismlauncher.cfg").unlink()
+            fallback_inst = prism_root / "instances" / "fallback-pack"
+            fallback_inst.mkdir(parents=True, exist_ok=True)
+            (fallback_inst / "instance.cfg").write_text("name=Fallback Pack\n", encoding="utf-8")
+            self.assertEqual(package_ops._count_prism_instances(prism_root), (1, ["fallback-pack"]))
+
+    def test_update_apply_classifies_no_matching_edition_as_skipped(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            pkg_repo = _create_temp_package_repo(tmp_path)
+            prism_root = tmp_path / "prism"
+            inst_dir = prism_root / "instances" / "unsupported-pack"
+            (inst_dir / ".minecraft" / "mods").mkdir(parents=True, exist_ok=True)
+            (prism_root / "prismlauncher.cfg").write_text("[General]\nInstanceDir=instances\n", encoding="utf-8")
+            (inst_dir / "instance.cfg").write_text("[General]\nname=Unsupported Pack\n", encoding="utf-8")
+            (inst_dir / "mmc-pack.json").write_text(
+                json.dumps(
+                    {
+                        "components": [
+                            {"uid": "net.minecraft", "version": "1.12.2"},
+                            {"uid": "net.minecraftforge", "version": "14.23.5.2860"},
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+            fake_shadow = tmp_path / "shadow"
+            fake_cfg = tmp_path / "cli-config.json"
+            fake_local = tmp_path / "localappdata"
+            fake_skills = tmp_path / "skills-codex"
+            fake_claude = tmp_path / "skills-claude"
+            env_updates = {
+                "CMA_CLI_CONFIG": str(fake_cfg),
+                "CMA_USER_SKILLS_ROOT": str(fake_skills),
+                "CMA_CLAUDE_SKILLS_ROOT": str(fake_claude),
+                "LOCALAPPDATA": str(fake_local),
+                "XDG_STATE_HOME": str(fake_local),
+            }
+
+            from cma_cli import instance as instance_mod
+
+            out_buf = io.StringIO()
+            err_buf = io.StringIO()
+            with (
+                mock.patch.dict(os.environ, env_updates, clear=False),
+                mock.patch.object(instance_mod, "list_candidate_processes", return_value=[]),
+                mock.patch.object(package_ops, "_discover_running_bridges", return_value=[]),
+                contextlib.redirect_stdout(out_buf),
+                contextlib.redirect_stderr(err_buf),
+            ):
+                rc = cli.main(
+                    [
+                        "update",
+                        "apply",
+                        "--no-fetch",
+                        "--dry-run",
+                        "--approve-jar-install",
+                        "--instance",
+                        "unsupported-pack",
+                        "--repo",
+                        str(pkg_repo),
+                        "--prism",
+                        str(prism_root),
+                        "--shadow",
+                        str(fake_shadow),
+                        "--json",
+                    ]
+                )
+
+            self.assertEqual(rc, EXIT_OK, msg=out_buf.getvalue() + err_buf.getvalue())
+            payload = json.loads(out_buf.getvalue())
+            self.assertTrue(payload["ok"])
+            jar_results = payload["data"]["jarResults"]
+            self.assertEqual(len(jar_results), 1)
+            self.assertEqual(jar_results[0]["result"], "skipped")
+            self.assertTrue(jar_results[0]["skipped"])
+            self.assertFalse(jar_results[0]["pending"])
+            self.assertEqual(jar_results[0]["errorCode"], "no_matching_edition")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -3,7 +3,7 @@ param(
     [Parameter(Mandatory = $true, Position = 0)]
     [ValidateSet(
         'ready', 'health', 'status', 'actions', 'schema', 'submit', 'invoke', 'result', 'results',
-        'cancel', 'reset', 'events', 'observation', 'image', 'artifacts', 'artifact'
+        'cancel', 'reset', 'arm', 'disarm', 'events', 'observation', 'image', 'artifacts', 'artifact'
     )]
     [string]$Operation,
     # -InstanceName resolves the live bridge URL and token like cma-agent.ps1; explicit -BaseUrl/-TokenFile win.
@@ -261,6 +261,12 @@ switch ($Operation) {
     }
     'reset' {
         $result = Invoke-CmaBridgeRequest -Method POST -Path '/v1/reset' -Body '{}'
+    }
+    'arm' {
+        $result = Invoke-CmaBridgeRequest -Method POST -Path '/v1/auth/arm' -Body '{}'
+    }
+    'disarm' {
+        $result = Invoke-CmaBridgeRequest -Method POST -Path '/v1/auth/disarm' -Body '{}'
     }
     'events' {
         if ($AfterSequence -lt 0) {

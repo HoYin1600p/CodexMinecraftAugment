@@ -212,7 +212,7 @@ public final class BridgeService implements AutoCloseable {
         }
     }
 
-    public void setMultiplayerConnected(boolean multiplayerConnected) {
+    public synchronized void setMultiplayerConnected(boolean multiplayerConnected) {
         boolean changed = this.multiplayerConnected != multiplayerConnected;
         this.multiplayerConnected = multiplayerConnected;
         if (multiplayerConnected && !CmaConfig.BRIDGE_ALLOW_MULTIPLAYER_CONTROL.get()) {

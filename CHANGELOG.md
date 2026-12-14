@@ -54,7 +54,7 @@
   returns a `hint` (vanilla sends no feedback for no-op commands such as `/gamemode creative` when already in it;
   verify with a state read or pass `allowUnverified`).
 - `observe.hover_capture` returns `latestImagePath` (absolute PNG path), as `observe.capture` does.
-- New `screen.create_world` (the editions gained it later, see `docs/agent/EDITIONS.md`): `name`, `gameMode`
+- New `screen.create_world` (the editions gained it later, see `cma guide editions`): `name`, `gameMode`
   (default creative), `cheats` (true), `worldType` default|flat|large_biomes|amplified|debug (flat), `seed`,
   `generateStructures` (false for flat/debug, otherwise true). Valid only while no world is loaded; creates the
   world through `Minecraft#createLevel` with a unique save folder. Like `screen.enter_world` it completes once the

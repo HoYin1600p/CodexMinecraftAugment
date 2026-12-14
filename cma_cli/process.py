@@ -483,7 +483,7 @@ def _posix_live_pid_info_via_ps(pid: int) -> LivePidInfo | None:
     ps_env["LC_ALL"] = "C"
     try:
         res = subprocess.run(
-            ["ps", "-p", str(pid), "-o", "state=,lstart=,comm="],
+            ["ps", "-ww", "-p", str(pid), "-o", "state=,lstart=,comm="],
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
@@ -511,7 +511,7 @@ def _posix_live_pid_info_via_ps(pid: int) -> LivePidInfo | None:
     # Fallback without lstart if ps variant differs.
     try:
         res2 = subprocess.run(
-            ["ps", "-p", str(pid), "-o", "state=,comm="],
+            ["ps", "-ww", "-p", str(pid), "-o", "state=,comm="],
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
@@ -685,9 +685,9 @@ def _list_posix_processes_via_ps(image_pattern: str, *, strict: bool = False) ->
     ps_env["LC_ALL"] = "C"
 
     commands: list[tuple[list[str], bool]] = [
-        (["ps", "-eo", "pid=,lstart=,args="], True),
-        (["ps", "-ax", "-o", "pid=,lstart=,args="], True),
-        (["ps", "-ax", "-o", "pid=,comm=,args="], False),
+        (["ps", "-ww", "-eo", "pid=,lstart=,args="], True),
+        (["ps", "-ww", "-ax", "-o", "pid=,lstart=,args="], True),
+        (["ps", "-ww", "-ax", "-o", "pid=,comm=,args="], False),
     ]
     last_error = ""
     res: subprocess.CompletedProcess[str] | None = None

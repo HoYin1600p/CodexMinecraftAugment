@@ -9,6 +9,7 @@ import re
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -314,10 +315,19 @@ def resolve_prism_root(explicit: str | Path | None = None) -> Path:
         appdata = os.environ.get("APPDATA") or str(Path.home() / "AppData" / "Roaming")
         return Path(appdata) / "PrismLauncher"
     xdg_data = os.environ.get("XDG_DATA_HOME")
-    candidates = [
-        (Path(xdg_data) / "PrismLauncher") if xdg_data else (Path.home() / ".local" / "share" / "PrismLauncher"),
-        Path.home() / ".var" / "app" / "org.prismlauncher.PrismLauncher" / "data" / "PrismLauncher",
-    ]
+    xdg_candidate = (
+        (Path(xdg_data) / "PrismLauncher") if xdg_data else (Path.home() / ".local" / "share" / "PrismLauncher")
+    )
+    if sys.platform == "darwin":
+        candidates = [
+            Path.home() / "Library" / "Application Support" / "PrismLauncher",
+            xdg_candidate,
+        ]
+    else:
+        candidates = [
+            xdg_candidate,
+            Path.home() / ".var" / "app" / "org.prismlauncher.PrismLauncher" / "data" / "PrismLauncher",
+        ]
     for c in candidates:
         if c.is_dir():
             return c

@@ -382,6 +382,24 @@ class LoopbackHttpTransportTest {
     }
 
     @Test
+    void unauthenticatedPostFloodCannotExhaustRateLimit() throws Exception {
+        restart(new BridgeSettings(0, 65536, 16, 2, 1200, false));
+        String wrongToken = "B".repeat(43);
+
+        for (int index = 0; index < 5; index++) {
+            assertEquals(401, send("POST", "/v1/reset", "{}", false).statusCode());
+            assertEquals(401, sendWithToken("POST", "/v1/reset", "{}", wrongToken).statusCode());
+        }
+
+        assertEquals(202, send("POST", "/v1/reset", "{}", true).statusCode());
+        assertEquals(202, send("POST", "/v1/reset", "{}", true).statusCode());
+        assertEquals(429, send("POST", "/v1/reset", "{}", true).statusCode());
+
+        assertEquals(401, send("POST", "/v1/reset", "{}", false).statusCode());
+        assertEquals(401, sendWithToken("POST", "/v1/reset", "{}", wrongToken).statusCode());
+    }
+
+    @Test
     void longPollWaitsForTerminalResultWithoutSubmissionPollingPressure() throws Exception {
         UUID requestId = UUID.randomUUID();
         JsonObject accepted = json(send(
@@ -513,9 +531,14 @@ class LoopbackHttpTransportTest {
 
     private HttpResponse<String> send(String method, String path, String body, boolean authenticated)
             throws Exception {
+        return sendWithToken(method, path, body, authenticated ? TOKEN : null);
+    }
+
+    private HttpResponse<String> sendWithToken(String method, String path, String body, String bearerToken)
+            throws Exception {
         HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(baseUrl + path));
-        if (authenticated) {
-            builder.header("Authorization", "Bearer " + TOKEN);
+        if (bearerToken != null) {
+            builder.header("Authorization", "Bearer " + bearerToken);
         }
         if (method.equals("POST")) {
             builder.header("Content-Type", "application/json");

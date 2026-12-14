@@ -187,7 +187,7 @@ GUIDES: dict[str, GuideCard] = {
     "updates": GuideCard(
         topic="updates",
         title="Package Manifest, Feed, Update Policy & Skill Sync",
-        summary="updates/manifest.json, feed.jsonl, cma update check|ack|apply, seq-27 JAR caveat, and install-skill.",
+        summary="updates/manifest.json, feed.jsonl, cma update check|ack|apply, seq-31 prebuilt JARs, and install-skill.",
         body="""# Package Updates, Manifest, Feed & Skill Synchronization
 
 ## Authoritative Files
@@ -207,9 +207,9 @@ GUIDES: dict[str, GuideCard] = {
 - If `onboardingQuestion` is non-empty, ask the user verbatim before any JAR deployment and persist their choice via `cma package preference`; NEVER choose `automatic` or `ask` yourself.
 - Development-channel repo updates run `git merge --ff-only origin/main`. If the branch cannot fast-forward, STOP and report to the user — never force-reset or rewrite history.
 
-## Published JAR Caveat (`-Auto` / Seq 27-30) & Safe Installs
-- Package sequences 28-30 updated skills, CLI, tools, and portability while leaving distributed `libs/` JARs pinned to the seq-27 binary release until a separate binary release is published.
-- Therefore `cma instance install --id <name> --auto` installs the manifest-pinned (seq-27) JARs — when testing newer uncommitted/post-seq-27 Java changes, build once with `cma targets build` and install that explicit JAR verified by SHA-256.
+## Published Prebuilt JARs (`--auto` / Seq 31) & Safe Installs
+- Package sequence 31 ships prebuilt complete JARs under `libs/` covering root Forge 1.18.2 and all supported multi-version editions (including `/v1/auth/arm|disarm` and `suppressMouseGrab`).
+- Run `cma instance install --id <name> --auto` to install the manifest-pinned, SHA-256-verified prebuilt JAR for an instance's Minecraft version and loader. When testing local uncommitted Java changes, build once with `cma targets build` and install that explicit JAR.
 - NEVER hot-swap a JAR used by a running client (disk edits do not reload a live JVM and break classloading). Always quit first (`cma instance quit`), verify PID exit, then install (backs up existing CMA JARs to `mods/.cma-backups/<UTC>`, checks loader/MC metadata, verifies SHA-256).
 
 ## Publishing a Package Update & Skill Binding
@@ -228,7 +228,7 @@ GUIDES: dict[str, GuideCard] = {
 
 ## Strict 3-Tier Escalation Order
 1. **Normal CMA first (ALWAYS):** authenticated semantic actions, native plans (`cma plan`), Tier-1 stdio MCP (`cma mcp`, `cma_*` tools — see `cma guide mcp`), scripted `mc-check` specs, and repo/Prism CLI commands.
-2. **Optional Windows Minecraft Control MCP companion (Tier 2):** `.NET 10` Windows x64 development candidate (`companion/build/`, MCP server `minecraft-control`; Claude tools `mcp__minecraft-control__minecraft_*`). Use ONLY for a demonstrated execution or verification gap that would otherwise require Windows desktop control.
+2. **Optional Windows Minecraft Control MCP companion (Tier 2):** `.NET 10` Windows x64 development candidate (not prebuilt in Git — build locally from `companion/` into `companion/build/`, MCP server `minecraft-control`; Claude tools `mcp__minecraft-control__minecraft_*`). Use ONLY for a demonstrated execution or verification gap that would otherwise require Windows desktop control.
 3. **Scoped Windows desktop control (Tier 3, last resort):** only when both normal CMA and the companion fail, and only with explicit scoped user authority for the exact target and operation.
 - Availability or background convenience is NEVER a valid reason to switch away from normal CMA.
 
@@ -246,7 +246,7 @@ GUIDES: dict[str, GuideCard] = {
 - Unqualified areas: physical human takeover/held host modifiers, arbitrary mod GUIs, resize/GUI-scale transitions, concurrent chats, pre-bridge startup capture, and automatic WGC-to-GUI coordinate transforms.
 
 ## Explicit MCP Registration Boundary
-- Building or installing the companion NEVER writes MCP config automatically.
+- Build the optional Windows companion locally from `companion/` (the archive is git-ignored); building or installing it NEVER writes MCP config automatically.
 - Registering in Claude Code (`claude mcp add ...` pointing to the immutable shadow executable with `mcp --shadow <shadow-workspace>`) or Codex `config.toml` (`required=false`) requires separate explicit user approval. If the MCP tools are absent, stay on normal CMA.""",
     ),
     "safety": GuideCard(
