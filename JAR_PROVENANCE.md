@@ -10,9 +10,9 @@ SHA256 B5309F45FF8DF2313ED3A80E9276174FA6D633923D7428EB5FCF53D987911E43
 ```
 
 It is an exact copy of the reobfuscated Forge JarJar output from `build/libs/`
-built from source commit `9b314e6` (stamped mod version `0.18.3-dev+341.9b314e6`
-inside `META-INF/mods.toml` and `META-INF/MANIFEST.MF`, copied to the stable
-deployment filename `libs/CodexMinecraftAugment-0.18.3-dev.jar`):
+built from source tree `136e662` (carrying the pre-history-rewrite build stamp
+`0.18.3-dev+341.9b314e6` inside `META-INF/mods.toml` and `META-INF/MANIFEST.MF`,
+copied to the stable deployment filename `libs/CodexMinecraftAugment-0.18.3-dev.jar`):
 
 ```text
 build/libs/CodexMinecraftAugment-forge-1.18.2-0.18.3-dev+341.9b314e6.jar

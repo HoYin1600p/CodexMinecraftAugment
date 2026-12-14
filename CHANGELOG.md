@@ -13,12 +13,13 @@
 - **Cross-platform & shell parity:** Added macOS Prism Launcher data/app discovery, Linux Flatpak Prism launch
   fallback, `ps -ww` wide output for macOS/BSD JVM detection, custom `InstanceDir` support in `cma doctor` and
   `mc-check`, `"skipped"` classification for unsupported editions in `cma update apply`, Windows PowerShell 5.1/7
-  compatibility and unified shadow-root precedence across Python and PowerShell, and `tools/tests` + `validate-macos`
-  in CI.
-- **Package seq 31 binaries & repository hygiene:** Rebuilt and published all 20 complete JARs from `9b314e6` (root
-  Forge `1.18.2` plus all 19 multi-loader editions across `1.18.2`, `1.20.1`, `1.21.1`, `1.21.8`, `1.21.9`, `26.1.2`,
-  `26.2`, and `26.3`, including `26.2` Fabric via Fabric Loom `1.16.3`), pruned 49 stale historical JARs from `libs/`,
-  switched optional Windows companion metadata to `build-from-source`, and refreshed `cma-work` skills (`2.0.1`).
+  compatibility across core agent/platform/runtime scripts, unified shadow-root precedence across Python and
+  PowerShell, and `tools/tests` + `validate-macos` in CI.
+- **Package seq 31 binaries & repository hygiene:** Rebuilt and published all 20 complete JARs from `136e662` (stamped
+  `341.9b314e6`; root Forge `1.18.2` plus all 19 multi-loader editions across `1.18.2`, `1.20.1`, `1.21.1`, `1.21.8`,
+  `1.21.9`, `26.1.2`, `26.2`, and `26.3`, including `26.2` Fabric via Fabric Loom `1.16.3`), pruned 49 stale historical
+  JARs from `libs/`, switched optional Windows companion metadata to `build-from-source`, and refreshed `cma-work`
+  skills (`2.0.1`).
 
 ## Unreleased - proxy-safe commands, teleport.safe without /effect, Vault Hunters canvas run summaries
 
