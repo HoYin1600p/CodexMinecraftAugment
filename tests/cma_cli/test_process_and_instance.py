@@ -763,18 +763,18 @@ class SyntheticPrismInstanceTests(unittest.TestCase):
             self.assertEqual(cm_crash.exception.error_code, "client_crashed")
             self.assertIn("crash-2026-12-06_00.00.01-client.txt", str(cm_crash.exception))
 
-        # 4. Negative crash test: transient process-enumeration error + running JVM must NOT false-positive client_crashed
+        # 4. Negative crash test: one not-running poll, transient error, then running JVM must NOT false-positive client_crashed
         alive_inst = instance.InstanceRecord({**dict(fake_inst), "running": True, "pid": os.getpid(), "processId": os.getpid()})
         probe_calls = [0]
         fake_client = mock.MagicMock()
 
         def _probe_becomes_ready(*_a: object, **_kw: object) -> object:
             probe_calls[0] += 1
-            if probe_calls[0] <= 3:
+            if probe_calls[0] <= 4:
                 return None
             return (mock.MagicMock(base_url="http://127.0.0.1:47653"), fake_client, {"armed": True})
 
-        resolve_seq = [RuntimeError("transient WMI error"), alive_inst, alive_inst]
+        resolve_seq = [fake_inst, RuntimeError("transient WMI error"), fake_inst, alive_inst, alive_inst]
         resolve_idx = [0]
 
         def _flaky_resolve(*_a: object, **_kw: object) -> object:

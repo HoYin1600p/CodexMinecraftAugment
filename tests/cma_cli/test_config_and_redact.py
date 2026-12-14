@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -595,6 +596,36 @@ class TestConfig(unittest.TestCase):
         with mock.patch.dict(os.environ, {**clean_env, "CMA_CLI_CONFIG": str(saved_cfg_file)}, clear=False):
             resolved_saved = config.resolve_shadow_root()
             self.assertEqual(resolved_saved, Path(os.path.abspath(str(saved_dir))))
+
+        # 2b. PowerShell Get-CmaShadowWorkspace agrees with Python when both saved shadowWorkspaceRoot and WORKSPACES are set
+        pwsh_exe = shutil.which("pwsh")
+        if pwsh_exe:
+            ps_script = (
+                ". (Join-Path $env:CMA_TEST_REPO 'scripts\\agent\\AgentLog.Common.ps1'); "
+                "Get-CmaShadowWorkspace -RepositoryRoot $env:CMA_TEST_REPO"
+            )
+            ps_env = os.environ.copy()
+            ps_env.update(
+                {
+                    **clean_env,
+                    "CMA_CLI_CONFIG": str(saved_cfg_file),
+                    "CMA_TEST_REPO": str(REPO_ROOT),
+                }
+            )
+            ps_proc = config.subprocess.run(
+                [pwsh_exe, "-NoProfile", "-Command", ps_script],
+                env=ps_env,
+                stdin=config.subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=20,
+                check=False,
+            )
+            self.assertEqual(ps_proc.returncode, 0, f"pwsh Get-CmaShadowWorkspace failed: {ps_proc.stderr}")
+            ps_ws = Path(os.path.abspath(ps_proc.stdout.strip().splitlines()[-1]))
+            with mock.patch.dict(os.environ, {**clean_env, "CMA_CLI_CONFIG": str(saved_cfg_file)}, clear=False):
+                py_ws = config.resolve_shadow_workspace(REPO_ROOT, ensure=False)
+            self.assertEqual(ps_ws, py_ws)
 
         # 3. CMA_SHADOW_ROOT takes precedence over both saved config and WORKSPACES
         with mock.patch.dict(

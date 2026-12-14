@@ -8,6 +8,29 @@ function Get-CmaEvidenceRoot {
     return Join-Path (Get-CmaShadowWorkspace) 'logs\agent-evidence'
 }
 
+function Get-CmaSavedShadowWorkspaceRoot {
+    $cfgPath = if (-not [string]::IsNullOrWhiteSpace($env:CMA_CLI_CONFIG)) {
+        $env:CMA_CLI_CONFIG.Trim()
+    } elseif ([OperatingSystem]::IsWindows()) {
+        $localBase = if (-not [string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) { $env:LOCALAPPDATA } else { Join-Path $HOME 'AppData\Local' }
+        Join-Path $localBase 'CMA\config.json'
+    } else {
+        $cfgHome = if (-not [string]::IsNullOrWhiteSpace($env:XDG_CONFIG_HOME)) { $env:XDG_CONFIG_HOME } else { Join-Path $HOME '.config' }
+        Join-Path $cfgHome 'cma/config.json'
+    }
+    if (-not (Test-Path -LiteralPath $cfgPath -PathType Leaf)) { return '' }
+    try {
+        $parsed = Get-Content -LiteralPath $cfgPath -Raw -Encoding utf8 | ConvertFrom-Json
+        if ($null -ne $parsed -and $null -ne $parsed.PSObject.Properties['shadowWorkspaceRoot']) {
+            $val = [string]$parsed.shadowWorkspaceRoot
+            if (-not [string]::IsNullOrWhiteSpace($val)) { return $val.Trim() }
+        }
+    } catch {
+        return ''
+    }
+    return ''
+}
+
 function Get-CmaShadowWorkspace {
     param([string]$RepositoryRoot = '')
     $root = if ($RepositoryRoot) { (Resolve-Path -LiteralPath $RepositoryRoot).Path } else { Get-CmaRepositoryRoot }
@@ -21,12 +44,15 @@ function Get-CmaShadowWorkspace {
     }
     $name = if ($remote) { ($identity -split '/')[-1] } else { Split-Path $root -Leaf }
     if ($name -notmatch '^[A-Za-z0-9._-]+$') { throw 'Remote repository name cannot safely name a shadow workspace.' }
-    $base = if ($env:CMA_SHADOW_ROOT) {
-        $env:CMA_SHADOW_ROOT
-    } elseif ($env:CMA_CODEX_WORKSPACES_ROOT) {
-        $env:CMA_CODEX_WORKSPACES_ROOT
-    } elseif ($env:WORKSPACES) {
-        $env:WORKSPACES
+    $savedShadow = Get-CmaSavedShadowWorkspaceRoot
+    $base = if (-not [string]::IsNullOrWhiteSpace($env:CMA_SHADOW_ROOT)) {
+        $env:CMA_SHADOW_ROOT.Trim()
+    } elseif (-not [string]::IsNullOrWhiteSpace($env:CMA_CODEX_WORKSPACES_ROOT)) {
+        $env:CMA_CODEX_WORKSPACES_ROOT.Trim()
+    } elseif (-not [string]::IsNullOrWhiteSpace($savedShadow)) {
+        $savedShadow
+    } elseif (-not [string]::IsNullOrWhiteSpace($env:WORKSPACES)) {
+        $env:WORKSPACES.Trim()
     } elseif ([OperatingSystem]::IsWindows()) {
         if ([string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) {
             throw 'LOCALAPPDATA is not set; set CMA_CODEX_WORKSPACES_ROOT to an external directory.'

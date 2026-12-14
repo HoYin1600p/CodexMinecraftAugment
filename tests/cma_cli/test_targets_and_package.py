@@ -1208,7 +1208,7 @@ class PackageVerificationAndOpsTests(unittest.TestCase):
                 res_tls = package_ops._fetch_remote_manifest(REPO_ROOT, manifest, "stable")
             self.assertEqual(res_tls["remoteStatus"], "unavailable")
             self.assertIn("SSL_CERT_FILE", res_tls["remoteError"])
-            self.assertIn("--skip-update-check", res_tls["remoteError"])
+            self.assertIn("user explicitly approves", res_tls["remoteError"])
 
             gc.collect()
 

@@ -2000,6 +2000,7 @@ def _ready_instance(
                                 consecutive_crash_not_running = 0
                         except Exception:
                             ref_live = None
+                            consecutive_crash_not_running = 0
                         # Only fail fast without an observed PID when a brand-new crash report exists AND two
                         # consecutive successful process checks confirm the instance is not running.
                         if observed_pid <= 0 and ref_live is not None and not ref_live["running"] and game_root_obj.is_dir():

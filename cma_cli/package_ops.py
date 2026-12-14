@@ -1337,8 +1337,8 @@ def _fetch_remote_manifest(repo_root: Path, manifest: dict[str, Any], channel: s
                 "remoteManifest": None,
                 "remoteError": (
                     f"TLS certificate verification failed ({exc}). "
-                    "Check system root certificates / proxy CA (or configure SSL_CERT_FILE), "
-                    "or pass --skip-update-check to bypass remote checks."
+                    "Check system root certificates or configure SSL_CERT_FILE / proxy CA; "
+                    "if the user explicitly approves, `cma session start --skip-update-check` records a skipped check."
                 ),
             }
         return {"remoteStatus": "unavailable", "remoteManifest": None, "remoteError": str(exc)}
