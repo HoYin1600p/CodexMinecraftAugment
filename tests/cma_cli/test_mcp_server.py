@@ -5021,11 +5021,16 @@ class TestMcpServerEndToEnd(unittest.TestCase):
         def _raise_custom_base(_args: dict[str, Any]) -> dict[str, Any]:
             raise _CustomBaseBoom("worker-custom-base")
 
+        def _raise_system_exit(_args: dict[str, Any]) -> dict[str, Any]:
+            raise SystemExit(1)
+
         def _return_ok(_args: dict[str, Any]) -> dict[str, Any]:
             return srv._text_tool_result({"ok": True})
 
         srv._tool_handlers["_test_base_boom"] = _raise_custom_base
         srv._tool_schemas["_test_base_boom"] = {"type": "object", "properties": {}, "additionalProperties": False}
+        srv._tool_handlers["_test_sys_exit"] = _raise_system_exit
+        srv._tool_schemas["_test_sys_exit"] = {"type": "object", "properties": {}, "additionalProperties": False}
         srv._tool_handlers["_test_ok"] = _return_ok
         srv._tool_schemas["_test_ok"] = {"type": "object", "properties": {}, "additionalProperties": False}
 
@@ -5086,6 +5091,18 @@ class TestMcpServerEndToEnd(unittest.TestCase):
                 r22 = _recv()
                 self.assertEqual(r22["id"], 22)
                 self.assertFalse(r22["result"]["isError"])
+
+                # SystemExit inside a worker tool returns -32603 and keeps the sole worker alive!
+                _send({"jsonrpc": "2.0", "id": 23, "method": "tools/call", "params": {"name": "_test_sys_exit", "arguments": {}}})
+                r23 = _recv()
+                self.assertEqual(r23["id"], 23)
+                self.assertEqual(r23["error"]["code"], -32603)
+                self.assertIn("SystemExit", r23["error"]["message"])
+
+                _send({"jsonrpc": "2.0", "id": 24, "method": "tools/call", "params": {"name": "_test_ok", "arguments": {}}})
+                r24 = _recv()
+                self.assertEqual(r24["id"], 24)
+                self.assertFalse(r24["result"]["isError"])
             finally:
                 try:
                     writer.close()

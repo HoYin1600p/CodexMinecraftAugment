@@ -833,19 +833,36 @@ function Merge-McCommandBatches {
 function Resolve-McGameDir {
     param([string]$Instance, [string]$PrismRoot, [string]$GameDir)
     if ($GameDir) { return @{ Path = $GameDir; Exists = (Test-Path -LiteralPath $GameDir -PathType Container); Source = 'parameter' } }
+    $isWin = [System.Environment]::OSVersion.Platform -eq [System.PlatformID]::Win32NT
     if (-not $PrismRoot) {
-        if ($env:APPDATA) {
+        if ($isWin -and $env:APPDATA) {
             $PrismRoot = Join-Path $env:APPDATA 'PrismLauncher'
-        } elseif (-not [OperatingSystem]::IsWindows() -and $HOME) {
-            $xdg = if ($env:XDG_DATA_HOME) { $env:XDG_DATA_HOME } else { Join-Path (Join-Path $HOME '.local') 'share' }
-            $native = Join-Path $xdg 'PrismLauncher'
-            $flatpak = Join-Path $HOME '.var/app/org.prismlauncher.PrismLauncher/data/PrismLauncher'
-            $PrismRoot = if ((Test-Path -LiteralPath (Join-Path $native 'prismlauncher.cfg') -PathType Leaf) -or -not (Test-Path -LiteralPath (Join-Path $flatpak 'prismlauncher.cfg') -PathType Leaf)) { $native } else { $flatpak }
+        } elseif (-not $isWin -and $HOME) {
+            $macRoot = Join-Path (Join-Path (Join-Path $HOME 'Library') 'Application Support') 'PrismLauncher'
+            $isMac = ($PSVersionTable.PSVersion.Major -ge 6 -and $IsMacOS) -or (Test-Path -LiteralPath $macRoot -PathType Container)
+            if ($isMac) {
+                $PrismRoot = $macRoot
+            } else {
+                $xdg = if ($env:XDG_DATA_HOME) { $env:XDG_DATA_HOME } else { Join-Path (Join-Path $HOME '.local') 'share' }
+                $native = Join-Path $xdg 'PrismLauncher'
+                $flatpak = Join-Path $HOME '.var/app/org.prismlauncher.PrismLauncher/data/PrismLauncher'
+                $PrismRoot = if ((Test-Path -LiteralPath (Join-Path $native 'prismlauncher.cfg') -PathType Leaf) -or -not (Test-Path -LiteralPath (Join-Path $flatpak 'prismlauncher.cfg') -PathType Leaf)) { $native } else { $flatpak }
+            }
         } else {
             Stop-McSpec 'cannot find Prism: APPDATA is not set; pass -PrismRoot or -GameDir'
         }
     }
     $instances = Join-Path $PrismRoot 'instances'
+    $prismCfg = Join-Path $PrismRoot 'prismlauncher.cfg'
+    if (Test-Path -LiteralPath $prismCfg -PathType Leaf) {
+        $configuredDir = ''
+        foreach ($line in Get-Content -LiteralPath $prismCfg -ErrorAction SilentlyContinue) {
+            if ($line -match '^\s*InstanceDir\s*=\s*(.+)$') { $configuredDir = $Matches[1].Trim() }
+        }
+        if ($configuredDir) {
+            $instances = if ([IO.Path]::IsPathRooted($configuredDir)) { $configuredDir } else { Join-Path $PrismRoot $configuredDir }
+        }
+    }
     foreach ($folder in @($Instance) + @(Get-ChildItem -LiteralPath $instances -Directory -ErrorAction SilentlyContinue | ForEach-Object {
                 $cfg = Join-Path $_.FullName 'instance.cfg'
                 if ((Test-Path -LiteralPath $cfg) -and (Select-String -LiteralPath $cfg -Pattern '^name=(.*)$' | Where-Object { $_.Matches[0].Groups[1].Value.Trim() -eq $Instance })) { $_.Name }
@@ -919,9 +936,11 @@ function New-McContext {
     $vars['gameDir'] = $game.Path
 
     if (-not $WorkDir) {
-        $wsRoot = if ($env:CMA_CODEX_WORKSPACES_ROOT) {
+        $wsRoot = if ($env:CMA_SHADOW_ROOT) {
+            $env:CMA_SHADOW_ROOT
+        } elseif ($env:CMA_CODEX_WORKSPACES_ROOT) {
             $env:CMA_CODEX_WORKSPACES_ROOT
-        } elseif ([OperatingSystem]::IsWindows()) {
+        } elseif ([System.Environment]::OSVersion.Platform -eq [System.PlatformID]::Win32NT) {
             if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA 'codex-workspaces' } else { '' }
         } else {
             $xdg = if ($env:XDG_DATA_HOME) { $env:XDG_DATA_HOME } else { Join-Path (Join-Path $HOME '.local') 'share' }

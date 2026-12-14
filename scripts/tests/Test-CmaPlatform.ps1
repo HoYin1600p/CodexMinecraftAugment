@@ -116,7 +116,7 @@ try {
     $opValidateSet = @($cliCmd.Parameters['Operation'].Attributes | Where-Object { $_ -is [System.Management.Automation.ValidateSetAttribute] }) | Select-Object -First 1
     Assert-True ($null -ne $opValidateSet -and ($opValidateSet.ValidValues -contains 'arm') -and ($opValidateSet.ValidValues -contains 'disarm')) 'scripts/cma-cli.ps1 must support arm and disarm operations.'
 
-    # Verify Install-CmaCompanion.ps1 returns an actionable error when the git-ignored zip is missing.
+    # Verify Install-CmaCompanion.ps1 missing-archive guidance and build-from-source -ExpectedSha256 handling.
     if (Test-CmaWindowsPlatform) {
         $companionInstaller = Join-Path (Split-Path -Parent $PSScriptRoot) 'package\Install-CmaCompanion.ps1'
         $missingZip = Join-Path $workspace 'missing-companion.zip'
@@ -126,7 +126,23 @@ try {
         } catch {
             $companionErr = $_.Exception.Message
         }
-        Assert-True ($companionErr -match 'companion/' -and $companionErr -match '-ArchivePath') "Install-CmaCompanion.ps1 missing-archive error was not actionable: $companionErr"
+        Assert-True ($companionErr -match 'Build-MinecraftControl\.ps1' -and $companionErr -match '-ArchivePath' -and $companionErr -match '-ExpectedSha256') "Install-CmaCompanion.ps1 missing-archive error was not actionable: $companionErr"
+
+        # Existing zip with blank manifest sha256 fails without -ExpectedSha256 and succeeds with matching -ExpectedSha256 (-DryRun).
+        New-Item -ItemType Directory -Path $workspace -Force | Out-Null
+        $dummyZip = Join-Path $workspace 'dummy-companion.zip'
+        [System.IO.File]::WriteAllText($dummyZip, 'dummy-zip-content')
+        $dummySha = (Get-FileHash -LiteralPath $dummyZip -Algorithm SHA256).Hash.ToLowerInvariant()
+        $blankHashErr = ''
+        try {
+            & $companionInstaller -ArchivePath $dummyZip -DryRun | Out-Null
+        } catch {
+            $blankHashErr = $_.Exception.Message
+        }
+        Assert-True ($blankHashErr -match 'ExpectedSha256') "Install-CmaCompanion.ps1 must require -ExpectedSha256 when manifest sha256 is blank: $blankHashErr"
+
+        $dryOut = (& $companionInstaller -ArchivePath $dummyZip -ExpectedSha256 $dummySha -DryRun | Out-String) | ConvertFrom-Json
+        Assert-True ($dryOut.sha256 -eq $dummySha -and -not $dryOut.installed) "Install-CmaCompanion.ps1 -DryRun with -ExpectedSha256 did not succeed cleanly."
     }
 
     Write-Output 'CMA platform helper test passed.'

@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.18.3-dev (Package Sequence 31) - MCP server, bridge auth security, cross-platform support, all-edition JARs
+
+- **Security:** Enforced constant-time bearer authentication before POST rate-limiting in both root
+  `LoopbackHttpTransport` and shared edition `LoopbackBridge`, preventing unauthenticated local/browser POST floods from
+  exhausting the 240 POST/min window (updated `protocol/endpoints.json` and added regression tests across root and
+  edition bridges). Synchronized `BridgeService.setMultiplayerConnected(boolean)` to match edition `BridgeController`.
+- **Zero-dependency Python CLI & Tier-1 MCP Server (`cma`, `cma mcp`):** Added stdlib-only Python 3.10+ CLI
+  (`install-cli.ps1`, `pyproject.toml`) and hardened stdio MCP server (`cma mcp`, `cma mcp config`, 22 default `cma_*`
+  tools, 3 gated `--allow-lifecycle` Prism tools, `cma://` resources, 3 prompts, 15 built-in `cma guide` micro-guides,
+  golden offline `protocol/*.json` schemas, and authenticated `POST /v1/auth/arm|disarm`).
+- **Cross-platform & shell parity:** Added macOS Prism Launcher data/app discovery, Linux Flatpak Prism launch
+  fallback, `ps -ww` wide output for macOS/BSD JVM detection, custom `InstanceDir` support in `cma doctor` and
+  `mc-check`, `"skipped"` classification for unsupported editions in `cma update apply`, Windows PowerShell 5.1/7
+  compatibility and unified shadow-root precedence across Python and PowerShell, and `tools/tests` + `validate-macos`
+  in CI.
+- **Package seq 31 binaries & repository hygiene:** Rebuilt and published all 20 complete JARs from `9b314e6` (root
+  Forge `1.18.2` plus all 19 multi-loader editions across `1.18.2`, `1.20.1`, `1.21.1`, `1.21.8`, `1.21.9`, `26.1.2`,
+  `26.2`, and `26.3`, including `26.2` Fabric via Fabric Loom `1.16.3`), pruned 49 stale historical JARs from `libs/`,
+  switched optional Windows companion metadata to `build-from-source`, and refreshed `cma-work` skills (`2.0.1`).
+
 ## Unreleased - proxy-safe commands, teleport.safe without /effect, Vault Hunters canvas run summaries
 
 - Commands to a remote server are paced at least 100 ms apart (`ServerCommandPacing`, shared with every edition):
@@ -19,9 +39,9 @@
   read from one rendered frame with the `screen.inspect includeText` recorder and clicked at its centre. The result
   adds `presses` and `route`. Gap da0bf5da.
 - `cma-edition-build.ps1` (and so `cma-edition-validate.ps1`) also finds the JDKs Gradle provisioned in
-  `$GRADLE_USER_HOME/jdks` (default `~/.gradle/jdks`), so a Java 25 edition builds without `JAVA_HOME_25`. Gap e899f662;
-  its 26.2 part stays open: Fabric Loom 1.15.5 serves `org.lwjgl` only from Maven Central (`exclusiveContent`), and
-  26.2 needs Mojang's patched `lwjgl-freetype 3.4.1-mojang-2.15.0.3` from libraries.minecraft.net (needs a Loom upgrade).
+  `$GRADLE_USER_HOME/jdks` (default `~/.gradle/jdks`), so a Java 25 edition builds without `JAVA_HOME_25`. Gap e899f662
+  (the 26.2 Fabric Loom gap noted originally was later resolved by upgrading to Fabric Loom 1.16.3; 26.2 Fabric ships in
+  seq 31).
 
 ## Unreleased - private in-game clipboard (gap 880cbade)
 

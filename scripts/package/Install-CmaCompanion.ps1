@@ -1,5 +1,9 @@
 [CmdletBinding()]
-param([string]$ArchivePath='',[switch]$DryRun)
+param(
+    [string]$ArchivePath = '',
+    [string]$ExpectedSha256 = '',
+    [switch]$DryRun
+)
 $ErrorActionPreference='Stop'
 if ([System.Environment]::OSVersion.Platform -ne [System.PlatformID]::Win32NT) { throw 'The Minecraft Control companion installer is Windows-only; it depends on Win32 window, process or companion APIs.' }
 . (Join-Path $PSScriptRoot 'CmaPackage.Common.ps1')
@@ -9,19 +13,33 @@ $manifest=Get-CmaPackageManifest -RepositoryRoot $root
 $shadow=Get-CmaShadowWorkspace
 $companion=if($manifest.PSObject.Properties['companion']){$manifest.companion}else{$null}
 $manifestArtifactPath=if($null -ne $companion -and $companion.PSObject.Properties['artifactPath']){[string]$companion.artifactPath}else{''}
+$buildHint = 'Build the optional Windows .NET 10 companion locally with scripts/companion/Build-MinecraftControl.ps1 (which prints the archive path and sha256), then pass -ArchivePath <zip> -ExpectedSha256 <sha256>.'
 if([string]::IsNullOrWhiteSpace($ArchivePath)){
     if([string]::IsNullOrWhiteSpace($manifestArtifactPath)){
-        throw 'Companion archive is not bundled in this checkout (manifest.companion.artifactPath is empty or omitted). Build the optional Windows .NET 10 companion locally from companion/ (for example, `dotnet publish companion/MinecraftControl/MinecraftControl.csproj -c Release -r win-x64` and zip the output), or pass `-ArchivePath <zip>`.'
+        throw ('Companion archive is not bundled in this checkout (manifest.companion.artifactPath is empty). ' + $buildHint)
     }
     $ArchivePath=Join-Path $root $manifestArtifactPath
 }
 if(-not (Test-Path -LiteralPath $ArchivePath -PathType Leaf)){
-    throw "Companion archive not found at '$ArchivePath'. Companion build archives under companion/build/ are git-ignored and not bundled in fresh checkouts. Build the optional Windows .NET 10 companion locally from companion/ (for example, `dotnet publish companion/MinecraftControl/MinecraftControl.csproj -c Release -r win-x64` and zip the output), or pass `-ArchivePath <zip>`."
+    throw ("Companion archive not found at '$ArchivePath'. Companion build archives under companion/build/ are git-ignored and not bundled in fresh checkouts. " + $buildHint)
 }
 $archive=Get-Item -LiteralPath $ArchivePath
 $hash=(Get-FileHash -LiteralPath $archive.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
 $manifestSha256=if($null -ne $companion -and $companion.PSObject.Properties['sha256']){[string]$companion.sha256}else{''}
-if([string]::IsNullOrWhiteSpace($manifestSha256) -or $hash -cne $manifestSha256){throw 'Companion archive hash does not match the package manifest.'}
+$availability=if($null -ne $companion -and $companion.PSObject.Properties['availability']){[string]$companion.availability}else{''}
+$requiredSha256=''
+if(-not [string]::IsNullOrWhiteSpace($manifestSha256)){
+    $requiredSha256=$manifestSha256.Trim().ToLowerInvariant()
+    if(-not [string]::IsNullOrWhiteSpace($ExpectedSha256) -and $ExpectedSha256.Trim().ToLowerInvariant() -cne $requiredSha256){
+        throw 'Provided -ExpectedSha256 does not match the pinned manifest companion sha256.'
+    }
+} elseif($availability -eq 'build-from-source'){
+    if([string]::IsNullOrWhiteSpace($ExpectedSha256) -or $ExpectedSha256.Trim() -notmatch '^[0-9a-fA-F]{64}$'){
+        throw ('Companion is build-from-source with no pinned manifest sha256; pass a 64-hex -ExpectedSha256 printed by scripts/companion/Build-MinecraftControl.ps1.')
+    }
+    $requiredSha256=$ExpectedSha256.Trim().ToLowerInvariant()
+}
+if([string]::IsNullOrWhiteSpace($requiredSha256) -or $hash -cne $requiredSha256){throw 'Companion archive hash does not match the expected SHA-256.'}
 $version=if($null -ne $companion -and $companion.PSObject.Properties['version']){[string]$companion.version}else{''}
 $platform=if($null -ne $companion -and $companion.PSObject.Properties['platform']){[string]$companion.platform}else{''}
 if($version -notmatch '^\d+\.\d+\.\d+$' -or $platform -ne 'win-x64'){throw 'Unsupported companion package identity.'}

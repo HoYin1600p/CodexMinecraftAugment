@@ -501,8 +501,14 @@ function Get-CmaRelativePath {
     $separators = [char[]]@([System.IO.Path]::DirectorySeparatorChar, [System.IO.Path]::AltDirectorySeparatorChar)
     $baseRest = $resolvedBase.Substring($baseRoot.Length).Trim($separators)
     $pathRest = $resolvedPath.Substring($pathRoot.Length).Trim($separators)
-    $baseParts = if ([string]::IsNullOrEmpty($baseRest)) { @() } else { @($baseRest.Split($separators, [System.StringSplitOptions]::RemoveEmptyEntries)) }
-    $pathParts = if ([string]::IsNullOrEmpty($pathRest)) { @() } else { @($pathRest.Split($separators, [System.StringSplitOptions]::RemoveEmptyEntries)) }
+    [string[]]$baseParts = @()
+    if (-not [string]::IsNullOrEmpty($baseRest)) {
+        [string[]]$baseParts = @($baseRest.Split($separators, [System.StringSplitOptions]::RemoveEmptyEntries))
+    }
+    [string[]]$pathParts = @()
+    if (-not [string]::IsNullOrEmpty($pathRest)) {
+        [string[]]$pathParts = @($pathRest.Split($separators, [System.StringSplitOptions]::RemoveEmptyEntries))
+    }
     $common = 0
     $limit = [Math]::Min($baseParts.Count, $pathParts.Count)
     while ($common -lt $limit -and [string]::Equals($baseParts[$common], $pathParts[$common], $comparison)) {

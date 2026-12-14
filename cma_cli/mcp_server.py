@@ -204,7 +204,7 @@ class _BoundedDaemonPool:
         if removed:
             try:
                 handle._fire_done()
-            except (KeyboardInterrupt, SystemExit):
+            except KeyboardInterrupt:
                 raise
             except BaseException:
                 pass
@@ -227,7 +227,7 @@ class _BoundedDaemonPool:
             try:
                 if fn is not None:
                     handle._result = fn()
-            except (KeyboardInterrupt, SystemExit) as exc:
+            except KeyboardInterrupt as exc:
                 handle._exc = exc
                 fatal_exc = exc
             except BaseException as exc:
@@ -3156,7 +3156,7 @@ class CmaMcpServer:
                         return
                     try:
                         resp = h.result()
-                    except (KeyboardInterrupt, SystemExit):
+                    except KeyboardInterrupt:
                         raise
                     except BaseException as exc:
                         if not ent.cancel_event.is_set() and not shutting_down.is_set():
@@ -3415,7 +3415,7 @@ class CmaMcpServer:
                                     elif not h.cancelled():
                                         try:
                                             res = h.result()
-                                        except (KeyboardInterrupt, SystemExit):
+                                        except KeyboardInterrupt:
                                             raise
                                         except BaseException as exc:
                                             res = self._jsonrpc_error(
@@ -3426,7 +3426,7 @@ class CmaMcpServer:
                                     if res is not None and not member_ent.cancel_event.is_set():
                                         with batch_lock:
                                             to_cancel_local = _record_slot_locked(slot_i, res)
-                            except (KeyboardInterrupt, SystemExit):
+                            except KeyboardInterrupt:
                                 raise
                             except BaseException as exc:
                                 _cleanup_worker_entry(member_id, member_ent, release_id=False)

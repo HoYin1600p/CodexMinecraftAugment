@@ -4,6 +4,9 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   validate:
     runs-on: windows-latest
@@ -107,8 +110,10 @@ jobs:
       - uses: actions/checkout@v4
       - name: Prepare external test workspace
         run: |
-          shadow_root="$RUNNER_TEMP/cma-shadow-workspaces"
+          real_tmp="$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$RUNNER_TEMP")"
+          shadow_root="$real_tmp/cma-shadow-workspaces"
           mkdir -p "$shadow_root"
+          echo "TMPDIR=$real_tmp" >> "$GITHUB_ENV"
           echo "CMA_CODEX_WORKSPACES_ROOT=$shadow_root" >> "$GITHUB_ENV"
       - uses: actions/setup-python@v5
         with:

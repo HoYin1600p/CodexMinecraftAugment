@@ -96,7 +96,28 @@ try {
         throw 'Get-CmaShadowWorkspace allowed or created a shadow root under a symlink or junction.'
     }
 
-    [ordered]@{ valid=$true; checks=9; fixture=$fixture } | ConvertTo-Json
+    # Verify Get-CmaRelativePath handles 0-segment (drive root) and 1-segment paths under StrictMode.
+    if (Test-CmaIsWindows) {
+        $winDir = $env:SystemRoot
+        if ($winDir -and (Test-Path -LiteralPath $winDir -PathType Container)) {
+            $sys32 = Join-Path $winDir 'System32'
+            $rootDrive = [System.IO.Path]::GetPathRoot($winDir)
+            if ((Test-Path -LiteralPath $sys32 -PathType Container) -and $rootDrive) {
+                $relFromRoot = Get-CmaRelativePath -BasePath $rootDrive -Path $winDir
+                $expectedWin = [System.IO.Path]::GetFileName($winDir.TrimEnd('\'))
+                if ($relFromRoot -ne $expectedWin) { throw "Get-CmaRelativePath drive-root failed: got '$relFromRoot', expected '$expectedWin'" }
+                $relOneSeg = Get-CmaRelativePath -BasePath $winDir -Path $sys32
+                if ($relOneSeg -ne 'System32') { throw "Get-CmaRelativePath 1-segment base failed: got '$relOneSeg', expected 'System32'" }
+                $usersDir = Join-Path $rootDrive 'Users'
+                if (Test-Path -LiteralPath $usersDir -PathType Container) {
+                    $relSibling = Get-CmaRelativePath -BasePath $sys32 -Path $usersDir
+                    if ($relSibling -ne '../../Users') { throw "Get-CmaRelativePath sibling failed: got '$relSibling', expected '../../Users'" }
+                }
+            }
+        }
+    }
+
+    [ordered]@{ valid=$true; checks=10; fixture=$fixture } | ConvertTo-Json
 } finally {
     $env:CMA_CODEX_WORKSPACES_ROOT = $savedBase
     Remove-Item -LiteralPath $fixture -Recurse -Force -ErrorAction SilentlyContinue
