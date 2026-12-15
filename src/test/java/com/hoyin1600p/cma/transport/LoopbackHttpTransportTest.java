@@ -90,8 +90,13 @@ class LoopbackHttpTransportTest {
     }
 
     @AfterEach
-    void stopTransport() {
+    void stopTransport() throws Exception {
         transport.close();
+        java.lang.reflect.Field writerField = PlanService.class.getDeclaredField("JOURNAL_WRITER");
+        writerField.setAccessible(true);
+        ((java.util.concurrent.ExecutorService) writerField.get(null))
+                .submit(() -> {})
+                .get(5, java.util.concurrent.TimeUnit.SECONDS);
     }
 
     @Test

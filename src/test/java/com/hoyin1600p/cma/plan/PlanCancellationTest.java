@@ -3,15 +3,25 @@ package com.hoyin1600p.cma.plan;
 import com.hoyin1600p.cma.api.*;
 import com.hoyin1600p.cma.scenario.ActionCatalog;
 import com.hoyin1600p.cma.transport.*;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import java.lang.reflect.Field;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.*;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PlanCancellationTest {
     @TempDir Path directory;
+
+    @AfterEach void flushAsyncJournal() throws Exception {
+        Field writerField = PlanService.class.getDeclaredField("JOURNAL_WRITER");
+        writerField.setAccessible(true);
+        ((ExecutorService) writerField.get(null)).submit(() -> {}).get(5, TimeUnit.SECONDS);
+    }
 
     @Test void runningCancellationIsNotTerminalAndRetainsLease() throws Exception {
         Gateway gateway = new Gateway();
