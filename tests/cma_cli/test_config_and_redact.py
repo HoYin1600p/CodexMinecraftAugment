@@ -280,7 +280,7 @@ class TestRedact(unittest.TestCase):
 class TestConfig(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory(prefix="cma_cfg_test_")
-        self.tmp_path = Path(self._tmp.name)
+        self.tmp_path = Path(self._tmp.name).resolve()
 
     def tearDown(self) -> None:
         self._tmp.cleanup()
@@ -658,6 +658,50 @@ class TestConfig(unittest.TestCase):
             self.assertEqual(run_mock.call_count, 2)
             self.assertEqual(run_mock.call_args.kwargs.get("stdin"), config.subprocess.DEVNULL)
         config._clear_git_origin_cache()
+
+    def test_expand_windows_short_path_preserves_junctions_and_nonexistent_tail(self) -> None:
+        if not config.is_windows():
+            self.assertEqual(config._expand_windows_short_path("/tmp/foo/bar"), "/tmp/foo/bar")
+            return
+        import ctypes
+
+        k32 = ctypes.windll.kernel32
+        get_short = k32.GetShortPathNameW
+        get_short.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_uint32]
+        get_short.restype = ctypes.c_uint32
+
+        # 1. Existing directory + non-existent leaf path expands short ancestor without losing tail
+        long_dir = self.tmp_path / "Long Directory Name With Spaces"
+        long_dir.mkdir(parents=True, exist_ok=True)
+        buf = ctypes.create_unicode_buffer(1024)
+        n = get_short(str(long_dir), buf, 1024)
+        if n > 0:
+            short_with_tail = str(Path(buf.value) / "future-shadow" / "child")
+            expanded = Path(config._expand_windows_short_path(short_with_tail))
+            self.assertEqual(expanded, long_dir / "future-shadow" / "child")
+            self.assertEqual(config.game_root_hash(Path(buf.value)), config.game_root_hash(long_dir))
+            self.assertEqual(config.checkout_sha256(Path(buf.value)), config.checkout_sha256(long_dir))
+
+        # 2. NTFS junction is NOT resolved through to its target by _abs_path_no_follow
+        target_dir = self.tmp_path / "junction-target"
+        target_dir.mkdir(parents=True, exist_ok=True)
+        junc_dir = self.tmp_path / "junction-link"
+        mk = config.subprocess.run(
+            ["cmd", "/c", "mklink", "/J", str(junc_dir), str(target_dir)],
+            stdin=config.subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if mk.returncode == 0 and junc_dir.is_dir():
+            try:
+                no_follow = config._abs_path_no_follow(junc_dir / "nested")
+                self.assertEqual(no_follow, junc_dir / "nested")
+                self.assertTrue(config.is_reparse_or_symlink(no_follow.parent))
+                with self.assertRaises(SafetyError):
+                    config.resolve_shadow_root(junc_dir / "nested")
+            finally:
+                junc_dir.rmdir()
 
     def test_resolve_prism_root_macos_prefers_application_support_before_xdg(self) -> None:
         fake_home = self.tmp_path / "mac-home"

@@ -715,7 +715,7 @@ class SyntheticPrismInstanceTests(unittest.TestCase):
             rec = instance.resolve_instance("FastTest", prism_root=prism, include_processes=False)
             self.assertEqual(rec["instanceId"], "FastTest")
             self.assertEqual(rec["processMatch"], "skipped")
-            self.assertEqual(Path(rec["gameRoot"]), game_dir)
+            self.assertEqual(Path(rec["gameRoot"]).resolve(), game_dir.resolve())
 
         # 2. _tail_latest_log reads bounded tail bytes and caps per-line length
         big_log = game_dir / "logs" / "latest.log"

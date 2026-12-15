@@ -406,7 +406,7 @@ class _MockMcpBridgeHandler(http.server.BaseHTTPRequestHandler):
 class TestMcpServerEndToEnd(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory(prefix="cma_mcp_test_")
-        self.tmp_root = Path(self._tmp.name)
+        self.tmp_root = Path(self._tmp.name).resolve()
         self.prism_root = self.tmp_root / "prism"
         self.shadow_root = self.tmp_root / "shadow"
         self.runtime_root = self.tmp_root / "runtime"
@@ -1380,8 +1380,11 @@ class TestMcpServerEndToEnd(unittest.TestCase):
         tmp_swapped.write_bytes(SAMPLE_PNG)
 
         def _swap_during_sha(path: Path) -> str:
-            path.unlink()
-            path.write_bytes(b"FOREIGN_PROCESS_FILE")
+            # Create the replacement BEFORE unlinking/replacing `path` so POSIX filesystems
+            # (e.g., ext4 on CI runners) cannot immediately reuse the freed inode number.
+            foreign = path.parent / ".cma-foreign-swap.tmp"
+            foreign.write_bytes(b"FOREIGN_PROCESS_FILE")
+            os.replace(str(foreign), str(path))
             return "f" * 64
 
         with self.assertRaises(BridgeError) as ctx_sw:
@@ -2273,8 +2276,10 @@ class TestMcpServerEndToEnd(unittest.TestCase):
         tmp_foreign.write_bytes(SAMPLE_PNG)
 
         def _swap_then_boom(path: Path) -> str:
-            path.unlink()
-            path.write_bytes(b"FOREIGN_OWNER_BYTES")
+            # Create the replacement BEFORE replacing `path` so ext4/tmpfs cannot reuse the freed inode.
+            foreign = path.parent / ".cma-foreign-boom.tmp"
+            foreign.write_bytes(b"FOREIGN_OWNER_BYTES")
+            os.replace(str(foreign), str(path))
             raise OSError("read error after foreign swap")
 
         with self.assertRaises(OSError):
@@ -4403,8 +4408,10 @@ class TestMcpServerEndToEnd(unittest.TestCase):
             bridge_mod._posix_open_dir_component_walk(PurePosixPath("/"), fs=spy_fs)  # type: ignore[arg-type]
         self.assertEqual(opened_flags, [("/", expected_final)])
 
-        # On real POSIX hosts, verify traversing a search-only ancestor (0o111, no read bit even for owner) succeeds!
+        # On real POSIX hosts, verify component walk + symlink rejection; when the platform exposes
+        # O_PATH / O_SEARCH / O_EXEC (e.g. Linux), also verify traversing a 0o111 search-only ancestor.
         if os.name != "nt" and bridge_mod._supports_posix_dir_fd():
+            has_search_open = any(hasattr(os, flag) for flag in ("O_PATH", "O_SEARCH", "O_EXEC"))
             anc = self.tmp_root / "r5-lb-search-only"
             leaf = anc / "sub" / "leaf"
             leaf.mkdir(parents=True, exist_ok=True)
@@ -4412,9 +4419,10 @@ class TestMcpServerEndToEnd(unittest.TestCase):
             sym_target.mkdir(parents=True, exist_ok=True)
             sym_child = anc / "sym"
             os.symlink(str(sym_target), str(sym_child))
-            os.chmod(anc, 0o111)
+            if has_search_open:
+                os.chmod(anc, 0o111)
             try:
-                if hasattr(os, "geteuid") and os.geteuid() != 0:
+                if has_search_open and hasattr(os, "geteuid") and os.geteuid() != 0:
                     with self.assertRaises(PermissionError):
                         os.open(str(anc), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
                 fd = bridge_mod._posix_open_dir_component_walk(leaf)
@@ -4432,7 +4440,8 @@ class TestMcpServerEndToEnd(unittest.TestCase):
                     bridge_mod._posix_open_dir_component_walk(sym_child)
                 self.assertEqual(ctx_sym.exception.error_code, "reparse_point_rejected")
             finally:
-                os.chmod(anc, 0o755)
+                if has_search_open:
+                    os.chmod(anc, 0o755)
                 sym_child.unlink(missing_ok=True)
 
     # --- R5-L-C: Lock-free superseded response building & guarded _fire_done keeps workers alive ---

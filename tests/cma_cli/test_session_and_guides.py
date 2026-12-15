@@ -88,7 +88,7 @@ class IsolatedCmaTestCase(unittest.TestCase):
 
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory(prefix="cma-test-sess-guides-")
-        self.tmp_root = Path(self._tmp.name)
+        self.tmp_root = Path(self._tmp.name).resolve()
 
         # Synthetic minimal CMA checkout so tests NEVER mutate the real repo.
         self.fake_repo = self.tmp_root / "fake-cma-repo"

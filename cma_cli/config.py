@@ -37,6 +37,51 @@ def is_windows() -> bool:
     return os.name == "nt"
 
 
+def _expand_windows_short_path(abs_path: str) -> str:
+    """Expand Windows 8.3 short names (e.g. RUNNER~1) without following symlinks/junctions."""
+    if not is_windows() or not abs_path:
+        return abs_path
+    try:
+        import ctypes
+
+        kernel32 = ctypes.windll.kernel32
+        get_long = kernel32.GetLongPathNameW
+        get_long.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_uint32]
+        get_long.restype = ctypes.c_uint32
+
+        cur = Path(abs_path)
+        tail: list[str] = []
+        while not os.path.lexists(str(cur)):
+            parent = cur.parent
+            if parent == cur:
+                return abs_path
+            tail.append(cur.name)
+            cur = parent
+
+        prefix = str(cur)
+        buf_len = max(len(prefix) + 64, 512)
+        buf = ctypes.create_unicode_buffer(buf_len)
+        res = get_long(prefix, buf, buf_len)
+        if res > buf_len:
+            buf = ctypes.create_unicode_buffer(res + 1)
+            res = get_long(prefix, buf, res + 1)
+        if res == 0:
+            return abs_path
+        expanded = Path(buf.value)
+        for seg in reversed(tail):
+            expanded = expanded / seg
+        return str(expanded)
+    except Exception:
+        return abs_path
+
+
+def _abs_path_no_follow(path: str | Path) -> Path:
+    abs_str = os.path.abspath(str(Path(path).expanduser()))
+    if is_windows():
+        abs_str = _expand_windows_short_path(abs_str)
+    return Path(abs_str)
+
+
 def get_cli_config_path() -> Path:
     override = os.environ.get("CMA_CLI_CONFIG")
     if override:
@@ -336,34 +381,34 @@ def resolve_prism_root(explicit: str | Path | None = None) -> Path:
 
 def resolve_shadow_root(explicit: str | Path | None = None) -> Path:
     if explicit:
-        raw = Path(os.path.abspath(str(Path(explicit).expanduser())))
+        raw = _abs_path_no_follow(explicit)
         assert_no_reparse_components(raw)
         return raw
     for env_key in ("CMA_SHADOW_ROOT", "CMA_CODEX_WORKSPACES_ROOT"):
         val = (os.environ.get(env_key) or "").strip()
         if val:
-            raw = Path(os.path.abspath(str(Path(val).expanduser())))
+            raw = _abs_path_no_follow(val)
             assert_no_reparse_components(raw)
             return raw
     cfg = load_cli_config()
     saved = cfg.get("shadowWorkspaceRoot")
     if isinstance(saved, str) and saved.strip():
-        raw = Path(os.path.abspath(str(Path(saved).expanduser())))
+        raw = _abs_path_no_follow(saved)
         assert_no_reparse_components(raw)
         return raw
     ws_env = (os.environ.get("WORKSPACES") or "").strip()
     if ws_env:
-        raw = Path(os.path.abspath(str(Path(ws_env).expanduser())))
+        raw = _abs_path_no_follow(ws_env)
         assert_no_reparse_components(raw)
         return raw
     if is_windows():
         local = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
-        raw = Path(os.path.abspath(str(Path(local) / "codex-workspaces")))
+        raw = _abs_path_no_follow(Path(local) / "codex-workspaces")
         assert_no_reparse_components(raw)
         return raw
     xdg = os.environ.get("XDG_DATA_HOME")
     base = Path(xdg) if xdg else (Path.home() / ".local" / "share")
-    raw = Path(os.path.abspath(str(base / "codex-workspaces")))
+    raw = _abs_path_no_follow(base / "codex-workspaces")
     assert_no_reparse_components(raw)
     return raw
 
@@ -422,7 +467,7 @@ def _git_origin_identity(repo_root: Path) -> tuple[str, str]:
 
 
 def checkout_sha256(repo_root: Path) -> str:
-    norm = os.path.abspath(str(repo_root)).replace("\\", "/").rstrip("/").lower()
+    norm = str(_abs_path_no_follow(repo_root)).replace("\\", "/").rstrip("/").lower()
     return hashlib.sha256(norm.encode("utf-8")).hexdigest()
 
 
@@ -462,9 +507,9 @@ def _verify_existing_shadow_workspace(
 def resolve_shadow_workspace(repo_root: Path, *, shadow_root: Path | None = None, ensure: bool = False) -> Path:
     """Resolve and verify the repo's external shadow workspace (never inside any Git repo)."""
     sroot = resolve_shadow_root(shadow_root)
-    repo_abs = Path(os.path.abspath(str(repo_root)))
+    repo_abs = _abs_path_no_follow(repo_root)
     ws_name, remote_identity = _git_origin_identity(repo_abs)
-    ws = Path(os.path.abspath(str(sroot / ws_name)))
+    ws = _abs_path_no_follow(sroot / ws_name)
     try:
         ws.relative_to(repo_abs)
         raise SafetyError(
@@ -565,7 +610,7 @@ def resolve_paths(
 
 def game_root_hash(game_root: Path) -> str:
     """Compute the exact SHA-256 directory key CMA uses for runtime & audit directories."""
-    raw = os.path.abspath(str(game_root)).rstrip("\\/").replace("\\", "/")
+    raw = str(_abs_path_no_follow(game_root)).rstrip("\\/").replace("\\", "/")
     if is_windows():
         raw = raw.lower()
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
@@ -576,14 +621,14 @@ def resolve_instance_runtime_root(game_root: Path, *, shadow_workspace: Path | N
     key = game_root_hash(game_root)
     env_rt = os.environ.get("CMA_RUNTIME_ROOT")
     if env_rt:
-        base_rt = Path(os.path.abspath(env_rt))
+        base_rt = _abs_path_no_follow(env_rt)
     elif is_windows():
         local = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
-        base_rt = Path(os.path.abspath(str(Path(local) / "CodexMinecraftAugment" / "runtime")))
+        base_rt = _abs_path_no_follow(Path(local) / "CodexMinecraftAugment" / "runtime")
     else:
         xdg = os.environ.get("XDG_STATE_HOME")
         base = Path(xdg) if xdg else (Path.home() / ".local" / "state")
-        base_rt = Path(os.path.abspath(str(base / "codex-minecraft-augment")))
+        base_rt = _abs_path_no_follow(base / "codex-minecraft-augment")
 
     legacy_instance = base_rt / "instances" / key
 
@@ -592,8 +637,8 @@ def resolve_instance_runtime_root(game_root: Path, *, shadow_workspace: Path | N
         try:
             if pointer.stat().st_size <= 16384:
                 configured = pointer.read_text(encoding="utf-8").strip()
-                expected = Path(os.path.abspath(str(shadow_workspace / "logs" / "client-runtime")))
-                if configured and Path(os.path.abspath(configured)) == expected:
+                expected = _abs_path_no_follow(shadow_workspace / "logs" / "client-runtime")
+                if configured and _abs_path_no_follow(configured) == expected:
                     # Prefer shadow runtime root unless an active legacy instance is still running.
                     legacy_reg = legacy_instance / "runtime" / "bridge-instance.json"
                     legacy_running = False
@@ -602,7 +647,7 @@ def resolve_instance_runtime_root(game_root: Path, *, shadow_workspace: Path | N
                             data = json.loads(legacy_reg.read_text(encoding="utf-8"))
                             pid = int(data.get("processId") or 0)
                             reg_root = str(data.get("gameRoot") or "")
-                            if pid > 0 and Path(os.path.abspath(reg_root)) == Path(os.path.abspath(str(game_root))):
+                            if pid > 0 and _abs_path_no_follow(reg_root) == _abs_path_no_follow(game_root):
                                 from .process import get_live_pid_info
                                 legacy_running = get_live_pid_info(pid) is not None
                         except (OSError, ValueError, json.JSONDecodeError):

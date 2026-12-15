@@ -887,7 +887,7 @@ class PackageVerificationAndOpsTests(unittest.TestCase):
 
     def test_internal_skill_symlinks_and_non_regular_files_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            tmp_path = Path(tmp)
+            tmp_path = Path(tmp).resolve()
             repo = _create_temp_package_repo(tmp_path / "repo")
             state_dir = tmp_path / "state"
             codex_root = tmp_path / "codex-skills"
