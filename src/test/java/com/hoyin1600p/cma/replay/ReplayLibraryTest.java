@@ -34,7 +34,7 @@ class ReplayLibraryTest {
     @Test
     void resolvesOnlyExistingReplaysInsideTheFolder() throws IOException {
         Path replay = writeReplay("2026_10_10_18_35_55", "{\"duration\":110000}");
-        assertEquals(replay.toAbsolutePath().normalize(), ReplayLibrary.resolve(folder, "2026_10_10_18_35_55"));
+        assertEquals(replay.toRealPath(), ReplayLibrary.resolve(folder, "2026_10_10_18_35_55"));
         IllegalArgumentException missing = assertThrows(IllegalArgumentException.class,
                 () -> ReplayLibrary.resolve(folder, "absent"));
         assertTrue(missing.getMessage().contains("no replay named 'absent'"), missing.getMessage());
