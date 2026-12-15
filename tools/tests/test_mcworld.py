@@ -152,7 +152,7 @@ class WorldTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
-        self.base = Path(self.temporary.name)
+        self.base = Path(self.temporary.name).resolve()
         self.world = self.base / "world"
         self.world.mkdir()
         root = nbt.compound(Data=nbt.compound(LevelName=nbt.Tag(8, "Original"),
