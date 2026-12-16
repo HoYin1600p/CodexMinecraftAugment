@@ -57,6 +57,7 @@ cma mcp config --client claude   # or: codex (TOML), json, all
 - **Protocol & Schemas:** [`protocol/README.md`](protocol/README.md) · [`protocol/manifest.json`](protocol/manifest.json) (live `/v1/actions` is authoritative)
 - **Bundled Tools & Testing:** [`tools/README.md`](tools/README.md) (`mc-check`, `cma-drive`, `mc-logscan`, `mcworld`, `cma-cake-soak`) · [`tests/cma-selftest/README.md`](tests/cma-selftest/README.md) · [`companion/README.md`](companion/README.md)
 - **History & Releases:** [`history/CHANGE_FINGERPRINTS.md`](history/CHANGE_FINGERPRINTS.md) · [`updates/manifest.json`](updates/manifest.json) · [`JAR_PROVENANCE.md`](JAR_PROVENANCE.md)
+- **Bugs & Gaps:** [GitHub Issues](https://github.com/HoYin1600p/CodexMinecraftAugment/issues) (agents: `cma guide safety`).
 - **Shadow Workspace:** Runtime data (`controller-runtime/`), evidence sessions, logs, and captures are written outside Git using precedence `CMA_SHADOW_ROOT` / `CMA_CODEX_WORKSPACES_ROOT` > saved `shadowWorkspaceRoot` > `WORKSPACES` > `%LOCALAPPDATA%\codex-workspaces` (Windows) or `${XDG_DATA_HOME:-$HOME/.local/share}/codex-workspaces` (POSIX).
 
 ## License & Attribution

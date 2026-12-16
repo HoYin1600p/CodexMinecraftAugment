@@ -15,7 +15,7 @@ Install via `.\install-cli.ps1` (before PATH refresh: `%USERPROFILE%\.local\bin\
 ## Branch & Evidence
 - Use unified `main` (short-lived task branch/worktree only for concurrent edits); never push/publish without explicit authorization.
 - Start: `cma session start` (or legacy `.agents/skills/cma-work/scripts/Start-CmaWork.ps1`; pass `-SkipUpdateCheck` only if asked).
-- Route shell commands via `cma session run` (or `Invoke-CmaLoggedCommand.ps1`), log non-shell steps via `cma session event`, and file limitations immediately via `cma session gap`.
+- Route shell commands via `cma session run` (or `Invoke-CmaLoggedCommand.ps1`), log non-shell steps via `cma session event`, and file gaps via `cma session gap` (or sanitized GitHub Issues when approved; see `cma guide safety`).
 - Finish: `cma session finish --gap-review <no_gaps|reported> --client-disposition <...>` (`ClientDisposition`) after closing every client (`client.quit`, process verified gone; never auto force-kill).
 
 ## Testing & Safety
