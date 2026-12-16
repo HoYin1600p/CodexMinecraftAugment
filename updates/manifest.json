@@ -13,14 +13,14 @@
   "mod": {
     "version": "0.18.3-dev",
     "jarPath": "libs/CodexMinecraftAugment-0.18.3-dev.jar",
-    "sha256": "1ba00feeff3238c9bbc80341437a3b9be0de2ce9ab85c30a8ca4c1586c23138b",
+    "sha256": "e54a75417362fd9929d1d3676494f727d82305cde2534387035f7e14845e4060",
     "editions": [
       {
         "minecraftVersion": "1.18.2",
         "loader": "forge",
         "modVersion": "0.18.3-dev",
         "jarPath": "libs/CodexMinecraftAugment-0.18.3-dev.jar",
-        "sha256": "1ba00feeff3238c9bbc80341437a3b9be0de2ce9ab85c30a8ca4c1586c23138b",
+        "sha256": "e54a75417362fd9929d1d3676494f727d82305cde2534387035f7e14845e4060",
         "requires": []
       },
       {

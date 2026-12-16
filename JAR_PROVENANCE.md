@@ -6,16 +6,16 @@ The canonical complete root Forge 1.18.2 CMA `0.18.3-dev` artifact is tracked at
 
 ```text
 libs/CodexMinecraftAugment-0.18.3-dev.jar
-SHA256 1BA00FEEFF3238C9BBC80341437A3B9BE0DE2CE9AB85C30A8CA4C1586C23138B
+SHA256 E54A75417362FD9929D1D3676494F727D82305CDE2534387035F7E14845E4060
 ```
 
 It is an exact copy of the reobfuscated Forge JarJar output from `build/libs/`
-built from clean source commit `7801a8a` (carrying build stamp
-`0.18.3-dev+374.7801a8a` inside `META-INF/mods.toml` and `META-INF/MANIFEST.MF`,
+built from clean source commit `ce27c72` (carrying build stamp
+`0.18.3-dev+355.ce27c72` inside `META-INF/mods.toml` and `META-INF/MANIFEST.MF`,
 copied to the stable deployment filename `libs/CodexMinecraftAugment-0.18.3-dev.jar`):
 
 ```text
-build/libs/CodexMinecraftAugment-forge-1.18.2-0.18.3-dev+374.7801a8a.jar
+build/libs/CodexMinecraftAugment-forge-1.18.2-0.18.3-dev+355.ce27c72.jar
 ```
 
 `updates/manifest.json` is the authoritative hash manifest for the root JAR and all
