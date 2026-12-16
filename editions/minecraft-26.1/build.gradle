@@ -24,6 +24,9 @@ def sharedProtocolSources = [
         "com/hoyin1600p/cma/control/GuiScaleRules.java",
         "com/hoyin1600p/cma/control/MouseGrabPolicy.java",
         "com/hoyin1600p/cma/state/IncidentTracker.java",
+        "com/hoyin1600p/cma/baritone/BaritonePolicy.java",
+        "com/hoyin1600p/cma/baritone/BaritoneRuntimeUrls.java",
+        "com/hoyin1600p/cma/baritone/BaritoneSettingsMapper.java",
 ]
 
 apply from: file("../../gradle/cma-version.gradle")
@@ -57,18 +60,24 @@ def targetVersionParts = minecraftVersion.tokenize(".").take(2).collect { it.toI
 if (targetVersionParts.size() != 2) {
     throw new GradleException("Expected a major.minor Minecraft version: ${minecraftVersion}")
 }
-def versionAdapter = file("common/src").listFiles().findAll {
-    it.isDirectory() && it.name ==~ /mc\d+\.\d+/ && new File(it, "java").isDirectory()
-}.findAll {
-    def parts = it.name.substring(2).tokenize(".").collect { part -> part.toInteger() }
-    parts[0] < targetVersionParts[0] ||
-            (parts[0] == targetVersionParts[0] && parts[1] <= targetVersionParts[1])
-}.max { left, right ->
-    def leftParts = left.name.substring(2).tokenize(".").collect { it.toInteger() }
-    def rightParts = right.name.substring(2).tokenize(".").collect { it.toInteger() }
-    // Numeric ordering avoids treating mc26.10 as older than mc26.2.
-    (leftParts[0] <=> rightParts[0]) ?: (leftParts[1] <=> rightParts[1])
+def resolveVersionAdapter = { File srcRoot ->
+    if (!srcRoot.isDirectory()) {
+        return null
+    }
+    return srcRoot.listFiles().findAll {
+        it.isDirectory() && it.name ==~ /mc\d+\.\d+/ && new File(it, "java").isDirectory()
+    }.findAll {
+        def parts = it.name.substring(2).tokenize(".").collect { part -> part.toInteger() }
+        parts[0] < targetVersionParts[0] ||
+                (parts[0] == targetVersionParts[0] && parts[1] <= targetVersionParts[1])
+    }.max { left, right ->
+        def leftParts = left.name.substring(2).tokenize(".").collect { it.toInteger() }
+        def rightParts = right.name.substring(2).tokenize(".").collect { it.toInteger() }
+        // Numeric ordering avoids treating mc26.10 as older than mc26.2.
+        (leftParts[0] <=> rightParts[0]) ?: (leftParts[1] <=> rightParts[1])
+    }
 }
+def versionAdapter = resolveVersionAdapter(file("common/src"))
 if (versionAdapter == null) {
     throw new GradleException("No client adapter supports Minecraft ${minecraftVersion}")
 }
@@ -76,12 +85,50 @@ def versionAdapterDirectory = versionAdapter.name
 
 subprojects {
     plugins.withId("java") {
+        def loaderAdapter = resolveVersionAdapter(project.file("src"))
+        def commonMainDir = rootProject.file("common/src/main/java")
+        def commonAdapterDir = rootProject.file("common/src/${versionAdapterDirectory}/java")
+        def commonMainJava = objects.sourceDirectorySet("commonMainJava", "Common 26.1 edition sources")
+        commonMainJava.srcDir(commonMainDir)
+        // Explicit per-adapter allowlist for versioned adapter files that intentionally override
+        // common/src/main sources without moving files shared by older editions. Any unlisted
+        // collision or stale allowlist entry fails configuration.
+        def allowedCommonOverridesByAdapter = [
+                "mc26.4": [
+                        "com/hoyin1600p/cma/edition/mixin/observation/MouseObservationInputMixin.java",
+                        "com/hoyin1600p/cma/edition/mixin/screens/GesturePointerMixin.java",
+                ] as Set,
+        ]
+        def allowedCommonOverrides = allowedCommonOverridesByAdapter.getOrDefault(versionAdapterDirectory, [] as Set)
+        def matchedCommonOverrides = [] as Set
+        rootProject.fileTree(commonAdapterDir).visit { details ->
+            if (!details.directory) {
+                def relPath = details.relativePath.pathString
+                if (new File(commonMainDir, relPath).isFile()) {
+                    if (!allowedCommonOverrides.contains(relPath)) {
+                        throw new GradleException(
+                                "Unlisted common adapter override in ${versionAdapterDirectory}: ${relPath} collides with common/src/main/java")
+                    }
+                    matchedCommonOverrides.add(relPath)
+                    commonMainJava.exclude(relPath)
+                    logger.lifecycle("CMA {}: overriding common/src/main/{} with {}", project.path, relPath, versionAdapterDirectory)
+                }
+            }
+        }
+        def staleCommonOverrides = allowedCommonOverrides - matchedCommonOverrides
+        if (!staleCommonOverrides.isEmpty()) {
+            throw new GradleException(
+                    "Stale common adapter override allowlist entry(s) for ${versionAdapterDirectory}: ${staleCommonOverrides.sort().join(', ')}")
+        }
         sourceSets {
             main {
                 java {
-                    srcDir(rootProject.file("common/src/main/java"))
+                    source(commonMainJava)
                     // Accessors for client APIs that moved between Minecraft versions (see ClientCompat).
-                    srcDir(rootProject.file("common/src/${versionAdapterDirectory}/java"))
+                    srcDir(commonAdapterDir)
+                    if (loaderAdapter != null) {
+                        srcDir(new File(loaderAdapter, "java"))
+                    }
                     srcDir(forgeEditionSources)
                     include("com/hoyin1600p/cma/edition/**")
                     sharedProtocolSources.each { include(it) }

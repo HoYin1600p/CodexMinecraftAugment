@@ -38,5 +38,6 @@ public final class CheckpointActions {
                     int count = store.clear();
                     return ActionOutcome.success("Cleared " + count + " checkpoint(s)", Map.of("cleared", count));
                 }));
+        BaritoneWorldActions.registerCheckpointReturn(builder, store);
     }
 }

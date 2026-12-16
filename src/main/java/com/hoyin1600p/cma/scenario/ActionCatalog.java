@@ -262,6 +262,7 @@ public final class ActionCatalog {
                     baritoneFallbackRadius(values));
             case "baritone.stop" -> BaritoneActions.stop(CodexMinecraftAugment.baritone());
             case "baritone.policy" -> BaritoneActions.applyPolicy(CodexMinecraftAugment.baritone());
+            case "baritone.status" -> BaritoneActions.status(CodexMinecraftAugment.baritone());
             case "benchmark.status" -> BenchmarkActions.status();
             case "benchmark.configure" -> BenchmarkActions.configure(benchmarkSettings(values));
             case "benchmark.preflight" -> BenchmarkActions.preflight(benchmarkRequirements(values));

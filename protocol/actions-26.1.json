@@ -7,6 +7,10 @@
     "assert.mod",
     "assert.not_frozen",
     "assert.screen",
+    "baritone.goto",
+    "baritone.policy",
+    "baritone.status",
+    "baritone.stop",
     "chat",
     "client.disconnect",
     "client.fullscreen",
@@ -104,9 +108,11 @@
     "world.checkpoint.clear",
     "world.checkpoint.delete",
     "world.checkpoint.list",
+    "world.checkpoint.return",
     "world.checkpoint.save",
     "world.find.connected",
     "world.find.nearest",
+    "world.harvest.tree",
     "world.inspect.block",
     "world.inspect.blocks",
     "world.inspect.crosshair",
@@ -127,6 +133,7 @@
     "assert.mod",
     "assert.not_frozen",
     "assert.screen",
+    "baritone.status",
     "diagnostics.bundle",
     "diagnostics.marker",
     "diagnostics.snapshot",
@@ -253,6 +260,93 @@
           "description": "Screen class/title substring."
         }
       ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "baritone.goto",
+      "category": "navigation",
+      "readOnly": false,
+      "summary": "Navigate with the embedded conservative Baritone.",
+      "arguments": [
+        {
+          "name": "x",
+          "type": "integer",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Block X."
+        },
+        {
+          "name": "y",
+          "type": "integer",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Block Y."
+        },
+        {
+          "name": "z",
+          "type": "integer",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Block Z."
+        },
+        {
+          "name": "radius",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 0,
+          "minimum": 0.0,
+          "maximum": 128.0,
+          "enumValues": [],
+          "description": "Goal radius."
+        },
+        {
+          "name": "maximumFallbackRadius",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 2,
+          "minimum": 0.0,
+          "maximum": 128.0,
+          "enumValues": [],
+          "description": "Maximum near-goal radius if the exact goal is unreachable."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "baritone.policy",
+      "category": "navigation",
+      "readOnly": false,
+      "summary": "Reapply the configured Baritone safety policy.",
+      "arguments": [],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "baritone.status",
+      "category": "navigation",
+      "readOnly": true,
+      "summary": "Read embedded Baritone runtime, pathing and policy state.",
+      "arguments": [],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "baritone.stop",
+      "category": "navigation",
+      "readOnly": false,
+      "summary": "Stop active Baritone navigation.",
+      "arguments": [],
       "additionalArgumentsIgnored": false,
       "focusRequirement": "none"
     },
@@ -3511,6 +3605,36 @@
       "focusRequirement": "none"
     },
     {
+      "name": "world.checkpoint.return",
+      "category": "world",
+      "readOnly": false,
+      "summary": "Navigate to a saved checkpoint.",
+      "arguments": [
+        {
+          "name": "name",
+          "type": "string",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Checkpoint name."
+        },
+        {
+          "name": "radius",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 0,
+          "minimum": 0.0,
+          "maximum": 128.0,
+          "enumValues": [],
+          "description": "Goal radius."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
       "name": "world.checkpoint.save",
       "category": "world",
       "readOnly": false,
@@ -3625,6 +3749,46 @@
           "maximum": 128.0,
           "enumValues": [],
           "description": "Loaded search radius."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "world.harvest.tree",
+      "category": "world",
+      "readOnly": false,
+      "summary": "Navigate to and harvest one bounded connected tree with verified normal attack input.",
+      "arguments": [
+        {
+          "name": "searchRadius",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 16,
+          "minimum": 1.0,
+          "maximum": 128.0,
+          "enumValues": [],
+          "description": "Nearest-tree search radius."
+        },
+        {
+          "name": "maximumLogs",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 64,
+          "minimum": 1.0,
+          "maximum": 256.0,
+          "enumValues": [],
+          "description": "Maximum connected logs."
+        },
+        {
+          "name": "minimumDrops",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 1,
+          "minimum": 0.0,
+          "maximum": 256.0,
+          "enumValues": [],
+          "description": "Minimum collected log-item delta."
         }
       ],
       "additionalArgumentsIgnored": false,

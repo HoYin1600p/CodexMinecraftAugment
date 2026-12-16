@@ -2,6 +2,7 @@ package com.hoyin1600p.cma.edition.bridge;
 
 import com.google.gson.JsonParser;
 import com.hoyin1600p.cma.api.ActionStatus;
+import com.hoyin1600p.cma.baritone.BaritonePolicy;
 import com.hoyin1600p.cma.edition.actions.ActionCatalog;
 import com.hoyin1600p.cma.edition.config.EditionSettings;
 import com.hoyin1600p.cma.edition.control.ActionQueue;
@@ -36,7 +37,7 @@ class BridgeControllerTest {
         Files.createDirectories(runtimeDir);
 
         BridgeSettings bridgeSettings = new BridgeSettings(0, 65536, 16, 10000, 1000, 64, 1000, 1_048_576, false);
-        EditionSettings settings = new EditionSettings(true, false, bridgeSettings, false, 64, 1000);
+        EditionSettings settings = new EditionSettings(true, false, bridgeSettings, false, 64, 1000, BaritonePolicy.defaults());
         EditionRuntimePaths paths = new EditionRuntimePaths(gameDir, runtimeDir, runtimeDir.resolve("audit.jsonl"));
         ActionQueue queue = new ActionQueue(64, 1000, result -> { });
         BridgeEventLog events = new BridgeEventLog(64);
@@ -87,7 +88,7 @@ class BridgeControllerTest {
         Files.createDirectories(runtimeDir);
 
         BridgeSettings bridgeSettings = new BridgeSettings(0, 65536, 16, 10000, 1000, 64, 1000, 1_048_576, false);
-        EditionSettings settings = new EditionSettings(true, false, bridgeSettings, false, 64, 1000);
+        EditionSettings settings = new EditionSettings(true, false, bridgeSettings, false, 64, 1000, BaritonePolicy.defaults());
         EditionRuntimePaths paths = new EditionRuntimePaths(gameDir, runtimeDir, runtimeDir.resolve("audit.jsonl"));
         ActionQueue queue = new ActionQueue(64, 1000, result -> { });
         BridgeEventLog events = new BridgeEventLog(64);
@@ -214,7 +215,7 @@ class BridgeControllerTest {
         Files.createDirectories(runtimeDir);
 
         BridgeSettings bridgeSettings = new BridgeSettings(0, 65536, 16, 10000, 1000, 64, 1000, 1_048_576, true);
-        EditionSettings settings = new EditionSettings(true, false, bridgeSettings, false, 64, 1000);
+        EditionSettings settings = new EditionSettings(true, false, bridgeSettings, false, 64, 1000, BaritonePolicy.defaults());
         EditionRuntimePaths paths = new EditionRuntimePaths(gameDir, runtimeDir, runtimeDir.resolve("audit.jsonl"));
         ActionQueue queue = new ActionQueue(64, 1000, result -> { });
         BridgeEventLog events = new BridgeEventLog(64);
@@ -239,7 +240,7 @@ class BridgeControllerTest {
         Files.createDirectories(runtimeDir);
 
         BridgeSettings bridgeSettings = new BridgeSettings(0, 65536, 16, 10000, 1000, 64, 1000, 1_048_576, false);
-        EditionSettings settings = new EditionSettings(true, false, bridgeSettings, false, 64, 1000);
+        EditionSettings settings = new EditionSettings(true, false, bridgeSettings, false, 64, 1000, BaritonePolicy.defaults());
         EditionRuntimePaths paths = new EditionRuntimePaths(gameDir, runtimeDir, runtimeDir.resolve("audit.jsonl"));
         ActionQueue queue = new ActionQueue(64, 1000, result -> { });
         BridgeEventLog events = new BridgeEventLog(64);

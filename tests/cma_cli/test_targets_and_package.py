@@ -44,6 +44,26 @@ def _sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest().lower()
 
 
+def _make_baritone_inner_jar_bytes(
+    loader: str = "forge",
+    *,
+    extra_entries: dict[str, bytes | str] | None = None,
+    marker: str = "clean",
+) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("baritone/api/BaritoneAPI.class", f"stub-{loader}-{marker}")
+        zf.writestr("mixins.baritone.json", '{"package":"baritone.launch.mixins"}')
+        if loader == "fabric":
+            zf.writestr("fabric.mod.json", json.dumps({"schemaVersion": 1, "id": "baritone", "version": "1.8.6"}))
+        else:
+            toml_name = "META-INF/neoforge.mods.toml" if loader == "neoforge" else "META-INF/mods.toml"
+            zf.writestr(toml_name, '[[mods]]\nmodId="baritoe"\nversion="1.8.6"\n')
+        for name, payload in (extra_entries or {}).items():
+            zf.writestr(name, payload)
+    return buf.getvalue()
+
+
 def _make_root_forge_jar(
     jar_path: Path,
     *,
@@ -51,6 +71,9 @@ def _make_root_forge_jar(
     include_jarjar: bool = True,
     include_mixin_config: bool = True,
     include_mixin_refmap: bool = True,
+    include_manifest_mixins: bool = True,
+    baritone_file: str = "baritone-unoptimized-forge-1.8.6.jar",
+    baritone_bytes: bytes | None = None,
 ) -> Path:
     jar_path.parent.mkdir(parents=True, exist_ok=True)
     mods_toml = (
@@ -73,15 +96,94 @@ def _make_root_forge_jar(
         "mandatory=true\n"
         f'versionRange="{mc_range}"\n'
     )
+    inner_bytes = baritone_bytes if baritone_bytes is not None else _make_baritone_inner_jar_bytes("forge")
+    nested_path = f"META-INF/jarjar/{baritone_file}"
     with zipfile.ZipFile(jar_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("META-INF/licenses/cma-GPL-3.0.txt", "GNU GENERAL PUBLIC LICENSE Version 3\n")
+        zf.writestr("META-INF/licenses/baritone-LGPL-3.0-or-later.txt", "GNU LESSER GENERAL PUBLIC LICENSE Version 3\n")
         zf.writestr("META-INF/mods.toml", mods_toml)
+        if include_manifest_mixins:
+            zf.writestr("META-INF/MANIFEST.MF", "Manifest-Version: 1.0\nMixinConfigs: cma.mixins.json\n")
         if include_jarjar:
-            zf.writestr("META-INF/jarjar/metadata.json", '{"jars":[]}\n')
-            zf.writestr("META-INF/jarjar/baritone-api-forge-1.8.3.jar", b"PK\x05\x06" + b"\x00" * 18)
+            art_ver = baritone_file.removeprefix("baritone-unoptimized-forge-").removesuffix(".jar")
+            zf.writestr(
+                "META-INF/jarjar/metadata.json",
+                json.dumps({"jars": [{"path": nested_path, "version": {"range": "[1.8.6,1.8.7)", "artifactVersion": art_ver}}]}) + "\n",
+            )
+            zf.writestr(nested_path, inner_bytes)
         if include_mixin_config:
             zf.writestr("cma.mixins.json", '{"required":true,"refmap":"cma.refmap.json"}\n')
         if include_mixin_refmap:
             zf.writestr("cma.refmap.json", '{"mappings":{}}\n')
+    return jar_path
+
+
+def _make_edition_jar(
+    jar_path: Path,
+    *,
+    loader: str,
+    mc_range: str,
+    baritone_file: str | None = None,
+    baritone_bytes: bytes | None = None,
+    include_baritone: bool = True,
+    duplicate_baritone: bool = False,
+    omit_metadata_jars: bool = False,
+    include_manifest_mixins: bool = True,
+    include_mixin_refmap: bool = True,
+) -> Path:
+    jar_path.parent.mkdir(parents=True, exist_ok=True)
+    bfile = baritone_file or f"baritone-unoptimized-{loader}-1.11.0.jar"
+    bbytes = baritone_bytes if baritone_bytes is not None else _make_baritone_inner_jar_bytes(loader)
+    with zipfile.ZipFile(jar_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("META-INF/licenses/cma-GPL-3.0.txt", "GNU GENERAL PUBLIC LICENSE Version 3\n")
+        zf.writestr("META-INF/licenses/baritone-LGPL-3.0-or-later.txt", "GNU LESSER GENERAL PUBLIC LICENSE Version 3\n")
+        if loader == "fabric":
+            nested_path = f"META-INF/jars/{bfile}"
+            fmod: dict[str, object] = {
+                "schemaVersion": 1,
+                "id": "cma",
+                "version": "0.3.0",
+                "depends": {"fabricloader": ">=0.16", "minecraft": mc_range},
+            }
+            if include_baritone:
+                zf.writestr(nested_path, bbytes)
+                decls = [{"file": nested_path}]
+                if duplicate_baritone:
+                    dup_path = f"META-INF/jars/baritone-unoptimized-{loader}-dup.jar"
+                    zf.writestr(dup_path, bbytes)
+                    decls.append({"file": dup_path})
+                if not omit_metadata_jars:
+                    fmod["jars"] = decls
+            zf.writestr("fabric.mod.json", json.dumps(fmod))
+        else:
+            toml_name = "META-INF/neoforge.mods.toml" if loader == "neoforge" else "META-INF/mods.toml"
+            zf.writestr(
+                toml_name,
+                'modLoader="javafml"\nloaderVersion="[1,)"\n'
+                '[[mods]]\nmodId="cma"\nversion="0.3.0"\n'
+                f'[[dependencies.cma]]\nmodId="{loader}"\nmandatory=true\nversionRange="[1,)"\n'
+                f'[[dependencies.cma]]\nmodId="minecraft"\nmandatory=true\nversionRange="{mc_range}"\n',
+            )
+            if loader == "forge":
+                if include_manifest_mixins:
+                    zf.writestr(
+                        "META-INF/MANIFEST.MF",
+                        "Manifest-Version: 1.0\nMixinConfigs: cma.mixins.json,\n cma.forge.mixins.json\n",
+                    )
+                if include_mixin_refmap:
+                    zf.writestr("cma.refmap.json", '{"mappings":{}}\n')
+            if include_baritone:
+                nested_path = f"META-INF/jarjar/{bfile}"
+                zf.writestr(nested_path, bbytes)
+                prefix = f"baritone-unoptimized-{loader}-"
+                art_ver = bfile[len(prefix) : -4] if bfile.startswith(prefix) and bfile.endswith(".jar") else "1.11.0"
+                decls = [{"path": nested_path, "version": {"range": f"[{art_ver}]", "artifactVersion": art_ver}}]
+                if duplicate_baritone:
+                    dup_path = f"META-INF/jarjar/baritone-unoptimized-{loader}-dup.jar"
+                    zf.writestr(dup_path, bbytes)
+                    decls.append({"path": dup_path, "version": {"range": "[1.0]", "artifactVersion": "1.0"}})
+                if not omit_metadata_jars:
+                    zf.writestr("META-INF/jarjar/metadata.json", json.dumps({"jars": decls}))
     return jar_path
 
 
@@ -178,7 +280,9 @@ class TargetsAndJdkSelectionTests(unittest.TestCase):
         with mock.patch.object(targets, "find_jdks", return_value=SYNTHETIC_JDKS):
             rows = discover_targets(REPO_ROOT)
 
-        self.assertEqual(len(rows), 20)
+        has_264 = (REPO_ROOT / "editions" / "minecraft-26.1" / "versions" / "26.4.properties").is_file()
+        self.assertEqual(len(rows), 23 if has_264 else 20)
+        self.assertIn("26.4", targets.SUPPORTED_TARGET_PROFILES)
         editions = {row["edition"] for row in rows}
         self.assertEqual(
             editions,
@@ -234,8 +338,8 @@ class TargetsAndJdkSelectionTests(unittest.TestCase):
                 self.assertIsNone(sel_missing["gradleJvm"])
                 self.assertNotEqual(sel_missing["gradleJvmMajor"], 25)
 
-        # 26.1 edition -> exact JDK 25
-        for mc_ver in ("26.1.2", "26.2", "26.3"):
+        # 26.1 edition -> exact JDK 25 (incl. 26.4)
+        for mc_ver in ("26.1.2", "26.2", "26.3", "26.4"):
             with self.subTest(mc_version=mc_ver):
                 sel_26 = select_jdk_for_target(
                     {"isRoot": False, "javaVersion": 25, "minecraftVersion": mc_ver},
@@ -282,8 +386,34 @@ class TargetsAndJdkSelectionTests(unittest.TestCase):
                         plans = payload["data"]["plans"]
                         self.assertEqual(len(plans), 1)
                         args_list = plans[0]["arguments"]
-                        self.assertEqual(args_list[:2], ["clean", "buildForge"])
+                        self.assertEqual(args_list[0], "buildForge")
+                        self.assertNotIn("clean", args_list)
+                        self.assertIn("-Pcma.forgeClean=true", args_list)
                         self.assertIn("--max-workers=8", args_list)
+                # Also verify --offline is forwarded on root Forge build plans
+                out_root = io.StringIO()
+                err_root = io.StringIO()
+                with contextlib.redirect_stdout(out_root), contextlib.redirect_stderr(err_root):
+                    rc_root = cli.main(
+                        [
+                            "targets",
+                            "build",
+                            "--mc",
+                            "1.18.2",
+                            "--loader",
+                            "forge",
+                            "--offline",
+                            "--dry-run",
+                            "--json",
+                            "--repo",
+                            str(REPO_ROOT),
+                            "--shadow",
+                            str(shadow_root),
+                        ]
+                    )
+                self.assertEqual(rc_root, EXIT_OK, msg=err_root.getvalue())
+                root_payload = json.loads(out_root.getvalue())
+                self.assertIn("--offline", root_payload["data"]["plans"][0]["arguments"])
                 mock_run_gradle.assert_not_called()
 
     def test_verify_jar_rejects_slim_enforces_mixins_and_checks_maven_range(self) -> None:
@@ -302,7 +432,7 @@ class TargetsAndJdkSelectionTests(unittest.TestCase):
                 include_mixin_config=False,
             )
             with self.assertRaises(CmaError) as ctx:
-                verify_jar(no_mixin_cfg, expected_mc="1.18.2", expected_loader="forge")
+                verify_jar(no_mixin_cfg, expected_mc="1.18.2", expected_loader="forge", allow_unpinned=True)
             self.assertEqual(ctx.exception.error_code, "missing_mixin_packaging")
 
             # Missing cma.refmap.json on root Forge JAR
@@ -311,7 +441,7 @@ class TargetsAndJdkSelectionTests(unittest.TestCase):
                 include_mixin_refmap=False,
             )
             with self.assertRaises(CmaError) as ctx:
-                verify_jar(no_refmap, expected_mc="1.18.2", expected_loader="forge")
+                verify_jar(no_refmap, expected_mc="1.18.2", expected_loader="forge", allow_unpinned=True)
             self.assertEqual(ctx.exception.error_code, "missing_mixin_packaging")
 
             # Valid root Forge JAR accepts 1.18.2 and rejects 1.19 for [1.18.2,1.19)
@@ -319,15 +449,304 @@ class TargetsAndJdkSelectionTests(unittest.TestCase):
                 tmp_path / "CodexMinecraftAugment-forge-1.18.2-0.18.3-good.jar",
                 mc_range="[1.18.2,1.19)",
             )
-            res = verify_jar(good_jar, expected_mc="1.18.2", expected_loader="forge")
+            # Default verify_jar without runtimes.json fails closed with baritone_runtimes_missing
+            with self.assertRaises(CmaError) as ctx:
+                verify_jar(good_jar, expected_mc="1.18.2", expected_loader="forge")
+            self.assertEqual(ctx.exception.error_code, "baritone_runtimes_missing")
+
+            res = verify_jar(good_jar, expected_mc="1.18.2", expected_loader="forge", allow_unpinned=True)
             self.assertTrue(res["valid"])
             self.assertTrue(res["isRootForge"])
             self.assertTrue(res["hasMixinConfig"])
             self.assertTrue(res["hasMixinRefmap"])
 
             with self.assertRaises(CmaError) as ctx:
-                verify_jar(good_jar, expected_mc="1.19", expected_loader="forge")
+                verify_jar(good_jar, expected_mc="1.19", expected_loader="forge", allow_unpinned=True)
             self.assertEqual(ctx.exception.error_code, "minecraft_version_mismatch")
+
+            # Missing Baritone JarJar on root Forge keeps missing_baritone_jarjar
+            no_baritone_root = _make_root_forge_jar(
+                tmp_path / "CodexMinecraftAugment-forge-1.18.2-0.18.3-nobar.jar",
+                include_jarjar=False,
+            )
+            with self.assertRaises(CmaError) as ctx:
+                verify_jar(no_baritone_root, expected_mc="1.18.2", expected_loader="forge", allow_unpinned=True)
+            self.assertEqual(ctx.exception.error_code, "missing_baritone_jarjar")
+
+            # Missing MANIFEST.MF MixinConfigs on root Forge -> missing_mixin_packaging
+            no_mf_root = _make_root_forge_jar(
+                tmp_path / "CodexMinecraftAugment-forge-1.18.2-0.18.3-nomf.jar",
+                include_manifest_mixins=False,
+            )
+            with self.assertRaises(CmaError) as ctx:
+                verify_jar(no_mf_root, expected_mc="1.18.2", expected_loader="forge", allow_unpinned=True)
+            self.assertEqual(ctx.exception.error_code, "missing_mixin_packaging")
+
+            # Missing MANIFEST.MF MixinConfigs on edition Forge -> missing_mixin_packaging
+            no_mf_ed = _make_edition_jar(
+                tmp_path / "CodexMinecraftAugment-forge-1.20.1-0.3.0.jar",
+                loader="forge",
+                mc_range="[1.20.1]",
+                include_manifest_mixins=False,
+            )
+            with self.assertRaises(CmaError) as ctx:
+                verify_jar(no_mf_ed, expected_mc="1.20.1", expected_loader="forge", allow_unpinned=True)
+            self.assertEqual(ctx.exception.error_code, "missing_mixin_packaging")
+
+            # Missing cma.refmap.json on 1.20.1 Forge -> missing_mixin_packaging
+            no_ref_1201 = _make_edition_jar(
+                tmp_path / "CodexMinecraftAugment-forge-1.20.1-0.3.0-noref.jar",
+                loader="forge",
+                mc_range="[1.20.1]",
+                include_mixin_refmap=False,
+            )
+            with self.assertRaises(CmaError) as ctx:
+                verify_jar(no_ref_1201, expected_mc="1.20.1", expected_loader="forge", allow_unpinned=True)
+            self.assertEqual(ctx.exception.error_code, "missing_mixin_packaging")
+
+            # CLI `targets verify` fails closed without runtimes.json unless --allow-unpinned is passed
+            fake_empty_repo = tmp_path / "empty-repo"
+            (fake_empty_repo / "cma_cli").mkdir(parents=True)
+            (fake_empty_repo / "cma_cli" / "cli.py").write_text("# stub\n", encoding="utf-8")
+            (fake_empty_repo / "updates").mkdir(parents=True)
+            (fake_empty_repo / "updates" / "manifest.json").write_text("{}\n", encoding="utf-8")
+            out_fail, err_fail = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out_fail), contextlib.redirect_stderr(err_fail):
+                rc_fail = cli.main(
+                    ["targets", "verify", "--jar", str(good_jar), "--mc", "1.18.2", "--loader", "forge", "--repo", str(fake_empty_repo), "--json"]
+                )
+            self.assertNotEqual(rc_fail, EXIT_OK)
+            fail_payload = json.loads(out_fail.getvalue())
+            self.assertEqual(fail_payload["error"]["code"], "baritone_runtimes_missing")
+
+            out_allow, err_allow = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out_allow), contextlib.redirect_stderr(err_allow):
+                rc_allow = cli.main(
+                    ["targets", "verify", "--jar", str(good_jar), "--mc", "1.18.2", "--loader", "forge", "--repo", str(fake_empty_repo), "--allow-unpinned"]
+                )
+            self.assertEqual(rc_allow, EXIT_OK, msg=err_allow.getvalue())
+            self.assertIn("UNPINNED", out_allow.getvalue())
+
+    def test_verify_jar_enforces_nested_baritone_on_editions_and_negative_cases(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            fab_bytes = _make_baritone_inner_jar_bytes("fabric", marker="ed-fab")
+            neo_bytes = _make_baritone_inner_jar_bytes("neoforge", marker="ed-neo")
+            fab_sha = _sha256_bytes(fab_bytes)
+            neo_sha = _sha256_bytes(neo_bytes)
+
+            rt_path = tmp_path / "runtimes.json"
+            rt_path.write_text(
+                json.dumps(
+                    {
+                        "schemaVersion": 1,
+                        "license": "LGPL-3.0-or-later",
+                        "mavenGroup": "baritone",
+                        "targets": {
+                            "1.21.1/fabric": {
+                                "kind": "source-build",
+                                "repo": "cabaletta/baritone",
+                                "branch": "1.21.1",
+                                "commit": "a" * 40,
+                                "buildRecipe": "./gradlew build",
+                                "buildJdk": 21,
+                                "patches": [],
+                                "artifactId": "baritone-unoptimized-fabric",
+                                "version": "1.11.0+cma.src.aaaaaaa",
+                                "file": "baritone-unoptimized-fabric-1.11.0+cma.src.aaaaaaa.jar",
+                                "sha256": fab_sha,
+                            },
+                            "26.4/neoforge": {
+                                "kind": "source-build",
+                                "repo": "MMZaini/baritone",
+                                "branch": "26.4",
+                                "commit": "b" * 40,
+                                "buildRecipe": "./gradlew build",
+                                "buildJdk": 25,
+                                "patches": [],
+                                "artifactId": "baritone-unoptimized-neoforge",
+                                "version": "1.16.0+cma.src.bbbbbbb",
+                                "file": "baritone-unoptimized-neoforge-1.16.0+cma.src.bbbbbbb.jar",
+                                "sha256": neo_sha,
+                            },
+                            "26.4/forge": {
+                                "kind": "not-embedded",
+                                "reason": "Opted out for verification test",
+                            },
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            # Valid Fabric & 26.4 NeoForge edition JARs pass (even with expected_mc omitted via exact metadata)
+            good_fab = _make_edition_jar(
+                tmp_path / "CodexMinecraftAugment-fabric-1.21.1-0.3.0+1.21.1.jar",
+                loader="fabric",
+                mc_range="1.21.1",
+                baritone_file="baritone-unoptimized-fabric-1.11.0+cma.src.aaaaaaa.jar",
+                baritone_bytes=fab_bytes,
+            )
+            res_fab = verify_jar(good_fab, runtimes_path=rt_path)
+            self.assertTrue(res_fab["valid"])
+            self.assertEqual(res_fab["resolvedMinecraft"], "1.21.1")
+            self.assertTrue(res_fab["baritone"]["pinVerified"])
+            self.assertEqual(res_fab["baritone"]["nestedSha256"], fab_sha)
+
+            good_neo = _make_edition_jar(
+                tmp_path / "CodexMinecraftAugment-neoforge-26.4-0.3.0+26.4.jar",
+                loader="neoforge",
+                mc_range="[26.4]",
+                baritone_file="baritone-unoptimized-neoforge-1.16.0+cma.src.bbbbbbb.jar",
+                baritone_bytes=neo_bytes,
+            )
+            res_neo = verify_jar(good_neo, runtimes_path=rt_path)
+            self.assertTrue(res_neo["valid"])
+            self.assertEqual(res_neo["baritone"]["targetKey"], "26.4/neoforge")
+
+            # Missing nested Baritone on edition -> missing_baritone_nested
+            no_bar = _make_edition_jar(tmp_path / "no-bar.jar", loader="fabric", mc_range="1.21.1", include_baritone=False)
+            with self.assertRaises(CmaError) as ctx:
+                verify_jar(no_bar, expected_mc="1.21.1", expected_loader="fabric", runtimes_path=rt_path)
+            self.assertEqual(ctx.exception.error_code, "missing_baritone_nested")
+
+            # Duplicate nested Baritone -> multiple_baritone_runtimes
+            dup_bar = _make_edition_jar(
+                tmp_path / "dup-bar.jar",
+                loader="fabric",
+                mc_range="1.21.1",
+                baritone_file="baritone-unoptimized-fabric-1.11.0+cma.src.aaaaaaa.jar",
+                baritone_bytes=fab_bytes,
+                duplicate_baritone=True,
+            )
+            with self.assertRaises(CmaError) as ctx:
+                verify_jar(dup_bar, expected_mc="1.21.1", expected_loader="fabric", runtimes_path=rt_path)
+            self.assertEqual(ctx.exception.error_code, "multiple_baritone_runtimes")
+
+            # Renamed nested Baritone -> baritone_runtime_mismatch
+            ren_bar = _make_edition_jar(
+                tmp_path / "renamed-bar.jar",
+                loader="fabric",
+                mc_range="1.21.1",
+                baritone_file="hidden-lib.jar",
+                baritone_bytes=fab_bytes,
+            )
+            with self.assertRaises(CmaError) as ctx:
+                verify_jar(ren_bar, expected_mc="1.21.1", expected_loader="fabric", runtimes_path=rt_path)
+            self.assertEqual(ctx.exception.error_code, "baritone_runtime_mismatch")
+
+            # Metadata jars[] omission -> baritone_metadata_mismatch
+            no_meta = _make_edition_jar(
+                tmp_path / "no-meta.jar",
+                loader="neoforge",
+                mc_range="[26.4]",
+                baritone_file="baritone-unoptimized-neoforge-1.16.0+cma.src.bbbbbbb.jar",
+                baritone_bytes=neo_bytes,
+                omit_metadata_jars=True,
+            )
+            with self.assertRaises(CmaError) as ctx:
+                verify_jar(no_meta, expected_mc="26.4", expected_loader="neoforge", runtimes_path=rt_path)
+            self.assertEqual(ctx.exception.error_code, "baritone_metadata_mismatch")
+
+            # Hash mismatch -> baritone_runtime_mismatch
+            wrong_bytes = _make_baritone_inner_jar_bytes("fabric", marker="tampered")
+            bad_hash = _make_edition_jar(
+                tmp_path / "bad-hash.jar",
+                loader="fabric",
+                mc_range="1.21.1",
+                baritone_file="baritone-unoptimized-fabric-1.11.0+cma.src.aaaaaaa.jar",
+                baritone_bytes=wrong_bytes,
+            )
+            with self.assertRaises(CmaError) as ctx:
+                verify_jar(bad_hash, expected_mc="1.21.1", expected_loader="fabric", runtimes_path=rt_path)
+            self.assertEqual(ctx.exception.error_code, "baritone_runtime_mismatch")
+
+            # Prohibited native library / dev/babbaj / recursive JiJ -> prohibited_native_or_pathfinder
+            for label, extra in (
+                ("native", {"natives/nether_pathfinder.so": b"\x7fELF"}),
+                ("babbaj", {"dev/babbaj/pathfinder/NetherPathfinder.class": b"\xca\xfe\xba\xbe"}),
+                ("jij", {"META-INF/jars/inner.jar": b"PK\x05\x06" + b"\x00" * 18}),
+            ):
+                with self.subTest(prohibited=label):
+                    bad_inner = _make_baritone_inner_jar_bytes("fabric", extra_entries=extra)
+                    bad_jar = _make_edition_jar(
+                        tmp_path / f"bad-{label}.jar",
+                        loader="fabric",
+                        mc_range="1.21.1",
+                        baritone_file="baritone-unoptimized-fabric-1.11.0+cma.src.aaaaaaa.jar",
+                        baritone_bytes=bad_inner,
+                    )
+                    with self.assertRaises(CmaError) as ctx:
+                        verify_jar(bad_jar, expected_mc="1.21.1", expected_loader="fabric", runtimes_path=rt_path)
+                    self.assertEqual(ctx.exception.error_code, "prohibited_native_or_pathfinder")
+
+            # Ambiguous multi-version range without --mc and non-canonical filename -> baritone_target_ambiguous
+            ambig_jar = _make_edition_jar(
+                tmp_path / "custom-build.jar",
+                loader="fabric",
+                mc_range=">=1.20.1 <1.22",
+                baritone_file="baritone-unoptimized-fabric-1.11.0+cma.src.aaaaaaa.jar",
+                baritone_bytes=fab_bytes,
+            )
+            with self.assertRaises(CmaError) as ctx:
+                verify_jar(ambig_jar, runtimes_path=rt_path)
+            self.assertEqual(ctx.exception.error_code, "baritone_target_ambiguous")
+
+            # not-embedded opt-out passes with zero nested Baritone
+            opt_out = _make_edition_jar(tmp_path / "opt-out.jar", loader="forge", mc_range="[26.4]", include_baritone=False)
+            res_opt = verify_jar(opt_out, expected_mc="26.4", expected_loader="forge", runtimes_path=rt_path)
+            self.assertTrue(res_opt["valid"])
+            self.assertFalse(res_opt["baritone"]["embedded"])
+
+    def test_build_targets_ensures_baritone_runtimes_and_supports_26_4_profile(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = tmp_path / "repo"
+            shadow_ws = tmp_path / "shadow" / "repo"
+            ed_dir = repo / "editions" / "minecraft-26.1"
+            (ed_dir / "versions").mkdir(parents=True, exist_ok=True)
+            (ed_dir / "gradlew.bat").write_text("@exit /b 0\n", encoding="utf-8")
+            (ed_dir / "gradlew").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            (ed_dir / "versions" / "26.4.properties").write_text(
+                "minecraft_version=26.4\njava_version=25\nloaders=fabric,forge,neoforge\nmod_version=0.3.0+26.4\n",
+                encoding="utf-8",
+            )
+            (repo / "third_party" / "baritone").mkdir(parents=True, exist_ok=True)
+            (repo / "third_party" / "baritone" / "runtimes.json").write_text("{}", encoding="utf-8")
+
+            ensured_targets: list[str] = []
+
+            def _fake_ensure(target_key: str, **kwargs: object) -> dict[str, object]:
+                ensured_targets.append(target_key)
+                return {"target": target_key, "status": "cached"}
+
+            def _fake_gradle(plan: dict[str, object], *, as_json: bool = False) -> None:
+                # Produce synthetic complete edition jars expected by build_targets verification.
+                for ldr in plan["loaders"]:  # type: ignore[index]
+                    jar_out = ed_dir / str(ldr) / "build" / "libs" / f"CodexMinecraftAugment-{ldr}-26.4-0.3.0+26.4.jar"
+                    _make_edition_jar(
+                        jar_out,
+                        loader=str(ldr),
+                        mc_range="26.4" if ldr == "fabric" else "[26.4]",
+                    )
+
+            with (
+                mock.patch.object(targets, "find_jdks", return_value=SYNTHETIC_JDKS),
+                mock.patch.object(targets, "ensure_runtime", side_effect=_fake_ensure),
+                mock.patch.object(targets, "_run_gradle_plan", side_effect=_fake_gradle),
+                mock.patch.object(targets, "verify_jar", return_value={"valid": True, "jar": "ok.jar", "loader": "fabric", "sha256": "0" * 64}),
+            ):
+                # Dry run forwards -Pcma.baritone.cacheDir
+                dry = targets.build_targets(repo, shadow_ws, mc_version="26.4", loader="all", dry_run=True)
+                self.assertTrue(dry["dryRun"])
+                self.assertEqual(len(dry["plans"]), 1)
+                self.assertTrue(any(a.startswith("-Pcma.baritone.cacheDir=") for a in dry["plans"][0]["arguments"]))
+
+                # Real build ensures all 3 loaders via pure Python before running Gradle
+                res = targets.build_targets(repo, shadow_ws, mc_version="26.4", loader="all", dry_run=False)
+                self.assertFalse(res["dryRun"])
+                self.assertEqual(ensured_targets, ["26.4/fabric", "26.4/forge", "26.4/neoforge"])
+                self.assertEqual(len(res["jars"]), 3)
 
 
 class PackageVerificationAndOpsTests(unittest.TestCase):

@@ -1,0 +1,46 @@
+diff --git a/build.gradle b/build.gradle
+--- a/build.gradle
++++ b/build.gradle
+@@ -82,7 +82,7 @@ allprojects {
+         compileOnly "org.spongepowered:mixin:${project.mixin_version}"
+         compileOnly "org.ow2.asm:asm:${project.asm_version}"
+
+-        implementation "dev.babbaj:nether-pathfinder:${project.nether_pathfinder_version}"
++        compileOnly "dev.babbaj:nether-pathfinder:${project.nether_pathfinder_version}"
+     }
+
+     unimined.minecraft(sourceSets.main, true) {
+diff --git a/fabric/build.gradle b/fabric/build.gradle
+--- a/fabric/build.gradle
++++ b/fabric/build.gradle
+@@ -47,7 +47,6 @@ dependencies {
+         common sourceSet.output
+         shadowCommon sourceSet.output
+     }
+-    include "dev.babbaj:nether-pathfinder:${project.nether_pathfinder_version}"
+ }
+
+ processResources {
+diff --git a/forge/build.gradle b/forge/build.gradle
+--- a/forge/build.gradle
++++ b/forge/build.gradle
+@@ -58,7 +58,6 @@ dependencies {
+         common sourceSet.output
+         shadowCommon sourceSet.output
+     }
+-    shadowCommon "dev.babbaj:nether-pathfinder:${project.nether_pathfinder_version}"
+ }
+
+ processResources {
+diff --git a/src/main/java/baritone/process/elytra/NetherPathfinderContext.java b/src/main/java/baritone/process/elytra/NetherPathfinderContext.java
+--- a/src/main/java/baritone/process/elytra/NetherPathfinderContext.java
++++ b/src/main/java/baritone/process/elytra/NetherPathfinderContext.java
+@@ -260,7 +260,7 @@ public final class NetherPathfinderContext implements IElytraPathFinder {
+     }
+
+     public static boolean isSupported() {
+-        return NetherPathfinder.isThisSystemSupported();
++        return false;
+     }
+
+     public static final class Visibility {

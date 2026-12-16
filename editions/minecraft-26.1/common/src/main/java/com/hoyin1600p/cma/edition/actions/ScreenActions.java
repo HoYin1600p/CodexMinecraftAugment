@@ -380,7 +380,7 @@ final class ScreenActions {
                 entry.put("width", widget.getWidth());
                 entry.put("height", widget.getHeight());
                 entry.put("active", widget.isActive());
-                entry.put("visible", widget.visible);
+                entry.put("visible", ClientCompat.isWidgetVisible(widget));
                 widgets.add(entry);
             }
             if (child instanceof ContainerEventHandler nested) {

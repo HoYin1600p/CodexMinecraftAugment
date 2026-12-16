@@ -12,6 +12,7 @@ base.archivesName = "CodexMinecraftAugment-forge-${minecraft_version}"
 ext.editionRoot = file('..')
 repositories { mavenCentral() }
 apply from: file('../shared-sources.gradle')
+apply from: file('../../../gradle/cma-baritone.gradle')
 
 minecraft {
     // Forge 1.20.6+ ships Mojang names; do not reobfuscate to legacy SRG names.
@@ -24,7 +25,20 @@ minecraft {
         }
     }
 }
-dependencies { minecraft "net.minecraftforge:forge:${forge_version}" }
+dependencies {
+    minecraft "net.minecraftforge:forge:${forge_version}"
+    if (cmaBaritone.coord) {
+        implementation cmaBaritone.coord
+        if (cmaBaritone.embedded) {
+            jarJar(cmaBaritone.coord) {
+                jarJar.ranged(it, cmaBaritone.mavenRange)
+                jarJar.pin(it, cmaBaritone.version)
+            }
+        }
+    }
+}
+
+jarJar.enable()
 
 processResources {
     inputs.properties(version: project.version.toString(), minecraftVersion: minecraft_version)
@@ -34,6 +48,22 @@ processResources {
     // Forge 1.21.1 uses Mojang names; refmaps are only needed by Fabric's remap.
     filesMatching('cma*.mixins.json') { filter { it.contains('"refmap"') ? '' : it } }
 }
-tasks.named('jar') {
-    manifest.attributes('MixinConfigs': 'cma.mixins.json,cma.screens.mixins.json,cma.observation.mixins.json,cma.input.mixins.json,cma.world.mixins.json,cma.client.mixins.json,cma.forge.mixins.json')
+
+def cmaForgeMixinConfigs = 'cma.mixins.json,cma.screens.mixins.json,cma.observation.mixins.json,cma.input.mixins.json,cma.world.mixins.json,cma.client.mixins.json,cma.forge.mixins.json'
+
+tasks.named('jar', Jar) {
+    if (cmaBaritone.embedded) {
+        archiveClassifier = 'slim'
+    }
+    manifest.attributes('MixinConfigs': cmaForgeMixinConfigs)
+}
+
+if (cmaBaritone.embedded) {
+    tasks.named('jarJar', Jar) {
+        archiveClassifier = ''
+        manifest.attributes('MixinConfigs': cmaForgeMixinConfigs)
+    }
+    tasks.named('assemble') {
+        dependsOn('jarJar')
+    }
 }

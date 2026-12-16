@@ -7,6 +7,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import com.google.gson.JsonSerializer;
+import com.hoyin1600p.cma.edition.baritone.BaritoneService;
 import com.hoyin1600p.cma.edition.client.ClientCompat;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -372,6 +373,7 @@ public final class PlanService {
             } catch (RuntimeException exception) {
                 cancelCurrent(context);
                 context.heldKeys().releaseAll();
+                BaritoneService.get().stopIfPresent();
                 String reason = "Native plan engine failure: " + exception;
                 run.publish("plan.engine_failure", Map.of("reason", bounded(reason, 768)));
                 if (cleanup) {
@@ -500,6 +502,7 @@ public final class PlanService {
             cancelling = true;
             cancelCurrent(context);
             context.heldKeys().releaseAll();
+            BaritoneService.get().stopIfPresent();
             if (!cleanup) index = 0;
             else if (step != null) index++; // Do not restart a partially executed cleanup mutation.
             cleanup = true;
@@ -619,6 +622,12 @@ public final class PlanService {
 
         private void recover(ActionContext context, PlanDefinition.Step failedStep) {
             context.heldKeys().releaseAll();
+            if (failedStep != null && (failedStep.action().startsWith("baritone.")
+                    || failedStep.action().startsWith("world.walk")
+                    || failedStep.action().startsWith("world.harvest")
+                    || failedStep.action().startsWith("world.checkpoint.return"))) {
+                BaritoneService.get().stopIfPresent();
+            }
         }
 
         private void saveVariables(JsonObject save, Map<String, Object> result) {

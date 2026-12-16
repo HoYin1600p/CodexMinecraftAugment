@@ -1,0 +1,19 @@
+allprojects {
+    afterEvaluate { p ->
+        if (['fabric', 'forge', 'neoforge'].contains(p.name) && p.tasks.findByName('remapJar') != null) {
+            p.tasks.register('cmaUnoptimized') {
+                dependsOn p.tasks.named('remapJar')
+                doLast {
+                    def inputJar = p.tasks.named('remapJar').get().archiveFile.get().asFile
+                    def distDir = new File(p.rootProject.projectDir, 'dist')
+                    distDir.mkdirs()
+                    def outJar = new File(distDir, "baritone-unoptimized-${p.name}-${p.version}.jar")
+                    def cl = p.tasks.named('proguard').get().class.classLoader
+                    def det = cl.loadClass('baritone.gradle.util.Determinizer')
+                    det.getMethod('determinize', String, String, List, boolean.class)
+                        .invoke(null, inputJar.absolutePath, outJar.absolutePath, Collections.emptyList(), false)
+                }
+            }
+        }
+    }
+}

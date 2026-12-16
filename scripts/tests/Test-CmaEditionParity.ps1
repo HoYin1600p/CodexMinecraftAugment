@@ -135,4 +135,26 @@ def sharedEditionSources = [
     }
 }
 
+# Real-tree assertion: once shared Baritone Java is merged, all 6 Baritone actions must be shared across every edition.
+$realRepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$sharedBaritoneJava = Join-Path $realRepoRoot 'editions/minecraft-26.1/common/src/main/java/com/hoyin1600p/cma/edition/actions/BaritoneActions.java'
+if (Test-Path -LiteralPath $sharedBaritoneJava -PathType Leaf) {
+    $realReport = Get-CmaEditionParityReport -RepositoryRoot $realRepoRoot
+    $expectedSharedBaritone = @(
+        'baritone.goto',
+        'baritone.stop',
+        'baritone.policy',
+        'baritone.status',
+        'world.checkpoint.return',
+        'world.harvest.tree'
+    )
+    foreach ($ed in $realReport.editions) {
+        foreach ($actName in $expectedSharedBaritone) {
+            Assert-True ($ed.actions.shared -contains $actName) "Real-tree parity: edition '$($ed.edition)' must share '$actName'."
+        }
+    }
+} else {
+    Write-Output 'Skipping real-tree Baritone shared-action parity check (shared BaritoneActions.java not yet merged in this worktree).'
+}
+
 Write-Output 'CMA edition parity tests passed.'

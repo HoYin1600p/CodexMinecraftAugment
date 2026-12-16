@@ -32,8 +32,6 @@ import net.minecraft.client.gui.screens.worldselection.SelectWorldScreen;
 import net.minecraft.client.gui.screens.worldselection.WorldCreationUiState;
 import net.minecraft.client.gui.screens.worldselection.WorldSelectionList;
 import net.minecraft.client.multiplayer.ServerData;
-
-import net.minecraft.client.multiplayer.resolver.ServerAddress;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
@@ -405,7 +403,7 @@ public final class WorldScreenActions {
                     || ClientCompat.overlay(minecraft) != null || !(parent instanceof TitleScreen || parent instanceof JoinMultiplayerScreen)) {
                 throw new IllegalStateException("Direct connection requires title, server list or disconnected screen");
             }
-            ConnectScreen.startConnecting(parent, minecraft, new ServerAddress(target.host(), target.port()),
+            ConnectScreen.startConnecting(parent, minecraft, ClientCompat.serverAddress(target.host(), target.port()),
                     new ServerData("CMA direct connection", address.trim(), ServerData.Type.OTHER), false, null);
             return ActionOutcome.success("Requested direct connection", Map.of("host", target.host(), "port", target.port()));
         });
@@ -581,7 +579,7 @@ public final class WorldScreenActions {
     private static Button button(Screen screen, String key) {
         String text = Component.translatable(key).getString();
         return screen.children().stream().filter(Button.class::isInstance).map(Button.class::cast)
-                .filter(button -> button.visible && button.isActive() && WidgetLabels.text(button.getMessage()).equals(text)).findFirst().orElse(null);
+                .filter(button -> ClientCompat.isWidgetVisible(button) && button.isActive() && WidgetLabels.text(button.getMessage()).equals(text)).findFirst().orElse(null);
     }
     private static Screen leaveDisconnected(Minecraft minecraft) {
         Screen screen = ClientCompat.screen(minecraft);

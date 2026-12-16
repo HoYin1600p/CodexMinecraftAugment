@@ -1143,7 +1143,7 @@ class TestOfflineActionsCatalog(unittest.TestCase):
                 else:
                     self.assertEqual(data["count"], 0)
 
-        self.assertEqual(counts_by_edition["root-1.18.2"], 192)
+        self.assertEqual(counts_by_edition["root-1.18.2"], 193)
         self.assertGreaterEqual(counts_by_edition["26.1"], 111)
         self.assertEqual(counts_by_edition["26.1"], counts_by_edition["1.20.1"] + 1)
 

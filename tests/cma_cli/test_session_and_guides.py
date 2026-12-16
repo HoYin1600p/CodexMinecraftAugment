@@ -1656,10 +1656,30 @@ class TestBuiltInGuides(IsolatedCmaTestCase):
         # 8. shadow-runtime-root.txt documented.
         self.assertIn("shadow-runtime-root.txt", combined)
 
-        # 9. Local /cma in-game command syntax preserved in `commands` guide.
+        # 9. Local /cma in-game command syntax preserved in `commands` guide and honest protocol counts in `editions`.
         cmd_body = guides_mod.GUIDES["commands"].body
-        for syntax in ("/cma key press", "/cma key release", "/cma key tap", "/cma key releaseAll", "/cma diagnostics <snapshot"):
+        for syntax in (
+            "/cma key press",
+            "/cma key release",
+            "/cma key tap",
+            "/cma key releaseAll",
+            "/cma diagnostics <snapshot",
+            "/cma baritone <status|stop|policy|goto",
+        ):
             self.assertIn(syntax, cmd_body)
+        self.assertIn("all 6 editions", cmd_body)
+        editions_body = guides_mod.GUIDES["editions"].body
+        root_proto = json.loads((REPO_ROOT / "protocol" / "actions-root-1.18.2.json").read_text(encoding="utf-8"))
+        ed_121_proto = json.loads((REPO_ROOT / "protocol" / "actions-1.21.1.json").read_text(encoding="utf-8"))
+        ed_261_proto = json.loads((REPO_ROOT / "protocol" / "actions-26.1.json").read_text(encoding="utf-8"))
+        self.assertIn(f"| {len(root_proto['actions'])} |", editions_body)
+        self.assertIn(f"| {len(ed_121_proto['actions'])} |", editions_body)
+        self.assertIn(f"| {len(ed_261_proto['actions'])} |", editions_body)
+        self.assertIn("26.4", editions_body)
+        self.assertIn("baritone.status", editions_body)
+        self.assertIn("/cma baritone", editions_body)
+        self.assertIn("third_party/baritone/runtimes.json", editions_body)
+        self.assertNotIn("(`baritone.*`,", editions_body)
 
         # 10. Restored safety, plan, mc-check, and package-publishing rules are present.
         safety_low = guides_mod.GUIDES["safety"].body.lower()

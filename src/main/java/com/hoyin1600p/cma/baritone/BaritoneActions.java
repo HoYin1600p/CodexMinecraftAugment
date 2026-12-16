@@ -45,8 +45,8 @@ public final class BaritoneActions {
                         throw new IllegalStateException("A player and world are required for Baritone navigation");
                     }
 
-                    integration.applyPolicy();
                     IBaritone baritone = integration.requirePrimary();
+                    integration.applyPolicy();
                     baritone.getPathingBehavior().cancelEverything();
                     Goal[] goal = {radius == 0 ? new GoalBlock(target) : new GoalNear(target, radius)};
                     int[] activeRadius = {radius};
@@ -136,10 +136,59 @@ public final class BaritoneActions {
                 "baritone.policy",
                 "Apply CMA Baritone policy",
                 context -> {
-                    integration.requirePrimary();
-                    integration.applyPolicy();
-                    return ActionOutcome.success("Applied CMA Baritone policy", integration.status().policy());
+                    integration.requirePrimaryForPolicy();
+                    CmaConfig.reloadFromDisk();
+                    BaritonePolicy policy = integration.currentPolicy();
+                    applyPolicyWithGuardedStop(
+                            policy.enabled(),
+                            integration::stop,
+                            () -> integration.applyPolicy(policy)
+                    );
+                    return ActionOutcome.success("Applied CMA Baritone policy", policy.asStatusMap());
                 }
+        );
+    }
+
+    static void applyPolicyWithGuardedStop(boolean enabled, Runnable stopOperation, Runnable applyOperation) {
+        Throwable stopError = null;
+        if (!enabled) {
+            try {
+                stopOperation.run();
+            } catch (Throwable failure) {
+                stopError = failure;
+            }
+        }
+        try {
+            applyOperation.run();
+        } catch (Throwable policyFailure) {
+            if (stopError != null) {
+                policyFailure.addSuppressed(stopError);
+            }
+            throw propagatePolicyFailure(policyFailure);
+        }
+        if (stopError != null) {
+            throw propagatePolicyFailure(stopError);
+        }
+    }
+
+    private static RuntimeException propagatePolicyFailure(Throwable failure) {
+        if (failure instanceof RuntimeException runtimeException) {
+            return runtimeException;
+        }
+        if (failure instanceof Error error) {
+            throw error;
+        }
+        return new IllegalStateException("Baritone policy application failed", failure);
+    }
+
+    public static ControlAction status(BaritoneIntegration integration) {
+        return immediate(
+                "baritone.status",
+                "Read embedded Baritone runtime, pathing and policy state",
+                context -> ActionOutcome.success(
+                        "Read Baritone status",
+                        integration.statusMap()
+                )
         );
     }
 

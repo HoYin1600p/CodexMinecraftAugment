@@ -7,6 +7,8 @@ base {
     archivesName = "CodexMinecraftAugment-neoforge-${minecraft_version}"
 }
 
+apply from: file("../../../gradle/cma-baritone.gradle")
+
 neoForge {
     version = neoforge_version
 
@@ -19,6 +21,20 @@ neoForge {
     mods {
         cma {
             sourceSet(sourceSets.main)
+        }
+    }
+}
+
+dependencies {
+    if (cmaBaritone.coord) {
+        implementation cmaBaritone.coord
+        if (cmaBaritone.embedded) {
+            jarJar(cmaBaritone.coord) {
+                version {
+                    strictly cmaBaritone.versionRange
+                    prefer cmaBaritone.version
+                }
+            }
         }
     }
 }

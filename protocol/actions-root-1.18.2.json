@@ -22,6 +22,7 @@
     "assert.shader",
     "baritone.goto",
     "baritone.policy",
+    "baritone.status",
     "baritone.stop",
     "benchmark.abort",
     "benchmark.configure",
@@ -203,6 +204,7 @@
     "assert.not_frozen",
     "assert.screen",
     "assert.shader",
+    "baritone.status",
     "benchmark.preflight",
     "benchmark.status",
     "clipboard.get",
@@ -912,6 +914,15 @@
       "category": "navigation",
       "readOnly": false,
       "summary": "Reapply the configured Baritone safety policy.",
+      "arguments": [],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "baritone.status",
+      "category": "navigation",
+      "readOnly": true,
+      "summary": "Read embedded Baritone runtime, pathing and policy state.",
       "arguments": [],
       "additionalArgumentsIgnored": false,
       "focusRequirement": "none"

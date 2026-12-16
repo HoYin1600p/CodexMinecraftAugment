@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.18.3-dev (Package Sequence 32) - Embedded pure-Java Baritone across all editions, MC 26.4 support
+
+- **Embedded pure-Java Baritone across all 23 targets (including Minecraft `26.4` Fabric, Forge, and NeoForge):**
+  Every CMA target now embeds a single pinned, pure-Java LGPL-3.0-or-later `baritone-unoptimized-<loader>` runtime
+  (root Forge `1.18.2` vendored `v1.8.6`, `1.18.2` Fabric official `v1.8.6` release, and custom source-built runtimes
+  across `1.20.1`, `1.21.1`, `1.21.8`, `1.21.9`, `26.1.2`, `26.2`, `26.3`, and `26.4` via audited `MMZaini/baritone`
+  upstream PR `cabaletta/baritone#5199`). Unlicensed `dev.babbaj:nether-pathfinder` native code is excluded from every
+  target: `1.20.1` and `1.21.1` apply tracked CMA exclusion patches that fall back cleanly to `NullElytraProcess`, and
+  `1.21.8` through `26.4` use Baritone's in-tree pure-Java `#5117` elytra pathfinder. Full 23-target provenance,
+  SHA-256 digests, durable source bundles, and rebuild recipes are recorded in `third_party/baritone/runtimes.json` and
+  `third_party/baritone/NOTICE.md`.
+- **Shared Baritone actions, commands, and `baritone.status`:** Added read-only `baritone.status` to root Forge
+  `1.18.2` and all editions, and ported `baritone.goto`, `baritone.stop`, `baritone.policy`, `world.checkpoint.return`,
+  and `world.harvest.tree` to every edition via shared protocol and edition sources. Action counts rise to **193**
+  (root Forge `1.18.2`), **123** (`1.18.2` Fabric and `1.20.1`–`1.21.9`), and **124** (`26.1.2`, `26.2`, `26.3`, and
+  `26.4`). Added `/cma baritone status|stop|policy|goto <x> <y> <z> [radius]` client commands and `[baritone]` config
+  keys with non-destructive defaults and live disk reload through `baritone.policy`.
+- **Unconditional safety lockdown & measured runtime provenance:** Whenever `baritone.api` is loadable (including when
+  `[baritone] enabled = false` or initialization fails), CMA unconditionally forces Baritone's chat/prefix controls and
+  all destructive/render flags off before applying the configured policy. Both root and editions verify pinned
+  build-time provenance (`cma-baritone.properties`) against measured runtime mod versions (`baritone` on Fabric,
+  `baritoe` on Forge/NeoForge), sanitize archive URLs in status and error output, fail closed on duplicate or mismatched
+  runtimes, and stop Baritone on `POST /v1/reset`, emergency reset, world unload, client shutdown, and plan
+  cancel/recovery.
+- **Edition version bump (`0.3.0+<mc>`):** Bumped all standalone edition build profiles to `0.3.0+<mc>` (including new
+  `26.4` Fabric/Forge/NeoForge), shipped both `META-INF/licenses/cma-GPL-3.0.txt` and
+  `META-INF/licenses/baritone-LGPL-3.0-or-later.txt` in every JAR, and added nested-Baritone + license verification
+  across `cma targets verify`, `Publish-CmaEditionJars.ps1`, and `Test-CmaPackage.ps1`.
+- **Verification scope:** All **17** local Prism targets (`1.18.2`–`26.3`, including root Forge `1.18.2`) passed full
+  live in-game verification (Batch 04, client commands, cancel/reset safety, and live `baritone.policy` config reload).
+  `26.4` Fabric and NeoForge passed Gradle `runClient` devrun launch-smoke verification (`assert.mod`, `baritone.status`,
+  `screen.inspect`, clean quit). `26.1.2` (Fabric/Forge/NeoForge) and `26.4` Forge are build-and-package verified
+  (no local Prism loader instance on the test machine).
+
 ## 0.18.3-dev (Package Sequence 31) - MCP server, bridge auth security, cross-platform support, all-edition JARs
 
 - **Security:** Enforced constant-time bearer authentication before POST rate-limiting in both root

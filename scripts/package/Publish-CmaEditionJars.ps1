@@ -70,6 +70,10 @@ foreach ($row in @($rows | Sort-Object { $_.minecraftVersion }, { $_.loader })) 
         $why = if (-not $metadata.readable) { 'no readable loader metadata' } elseif ($metadata.modId -ine 'cma') { "mod id '$($metadata.modId)'" } else { $fit.reason }
         throw "$($row.jarName) is not a valid $($row.loader) $($row.minecraftVersion) CMA jar: $why."
     }
+    $nestedBaritone = Get-CmaJarNestedBaritone -Path $source -MinecraftVersion ([string]$row.minecraftVersion) -Loader ([string]$row.loader) -RepositoryRoot $root
+    if (-not $nestedBaritone.ok) {
+        throw "$($row.jarName) failed nested Baritone verification ($($nestedBaritone.code)): $($nestedBaritone.reason)"
+    }
     $entry.sha256 = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash.ToLowerInvariant()
     $plan += [pscustomobject]@{ entry = $entry; source = $source; present = $true }
 }

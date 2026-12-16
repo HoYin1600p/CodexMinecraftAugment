@@ -6,6 +6,8 @@ base {
     archivesName = "CodexMinecraftAugment-fabric-${minecraft_version}"
 }
 
+apply from: file("../../../gradle/cma-baritone.gradle")
+
 sourceSets {
     test {
         java.srcDir(rootProject.file("common/src/test/java"))
@@ -25,6 +27,12 @@ dependencies {
     implementation "net.fabricmc:fabric-loader:${fabric_loader_version}"
     implementation "net.fabricmc.fabric-api:fabric-api:${fabric_api_version}"
     compileOnly("com.terraformersmc:modmenu:${modmenu_version}") { transitive = false }
+    if (cmaBaritone.coord) {
+        implementation cmaBaritone.coord
+        if (cmaBaritone.embedded) {
+            include cmaBaritone.coord
+        }
+    }
 
     testImplementation platform("org.junit:junit-bom:5.11.4")
     testImplementation "org.junit.jupiter:junit-jupiter"

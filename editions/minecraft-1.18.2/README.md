@@ -1,7 +1,7 @@
 # CMA 1.18.2 edition (Fabric)
 
-A standalone Java 17 Fabric edition with the same protocol v1 loopback bridge and shared 117-action
-base catalog as the other standalone editions (`editions/minecraft-26.1` adds `+ui.hover` for 118). The repository root remains the separate Forge 1.18.2 build.
+A standalone Java 17 Fabric edition with the same protocol v1 loopback bridge and shared 123-action
+base catalog as the other standalone editions (`editions/minecraft-26.1` adds `+ui.hover` for 124). The repository root remains the separate Forge 1.18.2 build.
 The bridge uses the same token, settings file, result fields, action queue, native plans and
 observation routes. It starts disabled and accepts authenticated loopback requests only.
 
@@ -57,7 +57,7 @@ Give every client its own port when several run at once (for example Fabric 4766
 ./scripts/history/Register-CmaInstanceHistory.ps1 -GameRoot '<game root>'
 ```
 
-Local Fabric commands: `/cma bridge status|start|stop|arm|disarm|token rotate`.
+Local Fabric commands: `/cma bridge status|start|stop|arm|disarm|token rotate` and `/cma baritone status|stop|policy|goto <x> <y> <z> [radius]`.
 
 ## Drive it
 
@@ -66,7 +66,7 @@ Local Fabric commands: `/cma bridge status|start|stop|arm|disarm|token rotate`.
 ./scripts/cma-cli.ps1 invoke -Action screen.enter_world -ArgumentsJson '{"folderId":"Testing"}' -Compact -BaseUrl ... -TokenFile ...
 ```
 
-`GET /v1/actions?index=true` is the authoritative action list (117 actions; the Forge 1.18.2 root build has 192).
+`GET /v1/actions?index=true` is the authoritative action list (123 actions; the Forge 1.18.2 root build has 193).
 `scripts/cma-edition-parity.ps1` lists the difference. Ported with the Forge contracts (tier 1):
 
 | Area | Actions |
@@ -80,15 +80,24 @@ Local Fabric commands: `/cma bridge status|start|stop|arm|disarm|token rotate`.
 | Client | `client.hud`, `client.resize`, `client.disconnect`, `client.quit`, `client.fullscreen`, `client.render_distance`, `client.gui_scale`, `client.video_settings`, `client.reload_resources` |
 | Input | `key.press`, `key.release`, `key.tap`, `key.release_all`, `key.raw`, `mouse.scroll`, `input.apply`, `input.pulse`, `input.catalog`, `input.bindings`, `input.conflicts`, `input.recent`, `input.trace`, `window.pointer`, `window.button`, `window.click`, `window.scroll`, `window.key`, `window.type`, `window.release` |
 | Inventory and recipes | `inventory.inspect`, `inventory.tooltip`, `inventory.select`, `inventory.click`, `recipe.search`, `recipe.plan`, `recipe.craft` (integrated-server RecipeManager in singleplayer, unlocked client RecipeManager recipes on servers; the result names the source) |
-| World | `world.inspect.block`, `world.inspect.ticks`, `world.pick_block`, `world.inspect.blocks`, `world.inspect.crosshair`, `world.inspect.entities`, `world.aim.block`, `world.aim.point`, `world.aim.entity`, `world.use.block`, `world.use.entity`, `world.attack.entity`, `world.mine.block`, `world.find.nearest`, `world.find.connected`, `world.checkpoint.save`/`list`/`delete`/`clear` (checkpoints last for the session) |
+| Baritone | `baritone.goto`, `baritone.stop`, `baritone.policy`, `baritone.status` |
+| World | `world.inspect.block`, `world.inspect.ticks`, `world.pick_block`, `world.inspect.blocks`, `world.inspect.crosshair`, `world.inspect.entities`, `world.aim.block`, `world.aim.point`, `world.aim.entity`, `world.use.block`, `world.use.entity`, `world.attack.entity`, `world.mine.block`, `world.find.nearest`, `world.find.connected`, `world.checkpoint.save`/`list`/`return`/`delete`/`clear` (checkpoints last for the session), `world.harvest.tree` |
 | Screens | `screen.enter_world`, `screen.worlds`, `screen.open_world`, `screen.create_world`, `screen.servers`, `screen.join_server`, `screen.connect`, `screen.respawn`, `screen.open_pause_menu`, `screen.open_mod_config` (Fabric through Mod Menu when installed), `screen.close`, `screen.inspect`, `screen.creative_tab`, `ui.click`, `ui.scroll` (with `modifiers`), `ui.key`, `ui.type`, `ui.replace_text`, `ui.gesture` |
 | Tasks and diagnostics | `task.begin`, `task.status`, `task.complete`, `task.abort`, `diagnostics.snapshot`, `diagnostics.threads`, `diagnostics.marker`, `diagnostics.bundle`, `render.status` |
 
-Not yet in this edition (tier 2, mod integrations and root-only helpers): Baritone (`baritone.*`,
-`world.checkpoint.return`, `world.harvest.tree`), `world.inspect.box`, ReplayMod (`replay.*`, `actor.*`),
-`clipboard.*`, JEI (`jei.*`), shaders (`shader.*`, `assert.shader`), Distant Horizons (`dh.*`,
-`assert.dh`), Spark benchmarks and profiling (`benchmark.*`, `profile.*`), `defense.*`, and the Vault Hunters
-actions (`vault.*`). Background control leases (`/v1/control`) return HTTP 503.
+Not yet in this edition (tier 2, mod integrations and root-only helpers): `world.inspect.box`, ReplayMod
+(`replay.*`, `actor.*`), `clipboard.*`, JEI (`jei.*`), shaders (`shader.*`, `assert.shader`), Distant
+Horizons (`dh.*`, `assert.dh`), Spark benchmarks and profiling (`benchmark.*`, `profile.*`), `defense.*`,
+and the Vault Hunters actions (`vault.*`). Background control leases (`/v1/control`) return HTTP 503.
+
+## Baritone
+
+- **Embedded runtime:** Nests the unmodified official `cabaletta/baritone` `v1.8.6` Fabric release (`kind: "release"`, commit `1d090d42`, `baritone-unoptimized-fabric-1.8.6.jar`), pure Java under LGPL-3.0-or-later with no native code (see [`third_party/baritone/NOTICE.md`](../../third_party/baritone/NOTICE.md)).
+- **Actions (6):** `baritone.goto`, `baritone.stop`, `baritone.policy`, `baritone.status`, `world.checkpoint.return`, and `world.harvest.tree` (`world.harvest.tree` uses `focusRequirement: "none"` on editions vs `"focused"` on root). Because the edition action queue runs sequentially, `baritone.status` reports state between actions; use `/cma baritone status` to inspect an in-flight navigation synchronously on the client thread.
+- **Commands:** `/cma baritone status|stop|policy|goto <x> <y> <z> [radius]`.
+- **Configuration (`[baritone]` in `config/cma/cma-client.toml`):** Non-destructive defaults: `enabled = true`, `allowBreak = false`, `allowPlace = false`, `allowInventory = false`, `allowWaterBucketFall = false`, `allowPortals = false`, `chatCommands = false`, `renderPath = false`, `renderGoal = false`, `navigationTimeoutTicks = 12000` (`20..144000`). Call `baritone.policy` to reload `[baritone]` edits from disk and reapply policy without restarting the client.
+- **Always-loaded runtime & lockdown:** Baritone is always loaded as a nested mod (Fabric mod ID `baritone`; Forge/NeoForge editions advertise `baritoe` in the mod list sent to servers), and its mixins remain loaded even when the bridge is off or `[baritone] enabled = false`. Setting `enabled = false` keeps Baritone unconditionally locked down (chat/prefix control and all destructive/render flags forced off) without unloading it.
+- **Single-runtime rule:** Never install a second standalone Baritone or Meteor JAR alongside CMA in `mods/`. CMA checks both pinned and measured runtime provenance and fails closed on duplicate or mismatched runtimes.
 
 Edition differences: `screen.create_world` accepts survival, creative, adventure and hardcore.
 `screen.enter_world` and `screen.open_world` take `confirmExperimental` (default true) and answer the experimental load warning

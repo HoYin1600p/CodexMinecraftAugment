@@ -17,6 +17,7 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.registries.ForgeRegistries;
 
@@ -135,6 +136,9 @@ public final class HarvestActions {
                     private int elapsedTicks;
                     private BlockPos navigationTarget;
                     private int navigationRadius = 2;
+                    private int retryNavigationRadius = -1;
+                    private boolean awaitingRetryMove;
+                    private Vec3 retryStartPosition;
                     private int navigationIdleTicks;
                     private boolean collectingDrops;
                     private int collectionTicks;
@@ -175,12 +179,18 @@ public final class HarvestActions {
                                     if (outcome.message().contains("Crosshair could not acquire")
                                             && miningRetries++ < 3) {
                                         navigationTarget = null;
+                                        retryNavigationRadius = Math.max(0, navigationRadius - 1);
+                                        awaitingRetryMove = false;
+                                        retryStartPosition = current.player.position();
                                         collectionTarget = null;
                                         return null;
                                     }
                                     return finish(false, "Tree mining failed: " + outcome.message(), current);
                                 }
                                 miningRetries = 0;
+                                retryNavigationRadius = -1;
+                                awaitingRetryMove = false;
+                                retryStartPosition = null;
                             } catch (Exception exception) {
                                 return finish(false, "Tree mining failed: " + exception, current);
                             }
@@ -243,7 +253,7 @@ public final class HarvestActions {
                             if (++collectionIdleTicks >= 10) {
                                 collectionIdleTicks = 0;
                                 BlockPos blockingLeaf = visibleLeafInCorridor(
-                                        current.level, current.player, dropTarget);
+                                        current.level, current.player, dropTarget, effectivePickReach(current));
                                 if (blockingLeaf != null && clearedLeaves < MAX_OBSTRUCTING_LEAVES) {
                                     baritone.getPathingBehavior().cancelEverything();
                                     collectionTarget = null;
@@ -269,17 +279,25 @@ public final class HarvestActions {
                             return finish(true, "Harvested connected tree", current);
                         }
 
-                        BlockPos reachable = remaining.stream()
-                                .filter(pos -> current.player.getEyePosition().distanceTo(
-                                        WorldInspector.targetPoint(current.level, pos, current.level.getBlockState(pos))) <= 4.75D)
-                                .filter(pos -> WorldInspector.isBlockVisible(
-                                        current.level,
-                                        current.player,
-                                        pos,
-                                        WorldInspector.targetPoint(
-                                                current.level, pos, current.level.getBlockState(pos))))
-                                .findFirst()
-                                .orElse(null);
+                        if (awaitingRetryMove) {
+                            boolean retryNavActive = baritone.getCustomGoalProcess().isActive()
+                                    || baritone.getPathingBehavior().getInProgress().isPresent()
+                                    || baritone.getPathingBehavior().hasPath();
+                            boolean movedCloser = retryStartPosition != null
+                                    && current.player.position().distanceTo(retryStartPosition) >= 0.4D;
+                            if (movedCloser || !retryNavActive) {
+                                awaitingRetryMove = false;
+                                retryStartPosition = null;
+                            }
+                        }
+
+                        double pickReach = effectivePickReach(current);
+                        BlockPos reachable = (retryNavigationRadius >= 0 || awaitingRetryMove)
+                                ? null
+                                : remaining.stream()
+                                        .filter(pos -> hasVisibleAimPoint(current.level, current.player, pos, pickReach))
+                                        .findFirst()
+                                        .orElse(null);
                         if (reachable != null) {
                             baritone.getPathingBehavior().cancelEverything();
                             navigationTarget = null;
@@ -294,7 +312,7 @@ public final class HarvestActions {
                         BlockPos obstructed = remaining.stream()
                                 .filter(pos -> current.player.getEyePosition().distanceTo(
                                         WorldInspector.targetPoint(
-                                                current.level, pos, current.level.getBlockState(pos))) <= 4.75D)
+                                                current.level, pos, current.level.getBlockState(pos))) <= pickReach + 0.5D)
                                 .findFirst()
                                 .orElse(null);
                         if (obstructed != null && clearedLeaves < MAX_OBSTRUCTING_LEAVES) {
@@ -303,7 +321,9 @@ public final class HarvestActions {
                             BlockPos blocker = WorldInspector.firstBlockingBlock(
                                             current.level, current.player, target)
                                     .orElse(null);
-                            if (blocker != null && current.level.getBlockState(blocker).is(BlockTags.LEAVES)) {
+                            if (blocker != null
+                                    && current.level.getBlockState(blocker).is(BlockTags.LEAVES)
+                                    && hasVisibleAimPoint(current.level, current.player, blocker, pickReach)) {
                                 baritone.getPathingBehavior().cancelEverything();
                                 navigationTarget = null;
                                 try {
@@ -320,7 +340,13 @@ public final class HarvestActions {
                         BlockPos next = remaining.get(0);
                         if (!next.equals(navigationTarget)) {
                             navigationTarget = next;
-                            navigationRadius = 2;
+                            if (retryNavigationRadius >= 0) {
+                                navigationRadius = retryNavigationRadius;
+                                retryNavigationRadius = -1;
+                                awaitingRetryMove = true;
+                            } else {
+                                navigationRadius = 2;
+                            }
                             navigationIdleTicks = 0;
                             BlockPos groundLevelTarget = new BlockPos(
                                     next.getX(), current.player.blockPosition().getY(), next.getZ());
@@ -427,10 +453,27 @@ public final class HarvestActions {
         return nearest == null ? null : nearest.blockPosition();
     }
 
+    private static double effectivePickReach(Minecraft current) {
+        double raw = current != null && current.gameMode != null ? current.gameMode.getPickRange() : 4.5D;
+        return Math.max(3.0D, raw - 0.1D);
+    }
+
+    private static boolean hasVisibleAimPoint(ClientLevel level, LocalPlayer player, BlockPos pos, double maxReach) {
+        BlockState state = level.getBlockState(pos);
+        Vec3 eye = player.getEyePosition();
+        for (Vec3 point : WorldActions.candidateAimPoints(level, pos, state, eye)) {
+            if (eye.distanceTo(point) <= maxReach && WorldInspector.isBlockVisible(level, player, pos, point)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static BlockPos visibleLeafInCorridor(
             ClientLevel level,
             LocalPlayer player,
-            BlockPos target
+            BlockPos target,
+            double pickReach
     ) {
         BlockPos playerPos = player.blockPosition();
         int minX = Math.min(playerPos.getX(), target.getX()) - 1;
@@ -445,15 +488,16 @@ public final class HarvestActions {
             for (int y = minY; y <= maxY; y++) {
                 for (int z = minZ; z <= maxZ; z++) {
                     BlockPos pos = new BlockPos(x, y, z);
+                    if (!level.getChunkSource().hasChunk(pos.getX() >> 4, pos.getZ() >> 4)) {
+                        continue;
+                    }
                     var state = level.getBlockState(pos);
                     if (!state.is(BlockTags.LEAVES)) {
                         continue;
                     }
                     Vec3 point = WorldInspector.targetPoint(level, pos, state);
                     double distance = player.getEyePosition().distanceToSqr(point);
-                    if (distance > 4.75D * 4.75D
-                            || distance >= nearestDistance
-                            || !WorldInspector.isBlockVisible(level, player, pos, point)) {
+                    if (distance >= nearestDistance || !hasVisibleAimPoint(level, player, pos, pickReach)) {
                         continue;
                     }
                     nearest = pos;

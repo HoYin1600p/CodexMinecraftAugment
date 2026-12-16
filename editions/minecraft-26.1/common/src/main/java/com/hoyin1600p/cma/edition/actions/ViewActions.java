@@ -40,7 +40,7 @@ final class ViewActions {
                     float pitchDelta = (float) arguments.number("pitchDelta");
                     return SimpleAction.immediate("world.turn", "Turn by " + yawDelta + "/" + pitchDelta, context -> {
                         LocalPlayer player = Describe.requirePlayer(context.minecraft());
-                        setRotation(player, player.getYRot() + yawDelta, Mth.clamp(player.getXRot() + pitchDelta, -90.0F, 90.0F));
+                        setRotation(player, player.getYRot() + yawDelta, Math.max(-90.0F, Math.min(90.0F, player.getXRot() + pitchDelta)));
                         return ActionOutcome.success("View turned", rotation(player));
                     });
                 },
@@ -78,7 +78,7 @@ final class ViewActions {
         double horizontal = Math.sqrt(delta.x * delta.x + delta.z * delta.z);
         float yaw = (float) (Mth.atan2(delta.z, delta.x) * Mth.RAD_TO_DEG) - 90.0F;
         float pitch = (float) -(Mth.atan2(delta.y, horizontal) * Mth.RAD_TO_DEG);
-        setRotation(player, yaw, Mth.clamp(pitch, -90.0F, 90.0F));
+        setRotation(player, yaw, Math.max(-90.0F, Math.min(90.0F, pitch)));
     }
 
     static void setRotation(LocalPlayer player, float yaw, float pitch) {

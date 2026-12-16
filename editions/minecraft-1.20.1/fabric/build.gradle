@@ -2,6 +2,7 @@ plugins {
     id 'fabric-loom' version "${fabric_loom_version}"
 }
 base.archivesName = "CodexMinecraftAugment-fabric-${minecraft_version}"
+apply from: file('../../../gradle/cma-baritone.gradle')
 repositories {
     maven { url = 'https://maven.terraformersmc.com/releases' }
 }
@@ -11,6 +12,12 @@ dependencies {
     modImplementation "net.fabricmc:fabric-loader:${fabric_loader_version}"
     modImplementation "net.fabricmc.fabric-api:fabric-api:${fabric_api_version}"
     modCompileOnly("com.terraformersmc:modmenu:${modmenu_version}") { transitive = false }
+    if (cmaBaritone.coord) {
+        modImplementation cmaBaritone.coord
+        if (cmaBaritone.embedded) {
+            include cmaBaritone.coord
+        }
+    }
     testImplementation platform('org.junit:junit-bom:5.11.4')
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'

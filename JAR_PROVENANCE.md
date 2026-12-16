@@ -6,20 +6,20 @@ The canonical complete root Forge 1.18.2 CMA `0.18.3-dev` artifact is tracked at
 
 ```text
 libs/CodexMinecraftAugment-0.18.3-dev.jar
-SHA256 B5309F45FF8DF2313ED3A80E9276174FA6D633923D7428EB5FCF53D987911E43
+SHA256 1BA00FEEFF3238C9BBC80341437A3B9BE0DE2CE9AB85C30A8CA4C1586C23138B
 ```
 
 It is an exact copy of the reobfuscated Forge JarJar output from `build/libs/`
-built from source tree `136e662` (carrying the pre-history-rewrite build stamp
-`0.18.3-dev+341.9b314e6` inside `META-INF/mods.toml` and `META-INF/MANIFEST.MF`,
+built from clean source commit `7801a8a` (carrying build stamp
+`0.18.3-dev+374.7801a8a` inside `META-INF/mods.toml` and `META-INF/MANIFEST.MF`,
 copied to the stable deployment filename `libs/CodexMinecraftAugment-0.18.3-dev.jar`):
 
 ```text
-build/libs/CodexMinecraftAugment-forge-1.18.2-0.18.3-dev+341.9b314e6.jar
+build/libs/CodexMinecraftAugment-forge-1.18.2-0.18.3-dev+374.7801a8a.jar
 ```
 
 `updates/manifest.json` is the authoritative hash manifest for the root JAR and all
-published edition JARs under `libs/editions/`.
+22 published edition JARs under `libs/editions/` (23 total targets including MC `26.4`).
 
 The complete artifact contains the pinned Baritone 1.8.6 nested runtime. The
 similarly named `-slim` build output omits Baritone and is not the deployment

@@ -482,6 +482,8 @@ public final class BridgeActionSchemas {
                         "Maximum near-goal radius if the exact goal is unreachable."), 0, 128));
         add(values, "baritone.stop", "navigation", false, "Stop active Baritone navigation.");
         add(values, "baritone.policy", "navigation", false, "Reapply the configured Baritone safety policy.");
+        add(values, "baritone.status", "navigation", true,
+                "Read embedded Baritone runtime, pathing and policy state.");
 
         add(values, "benchmark.status", "benchmark", true, "Read native CMA benchmark status; runs alongside an active benchmark.run.");
         add(values, "benchmark.configure", "benchmark", false, "Configure session-only native benchmark settings.",

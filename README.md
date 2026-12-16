@@ -4,17 +4,17 @@ CMA (`0.18.3-dev`) is a client-only Minecraft mod with a zero-dependency Python 
 
 ## Supported Targets
 
-All targets are client-side only and share protocol v1, `PlayerSafety`/`IncidentTracker` telemetry, `teleport.safe`, fail-fast `MoveProgress`, and headless `suppressMouseGrab`.
+All 23 targets are client-side only, embed pure-Java LGPL-3.0 Baritone ([`third_party/baritone/NOTICE.md`](third_party/baritone/NOTICE.md)), and share protocol v1, `PlayerSafety`/`IncidentTracker` telemetry, `teleport.safe`, fail-fast `MoveProgress`, and headless `suppressMouseGrab`.
 
 | Minecraft | Loaders | Java | Path | Actions |
 | --- | --- | --- | --- | --- |
-| `1.18.2` | Forge (root, embedded Baritone 1.8.6) | 17 | `.` | **192** |
-| `1.18.2` | Fabric | 17 | [`editions/minecraft-1.18.2`](editions/minecraft-1.18.2/README.md) | **117** |
-| `1.20.1` | Fabric, Forge | 17 | [`editions/minecraft-1.20.1`](editions/minecraft-1.20.1/README.md) | **117** |
-| `1.21.1` | Fabric, NeoForge, Forge | 21 | [`editions/minecraft-1.21.1`](editions/minecraft-1.21.1/README.md) | **117** |
-| `1.21.8` | Fabric, NeoForge | 21 | [`editions/minecraft-1.21.8`](editions/minecraft-1.21.8/README.md) | **117** |
-| `1.21.9` | Fabric, NeoForge | 21 | [`editions/minecraft-1.21.9`](editions/minecraft-1.21.9/README.md) | **117** |
-| `26.1.2`, `26.2`, `26.3` | Fabric, NeoForge, Forge | 25 | [`editions/minecraft-26.1`](editions/minecraft-26.1/README.md) | **118** |
+| `1.18.2` | Forge (root) | 17 | `.` | **193** |
+| `1.18.2` | Fabric | 17 | [`editions/minecraft-1.18.2`](editions/minecraft-1.18.2/README.md) | **123** |
+| `1.20.1` | Fabric, Forge | 17 | [`editions/minecraft-1.20.1`](editions/minecraft-1.20.1/README.md) | **123** |
+| `1.21.1` | Fabric, NeoForge, Forge | 21 | [`editions/minecraft-1.21.1`](editions/minecraft-1.21.1/README.md) | **123** |
+| `1.21.8` | Fabric, NeoForge | 21 | [`editions/minecraft-1.21.8`](editions/minecraft-1.21.8/README.md) | **123** |
+| `1.21.9` | Fabric, NeoForge | 21 | [`editions/minecraft-1.21.9`](editions/minecraft-1.21.9/README.md) | **123** |
+| `26.1.2`, `26.2`, `26.3`, `26.4` | Fabric, NeoForge, Forge | 25 | [`editions/minecraft-26.1`](editions/minecraft-26.1/README.md) | **124** |
 
 ## Requirements & Quick Start
 
@@ -49,7 +49,7 @@ cma instance quit --instance "<Prism name>"
 cma mcp config --client claude   # or: codex (TOML), json, all
 ```
 
-`cma instance install --auto` installs the hash-verified prebuilt complete JAR for the instance's MC version and loader; build from source with `cma targets build` (or `.\gradlew.bat build` for root Forge 1.18.2). Always install the complete (non-`-slim`) JAR while the client is stopped; never install a separate Baritone JAR alongside root CMA.
+`cma instance install --auto` installs the hash-verified prebuilt complete JAR for the instance's MC version and loader; build from source with `cma targets build` (or `.\gradlew.bat build` for root Forge 1.18.2). Always install the complete (non-`-slim`) JAR while the client is stopped; never install a separate Baritone JAR alongside CMA.
 
 ## Repository Pointers
 

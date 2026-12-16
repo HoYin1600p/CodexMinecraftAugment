@@ -1,6 +1,12 @@
 package com.hoyin1600p.cma.edition.config;
 
+import com.hoyin1600p.cma.baritone.BaritonePolicy;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -19,6 +25,7 @@ class EditionSettingsTest {
         assertEquals(47653, settings.bridge().port());
         assertTrue(settings.auditLogEnabled());
         assertEquals(144000, settings.maxActionTicks());
+        assertEquals(BaritonePolicy.defaults(), settings.baritone());
     }
 
     @Test
@@ -64,5 +71,62 @@ class EditionSettingsTest {
     @Test
     void rejectsMalformedLine() {
         assertThrows(IllegalArgumentException.class, () -> EditionSettings.parse("[bridge]\nenabled", "test"));
+    }
+
+    @Test
+    void parsesBaritoneSectionAndRejectsOutOfRangeTimeout() {
+        String toml = String.join("\n",
+                "[baritone]",
+                "\tenabled = false",
+                "\tallowBreak = true",
+                "\tallowPlace = false",
+                "\tallowInventory = true",
+                "\tallowWaterBucketFall = false",
+                "\tallowPortals = true",
+                "\tchatCommands = false",
+                "\trenderPath = true",
+                "\trenderGoal = true",
+                "\tnavigationTimeoutTicks = 600");
+
+        EditionSettings settings = EditionSettings.parse(toml, "test");
+        BaritonePolicy baritone = settings.baritone();
+
+        assertFalse(baritone.enabled());
+        assertTrue(baritone.allowBreak());
+        assertFalse(baritone.allowPlace());
+        assertTrue(baritone.allowInventory());
+        assertFalse(baritone.allowWaterBucketFall());
+        assertTrue(baritone.allowPortals());
+        assertFalse(baritone.chatCommands());
+        assertTrue(baritone.renderPath());
+        assertTrue(baritone.renderGoal());
+        assertEquals(600, baritone.navigationTimeoutTicks());
+
+        IllegalArgumentException tooLow = assertThrows(IllegalArgumentException.class,
+                () -> EditionSettings.parse("[baritone]\nnavigationTimeoutTicks = 19", "test"));
+        assertTrue(tooLow.getMessage().contains("baritone.navigationTimeoutTicks"));
+
+        IllegalArgumentException tooHigh = assertThrows(IllegalArgumentException.class,
+                () -> EditionSettings.parse("[baritone]\nnavigationTimeoutTicks = 144001", "test"));
+        assertTrue(tooHigh.getMessage().contains("baritone.navigationTimeoutTicks"));
+    }
+
+    @Test
+    void defaultFileRoundTripAndReloadBaritonePolicy(@TempDir Path configDir) throws Exception {
+        assertEquals(BaritonePolicy.defaults(), EditionSettings.reloadBaritonePolicy(configDir));
+
+        EditionSettings created = EditionSettings.loadOrCreate(configDir);
+        assertEquals(BaritonePolicy.defaults(), created.baritone());
+
+        Path configFile = configDir.resolve(EditionSettings.FILE_NAME);
+        String text = Files.readString(configFile, StandardCharsets.UTF_8);
+        assertTrue(text.contains("[baritone]"));
+        assertTrue(text.contains("navigationTimeoutTicks = 12000"));
+
+        Files.writeString(configFile, "[baritone]\nenabled = false\nnavigationTimeoutTicks = 2400\n",
+                StandardCharsets.UTF_8);
+        BaritonePolicy reloaded = EditionSettings.reloadBaritonePolicy(configDir);
+        assertFalse(reloaded.enabled());
+        assertEquals(2400, reloaded.navigationTimeoutTicks());
     }
 }

@@ -1,6 +1,6 @@
 # CMA 26.x edition (Fabric, Forge and NeoForge)
 
-Minecraft 26.1.2, 26.2 and 26.3 client mods for Fabric, Forge and NeoForge that speak the same protocol v1
+Minecraft 26.1.2, 26.2, 26.3 and 26.4 client mods for Fabric, Forge and NeoForge that speak the same protocol v1
 loopback bridge as the 1.18.2 Forge edition. The goal is full parity with the Forge edition: the core
 test harness (tier 1) is ported with the Forge action contracts, so repository scripts such as
 `scripts/cma-cli.ps1`, `cma-native-plan.ps1`, `cma-fast-session.ps1` and `cma-new-world.ps1` work
@@ -58,7 +58,7 @@ The jars are `fabric/build/libs/CodexMinecraftAugment-fabric-26.1.2-<version>.ja
 unobfuscated, so each jar runs both in its loader's dev run (`<project>/<loader>/run/mods/`) and in a
 normal instance. The unit tests run with the Fabric build.
 
-### Minecraft 26.2, 26.3 and other versions
+### Minecraft 26.2, 26.3, 26.4 and other versions
 
 Build any supported version with the repository script (builds `fabric`, `forge`, `neoforge`, or `all`):
 
@@ -73,16 +73,16 @@ or pass the profile's values to Gradle yourself (each `versions/<version>.proper
 ./gradlew clean buildAll -Pminecraft_version=26.3 -Pjava_version=25 -Ploaders=fabric,forge,neoforge \
   -Pfabric_loader_version=0.19.5 -Pfabric_api_version=0.162.0+26.3 -Pforge_version=26.3-66.0.10 \
   -Pneoforge_version=26.3.0.67-beta -Pforgegradle_version=7.0.40 -Pmoddevgradle_version=2.0.148 \
-  -Pmodmenu_version=22.0.0-alpha.1 -Pmod_version=0.2.5+26.3
+  -Pmodmenu_version=22.0.0-alpha.1 -Pmod_version=0.3.0+26.3
 ```
 
 Every profile declares `java_version` (25) and `loaders` (a comma-separated list of `fabric`, `forge`, `neoforge`).
 `settings.gradle` includes only those loader projects, and `buildAll` builds exactly that set. When no `loaders`
 property is supplied the settings include all three. `gradle.properties` is the Minecraft 26.1.2 profile; Forge
-builds for 26.1.2 (64.1.3), 26.2 (65.1.3) and 26.3 (66.0.10) from the same sources.
+builds for 26.1.2 (64.1.3), 26.2 (65.1.3), 26.3 (66.0.10) and 26.4 from the same sources.
 
-Each version's Minecraft, Fabric loader, Fabric API, Forge, ForgeGradle, NeoForge, ModDevGradle and mod versions live in
-`versions/<minecraft version>.properties` (`26.1.2`, `26.2`, `26.3`); add a file there for a new version. The script
+Each version's Minecraft, Fabric loader, Fabric API, Forge, ForgeGradle, NeoForge, ModDevGradle, Baritone and mod versions live in
+`versions/<minecraft version>.properties` (`26.1.2`, `26.2`, `26.3`, `26.4`); add a file there for a new version. The script
 passes every value of the profile (Gradle configures the selected loader subprojects even for a one-loader build), runs
 on a Java 25 JDK (`JAVA_HOME_25`, or one found under the usual install folders; the machine default may be
 Java 17), uses a CMA-only Gradle user home in the shadow workspace (another idle Gradle daemon can
@@ -93,8 +93,8 @@ Client APIs that moved between versions (screen, overlay, HUD, chat, main render
 section count, swinging, windowing and raw input) are reached through the adapter classes `ClientCompat`,
 `ClientSettingsCompat`, `ObservationCompat`, `WindowCompat` and `WindowEvents`, plus the adapter-owned mixins
 that hook `InputConstants`. The build selects `common/src/mc<major.minor>` when it exists, otherwise the newest
-adapter directory no newer than the target version. Minecraft 26.1.x uses `mc26.1`, 26.2 uses `mc26.2` and 26.3
-uses `mc26.3`, for every selected loader.
+adapter directory no newer than the target version. Minecraft 26.1.x uses `mc26.1`, 26.2 uses `mc26.2`, 26.3
+uses `mc26.3`, and 26.4 uses `mc26.4` when present (falling back to `mc26.3`), for every selected loader.
 
 Minecraft 26.3 replaced GLFW with SDL3 and moved the OpenGL backend into `renderpearl`. The action contract does
 not change: `mc26.3` keeps GLFW key codes, GLFW modifier bits and zero-based mouse buttons as arguments and converts
@@ -122,7 +122,7 @@ Give every client its own port when several run at once (for example Fabric 4766
 ./scripts/history/Register-CmaInstanceHistory.ps1 -GameRoot '<game root>'
 ```
 
-Local commands on all loaders: `/cma bridge status|start|stop|arm|disarm|token rotate`.
+Local commands on all loaders: `/cma bridge status|start|stop|arm|disarm|token rotate` and `/cma baritone status|stop|policy|goto <x> <y> <z> [radius]`.
 
 ## Drive it
 
@@ -131,7 +131,7 @@ Local commands on all loaders: `/cma bridge status|start|stop|arm|disarm|token r
 ./scripts/cma-cli.ps1 invoke -Action screen.enter_world -ArgumentsJson '{"folderId":"Testing"}' -Compact -BaseUrl ... -TokenFile ...
 ```
 
-`GET /v1/actions?index=true` is the authoritative action list (118 actions; the Forge 1.18.2 root build has 192).
+`GET /v1/actions?index=true` is the authoritative action list (124 actions; the Forge 1.18.2 root build has 193).
 `scripts/cma-edition-parity.ps1` lists the difference. Ported with the Forge contracts (tier 1):
 
 | Area | Actions |
@@ -145,15 +145,29 @@ Local commands on all loaders: `/cma bridge status|start|stop|arm|disarm|token r
 | Client | `client.hud`, `client.resize`, `client.disconnect`, `client.quit`, `client.fullscreen`, `client.render_distance`, `client.gui_scale`, `client.video_settings`, `client.reload_resources` |
 | Input | `key.press`, `key.release`, `key.tap`, `key.release_all`, `key.raw`, `mouse.scroll`, `input.apply`, `input.pulse`, `input.catalog`, `input.bindings`, `input.conflicts`, `input.recent`, `input.trace`, `window.pointer`, `window.button`, `window.click`, `window.scroll`, `window.key`, `window.type`, `window.release` |
 | Inventory and recipes | `inventory.inspect`, `inventory.tooltip`, `inventory.select`, `inventory.click`, `recipe.search`, `recipe.plan`, `recipe.craft` (integrated-server RecipeManager in singleplayer, client recipe displays on servers; the result names the source) |
-| World | `world.inspect.block`, `world.inspect.ticks`, `world.pick_block`, `world.inspect.blocks`, `world.inspect.crosshair`, `world.inspect.entities`, `world.aim.block`, `world.aim.point`, `world.aim.entity`, `world.use.block`, `world.use.entity`, `world.attack.entity`, `world.mine.block`, `world.find.nearest`, `world.find.connected`, `world.checkpoint.save`/`list`/`delete`/`clear` (checkpoints last for the session) |
+| Baritone | `baritone.goto`, `baritone.stop`, `baritone.policy`, `baritone.status` |
+| World | `world.inspect.block`, `world.inspect.ticks`, `world.pick_block`, `world.inspect.blocks`, `world.inspect.crosshair`, `world.inspect.entities`, `world.aim.block`, `world.aim.point`, `world.aim.entity`, `world.use.block`, `world.use.entity`, `world.attack.entity`, `world.mine.block`, `world.find.nearest`, `world.find.connected`, `world.checkpoint.save`/`list`/`return`/`delete`/`clear` (checkpoints last for the session), `world.harvest.tree` |
 | Screens | `screen.enter_world`, `screen.worlds`, `screen.open_world`, `screen.create_world`, `screen.servers`, `screen.join_server`, `screen.connect`, `screen.respawn`, `screen.open_pause_menu`, `screen.open_mod_config` (NeoForge and Forge config factories; Fabric through Mod Menu when installed), `screen.close`, `screen.inspect`, `screen.creative_tab`, `ui.click`, `ui.hover` (holds a GUI-scaled cursor so hover states and tooltips render; `clear=true` releases it), `ui.scroll` (with `modifiers`), `ui.key`, `ui.type`, `ui.replace_text`, `ui.gesture` |
 | Tasks and diagnostics | `task.begin`, `task.status`, `task.complete`, `task.abort`, `diagnostics.snapshot`, `diagnostics.threads`, `diagnostics.marker`, `diagnostics.bundle`, `render.status` |
 
-Not yet in this edition (tier 2, mod integrations and root-only helpers): Baritone (`baritone.*`,
-`world.checkpoint.return`, `world.harvest.tree`), `world.inspect.box`, ReplayMod (`replay.*`, `actor.*`),
-`clipboard.*`, JEI (`jei.*`), shaders (`shader.*`, `assert.shader`), Distant Horizons (`dh.*`,
-`assert.dh`), Spark benchmarks and profiling (`benchmark.*`, `profile.*`), `defense.*`, and the Vault Hunters
-actions (`vault.*`). Background control leases (`/v1/control`) return HTTP 503.
+Not yet in this edition (tier 2, mod integrations and root-only helpers): `world.inspect.box`, ReplayMod
+(`replay.*`, `actor.*`), `clipboard.*`, JEI (`jei.*`), shaders (`shader.*`, `assert.shader`), Distant
+Horizons (`dh.*`, `assert.dh`), Spark benchmarks and profiling (`benchmark.*`, `profile.*`), `defense.*`,
+and the Vault Hunters actions (`vault.*`). Background control leases (`/v1/control`) return HTTP 503.
+
+## Baritone
+
+- **Embedded runtimes:** Every `26.x` loader build nests a custom source-built pure-Java LGPL-3.0-or-later `baritone-unoptimized-<loader>` runtime (`kind: "source-build"`, unmodified, using Baritone's in-tree pure-Java `#5117` elytra pathfinder and excluding `dev.babbaj:nether-pathfinder` native code; see [`third_party/baritone/NOTICE.md`](../../third_party/baritone/NOTICE.md)):
+  - `26.1.2`: `cabaletta/baritone` branch `26.1`, commit `ea39f87a` (`1.18.0+cma.src.ea39f87`)
+  - `26.2`: `cabaletta/baritone` branch `26.2`, commit `8503cbfe` (`1.19.0+cma.src.8503cbf`)
+  - `26.3`: `cabaletta/baritone` branch `26.3`, commit `5bb372ef` (`1.20.0+cma.src.5bb372e`)
+  - `26.4`: `MMZaini/baritone` branch `26.4`, commit `85d16b1169ea4889ece8f2d290a66d2ae3fd5b8f` (`1.21.0+cma.src.85d16b1`; corresponding-source upstream PR: `https://github.com/cabaletta/baritone/pull/5199`)
+- **Verification scope:** `26.2` and `26.3` (Fabric, Forge, NeoForge) passed full live Prism in-game verification; `26.4` Fabric and NeoForge passed Gradle `runClient` devrun launch-smoke verification; `26.1.2` (Fabric, Forge, NeoForge) and `26.4` Forge are build-and-package verified (no local Prism loader instance on the test machine).
+- **Actions (6):** `baritone.goto`, `baritone.stop`, `baritone.policy`, `baritone.status`, `world.checkpoint.return`, and `world.harvest.tree` (`world.harvest.tree` uses `focusRequirement: "none"` on editions vs `"focused"` on root). Because the edition action queue runs sequentially, `baritone.status` reports state between actions; use `/cma baritone status` to inspect an in-flight navigation synchronously on the client thread.
+- **Commands:** `/cma baritone status|stop|policy|goto <x> <y> <z> [radius]`.
+- **Configuration (`[baritone]` in `config/cma/cma-client.toml`):** Non-destructive defaults: `enabled = true`, `allowBreak = false`, `allowPlace = false`, `allowInventory = false`, `allowWaterBucketFall = false`, `allowPortals = false`, `chatCommands = false`, `renderPath = false`, `renderGoal = false`, `navigationTimeoutTicks = 12000` (`20..144000`). Call `baritone.policy` to reload `[baritone]` edits from disk and reapply policy without restarting the client.
+- **Always-loaded runtime & lockdown:** Baritone is always loaded as a nested mod (Forge and NeoForge advertise mod ID `baritoe` in the mod list sent to servers; Fabric uses `baritone`), and its mixins remain loaded even when the bridge is off or `[baritone] enabled = false`. Setting `enabled = false` keeps Baritone unconditionally locked down (chat/prefix control and all destructive/render flags forced off) without unloading it.
+- **Single-runtime rule:** Never install a second standalone Baritone or Meteor JAR alongside CMA in `mods/`. CMA checks both pinned and measured runtime provenance and fails closed on duplicate or mismatched runtimes.
 
 Edition differences: `screen.create_world` accepts `gameMode` survival or creative only (the 26.x Create World
 screen has no adventure or spectator; create the world, then use `/gamemode`). On servers, `recipe.*` sees only
@@ -166,7 +180,7 @@ Behaviour notes:
 
 - `ui.hover` accepts GUI-scaled `x`/`y` and holds a virtual pointer for screenshot tooltips. It releases on
   screen/epoch change, reset, cancel, `key.release_all` or `clear=true`. `ui.gesture` takes priority while active.
-  No OS cursor movement occurs. This action is shared by the 26.1.2, 26.2 and 26.3 profiles.
+  No OS cursor movement occurs. This action is shared by the 26.1.2, 26.2, 26.3 and 26.4 profiles.
 
 - "Pause on Lost Focus" is always off: every client tick switches it off again (and saves
   `options.txt`) if it was on, so a controlled client keeps running while another window, such as a

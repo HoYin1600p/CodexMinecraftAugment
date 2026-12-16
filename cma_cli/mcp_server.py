@@ -1397,7 +1397,7 @@ class CmaMcpServer:
         _reg(
             _tool_def(
                 "cma_reset",
-                "Emergency stop (POST /v1/reset): cancels active/queued work, releases all CMA input, stops Baritone. Strictly requires confirm=true.",
+                "Emergency stop (POST /v1/reset): cancels active/queued work, releases all CMA input, stops Baritone (all editions). Strictly requires confirm=true.",
                 {
                     **_target_props(include_session_guard=True),
                     "confirm": {"type": "boolean", "description": "Must be explicitly true to execute emergency reset."},

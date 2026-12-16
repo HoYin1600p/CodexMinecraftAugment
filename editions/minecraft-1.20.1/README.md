@@ -1,6 +1,6 @@
 # CMA 1.20.1 edition (Fabric and Forge)
 
-A standalone Minecraft 1.20.1 client-only edition sharing protocol v1 and the edition action catalog across Fabric and Forge. The root 1.18.2 build does not include it.
+A standalone Minecraft 1.20.1 client-only edition sharing protocol v1 and the shared 123-action edition catalog across Fabric and Forge (`editions/minecraft-26.1` adds `+ui.hover` for 124). The root 1.18.2 build does not include it.
 
 ## Layout
 
@@ -37,7 +37,7 @@ Gradle user home, a sibling of the outer one named `<outer home>-forge-nested`, 
 runtimes sharing one home time out on cache locks (`caches/jars-9`).
 
 Inside a Git checkout, distributable jar filenames include the `.<commitCount>.<shortSha>` build stamp appended to
-`mod_version` (for example `CodexMinecraftAugment-<loader>-1.20.1-0.2.4+1.20.1.<commitCount>.<shortSha>.jar`), and
+`mod_version` (for example `CodexMinecraftAugment-<loader>-1.20.1-0.3.0+1.20.1.<commitCount>.<shortSha>.jar`), and
 `scripts/cma-edition-build.ps1` copies built jars to `build/editions/1.20.1/`. To inspect the exact expected `jarPath`
 and `jarExists` status for each loader (`fabric`, `forge`), run from the repository root:
 
@@ -67,9 +67,9 @@ Give each running client a separate port. Register its game root with the root r
 `scripts/history/Register-CmaInstanceHistory.ps1` so audits and screenshots use the external
 runtime directory. The token remains `config/cma/bridge-token.txt`.
 
-Local commands on all loaders: `/cma bridge status|start|stop|arm|disarm|token rotate`.
+Local commands on all loaders: `/cma bridge status|start|stop|arm|disarm|token rotate` and `/cma baritone status|stop|policy|goto <x> <y> <z> [radius]`.
 The bridge binds IPv4 loopback and retains protocol v1 authentication, arming and multiplayer gates.
-`GET /v1/actions?index=true` provides the authoritative action schemas.
+`GET /v1/actions?index=true` provides the authoritative 123-action schemas.
 
 ## Action catalog
 
@@ -84,7 +84,8 @@ The bridge binds IPv4 loopback and retains protocol v1 authentication, arming an
 | Client | `client.hud`, `client.resize`, `client.gui_scale`, `client.disconnect`, `client.quit`, `client.fullscreen`, `client.render_distance`, `client.video_settings`, `client.reload_resources` |
 | Input | `key.press`, `key.release`, `key.tap`, `key.release_all`, `key.raw`, `mouse.scroll`, `input.apply`, `input.pulse`, `input.catalog`, `input.bindings`, `input.conflicts`, `input.recent`, `input.trace`, `window.pointer`, `window.button`, `window.click`, `window.scroll`, `window.key`, `window.type`, `window.release` |
 | Inventory and recipes | `inventory.inspect`, `inventory.tooltip`, `inventory.select`, `inventory.click`, `recipe.search`, `recipe.plan`, `recipe.craft` |
-| World | `world.inspect.block`, `world.inspect.ticks`, `world.pick_block`, `world.inspect.blocks`, `world.inspect.crosshair`, `world.inspect.entities`, `world.aim.block`, `world.aim.point`, `world.aim.entity`, `world.use.block`, `world.use.entity`, `world.attack.entity`, `world.mine.block`, `world.find.nearest`, `world.find.connected`, `world.checkpoint.save`/`list`/`delete`/`clear` (checkpoints last for the session) |
+| Baritone | `baritone.goto`, `baritone.stop`, `baritone.policy`, `baritone.status` |
+| World | `world.inspect.block`, `world.inspect.ticks`, `world.pick_block`, `world.inspect.blocks`, `world.inspect.crosshair`, `world.inspect.entities`, `world.aim.block`, `world.aim.point`, `world.aim.entity`, `world.use.block`, `world.use.entity`, `world.attack.entity`, `world.mine.block`, `world.find.nearest`, `world.find.connected`, `world.checkpoint.save`/`list`/`return`/`delete`/`clear` (checkpoints last for the session), `world.harvest.tree` |
 | Screens | `screen.enter_world`, `screen.worlds`, `screen.open_world`, `screen.create_world`, `screen.servers`, `screen.join_server`, `screen.connect`, `screen.respawn`, `screen.open_pause_menu`, `screen.open_mod_config` (Forge `ConfigScreenHandler`; Fabric through Mod Menu when installed), `screen.close`, `screen.inspect`, `screen.creative_tab`, `ui.click`, `ui.scroll` (with `modifiers`), `ui.key`, `ui.type`, `ui.replace_text`, `ui.gesture` |
 | Tasks and diagnostics | `task.begin`, `task.status`, `task.complete`, `task.abort`, `diagnostics.snapshot`, `diagnostics.threads`, `diagnostics.marker`, `diagnostics.bundle`, `render.status` |
 
@@ -111,7 +112,16 @@ The bridge binds IPv4 loopback and retains protocol v1 authentication, arming an
   Commands retain feedback verification; `allowUnverified` is required when no feedback arrives.
 - Native plans retain submit/status/events/cancel/list routes. Background `/v1/control` returns HTTP 503.
 - Fabric opens mod config screens through optional Mod Menu. Forge uses `ConfigScreenHandler`. Both loaders select and verify creative tabs and their pages.
-- Vault Hunters, Baritone, JEI, shaders, Distant Horizons and Spark integrations are not included.
+- Vault Hunters, JEI, shaders, Distant Horizons and Spark integrations are not included.
+
+## Baritone
+
+- **Embedded runtime:** Nests a custom source-built pure-Java LGPL-3.0-or-later `baritone-unoptimized-<loader>` runtime (`kind: "source-build"`, `cabaletta/baritone` branch `1.20.1`, commit `efed17c8`, version `1.10.5+cma.src.efed17c`, modified by CMA with tracked patch `1.20.1-exclude-nether-pathfinder` to exclude unlicensed `dev.babbaj:nether-pathfinder` native code and fall back cleanly to `NullElytraProcess`; see [`third_party/baritone/NOTICE.md`](../../third_party/baritone/NOTICE.md)).
+- **Actions (6):** `baritone.goto`, `baritone.stop`, `baritone.policy`, `baritone.status`, `world.checkpoint.return`, and `world.harvest.tree` (`world.harvest.tree` uses `focusRequirement: "none"` on editions vs `"focused"` on root). Because the edition action queue runs sequentially, `baritone.status` reports state between actions; use `/cma baritone status` to inspect an in-flight navigation synchronously on the client thread.
+- **Commands:** `/cma baritone status|stop|policy|goto <x> <y> <z> [radius]`.
+- **Configuration (`[baritone]` in `config/cma/cma-client.toml`):** Non-destructive defaults: `enabled = true`, `allowBreak = false`, `allowPlace = false`, `allowInventory = false`, `allowWaterBucketFall = false`, `allowPortals = false`, `chatCommands = false`, `renderPath = false`, `renderGoal = false`, `navigationTimeoutTicks = 12000` (`20..144000`). Call `baritone.policy` to reload `[baritone]` edits from disk and reapply policy without restarting the client.
+- **Always-loaded runtime & lockdown:** Baritone is always loaded as a nested mod (Forge advertises mod ID `baritoe` in the mod list sent to servers; Fabric uses `baritone`), and its mixins remain loaded even when the bridge is off or `[baritone] enabled = false`. Setting `enabled = false` keeps Baritone unconditionally locked down (chat/prefix control and all destructive/render flags forced off) without unloading it.
+- **Single-runtime rule:** Never install a second standalone Baritone or Meteor JAR alongside CMA in `mods/`. CMA checks both pinned and measured runtime provenance and fails closed on duplicate or mismatched runtimes.
 
 Validate builds across loaders with `scripts/cma-edition-validate.ps1` and live runtime parity with the
 multi-version self-test suite in [`tests/cma-selftest/README.md`](../../tests/cma-selftest/README.md).

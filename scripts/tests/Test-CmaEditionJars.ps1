@@ -17,27 +17,112 @@ function Assert-True([bool]$Condition, [string]$Message) { if (-not $Condition) 
 
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
+function New-ZipBytes([hashtable]$Entries) {
+    $ms = [System.IO.MemoryStream]::new()
+    try {
+        $zip = [System.IO.Compression.ZipArchive]::new($ms, [System.IO.Compression.ZipArchiveMode]::Create, $true)
+        try {
+            foreach ($name in $Entries.Keys) {
+                $entry = $zip.CreateEntry($name)
+                $val = $Entries[$name]
+                if ($val -is [byte[]]) {
+                    $s = $entry.Open()
+                    try { $s.Write($val, 0, $val.Length) } finally { $s.Dispose() }
+                } else {
+                    $writer = [System.IO.StreamWriter]::new($entry.Open(), [System.Text.UTF8Encoding]::new($false))
+                    try { $writer.Write([string]$val) } finally { $writer.Dispose() }
+                }
+            }
+        } finally { $zip.Dispose() }
+        return , $ms.ToArray()
+    } finally { $ms.Dispose() }
+}
 function New-ZipFile([string]$Path, [hashtable]$Entries) {
     New-Item -ItemType Directory -Path (Split-Path -Parent $Path) -Force | Out-Null
-    $zip = [System.IO.Compression.ZipFile]::Open($Path, [System.IO.Compression.ZipArchiveMode]::Create)
-    try {
-        foreach ($name in $Entries.Keys) {
-            $entry = $zip.CreateEntry($name)
-            $writer = [System.IO.StreamWriter]::new($entry.Open())
-            try { $writer.Write([string]$Entries[$name]) } finally { $writer.Dispose() }
-        }
-    } finally { $zip.Dispose() }
+    $bytes = New-ZipBytes $Entries
+    [System.IO.File]::WriteAllBytes($Path, $bytes)
 }
-# A jar with the metadata a CMA build of that loader and Minecraft range carries.
-function New-CmaTestJar([string]$Path, [string]$Loader, [string]$Range, [string]$Marker = 'a') {
-    $entries = @{ 'marker.txt' = "$Loader $Range $Marker" }
+function New-BaritoneInnerJarBytes([string]$Loader, [hashtable]$ExtraEntries = @{}, [string]$Marker = 'clean') {
+    $entries = @{
+        'baritone/api/BaritoneAPI.class' = "stub-$Loader-$Marker"
+        'mixins.baritone.json'           = '{"package":"baritone.launch.mixins"}'
+    }
     if ($Loader -eq 'fabric') {
-        $entries['fabric.mod.json'] = (@{ schemaVersion = 1; id = 'cma'; version = '1.0'; depends = [ordered]@{ fabricloader = '>=0.16'; minecraft = $Range; 'fabric-api' = '*' } } | ConvertTo-Json -Depth 5)
+        $entries['fabric.mod.json'] = (@{ schemaVersion = 1; id = 'baritone'; version = '1.8.6' } | ConvertTo-Json -Depth 4)
+    } else {
+        $tomlFile = if ($Loader -eq 'neoforge') { 'META-INF/neoforge.mods.toml' } else { 'META-INF/mods.toml' }
+        $entries[$tomlFile] = "[[mods]]`nmodId=`"baritoe`"`nversion=`"1.8.6`"`n"
+    }
+    foreach ($k in $ExtraEntries.Keys) { $entries[$k] = $ExtraEntries[$k] }
+    [byte[]]$zipBytes = New-ZipBytes $entries
+    return , $zipBytes
+}
+# A jar with the metadata and nested pure-Java Baritone a CMA build of that loader and Minecraft range carries.
+function New-CmaTestJar(
+    [string]$Path,
+    [string]$Loader,
+    [string]$Range,
+    [string]$Marker = 'a',
+    [switch]$NoBaritone,
+    [string]$BaritoneFileName = '',
+    [string]$BaritoneArtifactVersion = '',
+    [byte[]]$BaritoneBytes = $null,
+    [switch]$DuplicateBaritone,
+    [switch]$OmitBaritoneMetadata,
+    [switch]$OmitManifestMixins,
+    [switch]$OmitCmaLicense,
+    [switch]$OmitBaritoneLicense
+) {
+    $entries = @{ 'marker.txt' = "$Loader $Range $Marker" }
+    if (-not $OmitCmaLicense) { $entries['META-INF/licenses/cma-GPL-3.0.txt'] = "GNU GENERAL PUBLIC LICENSE Version 3`n" }
+    if (-not $OmitBaritoneLicense) { $entries['META-INF/licenses/baritone-LGPL-3.0-or-later.txt'] = "GNU LESSER GENERAL PUBLIC LICENSE Version 3`n" }
+    $barName = if ($BaritoneFileName) { $BaritoneFileName } else { "baritone-unoptimized-$Loader-1.8.6.jar" }
+    $barArtVer = $BaritoneArtifactVersion
+    if ([string]::IsNullOrWhiteSpace($barArtVer)) {
+        if ($barName -match 'baritone-unoptimized-[^-]+-(.+)\.jar$') { $barArtVer = $Matches[1] } else { $barArtVer = '1.8.6' }
+    }
+    [byte[]]$barBytes = if ($null -ne $BaritoneBytes) { $BaritoneBytes } else { New-BaritoneInnerJarBytes -Loader $Loader -Marker $Marker }
+    if ($Loader -eq 'fabric') {
+        $nestedPath = "META-INF/jars/$barName"
+        $fmod = [ordered]@{ schemaVersion = 1; id = 'cma'; version = '1.0'; depends = [ordered]@{ fabricloader = '>=0.16'; minecraft = $Range; 'fabric-api' = '*' } }
+        if (-not $NoBaritone) {
+            $entries[$nestedPath] = $barBytes
+            $jarsDecl = @([ordered]@{ file = $nestedPath })
+            if ($DuplicateBaritone) {
+                $dupPath = "META-INF/jars/baritone-unoptimized-$Loader-dup.jar"
+                $entries[$dupPath] = $barBytes
+                $jarsDecl += [ordered]@{ file = $dupPath }
+            }
+            if (-not $OmitBaritoneMetadata) { $fmod['jars'] = $jarsDecl }
+        }
+        $entries['fabric.mod.json'] = ($fmod | ConvertTo-Json -Depth 6)
     } else {
         $file = if ($Loader -eq 'neoforge') { 'META-INF/neoforge.mods.toml' } else { 'META-INF/mods.toml' }
         $entries[$file] = "modLoader=`"javafml`"`nloaderVersion=`"[1,)`"`n[[mods]]`nmodId=`"cma`"`nversion=`"1.0`"`n" +
             "[[dependencies.cma]]`nmodId=`"$Loader`"`nmandatory=true`nversionRange=`"[1,)`"`n" +
             "[[dependencies.cma]]`nmodId=`"minecraft`"`nmandatory=true`nversionRange=`"$Range`"`n"
+        if ($Loader -eq 'forge' -and -not $OmitManifestMixins) {
+            $entries['META-INF/MANIFEST.MF'] = "Manifest-Version: 1.0`nMixinConfigs: cma.mixins.json, cma.forge.mixins.json`n"
+            $entries['cma.refmap.json'] = '{"mappings":{}}'
+        }
+        if (-not $NoBaritone) {
+            $nestedPath = "META-INF/jarjar/$barName"
+            $entries[$nestedPath] = $barBytes
+            $jarsDecl = @([ordered]@{
+                identifier = [ordered]@{ group = 'baritone'; artifact = "baritone-unoptimized-$Loader" }
+                version    = [ordered]@{ range = '[1.8.6,1.8.7)'; artifactVersion = $barArtVer }
+                path       = $nestedPath
+                isObfuscated = $false
+            })
+            if ($DuplicateBaritone) {
+                $dupPath = "META-INF/jarjar/baritone-unoptimized-$Loader-dup.jar"
+                $entries[$dupPath] = $barBytes
+                $jarsDecl += [ordered]@{ path = $dupPath }
+            }
+            if (-not $OmitBaritoneMetadata) {
+                $entries['META-INF/jarjar/metadata.json'] = ([ordered]@{ jars = $jarsDecl } | ConvertTo-Json -Depth 6)
+            }
+        }
     }
     New-ZipFile $Path $entries
 }
@@ -371,6 +456,132 @@ param([string]$GameRoot, [string]$RepositoryRoot, [string]$RuntimeRoot, [switch]
     Assert-True (@($partial.editions).Count -eq 3) 'Publish -MinecraftVersion plans only that version (plus the root build)'
     $parsedEditions = @(Get-CmaManifestEditions -Manifest $parsed)
     Assert-True ($parsedEditions.Count -eq 4 -and $null -ne (Find-CmaEdition -Manifest $parsed -MinecraftVersion '26.2' -Loader 'neoforge')) 'the resolver reads what Publish wrote'
+
+    # --- Nested Baritone runtime verification & negative cases -------------------------------------------------------
+    $barDir = Join-Path $workspace 'baritone-checks'
+    New-Item -ItemType Directory -Path $barDir -Force | Out-Null
+    $fabBarBytes = New-BaritoneInnerJarBytes -Loader 'fabric' -Marker 'pinned-fab'
+    $neoBarBytes = New-BaritoneInnerJarBytes -Loader 'neoforge' -Marker 'pinned-neo'
+    $fabBarSha = Get-CmaBytesSha256 -Bytes $fabBarBytes
+    $neoBarSha = Get-CmaBytesSha256 -Bytes $neoBarBytes
+    $testRuntimesPath = Join-Path $barDir 'runtimes.json'
+    $testRuntimes = [ordered]@{
+        schemaVersion = 1
+        license       = 'LGPL-3.0-or-later'
+        mavenGroup    = 'baritone'
+        targets       = [ordered]@{
+            '1.21.1/fabric'   = [ordered]@{ kind = 'source-build'; repo = 'cabaletta/baritone'; branch = '1.21.1'; commit = ('a' * 40); artifactId = 'baritone-unoptimized-fabric'; version = '1.11.0+cma.src.aaaaaaa'; file = 'baritone-unoptimized-fabric-1.11.0+cma.src.aaaaaaa.jar'; sha256 = $fabBarSha; buildRecipe = './gradlew build'; buildJdk = 21; patches = @() }
+            '26.2/neoforge'   = [ordered]@{ kind = 'source-build'; repo = 'cabaletta/baritone'; branch = '26.2'; commit = ('b' * 40); artifactId = 'baritone-unoptimized-neoforge'; version = '1.15.0+cma.src.bbbbbbb'; file = 'baritone-unoptimized-neoforge-1.15.0+cma.src.bbbbbbb.jar'; sha256 = $neoBarSha; buildRecipe = './gradlew build'; buildJdk = 25; patches = @() }
+            '26.4/forge'      = [ordered]@{ kind = 'not-embedded'; reason = 'Opted out for test' }
+        }
+    }
+    [System.IO.File]::WriteAllText($testRuntimesPath, ($testRuntimes | ConvertTo-Json -Depth 10), [System.Text.UTF8Encoding]::new($false))
+
+    # Positive: Fabric & NeoForge with exact pinned nested Baritone
+    $goodFab = Join-Path $barDir 'good-fab.jar'
+    New-CmaTestJar $goodFab 'fabric' '1.21.1' -BaritoneFileName 'baritone-unoptimized-fabric-1.11.0+cma.src.aaaaaaa.jar' -BaritoneBytes $fabBarBytes
+    $resGoodFab = Get-CmaJarNestedBaritone -Path $goodFab -MinecraftVersion '1.21.1' -Loader 'fabric' -RuntimesPath $testRuntimesPath
+    Assert-True ($resGoodFab.ok -and $resGoodFab.pinVerified -and $resGoodFab.nestedSha256 -eq $fabBarSha) "valid pinned Fabric nested Baritone passes: $($resGoodFab | ConvertTo-Json -Compress)"
+
+    $goodNeo = Join-Path $barDir 'good-neo.jar'
+    New-CmaTestJar $goodNeo 'neoforge' '[26.2]' -BaritoneFileName 'baritone-unoptimized-neoforge-1.15.0+cma.src.bbbbbbb.jar' -BaritoneBytes $neoBarBytes
+    $resGoodNeo = Get-CmaJarNestedBaritone -Path $goodNeo -MinecraftVersion '26.2' -Loader 'neoforge' -RuntimesPath $testRuntimesPath
+    Assert-True ($resGoodNeo.ok -and $resGoodNeo.pinVerified -and $resGoodNeo.nestedSha256 -eq $neoBarSha) "valid pinned NeoForge nested Baritone passes: $($resGoodNeo | ConvertTo-Json -Compress)"
+
+    # Negative: missing nested Baritone
+    $missJar = Join-Path $barDir 'missing-baritone.jar'
+    New-CmaTestJar $missJar 'fabric' '1.21.1' -NoBaritone
+    $resMiss = Get-CmaJarNestedBaritone -Path $missJar -MinecraftVersion '1.21.1' -Loader 'fabric' -RuntimesPath $testRuntimesPath
+    Assert-True (-not $resMiss.ok -and $resMiss.code -eq 'missing_baritone_nested') "missing nested Baritone fails closed: $($resMiss.code)"
+
+    # Negative: Publish-CmaEditionJars refuses an edition jar without nested Baritone
+    New-CmaTestJar (Join-Path $pub 'editions/ed-b/neoforge/build/libs/CodexMinecraftAugment-neoforge-26.2-8.8.8.jar') 'neoforge' '[26.2]' -NoBaritone
+    $refusedPub = ''
+    try { $null = & $publish -RepositoryRoot $pub -DryRun } catch { $refusedPub = $_.Exception.Message }
+    Assert-True ($refusedPub -match 'missing_baritone_nested') "Publish must refuse edition JAR missing nested Baritone: $refusedPub"
+
+    # Negative: duplicate nested Baritone
+    $dupJar = Join-Path $barDir 'dup-baritone.jar'
+    New-CmaTestJar $dupJar 'fabric' '1.21.1' -BaritoneFileName 'baritone-unoptimized-fabric-1.11.0+cma.src.aaaaaaa.jar' -BaritoneBytes $fabBarBytes -DuplicateBaritone
+    $resDup = Get-CmaJarNestedBaritone -Path $dupJar -MinecraftVersion '1.21.1' -Loader 'fabric' -RuntimesPath $testRuntimesPath
+    Assert-True (-not $resDup.ok -and $resDup.code -eq 'multiple_baritone_runtimes') "duplicate nested Baritone fails closed: $($resDup.code)"
+
+    # Negative: hash mismatch
+    $badHashBytes = New-BaritoneInnerJarBytes -Loader 'fabric' -Marker 'tampered'
+    $badHashJar = Join-Path $barDir 'bad-hash.jar'
+    New-CmaTestJar $badHashJar 'fabric' '1.21.1' -BaritoneFileName 'baritone-unoptimized-fabric-1.11.0+cma.src.aaaaaaa.jar' -BaritoneBytes $badHashBytes
+    $resBadHash = Get-CmaJarNestedBaritone -Path $badHashJar -MinecraftVersion '1.21.1' -Loader 'fabric' -RuntimesPath $testRuntimesPath
+    Assert-True (-not $resBadHash.ok -and $resBadHash.code -eq 'baritone_runtime_mismatch') "SHA-256 mismatch fails closed: $($resBadHash.code)"
+
+    # Negative: wrong flavor / renamed nested JAR
+    $wrongFlavorJar = Join-Path $barDir 'wrong-flavor.jar'
+    New-CmaTestJar $wrongFlavorJar 'fabric' '1.21.1' -BaritoneFileName 'baritone-api-fabric-1.11.0.jar' -BaritoneBytes $fabBarBytes
+    $resWrongFlavor = Get-CmaJarNestedBaritone -Path $wrongFlavorJar -MinecraftVersion '1.21.1' -Loader 'fabric' -RuntimesPath $testRuntimesPath
+    Assert-True (-not $resWrongFlavor.ok -and $resWrongFlavor.code -eq 'baritone_runtime_mismatch') "wrong flavor nested JAR fails closed: $($resWrongFlavor.code)"
+
+    $renamedJar = Join-Path $barDir 'renamed-nested.jar'
+    New-CmaTestJar $renamedJar 'fabric' '1.21.1' -BaritoneFileName 'innocent-helper.jar' -BaritoneBytes $fabBarBytes
+    $resRenamed = Get-CmaJarNestedBaritone -Path $renamedJar -MinecraftVersion '1.21.1' -Loader 'fabric'
+    Assert-True (-not $resRenamed.ok -and $resRenamed.code -eq 'baritone_runtime_mismatch') "renamed nested Baritone fails closed even without runtimes.json: $($resRenamed.code)"
+
+    # Negative: metadata jars[] omission
+    $noMetaJar = Join-Path $barDir 'no-meta-decl.jar'
+    New-CmaTestJar $noMetaJar 'fabric' '1.21.1' -BaritoneFileName 'baritone-unoptimized-fabric-1.11.0+cma.src.aaaaaaa.jar' -BaritoneBytes $fabBarBytes -OmitBaritoneMetadata
+    $resNoMeta = Get-CmaJarNestedBaritone -Path $noMetaJar -MinecraftVersion '1.21.1' -Loader 'fabric' -RuntimesPath $testRuntimesPath
+    Assert-True (-not $resNoMeta.ok -and $resNoMeta.code -eq 'baritone_metadata_mismatch') "undeclared nested Baritone fails closed: $($resNoMeta.code)"
+
+    # Negative: prohibited native (.dll), dev/babbaj class, and recursive JiJ inside Baritone
+    $nativeBarBytes = New-BaritoneInnerJarBytes -Loader 'fabric' -ExtraEntries @{ 'natives/nether_pathfinder.dll' = 'binary' }
+    $nativeJar = Join-Path $barDir 'native-baritone.jar'
+    New-CmaTestJar $nativeJar 'fabric' '1.21.1' -BaritoneFileName 'baritone-unoptimized-fabric-1.11.0+cma.src.aaaaaaa.jar' -BaritoneBytes $nativeBarBytes
+    $resNative = Get-CmaJarNestedBaritone -Path $nativeJar -MinecraftVersion '1.21.1' -Loader 'fabric'
+    Assert-True (-not $resNative.ok -and $resNative.code -eq 'prohibited_native_or_pathfinder') "prohibited native library fails closed: $($resNative.code)"
+
+    $babbajBarBytes = New-BaritoneInnerJarBytes -Loader 'neoforge' -ExtraEntries @{ 'dev/babbaj/pathfinder/NetherPathfinder.class' = 'cls' }
+    $babbajJar = Join-Path $barDir 'babbaj-baritone.jar'
+    New-CmaTestJar $babbajJar 'neoforge' '[26.2]' -BaritoneFileName 'baritone-unoptimized-neoforge-1.15.0+cma.src.bbbbbbb.jar' -BaritoneBytes $babbajBarBytes
+    $resBabbaj = Get-CmaJarNestedBaritone -Path $babbajJar -MinecraftVersion '26.2' -Loader 'neoforge'
+    Assert-True (-not $resBabbaj.ok -and $resBabbaj.code -eq 'prohibited_native_or_pathfinder') "prohibited dev/babbaj class fails closed: $($resBabbaj.code)"
+
+    $recJijBytes = New-BaritoneInnerJarBytes -Loader 'fabric' -ExtraEntries @{ 'META-INF/jars/inner-dep.jar' = 'zip' }
+    $recJijJar = Join-Path $barDir 'recursive-jij.jar'
+    New-CmaTestJar $recJijJar 'fabric' '1.21.1' -BaritoneFileName 'baritone-unoptimized-fabric-1.11.0+cma.src.aaaaaaa.jar' -BaritoneBytes $recJijBytes
+    $resRecJij = Get-CmaJarNestedBaritone -Path $recJijJar -MinecraftVersion '1.21.1' -Loader 'fabric'
+    Assert-True (-not $resRecJij.ok -and $resRecJij.code -eq 'prohibited_native_or_pathfinder') "recursive JiJ inside Baritone fails closed: $($resRecJij.code)"
+
+    # Negative: JarJar metadata artifactVersion mismatch against pinned version
+    $badVerNeo = Join-Path $barDir 'bad-artver-neo.jar'
+    New-CmaTestJar $badVerNeo 'neoforge' '[26.2]' -BaritoneFileName 'baritone-unoptimized-neoforge-1.15.0+cma.src.bbbbbbb.jar' -BaritoneArtifactVersion '9.9.9-wrong' -BaritoneBytes $neoBarBytes
+    $resBadVerNeo = Get-CmaJarNestedBaritone -Path $badVerNeo -MinecraftVersion '26.2' -Loader 'neoforge' -RuntimesPath $testRuntimesPath
+    Assert-True (-not $resBadVerNeo.ok -and $resBadVerNeo.code -eq 'baritone_metadata_mismatch') "mismatched JarJar artifactVersion fails closed: $($resBadVerNeo.code)"
+
+    # Negative: Forge JAR missing MANIFEST.MF MixinConfigs
+    $noMfForge = Join-Path $barDir 'no-mf-forge.jar'
+    New-CmaTestJar $noMfForge 'forge' '[26.2]' -OmitManifestMixins
+    $resNoMfForge = Get-CmaJarNestedBaritone -Path $noMfForge -MinecraftVersion '26.2' -Loader 'forge'
+    Assert-True (-not $resNoMfForge.ok -and $resNoMfForge.code -eq 'missing_mixin_packaging') "Forge JAR missing MANIFEST.MF MixinConfigs fails closed: $($resNoMfForge.code)"
+
+    # Negative: missing CMA GPL-3.0 or Baritone LGPL-3.0 license file fails closed
+    $noCmaLic = Join-Path $barDir 'no-cma-license.jar'
+    New-CmaTestJar $noCmaLic 'fabric' '1.21.1' -BaritoneFileName 'baritone-unoptimized-fabric-1.11.0+cma.src.aaaaaaa.jar' -BaritoneBytes $fabBarBytes -OmitCmaLicense
+    $resNoCmaLic = Get-CmaJarNestedBaritone -Path $noCmaLic -MinecraftVersion '1.21.1' -Loader 'fabric' -RuntimesPath $testRuntimesPath
+    Assert-True (-not $resNoCmaLic.ok -and $resNoCmaLic.code -eq 'missing_license_notice') "missing CMA GPL-3.0 license fails closed: $($resNoCmaLic.code)"
+
+    $noBarLic = Join-Path $barDir 'no-baritone-license.jar'
+    New-CmaTestJar $noBarLic 'fabric' '1.21.1' -BaritoneFileName 'baritone-unoptimized-fabric-1.11.0+cma.src.aaaaaaa.jar' -BaritoneBytes $fabBarBytes -OmitBaritoneLicense
+    $resNoBarLic = Get-CmaJarNestedBaritone -Path $noBarLic -MinecraftVersion '1.21.1' -Loader 'fabric' -RuntimesPath $testRuntimesPath
+    Assert-True (-not $resNoBarLic.ok -and $resNoBarLic.code -eq 'missing_license_notice') "missing Baritone LGPL-3.0 license fails closed: $($resNoBarLic.code)"
+
+    # Opt-out: kind == 'not-embedded' succeeds with zero nested Baritone, fails if one is embedded
+    $notEmbOk = Join-Path $barDir 'not-emb-ok.jar'
+    New-CmaTestJar $notEmbOk 'forge' '[26.4]' -NoBaritone
+    $resNotEmbOk = Get-CmaJarNestedBaritone -Path $notEmbOk -MinecraftVersion '26.4' -Loader 'forge' -RuntimesPath $testRuntimesPath
+    Assert-True ($resNotEmbOk.ok -and -not $resNotEmbOk.embedded -and $resNotEmbOk.kind -eq 'not-embedded') "not-embedded opt-out passes with zero nested Baritone"
+
+    $notEmbBad = Join-Path $barDir 'not-emb-bad.jar'
+    New-CmaTestJar $notEmbBad 'forge' '[26.4]'
+    $resNotEmbBad = Get-CmaJarNestedBaritone -Path $notEmbBad -MinecraftVersion '26.4' -Loader 'forge' -RuntimesPath $testRuntimesPath
+    Assert-True (-not $resNotEmbBad.ok -and $resNotEmbBad.code -eq 'baritone_runtime_mismatch') "not-embedded opt-out fails if Baritone is unexpectedly embedded"
 
     Write-Output 'CMA edition jar selection tests passed.'
 } finally {

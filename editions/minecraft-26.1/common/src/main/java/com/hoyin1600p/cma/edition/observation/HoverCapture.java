@@ -214,8 +214,8 @@ public final class HoverCapture implements ActionRun {
         if (active == this) active = null;
         if (ClientCompat.screen(minecraft) == screen && screen != null && windowWidth > 0 && windowHeight > 0) {
             try {
-                screen.mouseMoved(minecraft.mouseHandler.xpos() * width / windowWidth,
-                        minecraft.mouseHandler.ypos() * height / windowHeight);
+                screen.mouseMoved(ClientCompat.mouseWindowX(minecraft) * width / windowWidth,
+                        ClientCompat.mouseWindowY(minecraft) * height / windowHeight);
             } catch (RuntimeException ignored) {
                 // Input overrides have already been released.
             }

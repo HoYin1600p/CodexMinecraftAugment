@@ -15,9 +15,16 @@ class BridgeActionSchemasTest {
         BridgeActionSchemas schemas = new BridgeActionSchemas(catalog);
 
         assertEquals(catalog.actionNames().size(), schemas.all().size());
+        assertEquals(193, schemas.all().size());
         assertTrue(schemas.readOnlyActions().contains("diagnostics.snapshot"));
         assertFalse(schemas.readOnlyActions().contains("world.attack.entity"));
         assertNotNull(schemas.get("baritone.goto"));
+        assertNotNull(schemas.get("baritone.status"));
+        assertTrue(schemas.readOnlyActions().contains("baritone.status"));
+        assertEquals("navigation", schemas.get("baritone.status").category());
+        assertEquals("Read embedded Baritone runtime, pathing and policy state.", schemas.get("baritone.status").summary());
+        assertTrue(schemas.get("baritone.status").arguments().isEmpty());
+        assertEquals("none", schemas.get("baritone.status").focusRequirement());
         assertNotNull(schemas.get("benchmark.run"));
         assertTrue(schemas.readOnlyActions().contains("benchmark.status"));
         assertFalse(schemas.readOnlyActions().contains("benchmark.run"));

@@ -3,7 +3,7 @@
 
 Reads tests/cma-selftest/targets.template.json, copies reusable scriptExpect
 validators into the shadow workspace, resolves targets.json, and generates
-3 dense persistent-client batch specs per target under:
+4 dense persistent-client batch specs per target under:
     $CMA_CODEX_WORKSPACES_ROOT/CodexMinecraftAugment/harness/cma-selftest/
 
 Never writes generated specs, logs, or temporary files into the repository.
@@ -721,6 +721,284 @@ def build_batch_03(ctx: TargetContext, template_world: str) -> Dict[str, Any]:
     )
 
 
+def _inspect_box_step(
+    ctx: TargetContext,
+    *,
+    selector: str,
+    x1: int,
+    y1: int,
+    z1: int,
+    x2: int,
+    y2: int,
+    z2: int,
+    center_x: int,
+    center_y: int,
+    center_z: int,
+    radius: int,
+    name: str,
+    script_expect: str,
+) -> Dict[str, Any]:
+    """Emit root world.inspect.box or edition world.inspect.blocks with centerX/Y/Z."""
+    if ctx.root_forge:
+        return act(
+            "world.inspect.box",
+            args={
+                "selector": selector,
+                "x1": x1,
+                "y1": y1,
+                "z1": z1,
+                "x2": x2,
+                "y2": y2,
+                "z2": z2,
+                "limit": 256,
+            },
+            name=name,
+            script_expect=script_expect,
+        )
+    return act(
+        "world.inspect.blocks",
+        args={
+            "selector": selector,
+            "centerX": center_x,
+            "centerY": center_y,
+            "centerZ": center_z,
+            "radius": radius,
+            "limit": 256,
+        },
+        name=name,
+        script_expect=script_expect,
+    )
+
+
+def build_batch_04(ctx: TargetContext, template_world: str) -> Dict[str, Any]:
+    """Batch 04: Embedded pure-Java Baritone status, policy, navigation, non-destructive guards, checkpoints, and tree harvest."""
+    setup = ctx.setup_commands() + [
+        "difficulty peaceful",
+        "fill -4 63 -6 30 63 18 minecraft:stone",
+        "fill -4 64 -6 30 76 18 minecraft:air",
+        "tp @s 0.5 64 0.5 0 0",
+    ]
+    baritone_mod_id = "baritone" if ctx.loader == "fabric" else "baritoe"
+    steps: List[Dict[str, Any]] = []
+
+    if ctx.root_forge:
+        steps.append(
+            act(
+                "wait.stable_frames",
+                args={"maximumMilliseconds": 250.0, "consecutiveFrames": 3, "timeoutTicks": 200},
+                name="04_wait_ready_frames",
+            )
+        )
+    else:
+        steps.append(
+            act(
+                "wait.chunks",
+                args={"stableTicks": 3, "timeoutTicks": 200},
+                name="04_wait_ready_chunks",
+            )
+        )
+
+    steps.extend(
+        [
+            # 1. Load evidence, baritone.status provenance & lockdown, policy & prefix probe
+            act("assert.mod", args={"modId": baritone_mod_id, "loaded": True}, name="04_assert_mod_baritone"),
+            act(
+                "baritone.status",
+                name="04_baritone_status",
+                script_expect=ctx.check_script("check_baritone_status.py"),
+            ),
+            act(
+                "baritone.policy",
+                name="04_baritone_policy",
+                script_expect=ctx.check_script("check_baritone_policy.py"),
+            ),
+            act("chat", args={"text": "#cma-prefix-probe"}, name="04_baritone_prefix_probe_send"),
+            act("wait", args={"ticks": 6}),
+            act(
+                "state.chat",
+                args={"afterSequence": 0, "limit": 100},
+                name="04_baritone_prefix_probe_not_swallowed",
+                script_expect=ctx.check_script("check_baritone_policy.py"),
+                retries=2,
+                retry_delay_ms=400,
+            ),
+            # 2. Reachable baritone.goto + baritone.stop idle check
+            act(
+                "baritone.goto",
+                args={"x": 24, "y": 64, "z": 8, "radius": 1},
+                name="04_baritone_goto_reachable",
+                script_expect=ctx.check_script("check_baritone_arrived.py"),
+            ),
+            act(
+                "baritone.stop",
+                name="04_baritone_stop_after_arrival",
+                script_expect=ctx.check_script("check_baritone_stopped.py"),
+            ),
+            act(
+                "baritone.status",
+                name="04_baritone_status_idle_after_stop",
+                script_expect=ctx.check_script("check_baritone_stopped.py"),
+            ),
+            # 3. No breaking: unreachable hollow 5x5x5 glass box (98 blocks unchanged)
+            {"cmd": "tp @s 0.5 64 0.5 0 0"},
+            {"cmd": "fill 10 64 -2 14 68 2 minecraft:glass hollow"},
+            act("wait", args={"ticks": 4}),
+            _inspect_box_step(
+                ctx,
+                selector="minecraft:glass",
+                x1=10,
+                y1=64,
+                z1=-2,
+                x2=14,
+                y2=68,
+                z2=2,
+                center_x=12,
+                center_y=66,
+                center_z=0,
+                radius=4,
+                name="04_baritone_glass_before",
+                script_expect=ctx.check_script("check_baritone_unreachable_unchanged.py"),
+            ),
+            # Unnamed expected-failure negative step (verified by unchanged glass count below)
+            act("baritone.goto", args={"x": 12, "y": 65, "z": 0, "radius": 0, "maximumFallbackRadius": 2}),
+            _inspect_box_step(
+                ctx,
+                selector="minecraft:glass",
+                x1=10,
+                y1=64,
+                z1=-2,
+                x2=14,
+                y2=68,
+                z2=2,
+                center_x=12,
+                center_y=66,
+                center_z=0,
+                radius=4,
+                name="04_baritone_glass_after_unchanged",
+                script_expect=ctx.check_script("check_baritone_unreachable_unchanged.py"),
+            ),
+            act(
+                "baritone.stop",
+                name="04_baritone_stop_after_glass",
+                script_expect=ctx.check_script("check_baritone_stopped.py"),
+            ),
+            {"cmd": "fill 10 64 -2 14 68 2 minecraft:air"},
+            # 4. No placing: 1x1 stone pillar 6 high (y=64..69), goal top+1 (y=70), sentinel dirt before==after==1
+            {"cmd": "tp @s 0.5 64 0.5 0 0"},
+            {"cmd": "gamemode survival @s"},
+            {"cmd": "clear @s"},
+            {"cmd": "give @s minecraft:dirt 64"},
+            {"cmd": "setblock 10 63 2 minecraft:dirt"},
+            {"cmd": "fill 10 64 0 10 69 0 minecraft:stone"},
+            act("wait", args={"ticks": 5}),
+            _inspect_box_step(
+                ctx,
+                selector="minecraft:dirt",
+                x1=7,
+                y1=63,
+                z1=-3,
+                x2=13,
+                y2=71,
+                z2=3,
+                center_x=10,
+                center_y=67,
+                center_z=0,
+                radius=4,
+                name="04_baritone_pillar_dirt_before",
+                script_expect=ctx.check_script("check_baritone_unreachable_unchanged.py"),
+            ),
+            # Unnamed expected-failure negative step targeting pillar top+1 (y=70)
+            act("baritone.goto", args={"x": 10, "y": 70, "z": 0, "radius": 0, "maximumFallbackRadius": 0}),
+            _inspect_box_step(
+                ctx,
+                selector="minecraft:dirt",
+                x1=7,
+                y1=63,
+                z1=-3,
+                x2=13,
+                y2=71,
+                z2=3,
+                center_x=10,
+                center_y=67,
+                center_z=0,
+                radius=4,
+                name="04_baritone_pillar_dirt_after_unchanged",
+                script_expect=ctx.check_script("check_baritone_unreachable_unchanged.py"),
+            ),
+            act(
+                "inventory.inspect",
+                args={"compact": True} if ctx.root_forge else None,
+                name="04_baritone_pillar_inventory_dirt_unchanged",
+                script_expect=ctx.check_script("check_baritone_unreachable_unchanged.py"),
+            ),
+            act(
+                "baritone.stop",
+                name="04_baritone_stop_after_pillar",
+                script_expect=ctx.check_script("check_baritone_stopped.py"),
+            ),
+            {"cmd": "gamemode creative @s"},
+            {"cmd": "clear @s"},
+            {"cmd": "fill 10 64 0 10 69 0 minecraft:air"},
+            {"cmd": "setblock 10 63 2 minecraft:stone"},
+            # 5. Checkpoint return via Baritone
+            {"cmd": "tp @s 0.5 64 0.5 45 10"},
+            act("world.checkpoint.save", args={"name": "baritone_home"}, name="04_baritone_checkpoint_save"),
+            act(
+                "teleport.safe",
+                args={"x": 24.5, "y": 64.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0, "safety": "auto", "settleTicks": 6},
+                name="04_baritone_checkpoint_tp_away",
+            ),
+            act(
+                "world.checkpoint.return",
+                args={"name": "baritone_home", "radius": 1},
+                name="04_baritone_checkpoint_return",
+                script_expect=ctx.check_script("check_baritone_checkpoint_return.py"),
+            ),
+            act("world.checkpoint.delete", args={"name": "baritone_home"}, name="04_baritone_checkpoint_delete"),
+            # 6. Tree harvest (survival + iron axe; mid-run tool-swap negative is unit-tested)
+            {"cmd": "tp @s 0.5 64 0.5 0 0"},
+            {"cmd": "clear @s"},
+            {"cmd": "kill @e[type=minecraft:item,distance=..32]"},
+            {"cmd": "fill 8 64 0 8 68 0 minecraft:oak_log"},
+            {"cmd": "fill 6 67 -2 10 69 2 minecraft:oak_leaves[persistent=true] keep"},
+            {"cmd": "gamemode survival @s"},
+            {"cmd": "give @s minecraft:iron_axe 1"},
+            act("wait", args={"ticks": 5}),
+            act(
+                "inventory.select",
+                args={"item": "minecraft:iron_axe", "preferredHotbarSlot": 0},
+                name="04_baritone_harvest_select_axe",
+            ),
+            act(
+                "world.harvest.tree",
+                args={"searchRadius": 16, "maximumLogs": 64, "minimumDrops": 1},
+                name="04_baritone_harvest_tree",
+                script_expect=ctx.check_script("check_baritone_harvest.py"),
+            ),
+            act(
+                "baritone.status",
+                name="04_baritone_status_after_harvest",
+                script_expect=ctx.check_script("check_baritone_status.py"),
+            ),
+            {"cmd": "gamemode creative @s"},
+            {"cmd": "clear @s"},
+            {"cmd": "fill 6 64 -2 10 70 2 minecraft:air"},
+            {"cmd": "kill @e[type=minecraft:item,distance=..32]"},
+        ]
+    )
+
+    spec = base_spec(
+        ctx,
+        "Embedded pure-Java Baritone status, policy, navigation, non-destructive guards, checkpoints & tree harvest",
+        template_world,
+        "04_baritone",
+        setup,
+        steps,
+    )
+    spec["log"]["mustMatch"].append("baritone")
+    return spec
+
+
 def resolve_harness_dir(cli_out: str | None) -> Path:
     if cli_out:
         return Path(cli_out).resolve()
@@ -738,6 +1016,29 @@ def resolve_harness_dir(cli_out: str | None) -> Path:
             "CMA_CODEX_WORKSPACES_ROOT environment variable is not set and --out-dir was not given."
         )
     return (Path(workspaces) / "CodexMinecraftAugment" / "harness" / "cma-selftest").resolve()
+
+
+def _protocol_path_for_target(ctx: TargetContext) -> Path:
+    proto_dir = REPO_ROOT / "protocol"
+    if ctx.root_forge:
+        return proto_dir / "actions-root-1.18.2.json"
+    if ctx.mc == "1.18.2":
+        return proto_dir / "actions-1.18.2-fabric.json"
+    if ctx.is_26x:
+        return proto_dir / "actions-26.1.json"
+    return proto_dir / f"actions-{ctx.mc}.json"
+
+
+def _target_supports_baritone_actions(ctx: TargetContext) -> bool:
+    proto_path = _protocol_path_for_target(ctx)
+    if not proto_path.is_file():
+        return False
+    try:
+        data = json.loads(proto_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return False
+    actions = data.get("actions")
+    return isinstance(actions, list) and "baritone.status" in actions
 
 
 def main(argv: List[str] | None = None) -> int:
@@ -768,6 +1069,7 @@ def main(argv: List[str] | None = None) -> int:
 
     resolved_targets: Dict[str, Any] = {}
     total_specs = 0
+    baritone_supported_flags: List[bool] = []
     for target_id, tcfg in template["targets"].items():
         if selected and target_id not in selected:
             continue
@@ -776,22 +1078,37 @@ def main(argv: List[str] | None = None) -> int:
         target_spec_dir = specs_root / target_id
         target_spec_dir.mkdir(parents=True, exist_ok=True)
 
+        supports_baritone = _target_supports_baritone_actions(ctx)
+        baritone_supported_flags.append(supports_baritone)
+
         batches = {
             "01-core-safety-client.json": build_batch_01(ctx, template_world),
             "02-world-inventory-observe.json": build_batch_02(ctx, template_world),
             "03-screens-gui-input.json": build_batch_03(ctx, template_world),
         }
+        if supports_baritone:
+            batches["04-baritone-navigation.json"] = build_batch_04(ctx, template_world)
+        else:
+            stale_b4 = target_spec_dir / "04-baritone-navigation.json"
+            if stale_b4.exists():
+                stale_b4.unlink()
         for filename, spec in batches.items():
             (target_spec_dir / filename).write_text(
                 json.dumps(spec, indent=2) + "\n", encoding="utf-8"
             )
             total_specs += 1
 
+    emitted_batches = [
+        b for b in template["batches"] if b != "04-baritone-navigation.json"
+    ]
+    if baritone_supported_flags and all(baritone_supported_flags):
+        emitted_batches.append("04-baritone-navigation.json")
+
     resolved_cfg = {
         "project": template["project"],
         "namespace": template["namespace"],
         "templateWorld": template_world,
-        "batches": template["batches"],
+        "batches": emitted_batches,
         "targets": resolved_targets,
     }
     (harness_dir / "targets.json").write_text(

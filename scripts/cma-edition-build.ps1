@@ -137,8 +137,17 @@ if ($null -eq $toolchain) { throw "Install JDK $($selected.javaVersion) or set J
 $runtime = if ($selected.javaVersion -ge 21) { $toolchain } else { $homes | Where-Object { $_.major -ge 21 } | Sort-Object major | Select-Object -First 1 }
 if ($null -eq $runtime) { throw 'Gradle requires a JDK 21 or newer; set JAVA_HOME_21 or JAVA_HOME_25.' }
 $javaHome = $runtime.home
-$tasks = if ($Loader -eq 'all') { @('clean', 'buildAll') } else { @(":${Loader}:clean", ":${Loader}:build") }
-$gradleArguments = @($tasks) + @($properties.Keys | ForEach-Object { "-P$_=$($properties[$_])" }) +
+$hasNestedForge = Test-Path -LiteralPath (Join-Path $edition 'forge/settings.gradle') -PathType Leaf
+$extraProps = @()
+$tasks = if ($Loader -eq 'all') {
+    @('clean', 'buildAll')
+} elseif ($Loader -eq 'forge' -and $hasNestedForge) {
+    $extraProps = @('-Pcma.forgeClean=true')
+    @('buildForge')
+} else {
+    @(":${Loader}:clean", ":${Loader}:build")
+}
+$gradleArguments = @($tasks) + @($properties.Keys | ForEach-Object { "-P$_=$($properties[$_])" }) + $extraProps +
     @("-Dorg.gradle.java.installations.paths=$(@($homes.home) -join ',')", '--no-daemon', '--parallel', "--max-workers=$MaxWorkers", '--console=plain')
 if (-not $OutputDirectory) { $OutputDirectory = Get-CmaEditionOutputDirectory -Root $repository -Version $MinecraftVersion }
 $gradleHome = ''
@@ -168,7 +177,7 @@ $resolvedModVersion = Format-CmaModVersion -BaseVersion ([string]$properties['mo
 $jars = foreach ($name in $loaders) {
     $jarPath = Join-Path $edition "$name/build/libs/CodexMinecraftAugment-$name-$MinecraftVersion-$resolvedModVersion.jar"
     $jar = if (Test-Path -LiteralPath $jarPath -PathType Leaf) { Get-Item -LiteralPath $jarPath } else { $null }
-    if ($null -eq $jar) { throw "No $name jar for $MinecraftVersion found in $name/build/libs." }
+    if ($null -eq $jar) { throw "No complete $name jar for $MinecraftVersion found in $name/build/libs (refusing -slim/-all jars)." }
     # The jar must declare the targeted Minecraft version (a hard-coded range made NeoForge refuse 26.2).
     $metadataEntry = switch ($name) { 'fabric' { 'fabric.mod.json' } 'forge' { 'META-INF/mods.toml' } 'neoforge' { 'META-INF/neoforge.mods.toml' } }
     Add-Type -AssemblyName System.IO.Compression.FileSystem

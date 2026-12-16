@@ -13,6 +13,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
@@ -20,10 +21,12 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.VoxelShape;
 import net.minecraftforge.registries.ForgeRegistries;
 
 import java.util.ArrayList;
@@ -39,6 +42,7 @@ import java.util.UUID;
 public final class WorldActions {
     private static final double WALK_TOLERANCE = 0.12D;
     private static final double MOVEMENT_EPSILON_SQUARED = 0.000025D;
+    private static final double FACE_INSET = 0.02D;
 
     private WorldActions() {
     }
@@ -280,14 +284,11 @@ public final class WorldActions {
                             && !requiredTool.equals(itemId(currentPlayer.getMainHandItem()))) {
                         return finish(tickContext, false, "Selected mining tool was lost or changed: " + requiredTool);
                     }
-                    if (currentPlayer.getEyePosition().distanceTo(target) > 5.0D) {
+                    if (currentPlayer.getEyePosition().distanceTo(target) > 5.25D) {
                         return finish(tickContext, false, "Target block is outside normal interaction reach");
                     }
 
-                    aimAt(current, target, "Tracking mining target");
-                    current.gameRenderer.pick(1.0F);
-                    if (!(current.hitResult instanceof BlockHitResult blockHit)
-                            || !blockHit.getBlockPos().equals(pos)) {
+                    if (!tryAimBlock(current, pos, state)) {
                         return finish(tickContext, false, "Crosshair could not acquire requested mining target");
                     }
                     tickContext.inputs().set(attack, true);
@@ -316,6 +317,56 @@ public final class WorldActions {
                 }
             };
         });
+    }
+
+    static List<Vec3> candidateAimPoints(ClientLevel level, BlockPos pos, BlockState state, Vec3 eye) {
+        VoxelShape shape = state.getShape(level, pos);
+        AABB bounds = shape.isEmpty() ? new AABB(pos) : shape.bounds().move(pos);
+        List<Direction> faces = new ArrayList<>(List.of(Direction.values()));
+        faces.sort(Comparator.comparingDouble(direction -> -faceDot(bounds, direction, eye)));
+        List<Vec3> points = new ArrayList<>(7);
+        points.add(WorldInspector.targetPoint(level, pos, state));
+        for (Direction direction : faces) {
+            points.add(facePoint(bounds, direction));
+        }
+        return points;
+    }
+
+    static boolean tryAimBlock(Minecraft current, BlockPos pos, BlockState state) {
+        if (current.player == null || current.level == null) {
+            return false;
+        }
+        Vec3 eye = current.player.getEyePosition();
+        for (Vec3 point : candidateAimPoints(current.level, pos, state, eye)) {
+            aimAt(current, point, "Tracking mining target");
+            current.gameRenderer.pick(1.0F);
+            if (current.hitResult instanceof BlockHitResult blockHit
+                    && blockHit.getType() == HitResult.Type.BLOCK
+                    && blockHit.getBlockPos().equals(pos)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static double faceDot(AABB bounds, Direction direction, Vec3 eye) {
+        Vec3 point = facePoint(bounds, direction);
+        Vec3 normal = Vec3.atLowerCornerOf(direction.getNormal());
+        return eye.subtract(point).normalize().dot(normal);
+    }
+
+    private static Vec3 facePoint(AABB bounds, Direction direction) {
+        double x = (bounds.minX + bounds.maxX) * 0.5D;
+        double y = (bounds.minY + bounds.maxY) * 0.5D;
+        double z = (bounds.minZ + bounds.maxZ) * 0.5D;
+        return switch (direction) {
+            case DOWN -> new Vec3(x, bounds.minY + FACE_INSET, z);
+            case UP -> new Vec3(x, bounds.maxY - FACE_INSET, z);
+            case NORTH -> new Vec3(x, y, bounds.minZ + FACE_INSET);
+            case SOUTH -> new Vec3(x, y, bounds.maxZ - FACE_INSET);
+            case WEST -> new Vec3(bounds.minX + FACE_INSET, y, z);
+            case EAST -> new Vec3(bounds.maxX - FACE_INSET, y, z);
+        };
     }
 
     public static ControlAction aimAtEntity(UUID uuid) {

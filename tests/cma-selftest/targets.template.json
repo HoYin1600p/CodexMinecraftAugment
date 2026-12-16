@@ -7,6 +7,9 @@
     "02-world-inventory-observe.json",
     "03-screens-gui-input.json"
   ],
+  "optionalBatches": [
+    "04-baritone-navigation.json"
+  ],
   "targets": {
     "1.18.2-forge": {
       "instance": "CMA 1.18.2 - Forge",

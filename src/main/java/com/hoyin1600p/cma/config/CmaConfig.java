@@ -1,9 +1,26 @@
 package com.hoyin1600p.cma.config;
 
+import com.electronwill.nightconfig.core.CommentedConfig;
+import com.electronwill.nightconfig.core.UnmodifiableConfig;
+import com.electronwill.nightconfig.core.file.CommentedFileConfig;
+import com.electronwill.nightconfig.core.file.FileConfig;
+import com.electronwill.nightconfig.toml.TomlFormat;
 import net.minecraftforge.common.ForgeConfigSpec;
+import net.minecraftforge.fml.config.ModConfig;
+
+import java.io.IOException;
+import java.io.Reader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Objects;
 
 public final class CmaConfig {
+    public static final String CLIENT_CONFIG_RELATIVE_PATH = "cma/cma-client.toml";
     public static final ForgeConfigSpec SPEC;
+    private static final List<ForgeConfigSpec.ConfigValue<?>> BARITONE_CONFIG_VALUES;
+    private static volatile ModConfig activeClientConfig;
 
     public static final ForgeConfigSpec.BooleanValue AUDIT_LOG_ENABLED;
     public static final ForgeConfigSpec.IntValue RESULT_HISTORY_LIMIT;
@@ -257,6 +274,130 @@ public final class CmaConfig {
         builder.pop();
 
         SPEC = builder.build();
+        BARITONE_CONFIG_VALUES = List.of(
+                BARITONE_ENABLED,
+                BARITONE_ALLOW_BREAK,
+                BARITONE_ALLOW_PLACE,
+                BARITONE_ALLOW_INVENTORY,
+                BARITONE_ALLOW_WATER_BUCKET_FALL,
+                BARITONE_ALLOW_PORTALS,
+                BARITONE_CHAT_COMMANDS,
+                BARITONE_RENDER_PATH,
+                BARITONE_RENDER_GOAL,
+                BARITONE_NAVIGATION_TIMEOUT_TICKS
+        );
+    }
+
+    public static void bindClientConfig(ModConfig config) {
+        if (config != null && config.getSpec() == SPEC) {
+            activeClientConfig = config;
+        }
+    }
+
+    /**
+     * Synchronously reloads the bound {@code config/cma/cma-client.toml} from disk without writing
+     * back to the file, validates present {@code [baritone]} values against
+     * {@link ForgeConfigSpec.ValueSpec} before reloading, and invalidates {@link ForgeConfigSpec}
+     * caches so policy updates take effect immediately. Rejects malformed or invalid
+     * {@code [baritone]} config without changing live policy; returns {@code false} if no client
+     * {@link ModConfig} is bound or the file is missing.
+     */
+    public static boolean reloadFromDisk() {
+        ModConfig config = activeClientConfig;
+        if (config == null || !(config.getConfigData() instanceof CommentedFileConfig fileConfig)) {
+            return false;
+        }
+        Path configPath = resolveBoundConfigPath(config, fileConfig);
+        return reloadIntoFileConfig(configPath, fileConfig);
+    }
+
+    /**
+     * Package-private read-only reload into a real {@link CommentedFileConfig} (used by
+     * {@link #reloadFromDisk()} and unit tests exercising {@code .autosave()} configs).
+     */
+    static synchronized boolean reloadIntoFileConfig(Path configPath, CommentedFileConfig fileConfig) {
+        if (fileConfig == null || configPath == null || !Files.isRegularFile(configPath)) {
+            return false;
+        }
+        for (int attempt = 0; attempt < 2; attempt++) {
+            // Parse and validate [baritone] keys before calling load() so malformed or invalid
+            // config is rejected without touching the live CommentedFileConfig or policy.
+            CommentedConfig parsed = parseAndValidateBaritoneConfig(configPath);
+            try {
+                fileConfig.load();
+            } catch (RuntimeException failure) {
+                throw new IllegalStateException(
+                        "Failed to reload CMA client config at " + configPath + ": " + failure.getMessage(),
+                        failure
+                );
+            }
+            if (baritoneValuesMatch(parsed, fileConfig)) {
+                if (SPEC.isLoaded()) {
+                    SPEC.afterReload();
+                } else {
+                    SPEC.setConfig(fileConfig);
+                }
+                return true;
+            }
+        }
+        throw new IllegalStateException(
+                "CMA client config at " + configPath + " changed concurrently during reload; retry baritone.policy"
+        );
+    }
+
+    private static boolean baritoneValuesMatch(CommentedConfig parsed, CommentedConfig loaded) {
+        UnmodifiableConfig spec = SPEC.getSpec();
+        for (ForgeConfigSpec.ConfigValue<?> configValue : BARITONE_CONFIG_VALUES) {
+            List<String> path = configValue.getPath();
+            boolean inParsed = parsed.contains(path);
+            boolean inLoaded = loaded.contains(path);
+            if (inParsed) {
+                if (!inLoaded || !Objects.equals(parsed.get(path), loaded.get(path))) {
+                    return false;
+                }
+            } else if (inLoaded) {
+                ForgeConfigSpec.ValueSpec valueSpec = spec.get(path);
+                if (valueSpec == null || !Objects.equals(valueSpec.getDefault(), loaded.get(path))) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static CommentedConfig parseAndValidateBaritoneConfig(Path configPath) {
+        CommentedConfig parsed;
+        try (Reader reader = Files.newBufferedReader(configPath, StandardCharsets.UTF_8)) {
+            parsed = TomlFormat.instance().createParser().parse(reader);
+        } catch (IOException | RuntimeException failure) {
+            throw new IllegalStateException(
+                    "Failed to parse CMA client config at " + configPath + ": " + failure.getMessage(),
+                    failure
+            );
+        }
+        UnmodifiableConfig spec = SPEC.getSpec();
+        for (ForgeConfigSpec.ConfigValue<?> configValue : BARITONE_CONFIG_VALUES) {
+            List<String> path = configValue.getPath();
+            if (!parsed.contains(path)) {
+                continue;
+            }
+            Object raw = parsed.get(path);
+            ForgeConfigSpec.ValueSpec valueSpec = spec.get(path);
+            if (valueSpec != null && !valueSpec.test(raw)) {
+                throw new IllegalStateException(
+                        "Invalid CMA client config value for " + String.join(".", path)
+                                + " in " + configPath + ": " + raw
+                );
+            }
+        }
+        return parsed;
+    }
+
+    private static Path resolveBoundConfigPath(ModConfig config, FileConfig fileConfig) {
+        if (fileConfig.getNioPath() != null) {
+            return fileConfig.getNioPath();
+        }
+        return config.getFullPath();
     }
 
     private CmaConfig() {

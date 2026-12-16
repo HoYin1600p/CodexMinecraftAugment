@@ -14,12 +14,25 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
+from .baritone_runtimes import (
+    build_runtime_from_source,
+    ensure_runtime,
+    list_runtimes,
+    load_runtimes,
+    resolve_cache_dir,
+    verify_cache,
+    verify_nested_baritone,
+)
 from .config import is_windows, resolve_paths
 from .contract import CmaError, SafetyError, UsageError, emit_success
 from .instance import version_in_range
 
 VALID_LOADERS = ("fabric", "forge", "neoforge")
 VALID_JAVA_MAJORS = (17, 21, 25)
+SUPPORTED_TARGET_PROFILES = ("1.18.2", "1.20.1", "1.21.1", "1.21.8", "1.21.9", "26.1.2", "26.2", "26.3", "26.4")
+_EXACT_SEMVER_RE = re.compile(r"^=?\s*(\d+(?:\.\d+)+)$")
+_EXACT_MAVEN_RE = re.compile(r"^\[\s*(\d+(?:\.\d+)+)\s*\]$")
+_CMA_JAR_FILENAME_MC_RE = re.compile(r"^CodexMinecraftAugment-(?:fabric|forge|neoforge)-(\d+(?:\.\d+)+)-")
 _PROP_LINE_RE = re.compile(r"^\s*([A-Za-z0-9_.]+)\s*=\s*(.*?)\s*$")
 _JAVA_VERSION_RE = re.compile(r'^JAVA_VERSION="([^"]+)"', re.MULTILINE)
 _MAJOR_RE = re.compile(r"^(?:1\.)?(\d+)")
@@ -446,14 +459,81 @@ def _parse_toml_mod_metadata(toml_text: str) -> tuple[str, str, str]:
     return mod_id, mod_version, declared_mc
 
 
+def _resolve_target_mc_from_jar(
+    path: Path,
+    *,
+    loader: str,
+    is_root_forge: bool,
+    mc_ranges: list[str],
+    declared_mc: str,
+    expected_mc: str | None,
+) -> str:
+    """Resolve a single Minecraft version target for Baritone verification, failing closed on ambiguity."""
+    if expected_mc and expected_mc.strip():
+        return expected_mc.strip()
+    if is_root_forge:
+        return "1.18.2"
+
+    # 1. Exact single-version metadata declaration
+    if len(mc_ranges) == 1:
+        rng = mc_ranges[0].strip()
+        if loader == "fabric":
+            m_sem = _EXACT_SEMVER_RE.match(rng)
+            if m_sem:
+                return m_sem.group(1)
+        else:
+            m_mav = _EXACT_MAVEN_RE.match(rng)
+            if m_mav:
+                return m_mav.group(1)
+
+    # 2. Canonical CMA artifact filename: CodexMinecraftAugment-<loader>-<mc>-...
+    m_file = _CMA_JAR_FILENAME_MC_RE.match(path.name)
+    if m_file:
+        cand_mc = m_file.group(1)
+        if not mc_ranges:
+            return cand_mc
+        range_style = "semver" if loader == "fabric" else "maven"
+        if any(version_in_range(cand_mc, rng, style=range_style) is True for rng in mc_ranges):
+            return cand_mc
+
+    raise CmaError(
+        f"{path.name}: cannot determine unique Minecraft target version for Baritone verification "
+        f"(declared='{declared_mc}'); pass --mc explicitly.",
+        code="baritone_target_ambiguous",
+        details={"jar": str(path), "loader": loader, "declaredMinecraft": declared_mc},
+    )
+
+
+def _parse_manifest_headers(raw_manifest: str) -> dict[str, str]:
+    """Parse JAR MANIFEST.MF with RFC-822-style single-space continuation unfolding."""
+    unfolded: list[str] = []
+    for raw_line in raw_manifest.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        if raw_line.startswith(" ") and unfolded:
+            unfolded[-1] += raw_line[1:]
+        else:
+            unfolded.append(raw_line)
+    headers: dict[str, str] = {}
+    for line in unfolded:
+        if ":" not in line:
+            continue
+        key, val = line.split(":", 1)
+        k = key.strip().lower()
+        if k:
+            headers[k] = val.strip()
+    return headers
+
+
 def verify_jar(
     jar_path: Path | str,
     *,
     expected_sha256: str | None = None,
     expected_mc: str | None = None,
     expected_loader: str | None = None,
+    repo_root: Path | str | None = None,
+    runtimes_path: Path | str | None = None,
+    allow_unpinned: bool = False,
 ) -> dict[str, Any]:
-    """Verify a CMA mod JAR: exists, non-slim, SHA-256, loader metadata, Baritone JarJar and Mixins on root Forge."""
+    """Verify a CMA mod JAR: exists, non-slim, SHA-256, loader metadata, nested Baritone runtime, and root Mixins."""
     path = Path(jar_path).expanduser().resolve()
     if not path.is_file():
         raise CmaError(f"JAR file does not exist: {path}", code="jar_missing")
@@ -552,10 +632,19 @@ def verify_jar(
 
         jarjar_metadata = "META-INF/jarjar/metadata.json" in names
         baritone_entries = sorted(
-            n for n in names if n.startswith("META-INF/jarjar/") and "baritone" in n.lower() and n.endswith(".jar")
+            n
+            for n in names
+            if (n.startswith("META-INF/jarjar/") or n.startswith("META-INF/jars/"))
+            and "baritone" in n.lower()
+            and n.endswith(".jar")
         )
         has_mixin_config = "cma.mixins.json" in names
         has_mixin_refmap = "cma.refmap.json" in names
+        manifest_mixin_configs: list[str] = []
+        if "META-INF/MANIFEST.MF" in names:
+            mf_headers = _parse_manifest_headers(zf.read("META-INF/MANIFEST.MF").decode("utf-8", errors="replace"))
+            raw_mc_hdr = mf_headers.get("mixinconfigs", "")
+            manifest_mixin_configs = [c.strip() for c in raw_mc_hdr.split(",") if c.strip()]
 
         is_root_forge = (
             loader == "forge"
@@ -564,23 +653,52 @@ def verify_jar(
                 or bool(re.match(r"^CodexMinecraftAugment-(?:forge-1\.18\.2-|\d+\.\d+)", path.name))
             )
         )
-        if is_root_forge:
-            if not jarjar_metadata or not baritone_entries:
-                raise CmaError(
-                    f"Root Forge JAR {path.name} is missing Baritone nested JarJar entry "
-                    "(expected META-INF/jarjar/metadata.json and META-INF/jarjar/baritone-*.jar).",
-                    code="missing_baritone_jarjar",
-                )
-            if not has_mixin_config or not has_mixin_refmap:
-                missing_mixins = [
-                    name
-                    for name, present in (("cma.mixins.json", has_mixin_config), ("cma.refmap.json", has_mixin_refmap))
-                    if not present
-                ]
-                raise CmaError(
-                    f"Root Forge JAR {path.name} is missing required Mixin packaging file(s): {', '.join(missing_mixins)}.",
-                    code="missing_mixin_packaging",
-                )
+
+    resolved_mc = _resolve_target_mc_from_jar(
+        path,
+        loader=loader,
+        is_root_forge=is_root_forge,
+        mc_ranges=mc_ranges,
+        declared_mc=declared_mc,
+        expected_mc=expected_mc,
+    )
+    baritone_info = verify_nested_baritone(
+        path,
+        resolved_mc,
+        loader,
+        is_root=is_root_forge,
+        repo_root=repo_root,
+        runtimes_path=runtimes_path,
+        allow_unpinned=allow_unpinned,
+    )
+
+    if is_root_forge:
+        if not has_mixin_config or not has_mixin_refmap:
+            missing_mixins = [
+                name
+                for name, present in (("cma.mixins.json", has_mixin_config), ("cma.refmap.json", has_mixin_refmap))
+                if not present
+            ]
+            raise CmaError(
+                f"Root Forge JAR {path.name} is missing required Mixin packaging file(s): {', '.join(missing_mixins)}.",
+                code="missing_mixin_packaging",
+            )
+    if loader == "forge":
+        required_manifest_mixins = ["cma.mixins.json"]
+        if not is_root_forge:
+            required_manifest_mixins.append("cma.forge.mixins.json")
+        missing_manifest = [m for m in required_manifest_mixins if m not in manifest_mixin_configs]
+        if missing_manifest:
+            raise CmaError(
+                f"Forge JAR {path.name} MANIFEST.MF MixinConfigs is missing required config(s): "
+                f"{', '.join(missing_manifest)} (found: {manifest_mixin_configs}).",
+                code="missing_mixin_packaging",
+            )
+        if not is_root_forge and resolved_mc == "1.20.1" and not has_mixin_refmap:
+            raise CmaError(
+                f"Forge 1.20.1 JAR {path.name} is missing required production refmap cma.refmap.json.",
+                code="missing_mixin_packaging",
+            )
 
     return {
         "valid": True,
@@ -594,10 +712,12 @@ def verify_jar(
         "modId": mod_id,
         "modVersion": mod_version,
         "declaredMinecraft": declared_mc,
+        "resolvedMinecraft": resolved_mc,
         "hasPlaceholders": has_placeholders,
         "isRootForge": is_root_forge,
         "hasJarJarMetadata": jarjar_metadata,
         "baritoneJarJarEntries": baritone_entries,
+        "baritone": baritone_info,
         "hasMixinConfig": has_mixin_config,
         "hasMixinRefmap": has_mixin_refmap,
     }
@@ -664,12 +784,17 @@ def build_targets(
     output_dir: str | None = None,
     dry_run: bool = False,
     as_json: bool = False,
+    baritone_cache_dir: str | Path | None = None,
+    offline: bool = False,
 ) -> dict[str, Any]:
     """Build root Forge 1.18.2 and/or a matching edition profile with isolated Gradle home."""
     if max_workers < 1 or max_workers > 64:
         raise UsageError(f"--max-workers must be between 1 and 64, got {max_workers}")
     if loader not in ("all", *VALID_LOADERS):
         raise UsageError(f"Unsupported loader: {loader}")
+
+    resolved_baritone_cache = resolve_cache_dir(baritone_cache_dir, shadow_workspace=shadow_workspace)
+    runtimes_manifest = repo_root / "third_party" / "baritone" / "runtimes.json"
 
     jdks = find_jdks(shadow_workspace)
     all_jdk_homes = ",".join(j["home"] for j in jdks)
@@ -724,6 +849,8 @@ def build_targets(
         ]
         if all_jdk_homes:
             args_list.append(f"-Dorg.gradle.java.installations.paths={all_jdk_homes}")
+        if offline:
+            args_list.append("--offline")
         root_plan = {
             "kind": "root",
             "edition": "root",
@@ -765,14 +892,21 @@ def build_targets(
         wrapper = _gradle_wrapper(ed_dir)
         if loader == "all" or set(edition_loaders) == set(edition_profile["loaders"]):
             tasks = ["clean", "buildAll"]
+            extra_prop_args: list[str] = []
         elif edition_loaders[0] == "forge" and _uses_nested_forge(ed_dir):
-            tasks = ["clean", "buildForge"]
+            tasks = ["buildForge"]
+            extra_prop_args = ["-Pcma.forgeClean=true"]
         else:
             tasks = [f":{edition_loaders[0]}:clean", f":{edition_loaders[0]}:build"]
+            extra_prop_args = []
         prop_args = [f"-P{k}={v}" for k, v in edition_profile["properties"].items()]
+        prop_args.extend(extra_prop_args)
+        prop_args.append(f"-Pcma.baritone.cacheDir={resolved_baritone_cache}")
         args_list = [*tasks, *prop_args]
         if all_jdk_homes:
             args_list.append(f"-Dorg.gradle.java.installations.paths={all_jdk_homes}")
+        if offline:
+            args_list.append("--offline")
         args_list.extend(["--no-daemon", "--parallel", f"--max-workers={max_workers}", "--console=plain"])
 
         gradle_home = "(shared ~/.gradle)" if shared_gradle_home else str(shadow_workspace / "temp" / "gradle-home-editions")
@@ -788,6 +922,7 @@ def build_targets(
             "javaHome": jdk_sel["gradleJvm"] or f"(missing JDK {jdk_sel['requiredGradleJvmMajor']})",
             "toolchainJdk": jdk_sel["toolchainJdk"],
             "gradleUserHome": gradle_home,
+            "baritoneCacheDir": str(resolved_baritone_cache),
             "outputDirectory": str(ed_out),
             "arguments": args_list,
             "jdkNote": jdk_sel["note"],
@@ -795,7 +930,37 @@ def build_targets(
         plans.append(ed_plan)
 
     if dry_run:
-        return {"dryRun": True, "plans": plans, "jars": []}
+        return {
+            "dryRun": True,
+            "baritoneCacheDir": str(resolved_baritone_cache),
+            "plans": plans,
+            "jars": [],
+        }
+
+    ensured_baritone: list[dict[str, Any]] = []
+    if runtimes_manifest.is_file():
+        for plan in plans:
+            if plan["kind"] == "root":
+                ensured_baritone.append(
+                    ensure_runtime(
+                        f"root-{plan['minecraftVersion']}/forge",
+                        repo_root=repo_root,
+                        cache_dir=resolved_baritone_cache,
+                        shadow_workspace=shadow_workspace,
+                        offline=offline,
+                    )
+                )
+            else:
+                for ldr in plan["loaders"]:
+                    ensured_baritone.append(
+                        ensure_runtime(
+                            f"{plan['minecraftVersion']}/{ldr}",
+                            repo_root=repo_root,
+                            cache_dir=resolved_baritone_cache,
+                            shadow_workspace=shadow_workspace,
+                            offline=offline,
+                        )
+                    )
 
     for plan in plans:
         _run_gradle_plan(plan, as_json=as_json)
@@ -804,7 +969,12 @@ def build_targets(
             mod_ver = format_mod_version(base_ver, repo_root=repo_root, stamp=stamp)
             jar_name = f"CodexMinecraftAugment-forge-{root_mc}-{mod_ver}.jar"
             jar_file = repo_root / "build" / "libs" / jar_name
-            verified = verify_jar(jar_file, expected_mc=root_mc, expected_loader="forge")
+            verified = verify_jar(
+                jar_file,
+                expected_mc=root_mc,
+                expected_loader="forge",
+                repo_root=repo_root,
+            )
             if output_dir:
                 dest_dir = Path(plan["outputDirectory"])
                 dest_dir.mkdir(parents=True, exist_ok=True)
@@ -823,13 +993,24 @@ def build_targets(
             for ldr in plan["loaders"]:
                 jar_name = f"CodexMinecraftAugment-{ldr}-{mc_version}-{mod_ver}.jar"
                 libs_jar = ed_dir / ldr / "build" / "libs" / jar_name
-                verified = verify_jar(libs_jar, expected_mc=mc_version, expected_loader=ldr)
+                verified = verify_jar(
+                    libs_jar,
+                    expected_mc=mc_version,
+                    expected_loader=ldr,
+                    repo_root=repo_root,
+                )
                 dest = dest_dir / libs_jar.name
                 shutil.copy2(libs_jar, dest)
                 verified["copiedTo"] = str(dest)
                 built_jars.append(verified)
 
-    return {"dryRun": False, "plans": plans, "jars": built_jars}
+    return {
+        "dryRun": False,
+        "baritoneCacheDir": str(resolved_baritone_cache),
+        "ensuredBaritone": ensured_baritone,
+        "plans": plans,
+        "jars": built_jars,
+    }
 
 
 def _load_protocol_actions(path: Path) -> list[str]:
@@ -864,12 +1045,14 @@ def compute_parity(repo_root: Path, edition: str | None = None) -> dict[str, Any
         if key in editions_map:
             selected_keys = [key]
         else:
-            # Check if edition matches a supportedMinecraftVersions entry (e.g. 26.2 -> 26.1)
+            # Check if edition matches a supportedMinecraftVersions entry (e.g. 26.2 / 26.4 -> 26.1)
             matched = [
                 k
                 for k, v in editions_map.items()
                 if key in (v.get("supportedMinecraftVersions") or []) or v.get("minecraftVersion") == key
             ]
+            if not matched and key == "26.4" and "26.1" in editions_map:
+                matched = ["26.1"]
             if matched:
                 selected_keys = [m for m in matched if m != "root-1.18.2"] or matched
             else:
@@ -893,6 +1076,16 @@ def compute_parity(repo_root: Path, edition: str | None = None) -> dict[str, Any
         root_only = sorted(root_actions - ed_actions)
         edition_only = sorted(ed_actions - root_actions)
         coverage = round((len(shared) / len(root_actions) * 100.0), 1) if root_actions else 100.0
+        known_differences: list[dict[str, str]] = []
+        if "world.harvest.tree" in shared:
+            known_differences.append(
+                {
+                    "action": "world.harvest.tree",
+                    "field": "focusRequirement",
+                    "root": "focused",
+                    "edition": "none",
+                }
+            )
         comparisons.append(
             {
                 "edition": key,
@@ -909,6 +1102,7 @@ def compute_parity(repo_root: Path, edition: str | None = None) -> dict[str, Any
                 "shared": shared,
                 "rootOnly": root_only,
                 "editionOnly": edition_only,
+                "knownDifferences": known_differences,
                 "differencesFrom26_1": meta.get("differencesFrom26_1", []),
             }
         )
@@ -977,6 +1171,8 @@ def _cmd_targets_build(args: argparse.Namespace) -> int:
         output_dir=args.output_dir,
         dry_run=args.dry_run,
         as_json=as_json,
+        baritone_cache_dir=getattr(args, "baritone_cache_dir", None),
+        offline=bool(getattr(args, "offline", False)),
     )
     lines: list[str] = []
     if result["dryRun"]:
@@ -995,20 +1191,183 @@ def _cmd_targets_build(args: argparse.Namespace) -> int:
 
 def _cmd_targets_verify(args: argparse.Namespace) -> int:
     as_json = bool(getattr(args, "json", False))
+    repo_root: Path | None = None
+    try:
+        paths = resolve_paths(
+            repo=getattr(args, "repo", None),
+            prism=getattr(args, "prism", None),
+            shadow=getattr(args, "shadow", None),
+        )
+        repo_root = paths.repo_root
+    except CmaError:
+        if getattr(args, "repo", None):
+            raise
+    allow_unpinned = bool(getattr(args, "allow_unpinned", False))
     result = verify_jar(
         args.jar,
         expected_sha256=args.expected_sha256,
         expected_mc=args.mc,
         expected_loader=args.loader,
+        repo_root=repo_root,
+        runtimes_path=getattr(args, "runtimes", None),
+        allow_unpinned=allow_unpinned,
     )
-    baritone_note = ""
-    if result["isRootForge"]:
-        baritone_note = f"  baritone={len(result['baritoneJarJarEntries'])} JarJar"
+    baritone_info = result.get("baritone") or {}
+    if baritone_info.get("embedded"):
+        baritone_note = f"  baritone={baritone_info.get('nestedFile')} ({str(baritone_info.get('nestedSha256') or '')[:12]})"
+        if not baritone_info.get("pinVerified"):
+            baritone_note += " [UNPINNED]"
+    elif baritone_info.get("kind") == "not-embedded":
+        baritone_note = "  baritone=not-embedded"
+    else:
+        baritone_note = ""
+    status_prefix = "OK" if baritone_info.get("pinVerified", True) else "UNPINNED"
     text = (
-        f"OK {result['name']}  loader={result['loader']}  mc={result['declaredMinecraft'] or '?'}  "
+        f"{status_prefix} {result['name']}  loader={result['loader']}  mc={result['declaredMinecraft'] or '?'}  "
         f"sha256={result['sha256']}{baritone_note}"
     )
     return emit_success("targets verify", result, as_json=as_json, text=text)
+
+
+def _resolve_baritone_target_keys(args: argparse.Namespace, data: dict[str, Any]) -> list[str]:
+    if getattr(args, "all", False):
+        return sorted(data["targets"].keys())
+    if getattr(args, "target", None):
+        return [str(args.target).strip()]
+    mc = (getattr(args, "mc", None) or "").strip()
+    ldr = (getattr(args, "loader", None) or "").strip().lower()
+    if mc and ldr and ldr != "all":
+        key = f"{mc}/{ldr}"
+        if key not in data["targets"] and mc == "1.18.2" and ldr == "forge" and "root-1.18.2/forge" in data["targets"]:
+            return ["root-1.18.2/forge"]
+        return [key]
+    if mc:
+        matched = [k for k in sorted(data["targets"].keys()) if k.startswith(f"{mc}/") or k == f"root-{mc}/forge"]
+        if matched:
+            return matched
+        raise UsageError(f"No Baritone runtime targets match --mc {mc}")
+    raise UsageError("Specify --target <key>, --mc <ver> [--loader <ldr>], or --all.")
+
+
+def _cmd_targets_baritone_list(args: argparse.Namespace) -> int:
+    as_json = bool(getattr(args, "json", False))
+    paths = resolve_paths(
+        repo=getattr(args, "repo", None),
+        prism=getattr(args, "prism", None),
+        shadow=getattr(args, "shadow", None),
+    )
+    res = list_runtimes(
+        repo_root=paths.repo_root,
+        runtimes_path=getattr(args, "runtimes", None),
+        cache_dir=getattr(args, "cache_dir", None),
+        shadow_workspace=paths.shadow_workspace,
+    )
+    lines = [f"Baritone Runtimes ({res['count']} target(s), cache={res['cacheDir']}):"]
+    for row in res["targets"]:
+        flag = "cached" if row["cached"] else "missing"
+        lines.append(f"  {row['target']:<22} {row['kind']:<13} {row['version'] or '-':<28} [{flag}]")
+    return emit_success("targets baritone list", res, as_json=as_json, text="\n".join(lines))
+
+
+def _cmd_targets_baritone_ensure(args: argparse.Namespace) -> int:
+    as_json = bool(getattr(args, "json", False))
+    paths = resolve_paths(
+        repo=getattr(args, "repo", None),
+        prism=getattr(args, "prism", None),
+        shadow=getattr(args, "shadow", None),
+    )
+    runtimes_path = getattr(args, "runtimes", None)
+    data = load_runtimes(repo_root=paths.repo_root, runtimes_path=runtimes_path)
+    keys = _resolve_baritone_target_keys(args, data)
+    ensured = [
+        ensure_runtime(
+            k,
+            repo_root=paths.repo_root,
+            runtimes_path=runtimes_path,
+            cache_dir=getattr(args, "cache_dir", None),
+            shadow_workspace=paths.shadow_workspace,
+            offline=bool(getattr(args, "offline", False)),
+        )
+        for k in keys
+    ]
+    lines = [f"Ensured {len(ensured)} Baritone runtime(s):"] + [
+        f"  {r['target']:<22} {r['status']:<16} {r.get('jarPath') or r.get('reason', '')}" for r in ensured
+    ]
+    return emit_success("targets baritone ensure", {"runtimes": ensured}, as_json=as_json, text="\n".join(lines))
+
+
+def _cmd_targets_baritone_build(args: argparse.Namespace) -> int:
+    as_json = bool(getattr(args, "json", False))
+    paths = resolve_paths(
+        repo=getattr(args, "repo", None),
+        prism=getattr(args, "prism", None),
+        shadow=getattr(args, "shadow", None),
+        ensure_shadow=not bool(getattr(args, "dry_run", False)),
+    )
+    res = build_runtime_from_source(
+        args.target,
+        repo_root=paths.repo_root,
+        shadow_workspace=paths.shadow_workspace,
+        runtimes_path=getattr(args, "runtimes", None),
+        cache_dir=getattr(args, "cache_dir", None),
+        dry_run=bool(getattr(args, "dry_run", False)),
+    )
+    text = (
+        f"Dry-run Baritone build plan for {res['target']} ({res['repo']}@{res['commit'][:7]})"
+        if res["dryRun"]
+        else f"Built Baritone runtime {res['target']} -> {res['jarPath']} (sha256={res['sha256']})"
+    )
+    return emit_success("targets baritone build", res, as_json=as_json, text=text)
+
+
+def _cmd_targets_baritone_verify(args: argparse.Namespace) -> int:
+    as_json = bool(getattr(args, "json", False))
+    paths = resolve_paths(
+        repo=getattr(args, "repo", None),
+        prism=getattr(args, "prism", None),
+        shadow=getattr(args, "shadow", None),
+    )
+    runtimes_path = getattr(args, "runtimes", None)
+    cache_dir = getattr(args, "cache_dir", None)
+    if getattr(args, "all", False) or (not getattr(args, "target", None) and not getattr(args, "mc", None)):
+        res = verify_cache(
+            repo_root=paths.repo_root,
+            runtimes_path=runtimes_path,
+            cache_dir=cache_dir,
+            shadow_workspace=paths.shadow_workspace,
+        )
+    else:
+        data = load_runtimes(repo_root=paths.repo_root, runtimes_path=runtimes_path)
+        keys = _resolve_baritone_target_keys(args, data)
+        results = []
+        failures = []
+        for k in keys:
+            sub = verify_cache(
+                k,
+                repo_root=paths.repo_root,
+                runtimes_path=runtimes_path,
+                cache_dir=cache_dir,
+                shadow_workspace=paths.shadow_workspace,
+            )
+            results.extend(sub["results"])
+            failures.extend(sub["failures"])
+        res = {
+            "valid": len(failures) == 0,
+            "checked": len(keys),
+            "okCount": len(results),
+            "failureCount": len(failures),
+            "results": results,
+            "failures": failures,
+            "cacheDir": str(resolve_cache_dir(cache_dir, shadow_workspace=paths.shadow_workspace)),
+        }
+    if not res["valid"]:
+        raise CmaError(
+            f"Baritone cache verification failed for {res['failureCount']}/{res['checked']} target(s).",
+            code="baritone_cache_invalid",
+            details=res,
+        )
+    text = f"OK {res['okCount']}/{res['checked']} Baritone runtime(s) verified (cache={res['cacheDir']})."
+    return emit_success("targets baritone verify", res, as_json=as_json, text=text)
 
 
 def _cmd_targets_parity(args: argparse.Namespace) -> int:
@@ -1043,43 +1402,101 @@ def _add_common_flags(parser: argparse.ArgumentParser) -> None:
 
 
 def register_targets(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
-    """Register `cma targets <list|build|verify|parity>`."""
+    """Register `cma targets <list|build|verify|parity|baritone>`."""
     p_targets = subparsers.add_parser(
         "targets",
         help="List, build, verify, and compare CMA Minecraft/loader targets",
     )
     t_sub = p_targets.add_subparsers(dest="targets_op", metavar="<op>")
-    p_targets.set_defaults(handler=lambda _a: (_ for _ in ()).throw(UsageError("Specify a targets subcommand: list, build, verify, parity")), command_name="targets")
+    p_targets.set_defaults(
+        handler=lambda _a: (_ for _ in ()).throw(
+            UsageError("Specify a targets subcommand: list, build, verify, parity, baritone")
+        ),
+        command_name="targets",
+    )
 
     # list
     p_list = t_sub.add_parser("list", help="List full root + edition target matrix with JDKs and JAR status")
-    p_list.add_argument("--mc", help="Filter by Minecraft version (e.g. 1.18.2, 26.2)")
+    p_list.add_argument("--mc", help="Filter by Minecraft version (e.g. 1.18.2, 26.2, 26.4)")
     p_list.add_argument("--loader", choices=["all", *VALID_LOADERS], help="Filter by mod loader")
     _add_common_flags(p_list)
     p_list.set_defaults(handler=_cmd_targets_list, command_name="targets list")
 
     # build
     p_build = t_sub.add_parser("build", help="Build root and/or edition target JARs via Gradle")
-    p_build.add_argument("--mc", default="1.18.2", help="Minecraft version to build (default: 1.18.2)")
+    p_build.add_argument("--mc", default="1.18.2", help="Minecraft version to build (default: 1.18.2; supports up to 26.4)")
     p_build.add_argument("--loader", choices=["all", *VALID_LOADERS], default="all", help="Loader(s) to build (default: all)")
     p_build.add_argument("--max-workers", type=int, default=8, help="Gradle --max-workers (default: 8)")
     p_build.add_argument("--shared-gradle-home", action="store_true", help="Use shared ~/.gradle instead of shadow Gradle home")
     p_build.add_argument("--output-dir", help="Optional output directory for built JAR copies")
+    p_build.add_argument("--baritone-cache-dir", help="Explicit external Baritone runtime cache directory")
+    p_build.add_argument("--offline", action="store_true", help="Fail closed without downloading Baritone runtimes and pass --offline to Gradle")
     p_build.add_argument("--dry-run", action="store_true", help="Show Gradle build plan without executing")
     _add_common_flags(p_build)
     p_build.set_defaults(handler=_cmd_targets_build, command_name="targets build")
 
     # verify
-    p_verify = t_sub.add_parser("verify", help="Verify a CMA JAR (non-slim, SHA-256, loader metadata, Baritone JarJar)")
+    p_verify = t_sub.add_parser("verify", help="Verify a CMA JAR (non-slim, SHA-256, loader metadata, nested Baritone)")
     p_verify.add_argument("--jar", required=True, help="Path to JAR file to verify")
     p_verify.add_argument("--expected-sha256", help="Expected SHA-256 hex digest")
     p_verify.add_argument("--mc", help="Verify metadata declares this Minecraft version")
     p_verify.add_argument("--loader", choices=list(VALID_LOADERS), help="Verify metadata matches this loader")
+    p_verify.add_argument("--runtimes", help="Explicit path to Baritone runtimes.json")
+    p_verify.add_argument(
+        "--allow-unpinned",
+        action="store_true",
+        help="Allow JAR verification without third_party/baritone/runtimes.json pin enforcement",
+    )
     _add_common_flags(p_verify)
     p_verify.set_defaults(handler=_cmd_targets_verify, command_name="targets verify")
 
     # parity
     p_parity = t_sub.add_parser("parity", help="Compare offline protocol action catalogs (root vs editions)")
-    p_parity.add_argument("--edition", help="Edition key (e.g. 1.18.2-fabric, 1.20.1, 1.21.1, 26.1); omit for all")
+    p_parity.add_argument("--edition", help="Edition key (e.g. 1.18.2-fabric, 1.20.1, 1.21.1, 26.1, 26.4); omit for all")
     _add_common_flags(p_parity)
     p_parity.set_defaults(handler=_cmd_targets_parity, command_name="targets parity")
+
+    # baritone
+    p_bar = t_sub.add_parser("baritone", help="Manage external Baritone runtime cache (list, ensure, build, verify)")
+    b_sub = p_bar.add_subparsers(dest="baritone_op", metavar="<op>")
+    p_bar.set_defaults(
+        handler=lambda _a: (_ for _ in ()).throw(
+            UsageError("Specify a targets baritone subcommand: list, ensure, build, verify")
+        ),
+        command_name="targets baritone",
+    )
+
+    p_b_list = b_sub.add_parser("list", help="List pinned Baritone runtimes and external cache status")
+    p_b_list.add_argument("--runtimes", help="Explicit path to runtimes.json")
+    p_b_list.add_argument("--cache-dir", help="Explicit Baritone cache directory")
+    _add_common_flags(p_b_list)
+    p_b_list.set_defaults(handler=_cmd_targets_baritone_list, command_name="targets baritone list")
+
+    p_b_ensure = b_sub.add_parser("ensure", help="Ensure pinned Baritone runtime(s) exist in the external cache")
+    p_b_ensure.add_argument("--target", help="Explicit target key (e.g. 1.18.2/fabric)")
+    p_b_ensure.add_argument("--mc", help="Minecraft version")
+    p_b_ensure.add_argument("--loader", choices=["all", *VALID_LOADERS], help="Mod loader")
+    p_b_ensure.add_argument("--all", action="store_true", help="Ensure all targets")
+    p_b_ensure.add_argument("--offline", action="store_true", help="Fail closed without network downloads")
+    p_b_ensure.add_argument("--runtimes", help="Explicit path to runtimes.json")
+    p_b_ensure.add_argument("--cache-dir", help="Explicit Baritone cache directory")
+    _add_common_flags(p_b_ensure)
+    p_b_ensure.set_defaults(handler=_cmd_targets_baritone_ensure, command_name="targets baritone ensure")
+
+    p_b_build = b_sub.add_parser("build", help="Build a source-build Baritone runtime from pinned commit and patches")
+    p_b_build.add_argument("--target", required=True, help="Target key to build from source (e.g. 1.20.1/fabric)")
+    p_b_build.add_argument("--dry-run", action="store_true", help="Show build plan without executing")
+    p_b_build.add_argument("--runtimes", help="Explicit path to runtimes.json")
+    p_b_build.add_argument("--cache-dir", help="Explicit Baritone cache directory")
+    _add_common_flags(p_b_build)
+    p_b_build.set_defaults(handler=_cmd_targets_baritone_build, command_name="targets baritone build")
+
+    p_b_verify = b_sub.add_parser("verify", help="Verify cached/vendored Baritone runtime(s) offline")
+    p_b_verify.add_argument("--target", help="Explicit target key")
+    p_b_verify.add_argument("--mc", help="Minecraft version")
+    p_b_verify.add_argument("--loader", choices=["all", *VALID_LOADERS], help="Mod loader")
+    p_b_verify.add_argument("--all", action="store_true", help="Verify all targets")
+    p_b_verify.add_argument("--runtimes", help="Explicit path to runtimes.json")
+    p_b_verify.add_argument("--cache-dir", help="Explicit Baritone cache directory")
+    _add_common_flags(p_b_verify)
+    p_b_verify.set_defaults(handler=_cmd_targets_baritone_verify, command_name="targets baritone verify")

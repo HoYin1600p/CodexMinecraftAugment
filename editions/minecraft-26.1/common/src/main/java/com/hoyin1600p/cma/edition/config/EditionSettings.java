@@ -1,5 +1,6 @@
 package com.hoyin1600p.cma.edition.config;
 
+import com.hoyin1600p.cma.baritone.BaritonePolicy;
 import com.hoyin1600p.cma.transport.BridgeSettings;
 
 import java.io.IOException;
@@ -22,13 +23,21 @@ public record EditionSettings(
         BridgeSettings bridge,
         boolean auditLogEnabled,
         int resultHistoryLimit,
-        int maxActionTicks
+        int maxActionTicks,
+        BaritonePolicy baritone
 ) {
+    public EditionSettings {
+        baritone = baritone == null ? BaritonePolicy.defaults() : baritone;
+    }
+
     public static final String FILE_NAME = "cma-client.toml";
 
     private static final Set<String> BOOLEAN_KEYS = Set.of(
             "bridge.enabled", "bridge.autoArmOnStart", "bridge.allowMultiplayerControl",
-            "bridge.suppressMouseGrab", "control.auditLogEnabled"
+            "bridge.suppressMouseGrab", "control.auditLogEnabled",
+            "baritone.enabled", "baritone.allowBreak", "baritone.allowPlace",
+            "baritone.allowInventory", "baritone.allowWaterBucketFall", "baritone.allowPortals",
+            "baritone.chatCommands", "baritone.renderPath", "baritone.renderGoal"
     );
     private static final Map<String, int[]> INTEGER_KEYS = Map.ofEntries(
             Map.entry("bridge.port", new int[]{1024, 65535}),
@@ -40,7 +49,11 @@ public record EditionSettings(
             Map.entry("bridge.maxEventWaitMillis", new int[]{100, 60000}),
             Map.entry("bridge.maxArtifactBytes", new int[]{1_048_576, 536_870_912}),
             Map.entry("control.resultHistoryLimit", new int[]{16, 4096}),
-            Map.entry("control.maxActionTicks", new int[]{20, 1_728_000})
+            Map.entry("control.maxActionTicks", new int[]{20, 1_728_000}),
+            Map.entry("baritone.navigationTimeoutTicks", new int[]{
+                    BaritonePolicy.MIN_NAVIGATION_TIMEOUT_TICKS,
+                    BaritonePolicy.MAX_NAVIGATION_TIMEOUT_TICKS
+            })
     );
 
     private static final String DEFAULT_FILE = String.join("\n", List.of(
@@ -73,6 +86,28 @@ public record EditionSettings(
             "\tallowMultiplayerControl = false",
             "\t# Suppress native mouse grab and cursor warping so hidden or background test clients never bind the OS mouse cursor.",
             "\tsuppressMouseGrab = false",
+            "",
+            "[baritone]",
+            "\t# Allow CMA actions to use the embedded Baritone navigation engine.",
+            "\tenabled = true",
+            "\t# Allow Baritone to break blocks. Disabled by default for non-destructive navigation.",
+            "\tallowBreak = false",
+            "\t# Allow Baritone to place blocks. Disabled by default for non-destructive navigation.",
+            "\tallowPlace = false",
+            "\t# Allow Baritone to move items in the player inventory.",
+            "\tallowInventory = false",
+            "\t# Allow Baritone to use a water bucket to survive falls.",
+            "\tallowWaterBucketFall = false",
+            "\t# Allow Baritone routes to enter portals.",
+            "\tallowPortals = false",
+            "\t# Expose Baritone's own chat command controls. CMA commands do not require this.",
+            "\tchatCommands = false",
+            "\t# Render Baritone's calculated path in the world.",
+            "\trenderPath = false",
+            "\t# Render Baritone's goal marker in the world.",
+            "\trenderGoal = false",
+            "\t# Maximum duration of one Baritone navigation action before CMA cancels it.",
+            "\tnavigationTimeoutTicks = 12000",
             ""
     ));
 
@@ -83,6 +118,14 @@ public record EditionSettings(
             Files.writeString(file, DEFAULT_FILE, StandardCharsets.UTF_8);
         }
         return parse(Files.readString(file, StandardCharsets.UTF_8), file.toString());
+    }
+
+    public static BaritonePolicy reloadBaritonePolicy(Path configDirectory) throws IOException {
+        Path file = configDirectory.resolve(FILE_NAME);
+        if (!Files.isRegularFile(file)) {
+            return BaritonePolicy.defaults();
+        }
+        return parse(Files.readString(file, StandardCharsets.UTF_8), file.toString()).baritone();
     }
 
     public static EditionSettings parse(String content, String origin) {
@@ -109,6 +152,7 @@ public record EditionSettings(
             values.put(key, line.substring(separator + 1).trim());
         }
 
+        BaritonePolicy baritoneDefaults = BaritonePolicy.defaults();
         return new EditionSettings(
                 booleanValue(values, "bridge.enabled", false, origin),
                 booleanValue(values, "bridge.autoArmOnStart", false, origin),
@@ -126,7 +170,19 @@ public record EditionSettings(
                 ),
                 booleanValue(values, "control.auditLogEnabled", true, origin),
                 integerValue(values, "control.resultHistoryLimit", 256, origin),
-                integerValue(values, "control.maxActionTicks", 144000, origin)
+                integerValue(values, "control.maxActionTicks", 144000, origin),
+                new BaritonePolicy(
+                        booleanValue(values, "baritone.enabled", baritoneDefaults.enabled(), origin),
+                        booleanValue(values, "baritone.allowBreak", baritoneDefaults.allowBreak(), origin),
+                        booleanValue(values, "baritone.allowPlace", baritoneDefaults.allowPlace(), origin),
+                        booleanValue(values, "baritone.allowInventory", baritoneDefaults.allowInventory(), origin),
+                        booleanValue(values, "baritone.allowWaterBucketFall", baritoneDefaults.allowWaterBucketFall(), origin),
+                        booleanValue(values, "baritone.allowPortals", baritoneDefaults.allowPortals(), origin),
+                        booleanValue(values, "baritone.chatCommands", baritoneDefaults.chatCommands(), origin),
+                        booleanValue(values, "baritone.renderPath", baritoneDefaults.renderPath(), origin),
+                        booleanValue(values, "baritone.renderGoal", baritoneDefaults.renderGoal(), origin),
+                        integerValue(values, "baritone.navigationTimeoutTicks", baritoneDefaults.navigationTimeoutTicks(), origin)
+                )
         );
     }
 

@@ -90,4 +90,22 @@ class DisplayedTextCaptureTest {
         assertTrue(batch.truncated());
         assertEquals("line-10", batch.messages().get(0).text());
     }
+
+    @Test
+    void clearDropsEntriesWhilePreservingMonotonicSequence() {
+        DisplayedTextCapture.recordChatLine(Component.literal("old-1"));
+        DisplayedTextCapture.recordChatLine(Component.literal("old-2"));
+        long beforeClear = feed.latestSequence();
+        assertEquals(2L, beforeClear);
+
+        feed.clear();
+        assertTrue(feed.after(0L, 100).messages().isEmpty());
+        assertEquals(beforeClear, feed.latestSequence());
+
+        DisplayedTextCapture.recordChatLine(Component.literal("#cma-prefix-probe"));
+        ChatFeed.ChatBatch batch = feed.after(0L, 100);
+        assertEquals(1, batch.messages().size());
+        assertEquals("#cma-prefix-probe", batch.messages().get(0).text());
+        assertTrue(batch.messages().get(0).sequence() > beforeClear);
+    }
 }

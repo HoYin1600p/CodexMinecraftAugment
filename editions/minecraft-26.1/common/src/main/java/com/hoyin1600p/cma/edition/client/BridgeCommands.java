@@ -34,15 +34,19 @@ public final class BridgeCommands<S> {
         this.error = error;
     }
 
-    public void register(CommandDispatcher<S> dispatcher) {
-        dispatcher.register(literal.apply("cma").then(literal.apply("bridge")
+    public LiteralArgumentBuilder<S> branch() {
+        return literal.apply("bridge")
                 .then(literal.apply("status").executes(this::status))
                 .then(literal.apply("start").executes(context -> run(context, "Bridge started (disarmed)", () -> bridge.start(false))))
                 .then(literal.apply("stop").executes(context -> run(context, "Bridge stopped", bridge::stop)))
                 .then(literal.apply("arm").executes(context -> run(context, "Bridge armed", bridge::arm)))
                 .then(literal.apply("disarm").executes(context -> run(context, "Bridge disarmed", bridge::disarm)))
                 .then(literal.apply("token").then(literal.apply("rotate")
-                        .executes(context -> run(context, "Bridge token rotated; bridge is disarmed", bridge::rotateToken))))));
+                        .executes(context -> run(context, "Bridge token rotated; bridge is disarmed", bridge::rotateToken))));
+    }
+
+    public void register(CommandDispatcher<S> dispatcher) {
+        dispatcher.register(literal.apply("cma").then(branch()));
     }
 
     private int status(CommandContext<S> context) {

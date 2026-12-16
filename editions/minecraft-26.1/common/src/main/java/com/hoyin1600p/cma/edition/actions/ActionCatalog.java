@@ -46,6 +46,8 @@ public final class ActionCatalog {
         RecipeActions.register(builder);
         DiagnosticActions.register(builder);
         ClientSettingsActions.register(builder);
+        BaritoneActions.register(builder);
+        BaritoneWorldActions.registerTreeHarvest(builder);
         return builder.build();
     }
 
@@ -105,6 +107,15 @@ public final class ActionCatalog {
                 throw new IllegalStateException("Duplicate action " + name);
             }
             return this;
+        }
+
+        public Function<JsonObject, EditionAction> delegate(String name) {
+            Definition definition = definitions.get(name);
+            if (definition == null) {
+                throw new IllegalStateException("Cannot delegate to unregistered action " + name);
+            }
+            return arguments -> definition.factory().apply(
+                    Arguments.validate(definition.schema(), arguments == null ? new JsonObject() : arguments));
         }
 
         public ActionCatalog build() {

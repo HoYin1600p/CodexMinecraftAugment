@@ -40,6 +40,7 @@ import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.fml.ModLoadingContext;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.config.ModConfig;
+import net.minecraftforge.fml.event.config.ModConfigEvent;
 import net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 
@@ -65,7 +66,9 @@ public final class CodexMinecraftAugment {
     private static long incidentTick;
 
     public CodexMinecraftAugment() {
-        ModLoadingContext.get().registerConfig(ModConfig.Type.CLIENT, CmaConfig.SPEC, "cma/cma-client.toml");
+        ModLoadingContext.get().registerConfig(ModConfig.Type.CLIENT, CmaConfig.SPEC, CmaConfig.CLIENT_CONFIG_RELATIVE_PATH);
+        FMLJavaModLoadingContext.get().getModEventBus().addListener(this::onConfigLoading);
+        FMLJavaModLoadingContext.get().getModEventBus().addListener(this::onConfigReloading);
         FMLJavaModLoadingContext.get().getModEventBus().addListener(this::onClientSetup);
         MinecraftForge.EVENT_BUS.register(this);
         com.hoyin1600p.cma.control.BackgroundInput.install(CONTROL);
@@ -141,6 +144,14 @@ public final class CodexMinecraftAugment {
 
     public static ClientStateService clientState() {
         return CLIENT_STATE;
+    }
+
+    private void onConfigLoading(ModConfigEvent.Loading event) {
+        CmaConfig.bindClientConfig(event.getConfig());
+    }
+
+    private void onConfigReloading(ModConfigEvent.Reloading event) {
+        CmaConfig.bindClientConfig(event.getConfig());
     }
 
     private void onClientSetup(FMLClientSetupEvent event) {

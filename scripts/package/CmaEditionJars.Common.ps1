@@ -418,3 +418,452 @@ function Get-CmaMissingRequirements {
     }
     return $missing
 }
+
+# --- nested Baritone runtime verification -----------------------------------------------------------------------
+
+function Get-CmaBytesSha256 {
+    param([Parameter(Mandatory = $true)][byte[]]$Bytes)
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $hashBytes = $sha.ComputeHash($Bytes)
+        return ([System.BitConverter]::ToString($hashBytes)).Replace('-', '').ToLowerInvariant()
+    } finally {
+        $sha.Dispose()
+    }
+}
+
+function Read-CmaZipEntryBytes {
+    param([Parameter(Mandatory = $true)][System.IO.Compression.ZipArchiveEntry]$Entry)
+    $inStream = $Entry.Open()
+    $ms = [System.IO.MemoryStream]::new()
+    try {
+        $inStream.CopyTo($ms)
+        return , $ms.ToArray()
+    } finally {
+        $ms.Dispose()
+        $inStream.Dispose()
+    }
+}
+
+function Inspect-CmaBaritoneNestedBytes {
+    param(
+        [Parameter(Mandatory = $true)][byte[]]$Bytes,
+        [Parameter(Mandatory = $true)][string]$EntryPath
+    )
+    $baseLower = [System.IO.Path]::GetFileName($EntryPath).ToLowerInvariant()
+    $nameMatches = ($baseLower -like '*baritone*' -or $baseLower -like '*baritoe*')
+    $natives = [System.Collections.Generic.List[string]]::new()
+    $babbaj = [System.Collections.Generic.List[string]]::new()
+    $innerJars = [System.Collections.Generic.List[string]]::new()
+    $modIds = [System.Collections.Generic.List[string]]::new()
+    $hasBaritoneClasses = $false
+    $hasBaritoneMixins = $false
+    $readableZip = $false
+
+    $ms = [System.IO.MemoryStream]::new($Bytes)
+    $innerZip = $null
+    try {
+        $innerZip = [System.IO.Compression.ZipArchive]::new($ms, [System.IO.Compression.ZipArchiveMode]::Read)
+        $readableZip = $true
+        foreach ($entry in $innerZip.Entries) {
+            $norm = $entry.FullName.Replace('\', '/').TrimStart('/')
+            if ([string]::IsNullOrEmpty($norm) -or $norm.EndsWith('/')) { continue }
+            $low = $norm.ToLowerInvariant()
+
+            if ($low -match '\.(dll|so|dylib|jnilib)$' -or $low -match '\.so(\.\d+)+$') {
+                $natives.Add($norm)
+            }
+            if ($low.StartsWith('dev/babbaj/') -or $low.Contains('/dev/babbaj/')) {
+                $babbaj.Add($norm)
+            }
+            if ($low.StartsWith('meta-inf/jars/') -or ($low.StartsWith('meta-inf/jarjar/') -and $low.EndsWith('.jar'))) {
+                $innerJars.Add($norm)
+            }
+            if ($low.StartsWith('baritone/') -and $low.EndsWith('.class')) {
+                $hasBaritoneClasses = $true
+            }
+            if ($low -eq 'mixins.baritone.json') {
+                $hasBaritoneMixins = $true
+            }
+        }
+        $fEntry = $innerZip.GetEntry('fabric.mod.json')
+        if ($null -ne $fEntry) {
+            $reader = [System.IO.StreamReader]::new($fEntry.Open(), [System.Text.UTF8Encoding]::new($false))
+            try {
+                $fJson = ($reader.ReadToEnd()) | ConvertFrom-Json
+                if ($null -ne $fJson -and $fJson.PSObject.Properties['id'] -and -not [string]::IsNullOrWhiteSpace([string]$fJson.id)) {
+                    $modIds.Add(([string]$fJson.id).Trim())
+                }
+            } catch { } finally { $reader.Dispose() }
+        }
+        foreach ($tomlName in @('META-INF/mods.toml', 'META-INF/neoforge.mods.toml')) {
+            $tEntry = $innerZip.GetEntry($tomlName)
+            if ($null -eq $tEntry) { continue }
+            $reader = [System.IO.StreamReader]::new($tEntry.Open(), [System.Text.UTF8Encoding]::new($false))
+            try {
+                $inMods = $false
+                foreach ($line in (($reader.ReadToEnd()) -split "`r?`n")) {
+                    $trimmed = $line.Trim()
+                    if ([string]::IsNullOrWhiteSpace($trimmed) -or $trimmed.StartsWith('#')) { continue }
+                    if ($trimmed -match '^\[\[\s*mods\s*\]\]') { $inMods = $true; continue }
+                    if ($trimmed -match '^\[\[?') { $inMods = $false; continue }
+                    if ($inMods -and $trimmed -match '^modId\s*=\s*["'']([^"'']+)["'']') {
+                        $modIds.Add($Matches[1].Trim())
+                    }
+                }
+            } finally { $reader.Dispose() }
+        }
+    } catch {
+        $readableZip = $false
+    } finally {
+        if ($null -ne $innerZip) { $innerZip.Dispose() }
+        $ms.Dispose()
+    }
+
+    $lowerModIds = @($modIds | ForEach-Object { $_.ToLowerInvariant() })
+    $contentMatches = $hasBaritoneClasses -or $hasBaritoneMixins -or ($lowerModIds -contains 'baritone') -or ($lowerModIds -contains 'baritoe')
+    return [pscustomobject]@{
+        readableZip     = $readableZip
+        isBaritone      = ($nameMatches -or $contentMatches)
+        natives         = @($natives | Sort-Object -Unique)
+        babbajEntries   = @($babbaj | Sort-Object -Unique)
+        innerNestedJars = @($innerJars | Sort-Object -Unique)
+        modIds          = @($modIds | Sort-Object -Unique)
+    }
+}
+
+# Verifies nested Baritone runtime presence, metadata consistency, SHA-256 against third_party/baritone/runtimes.json
+# (when available), and rejects native libraries, dev/babbaj classes, and inner nested JARs. Honors kind == 'not-embedded'.
+function Get-CmaJarNestedBaritone {
+    param(
+        [Parameter(Mandatory = $true)][string]$Path,
+        [string]$MinecraftVersion = '',
+        [string]$Loader = '',
+        [switch]$IsRoot,
+        [string]$RepositoryRoot = '',
+        [string]$RuntimesPath = ''
+    )
+
+    function New-BaritoneCheckResult {
+        param(
+            [bool]$Ok,
+            [string]$Code,
+            [string]$Reason,
+            [string]$TargetKey = '',
+            [string]$Kind = '',
+            [bool]$Embedded = $false,
+            [string]$NestedEntry = '',
+            [string]$NestedFile = '',
+            [string]$NestedSha256 = '',
+            [bool]$MetadataDeclared = $false,
+            [bool]$PinVerified = $false,
+            [string[]]$Natives = @(),
+            [string[]]$BabbajEntries = @(),
+            [string[]]$InnerNestedJars = @()
+        )
+        return [pscustomobject]@{
+            ok               = $Ok
+            code             = $Code
+            reason           = $Reason
+            targetKey        = $TargetKey
+            kind             = $Kind
+            embedded         = $Embedded
+            nestedEntry      = $NestedEntry
+            nestedFile       = $NestedFile
+            nestedSha256     = $NestedSha256
+            metadataDeclared = $MetadataDeclared
+            pinVerified      = $PinVerified
+            natives          = @($Natives)
+            babbajEntries    = @($BabbajEntries)
+            innerNestedJars  = @($InnerNestedJars)
+        }
+    }
+
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+        return (New-BaritoneCheckResult -Ok $false -Code 'jar_missing' -Reason "JAR file does not exist: $Path")
+    }
+
+    $loaderName = ConvertTo-CmaLoaderName $Loader
+    if ([string]::IsNullOrWhiteSpace($loaderName)) {
+        $metaProbe = Get-CmaJarMetadata -Path $Path
+        $loaderName = [string]$metaProbe.loader
+    }
+    $mc = $MinecraftVersion.Trim()
+    $rootFlag = [bool]$IsRoot
+    if (-not $rootFlag -and $loaderName -eq 'forge' -and $mc -eq '1.18.2') {
+        $jarLeaf = [System.IO.Path]::GetFileName($Path)
+        if ($jarLeaf -match '^CodexMinecraftAugment-(?:forge-1\.18\.2-|\d+\.\d+)') {
+            $rootFlag = $true
+        }
+    }
+    $targetKey = if ($rootFlag) { 'root-1.18.2/forge' } elseif (-not [string]::IsNullOrWhiteSpace($mc) -and -not [string]::IsNullOrWhiteSpace($loaderName)) { "$mc/$loaderName" } else { '' }
+
+    $pinnedEntry = $null
+    $resolvedRuntimes = ''
+    if (-not [string]::IsNullOrWhiteSpace($RuntimesPath)) {
+        if (-not (Test-Path -LiteralPath $RuntimesPath -PathType Leaf)) {
+            return (New-BaritoneCheckResult -Ok $false -Code 'baritone_runtimes_missing' -Reason "Baritone runtimes manifest not found: $RuntimesPath" -TargetKey $targetKey)
+        }
+        $resolvedRuntimes = $RuntimesPath
+    } elseif (-not [string]::IsNullOrWhiteSpace($RepositoryRoot)) {
+        $cand = Join-Path $RepositoryRoot 'third_party/baritone/runtimes.json'
+        if (Test-Path -LiteralPath $cand -PathType Leaf) {
+            $resolvedRuntimes = $cand
+        }
+    }
+
+    if (-not [string]::IsNullOrWhiteSpace($resolvedRuntimes)) {
+        try {
+            $runtimesDoc = (Get-Content -LiteralPath $resolvedRuntimes -Raw) | ConvertFrom-Json
+        } catch {
+            return (New-BaritoneCheckResult -Ok $false -Code 'baritone_runtimes_invalid' -Reason "Failed to parse runtimes.json: $($_.Exception.Message)" -TargetKey $targetKey)
+        }
+        if ([string]::IsNullOrWhiteSpace($targetKey)) {
+            return (New-BaritoneCheckResult -Ok $false -Code 'baritone_target_ambiguous' -Reason "Cannot determine target key for $([System.IO.Path]::GetFileName($Path)).")
+        }
+        $targetProp = $null
+        if ($null -ne $runtimesDoc -and $null -ne $runtimesDoc.targets) {
+            $targetProp = $runtimesDoc.targets.PSObject.Properties[$targetKey]
+        }
+        if ($null -eq $targetProp -or $null -eq $targetProp.Value) {
+            return (New-BaritoneCheckResult -Ok $false -Code 'baritone_target_unknown' -Reason "Target '$targetKey' is not declared in runtimes.json." -TargetKey $targetKey)
+        }
+        $pinnedEntry = $targetProp.Value
+    }
+
+    Add-Type -AssemblyName System.IO.Compression
+    $stream = $null; $zip = $null
+    try {
+        $stream = [System.IO.File]::Open($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+        $zip = [System.IO.Compression.ZipArchive]::new($stream, [System.IO.Compression.ZipArchiveMode]::Read)
+
+        $entryMap = @{}
+        foreach ($e in $zip.Entries) {
+            $norm = $e.FullName.Replace('\', '/').TrimStart('/')
+            if ([string]::IsNullOrEmpty($norm) -or $norm.EndsWith('/')) { continue }
+            $entryMap[$norm] = $e
+        }
+
+        $metaPresent = $false
+        $declaredPaths = [System.Collections.Generic.List[string]]::new()
+        $declaredArtifactVersions = @{}
+        if ($loaderName -eq 'fabric') {
+            if ($entryMap.ContainsKey('fabric.mod.json')) {
+                $metaPresent = $true
+                $reader = [System.IO.StreamReader]::new($entryMap['fabric.mod.json'].Open(), [System.Text.UTF8Encoding]::new($false))
+                try {
+                    $fJson = ($reader.ReadToEnd()) | ConvertFrom-Json
+                    $jarsProp = $fJson.PSObject.Properties['jars']
+                    if ($null -ne $jarsProp -and $null -ne $jarsProp.Value) {
+                        foreach ($item in @($jarsProp.Value)) {
+                            if ($null -ne $item -and $item.PSObject.Properties['file'] -and -not [string]::IsNullOrWhiteSpace([string]$item.file)) {
+                                $declaredPaths.Add(([string]$item.file).Trim().Replace('\', '/').TrimStart('/'))
+                            }
+                        }
+                    }
+                } finally { $reader.Dispose() }
+            }
+        } else {
+            if ($entryMap.ContainsKey('META-INF/jarjar/metadata.json')) {
+                $metaPresent = $true
+                $reader = [System.IO.StreamReader]::new($entryMap['META-INF/jarjar/metadata.json'].Open(), [System.Text.UTF8Encoding]::new($false))
+                try {
+                    $jJson = ($reader.ReadToEnd()) | ConvertFrom-Json
+                    $jarsProp = $jJson.PSObject.Properties['jars']
+                    if ($null -ne $jarsProp -and $null -ne $jarsProp.Value) {
+                        foreach ($item in @($jarsProp.Value)) {
+                            if ($null -ne $item -and $item.PSObject.Properties['path'] -and -not [string]::IsNullOrWhiteSpace([string]$item.path)) {
+                                $normP = ([string]$item.path).Trim().Replace('\', '/').TrimStart('/')
+                                $declaredPaths.Add($normP)
+                                if ($item.PSObject.Properties['version'] -and $null -ne $item.version -and $item.version.PSObject.Properties['artifactVersion']) {
+                                    $av = [string]$item.version.artifactVersion
+                                    if (-not [string]::IsNullOrWhiteSpace($av)) { $declaredArtifactVersions[$normP] = $av.Trim() }
+                                }
+                            }
+                        }
+                    }
+                } catch {
+                    return (New-BaritoneCheckResult -Ok $false -Code 'baritone_metadata_mismatch' -Reason "Invalid META-INF/jarjar/metadata.json: $($_.Exception.Message)" -TargetKey $targetKey)
+                } finally { $reader.Dispose() }
+            }
+        }
+
+        if ($loaderName -eq 'forge') {
+            $manifestMixinConfigs = @()
+            if ($entryMap.ContainsKey('META-INF/MANIFEST.MF')) {
+                $mReader = [System.IO.StreamReader]::new($entryMap['META-INF/MANIFEST.MF'].Open(), [System.Text.UTF8Encoding]::new($false))
+                try {
+                    $rawMf = $mReader.ReadToEnd() -replace "`r`n", "`n" -replace "`r", "`n"
+                    $unfolded = [System.Collections.Generic.List[string]]::new()
+                    foreach ($ml in ($rawMf -split "`n")) {
+                        if ($ml.StartsWith(' ') -and $unfolded.Count -gt 0) {
+                            $unfolded[$unfolded.Count - 1] = $unfolded[$unfolded.Count - 1] + $ml.Substring(1)
+                        } else {
+                            $unfolded.Add($ml)
+                        }
+                    }
+                    foreach ($ul in $unfolded) {
+                        if ($ul -match '(?i)^MixinConfigs\s*:\s*(.+)$') {
+                            $manifestMixinConfigs = @($Matches[1] -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+                        }
+                    }
+                } finally { $mReader.Dispose() }
+            }
+            $reqMixins = if ($rootFlag) { @('cma.mixins.json') } else { @('cma.mixins.json', 'cma.forge.mixins.json') }
+            $missingMixins = @($reqMixins | Where-Object { $manifestMixinConfigs -notcontains $_ })
+            if ($missingMixins.Count -gt 0) {
+                return (New-BaritoneCheckResult -Ok $false -Code 'missing_mixin_packaging' `
+                    -Reason "Forge JAR $([System.IO.Path]::GetFileName($Path)) MANIFEST.MF MixinConfigs is missing required config(s): $($missingMixins -join ', ')." `
+                    -TargetKey $targetKey)
+            }
+            if (-not $rootFlag -and $mc -eq '1.20.1' -and -not $entryMap.ContainsKey('cma.refmap.json')) {
+                return (New-BaritoneCheckResult -Ok $false -Code 'missing_mixin_packaging' `
+                    -Reason "Forge 1.20.1 JAR $([System.IO.Path]::GetFileName($Path)) is missing required production refmap cma.refmap.json." `
+                    -TargetKey $targetKey)
+            }
+        }
+
+        $candidateSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+        foreach ($norm in $entryMap.Keys) {
+            $low = $norm.ToLowerInvariant()
+            if ($low.EndsWith('.jar') -and ($low.StartsWith('meta-inf/jars/') -or $low.StartsWith('meta-inf/jarjar/'))) {
+                $null = $candidateSet.Add($norm)
+            }
+        }
+        foreach ($decl in $declaredPaths) {
+            if ($entryMap.ContainsKey($decl)) {
+                $null = $candidateSet.Add($decl)
+            }
+        }
+
+        $baritoneMatches = @()
+        foreach ($cand in @($candidateSet | Sort-Object)) {
+            $bytes = Read-CmaZipEntryBytes -Entry $entryMap[$cand]
+            $insp = Inspect-CmaBaritoneNestedBytes -Bytes $bytes -EntryPath $cand
+            if ($insp.isBaritone) {
+                $baritoneMatches += [pscustomobject]@{ path = $cand; bytes = $bytes; inspection = $insp }
+            }
+        }
+
+        $dangling = @($declaredPaths | Where-Object { -not $entryMap.ContainsKey($_) -and ($_ -match '(?i)bariton|baritoe') })
+
+        $pinnedKind = if ($null -ne $pinnedEntry) { Get-CmaOptionalText $pinnedEntry 'kind' } else { '' }
+        if ($pinnedKind -eq 'not-embedded') {
+            if ($baritoneMatches.Count -gt 0 -or $dangling.Count -gt 0) {
+                $foundList = @($baritoneMatches | ForEach-Object { $_.path }) + $dangling
+                return (New-BaritoneCheckResult -Ok $false -Code 'baritone_runtime_mismatch' `
+                    -Reason "Target '$targetKey' is configured as kind='not-embedded' but embeds/declares Baritone JAR(s): $($foundList -join ', ')." `
+                    -TargetKey $targetKey -Kind 'not-embedded' -PinVerified $true)
+            }
+            return (New-BaritoneCheckResult -Ok $true -Code '' -Reason (Get-CmaOptionalText $pinnedEntry 'reason') `
+                -TargetKey $targetKey -Kind 'not-embedded' -Embedded $false -PinVerified $true)
+        }
+
+        if ($baritoneMatches.Count -eq 0) {
+            $errCode = if ($rootFlag) { 'missing_baritone_jarjar' } else { 'missing_baritone_nested' }
+            return (New-BaritoneCheckResult -Ok $false -Code $errCode `
+                -Reason "CMA $loaderName JAR $([System.IO.Path]::GetFileName($Path)) ($targetKey) is missing a nested Baritone runtime JAR." `
+                -TargetKey $targetKey -Kind $pinnedKind)
+        }
+
+        if ($baritoneMatches.Count -gt 1) {
+            $pathsList = @($baritoneMatches | ForEach-Object { $_.path })
+            return (New-BaritoneCheckResult -Ok $false -Code 'multiple_baritone_runtimes' `
+                -Reason "Multiple nested Baritone runtimes found: $($pathsList -join ', ')." `
+                -TargetKey $targetKey -Kind $pinnedKind)
+        }
+
+        $match = $baritoneMatches[0]
+        $nestedEntry = [string]$match.path
+        $nestedFile = [System.IO.Path]::GetFileName($nestedEntry)
+        $nestedSha = Get-CmaBytesSha256 -Bytes $match.bytes
+        $insp = $match.inspection
+
+        if ($loaderName -ne 'fabric' -and -not $metaPresent) {
+            $errCode = if ($rootFlag) { 'missing_baritone_jarjar' } else { 'baritone_metadata_mismatch' }
+            return (New-BaritoneCheckResult -Ok $false -Code $errCode `
+                -Reason "Nested Baritone $nestedEntry is present but META-INF/jarjar/metadata.json is missing." `
+                -TargetKey $targetKey -Kind $pinnedKind -NestedEntry $nestedEntry -NestedFile $nestedFile -NestedSha256 $nestedSha)
+        }
+
+        if (-not ($declaredPaths -contains $nestedEntry)) {
+            $metaLabel = if ($loaderName -eq 'fabric') { 'fabric.mod.json jars[]' } else { 'META-INF/jarjar/metadata.json jars[]' }
+            return (New-BaritoneCheckResult -Ok $false -Code 'baritone_metadata_mismatch' `
+                -Reason "Nested Baritone entry '$nestedEntry' is not declared in $metaLabel." `
+                -TargetKey $targetKey -Kind $pinnedKind -NestedEntry $nestedEntry -NestedFile $nestedFile -NestedSha256 $nestedSha)
+        }
+
+        if ($dangling.Count -gt 0) {
+            return (New-BaritoneCheckResult -Ok $false -Code 'baritone_metadata_mismatch' `
+                -Reason "Metadata declares missing Baritone entry(s): $($dangling -join ', ')." `
+                -TargetKey $targetKey -Kind $pinnedKind -NestedEntry $nestedEntry -NestedFile $nestedFile -NestedSha256 $nestedSha)
+        }
+
+        $requiredLicenses = @('META-INF/licenses/cma-GPL-3.0.txt', 'META-INF/licenses/baritone-LGPL-3.0-or-later.txt')
+        $missingLicenses = @($requiredLicenses | Where-Object { -not $entryMap.ContainsKey($_) })
+        if ($missingLicenses.Count -gt 0) {
+            return (New-BaritoneCheckResult -Ok $false -Code 'missing_license_notice' `
+                -Reason "CMA JAR $([System.IO.Path]::GetFileName($Path)) ($targetKey) is missing required license file(s): $($missingLicenses -join ', ')." `
+                -TargetKey $targetKey -Kind $pinnedKind -Embedded $true -NestedEntry $nestedEntry -NestedFile $nestedFile -NestedSha256 $nestedSha -MetadataDeclared $true)
+        }
+
+        if (-not $insp.readableZip) {
+            return (New-BaritoneCheckResult -Ok $false -Code 'invalid_jar' `
+                -Reason "Nested Baritone JAR '$nestedEntry' is not a readable ZIP archive." `
+                -TargetKey $targetKey -Kind $pinnedKind -NestedEntry $nestedEntry -NestedFile $nestedFile -NestedSha256 $nestedSha)
+        }
+
+        $violations = @()
+        if ($insp.natives.Count -gt 0) { $violations += "prohibited native libraries: $($insp.natives -join ', ')" }
+        if ($insp.babbajEntries.Count -gt 0) { $violations += "prohibited dev/babbaj entries: $($insp.babbajEntries -join ', ')" }
+        if ($insp.innerNestedJars.Count -gt 0) { $violations += "prohibited inner nested JARs: $($insp.innerNestedJars -join ', ')" }
+        if ($violations.Count -gt 0) {
+            return (New-BaritoneCheckResult -Ok $false -Code 'prohibited_native_or_pathfinder' `
+                -Reason "Nested Baritone '$nestedEntry' failed content inspection: $($violations -join '; ')." `
+                -TargetKey $targetKey -Kind $pinnedKind -Embedded $true -NestedEntry $nestedEntry -NestedFile $nestedFile -NestedSha256 $nestedSha `
+                -MetadataDeclared $true -Natives $insp.natives -BabbajEntries $insp.babbajEntries -InnerNestedJars $insp.innerNestedJars)
+        }
+
+        if ($nestedFile.ToLowerInvariant() -notlike '*baritone*') {
+            return (New-BaritoneCheckResult -Ok $false -Code 'baritone_runtime_mismatch' `
+                -Reason "Nested Baritone JAR was renamed to '$nestedFile'." `
+                -TargetKey $targetKey -Kind $pinnedKind -Embedded $true -NestedEntry $nestedEntry -NestedFile $nestedFile -NestedSha256 $nestedSha -MetadataDeclared $true)
+        }
+
+        $pinVerified = $false
+        if ($null -ne $pinnedEntry) {
+            $expectedFile = Get-CmaOptionalText $pinnedEntry 'file'
+            if (-not [string]::IsNullOrWhiteSpace($expectedFile) -and ($nestedFile -cne $expectedFile)) {
+                return (New-BaritoneCheckResult -Ok $false -Code 'baritone_runtime_mismatch' `
+                    -Reason "Nested Baritone filename '$nestedFile' does not match pinned '$expectedFile'." `
+                    -TargetKey $targetKey -Kind $pinnedKind -Embedded $true -NestedEntry $nestedEntry -NestedFile $nestedFile -NestedSha256 $nestedSha -MetadataDeclared $true)
+            }
+            $expectedSha = (Get-CmaOptionalText $pinnedEntry 'sha256').ToLowerInvariant()
+            if (-not [string]::IsNullOrWhiteSpace($expectedSha) -and ($nestedSha -ne $expectedSha)) {
+                return (New-BaritoneCheckResult -Ok $false -Code 'baritone_runtime_mismatch' `
+                    -Reason "Nested Baritone SHA-256 '$nestedSha' does not match pinned '$expectedSha'." `
+                    -TargetKey $targetKey -Kind $pinnedKind -Embedded $true -NestedEntry $nestedEntry -NestedFile $nestedFile -NestedSha256 $nestedSha -MetadataDeclared $true)
+            }
+            $expectedVer = Get-CmaOptionalText $pinnedEntry 'version'
+            if ($loaderName -ne 'fabric' -and -not [string]::IsNullOrWhiteSpace($expectedVer)) {
+                $actualMetaVer = if ($declaredArtifactVersions.ContainsKey($nestedEntry)) { [string]$declaredArtifactVersions[$nestedEntry] } else { '' }
+                if ([string]::IsNullOrWhiteSpace($actualMetaVer) -or ($actualMetaVer -cne $expectedVer)) {
+                    $shown = if ([string]::IsNullOrWhiteSpace($actualMetaVer)) { '<missing>' } else { $actualMetaVer }
+                    return (New-BaritoneCheckResult -Ok $false -Code 'baritone_metadata_mismatch' `
+                        -Reason "META-INF/jarjar/metadata.json declares artifactVersion '$shown', expected pinned '$expectedVer'." `
+                        -TargetKey $targetKey -Kind $pinnedKind -Embedded $true -NestedEntry $nestedEntry -NestedFile $nestedFile -NestedSha256 $nestedSha -MetadataDeclared $true)
+                }
+            }
+            $pinVerified = $true
+        }
+
+        return (New-BaritoneCheckResult -Ok $true -Code '' -Reason '' `
+            -TargetKey $targetKey -Kind $pinnedKind -Embedded $true -NestedEntry $nestedEntry -NestedFile $nestedFile -NestedSha256 $nestedSha `
+            -MetadataDeclared $true -PinVerified $pinVerified)
+    } catch {
+        return (New-BaritoneCheckResult -Ok $false -Code 'invalid_jar' -Reason "Failed to inspect JAR $([System.IO.Path]::GetFileName($Path)): $($_.Exception.Message)" -TargetKey $targetKey)
+    } finally {
+        if ($null -ne $zip) { $zip.Dispose() }
+        if ($null -ne $stream) { $stream.Dispose() }
+    }
+}

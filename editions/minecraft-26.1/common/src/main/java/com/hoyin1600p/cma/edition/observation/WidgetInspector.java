@@ -30,13 +30,15 @@ public final class WidgetInspector {
     public Inspection inspect(Minecraft minecraft) {
         Window window = minecraft.getWindow();
         Screen screen = ClientCompat.screen(minecraft);
-        double guiX = scale(minecraft.mouseHandler.xpos(), window.getScreenWidth(), window.getGuiScaledWidth());
-        double guiY = scale(minecraft.mouseHandler.ypos(), window.getScreenHeight(), window.getGuiScaledHeight());
+        double mouseWindowX = ClientCompat.mouseWindowX(minecraft);
+        double mouseWindowY = ClientCompat.mouseWindowY(minecraft);
+        double guiX = ClientCompat.mouseGuiX(minecraft);
+        double guiY = ClientCompat.mouseGuiY(minecraft);
         Viewport viewport = new Viewport(window.getWidth(), window.getHeight(), window.getGuiScaledWidth(),
                 window.getGuiScaledHeight(), window.getGuiScale());
-        Mouse mouse = new Mouse(minecraft.mouseHandler.xpos(), minecraft.mouseHandler.ypos(),
-                scale(minecraft.mouseHandler.xpos(), window.getScreenWidth(), window.getWidth()),
-                scale(minecraft.mouseHandler.ypos(), window.getScreenHeight(), window.getHeight()),
+        Mouse mouse = new Mouse(mouseWindowX, mouseWindowY,
+                scale(mouseWindowX, window.getScreenWidth(), window.getWidth()),
+                scale(mouseWindowY, window.getScreenHeight(), window.getHeight()),
                 guiX, guiY, minecraft.mouseHandler.isMouseGrabbed());
         ScreenInfo screenInfo = screen == null
                 ? new ScreenInfo("none", "", viewport.guiWidth(), viewport.guiHeight(), false)
@@ -96,7 +98,7 @@ public final class WidgetInspector {
         if (listener instanceof AbstractWidget widget) {
             text = WidgetLabels.text(widget.getMessage());
             x = widget.getX(); y = widget.getY(); width = widget.getWidth(); height = widget.getHeight();
-            visible = widget.visible; active = widget.isActive(); focused |= widget.isFocused();
+            visible = ClientCompat.isWidgetVisible(widget); active = widget.isActive(); focused |= widget.isFocused();
         }
         if (listener instanceof EditBox box) {
             boolean secret = isSecret(box);

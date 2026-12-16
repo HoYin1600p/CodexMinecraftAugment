@@ -24,11 +24,21 @@ def forgeBuild = tasks.register('buildForge', Exec) {
     workingDir = file('forge')
     doFirst {
         def args = ['build', '--no-daemon', '--parallel', '--max-workers=2']
-        if (gradle.startParameter.taskNames.any { it.tokenize(':').last() == 'clean' }) args.add(0, 'clean')
+        def forgeClean = 'true'.equalsIgnoreCase(providers.gradleProperty('cma.forgeClean').orElse('false').get().toString().trim())
+        if (forgeClean || gradle.startParameter.taskNames.any { it.tokenize(':').last() == 'clean' }) args.add(0, 'clean')
+        if (gradle.startParameter.offline) args.add('--offline')
         // Forward the resolved profile, including defaults, to the standalone build.
         ['java_version', 'minecraft_version', 'forge_version', 'forgegradle_version',
-         'mod_id', 'mod_name', 'mod_group_id'].each {
+         'baritone_version', 'mod_id', 'mod_name', 'mod_group_id'].each {
             args.add("-P${it}=${providers.gradleProperty(it).get()}")
+        }
+        def baritoneCacheProp = providers.gradleProperty('cma.baritone.cacheDir').orNull ?: System.getProperty('cma.baritone.cacheDir')
+        if (baritoneCacheProp) {
+            args.add("-Pcma.baritone.cacheDir=${baritoneCacheProp}")
+        }
+        def allowMissingProp = providers.gradleProperty('cma.baritone.allowMissing').orNull
+        if (allowMissingProp) {
+            args.add("-Pcma.baritone.allowMissing=${allowMissingProp}")
         }
         args.add("-Pmod_version=${resolvedModVersion}")
         def outerHome = gradle.gradleUserHomeDir

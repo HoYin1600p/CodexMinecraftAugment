@@ -1,11 +1,14 @@
 plugins {
     id "java-library"
     id "net.minecraftforge.gradle" version "${forgegradle_version}"
+    id "net.minecraftforge.jarjar" version "0.2.3"
 }
 
 base {
     archivesName = "CodexMinecraftAugment-forge-${minecraft_version}"
 }
+
+apply from: file("../../../gradle/cma-baritone.gradle")
 
 minecraft {
     runs {
@@ -28,8 +31,22 @@ repositories {
     mavenCentral()
 }
 
+if (cmaBaritone.embedded) {
+    jarJar.register()
+}
+
 dependencies {
     implementation minecraft.dependency("net.minecraftforge:forge:${forge_version}")
+    if (cmaBaritone.coord) {
+        implementation cmaBaritone.coord
+        if (cmaBaritone.embedded) {
+            def baritoneDep = jarJar(cmaBaritone.coord)
+            jarJar.configure(baritoneDep) {
+                range = cmaBaritone.versionRange
+                version = cmaBaritone.version
+            }
+        }
+    }
 }
 
 def resolvedModVersion = project.version.toString()
@@ -50,17 +67,34 @@ processResources {
     }
 }
 
+def cmaForgeMixinConfigs = [
+        "cma.mixins.json",
+        "cma.forge.mixins.json",
+        "cma.screens.mixins.json",
+        "cma.observation.mixins.json",
+        "cma.input.mixins.json",
+        "cma.world.mixins.json",
+        "cma.client.mixins.json",
+].join(",")
+
 tasks.named("jar", Jar) {
+    if (cmaBaritone.embedded) {
+        archiveClassifier = "slim"
+    }
     manifest {
         // Forge's Mixin support discovers configs from the jar manifest (or --mixin.config on the command line).
-        attributes["MixinConfigs"] = [
-                "cma.mixins.json",
-                "cma.forge.mixins.json",
-                "cma.screens.mixins.json",
-                "cma.observation.mixins.json",
-                "cma.input.mixins.json",
-                "cma.world.mixins.json",
-                "cma.client.mixins.json",
-        ].join(",")
+        attributes["MixinConfigs"] = cmaForgeMixinConfigs
+    }
+}
+
+if (cmaBaritone.embedded) {
+    tasks.named("jarJar", Jar) {
+        archiveClassifier = ""
+        manifest {
+            attributes["MixinConfigs"] = cmaForgeMixinConfigs
+        }
+    }
+    tasks.named("assemble") {
+        dependsOn("jarJar")
     }
 }

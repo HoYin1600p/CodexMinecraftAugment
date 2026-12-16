@@ -1,0 +1,499 @@
+import groovy.json.JsonSlurper
+import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
+
+// Shared Baritone runtime resolution, SHA-256 verification, per-target notice/license packaging,
+// and build-time cma-baritone.properties generation for CMA Gradle projects.
+// Never downloads from the network; honors --offline automatically when the cache is populated.
+
+def findCmaRepoRoot = { File startDir ->
+    File cursor = startDir.canonicalFile
+    while (cursor != null) {
+        if (new File(cursor, 'third_party/baritone/runtimes.json').isFile()) {
+            return cursor
+        }
+        cursor = cursor.parentFile
+    }
+    throw new GradleException("Could not locate third_party/baritone/runtimes.json above ${startDir}")
+}
+
+def readSavedShadowRoot = { ->
+    boolean isWindows = System.getProperty('os.name', '').toLowerCase(Locale.ROOT).contains('win')
+    File cfgFile
+    String cfgOverride = System.getenv('CMA_CLI_CONFIG')
+    if (cfgOverride != null && !cfgOverride.trim().isEmpty()) {
+        cfgFile = new File(cfgOverride.trim())
+    } else if (isWindows) {
+        String localAppData = System.getenv('LOCALAPPDATA') ?: new File(System.getProperty('user.home'), 'AppData/Local').absolutePath
+        cfgFile = new File(new File(localAppData), 'CMA/config.json')
+    } else {
+        String xdgCfg = System.getenv('XDG_CONFIG_HOME')
+        File cfgBase = (xdgCfg != null && !xdgCfg.trim().isEmpty())
+                ? new File(xdgCfg.trim())
+                : new File(System.getProperty('user.home'), '.config')
+        cfgFile = new File(cfgBase, 'cma/config.json')
+    }
+    if (!cfgFile.isFile()) {
+        return null
+    }
+    try {
+        def parsed = new JsonSlurper().parse(cfgFile, 'UTF-8')
+        if (parsed instanceof Map) {
+            def saved = parsed['shadowWorkspaceRoot']
+            if (saved instanceof String && !saved.trim().isEmpty()) {
+                return saved.trim()
+            }
+        }
+    } catch (Exception ignored) {
+        return null
+    }
+    return null
+}
+
+def resolveBaritoneCacheDir = { Project proj ->
+    def propVal = proj.providers.gradleProperty('cma.baritone.cacheDir').orNull
+    if (propVal != null && !propVal.toString().trim().isEmpty()) {
+        return new File(propVal.toString().trim())
+    }
+    def sysVal = System.getProperty('cma.baritone.cacheDir')
+    if (sysVal != null && !sysVal.trim().isEmpty()) {
+        return new File(sysVal.trim())
+    }
+    def envCache = System.getenv('CMA_BARITONE_CACHE')
+    if (envCache != null && !envCache.trim().isEmpty()) {
+        return new File(envCache.trim())
+    }
+    for (String envKey : ['CMA_SHADOW_ROOT', 'CMA_CODEX_WORKSPACES_ROOT']) {
+        String wsRoot = System.getenv(envKey)
+        if (wsRoot != null && !wsRoot.trim().isEmpty()) {
+            return new File(new File(wsRoot.trim()), 'CodexMinecraftAugment/artifacts/baritone-cache')
+        }
+    }
+    String savedShadow = readSavedShadowRoot()
+    if (savedShadow != null) {
+        return new File(new File(savedShadow), 'CodexMinecraftAugment/artifacts/baritone-cache')
+    }
+    String wsEnv = System.getenv('WORKSPACES')
+    if (wsEnv != null && !wsEnv.trim().isEmpty()) {
+        return new File(new File(wsEnv.trim()), 'CodexMinecraftAugment/artifacts/baritone-cache')
+    }
+    boolean isWindows = System.getProperty('os.name', '').toLowerCase(Locale.ROOT).contains('win')
+    File defaultShadowRoot
+    if (isWindows) {
+        String localAppData = System.getenv('LOCALAPPDATA') ?: new File(System.getProperty('user.home'), 'AppData/Local').absolutePath
+        defaultShadowRoot = new File(new File(localAppData), 'codex-workspaces')
+    } else {
+        String xdgData = System.getenv('XDG_DATA_HOME')
+        File dataBase = (xdgData != null && !xdgData.trim().isEmpty())
+                ? new File(xdgData.trim())
+                : new File(System.getProperty('user.home'), '.local/share')
+        defaultShadowRoot = new File(dataBase, 'codex-workspaces')
+    }
+    File shadowCache = new File(defaultShadowRoot, 'CodexMinecraftAugment/artifacts/baritone-cache')
+    if (shadowCache.isDirectory()) {
+        return shadowCache
+    }
+    return new File(new File(System.getProperty('user.home')), '.cache/cma/baritone')
+}
+
+def sha256Hex = { File targetFile ->
+    def digest = MessageDigest.getInstance('SHA-256')
+    targetFile.withInputStream { InputStream stream ->
+        byte[] buffer = new byte[8192]
+        int read
+        while ((read = stream.read(buffer)) != -1) {
+            digest.update(buffer, 0, read)
+        }
+    }
+    return digest.digest().encodeHex().toString().toUpperCase(Locale.ROOT)
+}
+
+def atomicWriteBytes = { File destFile, byte[] data ->
+    destFile.parentFile.mkdirs()
+    File tempFile = new File(destFile.parentFile,
+            "${destFile.name}.${ProcessHandle.current().pid()}-${UUID.randomUUID()}.part")
+    try {
+        Files.write(tempFile.toPath(), data)
+        try {
+            Files.move(tempFile.toPath(), destFile.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        } catch (Exception ignored) {
+            Files.move(tempFile.toPath(), destFile.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        }
+    } catch (Throwable t) {
+        tempFile.delete()
+        throw t
+    }
+}
+
+def cmaRepoRoot = findCmaRepoRoot(project.projectDir)
+def runtimesFile = new File(cmaRepoRoot, 'third_party/baritone/runtimes.json')
+def runtimesManifest = new JsonSlurper().parse(runtimesFile, 'UTF-8') as Map
+
+def targetMcVersion = project.findProperty('minecraft_version')?.toString()?.trim()
+if (!targetMcVersion) {
+    throw new GradleException("minecraft_version property is required by gradle/cma-baritone.gradle in ${project.path}")
+}
+
+def knownLoaders = ['fabric', 'forge', 'neoforge'] as Set
+def explicitTarget = project.findProperty('cmaBaritoneTarget')?.toString()?.trim()
+String targetLoader
+String targetKey
+if (explicitTarget) {
+    def slashIdx = explicitTarget.lastIndexOf('/')
+    if (slashIdx <= 0 || slashIdx + 1 >= explicitTarget.length()) {
+        throw new GradleException(
+                "Invalid cmaBaritoneTarget '${explicitTarget}': expected '<mc>/<loader>' or 'root-1.18.2/forge'")
+    }
+    targetKey = explicitTarget
+    targetLoader = explicitTarget.substring(slashIdx + 1).toLowerCase(Locale.ROOT)
+} else {
+    def explicitLoader = project.findProperty('cmaBaritoneLoader')?.toString()?.trim()
+    if (explicitLoader) {
+        targetLoader = explicitLoader.toLowerCase(Locale.ROOT)
+    } else {
+        def projNameLower = project.name.toLowerCase(Locale.ROOT)
+        if (knownLoaders.contains(projNameLower)) {
+            targetLoader = projNameLower
+        } else {
+            // Isolated nested Forge builds set rootProject.name = 'CodexMinecraftAugment-forge-<mc>',
+            // while their project directory name is literally 'forge'.
+            targetLoader = project.projectDir.name.toLowerCase(Locale.ROOT)
+        }
+    }
+    targetKey = "${targetMcVersion}/${targetLoader}"
+}
+
+def targetsMap = runtimesManifest.targets as Map
+if (targetsMap == null || !targetsMap.containsKey(targetKey)) {
+    throw new GradleException("No Baritone runtime entry '${targetKey}' in ${runtimesFile}")
+}
+def runtimeEntry = targetsMap[targetKey] as Map
+
+def entryKind = (runtimeEntry.kind ?: '').toString()
+def entryArtifactId = (runtimeEntry.artifactId ?: '').toString()
+def entryVersion = (runtimeEntry.version ?: '').toString()
+def entryExpectedModVersion = (runtimeEntry.expectedModVersion ?: '').toString()
+def entryFile = (runtimeEntry.file ?: '').toString()
+def entrySha256 = (runtimeEntry.sha256 ?: '').toString().toUpperCase(Locale.ROOT)
+def entryRepo = (runtimeEntry.repo ?: '').toString()
+def entryCommit = (runtimeEntry.commit ?: '').toString()
+def entryBranch = (runtimeEntry.branch ?: '').toString()
+def entryTag = (runtimeEntry.tag ?: '').toString()
+def entryUpstreamPr = (runtimeEntry.upstreamPr ?: '').toString()
+def entryBundleFile = (runtimeEntry.sourceBundleFile ?: '').toString()
+def entryBundleSha256 = (runtimeEntry.sourceBundleSha256 ?: '').toString().toUpperCase(Locale.ROOT)
+def entryBuildRecipe = (runtimeEntry.buildRecipe ?: '').toString()
+def entryReason = (runtimeEntry.reason ?: '').toString()
+def entryLicense = (runtimesManifest.license ?: 'LGPL-3.0-or-later').toString()
+def entryPatches = (runtimeEntry.patches instanceof List)
+        ? (runtimeEntry.patches as List).collect { it.toString() }
+        : Collections.emptyList()
+def embeddedRuntime = entryKind != 'not-embedded'
+def hasArtifactCoords = !entryArtifactId.isEmpty() && !entryFile.isEmpty()
+
+def declaredBaritoneVersion = project.findProperty('baritone_version')?.toString()?.trim()
+if (declaredBaritoneVersion && hasArtifactCoords && declaredBaritoneVersion != entryVersion) {
+    throw new GradleException(
+            "Baritone version mismatch for ${targetKey}: profile baritone_version='${declaredBaritoneVersion}' " +
+            "does not match runtimes.json version='${entryVersion}'")
+}
+
+def allowMissingCache = 'true'.equalsIgnoreCase(
+        project.providers.gradleProperty('cma.baritone.allowMissing').orElse('false').get().toString().trim())
+
+def baritoneCacheDir = resolveBaritoneCacheDir(project)
+def baritoneMavenDir = new File(baritoneCacheDir, 'maven')
+def mavenGroup = (runtimesManifest.mavenGroup ?: 'baritone').toString()
+def mavenGroupPath = mavenGroup.replace('.', '/')
+
+File resolvedJarFile = null
+File resolvedPomFile = null
+File resolvedMetadataFile = null
+
+if (hasArtifactCoords) {
+    if (entryKind == 'vendored') {
+        def relPath = (runtimeEntry.path ?: 'vendor/baritone').toString()
+        resolvedJarFile = new File(new File(cmaRepoRoot, relPath), entryFile)
+    } else {
+        def artifactRootDir = new File(baritoneMavenDir, "${mavenGroupPath}/${entryArtifactId}")
+        def versionDir = new File(artifactRootDir, entryVersion)
+        resolvedJarFile = new File(versionDir, entryFile)
+        resolvedPomFile = new File(versionDir, "${entryArtifactId}-${entryVersion}.pom")
+        resolvedMetadataFile = new File(artifactRootDir, 'maven-metadata.xml')
+    }
+}
+
+def baritoneLicenseFile = new File(cmaRepoRoot, 'third_party/baritone/LICENSE')
+def cmaLicenseFile = new File(cmaRepoRoot, 'LICENSE')
+
+def verifyCachedArtifact = { ->
+    if (embeddedRuntime && !baritoneLicenseFile.isFile()) {
+        throw new GradleException("Missing required LGPL license file: ${baritoneLicenseFile}")
+    }
+    if (embeddedRuntime && !cmaLicenseFile.isFile()) {
+        throw new GradleException("Missing required GPL license file: ${cmaLicenseFile}")
+    }
+    if (!hasArtifactCoords) {
+        return
+    }
+    def fixHint = "Populate the external Baritone Maven cache or pass -Pcma.baritone.cacheDir=<dir> " +
+            "(or -Pcma.baritone.allowMissing=true for non-build tasks like clean/tasks)."
+    if (!resolvedJarFile.isFile()) {
+        def offlineNote = gradle.startParameter.offline ? ' (Gradle is running with --offline)' : ''
+        throw new GradleException(
+                "Missing cached Baritone runtime for ${targetKey}: ${resolvedJarFile}${offlineNote}. ${fixHint}")
+    }
+    if (resolvedPomFile != null && !resolvedPomFile.isFile()) {
+        throw new GradleException(
+                "Missing Maven POM for cached Baritone runtime ${targetKey}: ${resolvedPomFile}. ${fixHint}")
+    }
+    if (resolvedMetadataFile != null && !resolvedMetadataFile.isFile()) {
+        throw new GradleException(
+                "Missing maven-metadata.xml for cached Baritone runtime ${targetKey}: ${resolvedMetadataFile}. ${fixHint}")
+    }
+    def actualSha256 = sha256Hex(resolvedJarFile)
+    if (!entrySha256 || actualSha256 != entrySha256) {
+        throw new GradleException(
+                "Pinned Baritone SHA-256 mismatch for ${targetKey} (${resolvedJarFile}): " +
+                "expected ${entrySha256}, found ${actualSha256}. ${fixHint}")
+    }
+}
+
+// Fail closed at configuration time so missing/corrupted runtimes never trigger remote lookups.
+if (!allowMissingCache && (embeddedRuntime || hasArtifactCoords)) {
+    verifyCachedArtifact()
+}
+
+if (entryKind != 'vendored' && hasArtifactCoords) {
+    project.repositories {
+        exclusiveContent {
+            forRepository {
+                maven {
+                    name = 'cmaBaritoneCache'
+                    url = baritoneMavenDir.toURI()
+                }
+            }
+            filter {
+                // Exclude FG6 fg.deobf() synthetic '_mapped_*' versions so ForgeGradle's
+                // internal remapping repository can resolve them while keeping all pinned
+                // Baritone coordinates strictly isolated to cmaBaritoneCache.
+                includeVersionByRegex mavenGroup, '.*', '^(?!.*_mapped_).*$'
+            }
+        }
+    }
+}
+
+// FG6's Maven VersionRange.createFromVersionSpec rejects '+' build metadata inside '[...]'.
+// Compute a tight half-open numeric range from preferredModVer (paired with jarJar.pin(entryVersion)),
+// while FG7, ModDevGradle, and Loom continue to pin the exact versionRange '[<entryVersion>]'.
+def computeMavenRange = { String ver, String preferredModVer ->
+    String base = (preferredModVer ?: ver ?: '').trim()
+    def m = (base =~ /^(\d+)\.(\d+)\.(\d+)/)
+    if (m.find()) {
+        int maj = m.group(1).toInteger()
+        int min = m.group(2).toInteger()
+        int pat = m.group(3).toInteger()
+        return "[${maj}.${min}.${pat},${maj}.${min}.${pat + 1})"
+    }
+    return "[${ver}]"
+}
+
+project.ext.cmaBaritone = [
+        targetKey         : targetKey,
+        kind              : entryKind,
+        embedded          : embeddedRuntime,
+        group             : mavenGroup,
+        artifactId        : entryArtifactId,
+        version           : entryVersion,
+        expectedModVersion: entryExpectedModVersion,
+        coord             : hasArtifactCoords ? "${mavenGroup}:${entryArtifactId}:${entryVersion}" : '',
+        versionRange      : hasArtifactCoords ? "[${entryVersion}]" : '',
+        mavenRange        : hasArtifactCoords ? computeMavenRange(entryVersion, entryExpectedModVersion) : '',
+        file              : entryFile,
+        sha256            : entrySha256,
+        repo              : entryRepo,
+        commit            : entryCommit,
+        branch            : entryBranch,
+        tag               : entryTag,
+        patches           : entryPatches,
+        reason            : entryReason,
+        cacheDir          : baritoneCacheDir,
+        mavenDir          : baritoneMavenDir,
+        jarFile           : resolvedJarFile
+]
+
+def verifyStampFile = project.layout.buildDirectory.file('generated/cma-baritone/verified.sha256')
+
+def verifyBaritoneRuntimeTask = project.tasks.register('verifyBaritoneRuntime') {
+    group = 'verification'
+    description = "Verifies the cached Baritone runtime SHA-256, Maven metadata, and LGPL license for ${targetKey}."
+    inputs.file(runtimesFile)
+    inputs.property('targetKey', targetKey)
+    inputs.property('expectedSha256', entrySha256)
+    if (embeddedRuntime && baritoneLicenseFile.isFile()) {
+        inputs.file(baritoneLicenseFile)
+    }
+    if (embeddedRuntime && cmaLicenseFile.isFile()) {
+        inputs.file(cmaLicenseFile)
+    }
+    if (resolvedJarFile != null && resolvedJarFile.isFile()) {
+        inputs.file(resolvedJarFile)
+    }
+    if (resolvedPomFile != null && resolvedPomFile.isFile()) {
+        inputs.file(resolvedPomFile)
+    }
+    if (resolvedMetadataFile != null && resolvedMetadataFile.isFile()) {
+        inputs.file(resolvedMetadataFile)
+    }
+    outputs.file(verifyStampFile)
+    doLast {
+        verifyCachedArtifact()
+        File stamp = verifyStampFile.get().asFile
+        atomicWriteBytes(stamp, "${targetKey}=${entrySha256}\n".getBytes(StandardCharsets.UTF_8))
+    }
+}
+
+def generatedBaritoneResourcesDir = project.layout.buildDirectory.dir('generated/cma-baritone/resources')
+def generatedNoticeFile = project.layout.buildDirectory.file('generated/cma-baritone/notices/baritone.md')
+
+def generateBaritonePropertiesTask = project.tasks.register('generateCmaBaritoneProperties') {
+    group = 'build'
+    description = "Generates build-time cma-baritone.properties provenance metadata for ${targetKey}."
+    inputs.file(runtimesFile)
+    inputs.property('targetKey', targetKey)
+    inputs.property('kind', entryKind)
+    inputs.property('repo', entryRepo)
+    inputs.property('commit', entryCommit)
+    inputs.property('branch', entryBranch)
+    inputs.property('tag', entryTag)
+    inputs.property('version', entryVersion)
+    inputs.property('expectedModVersion', entryExpectedModVersion)
+    inputs.property('file', entryFile)
+    inputs.property('sha256', entrySha256)
+    inputs.property('patches', entryPatches.join(','))
+    inputs.property('loader', targetLoader)
+    inputs.property('minecraft', targetMcVersion)
+    inputs.property('reason', entryReason)
+    outputs.dir(generatedBaritoneResourcesDir)
+
+    doLast {
+        File outDir = generatedBaritoneResourcesDir.get().asFile
+        File targetProps = new File(outDir, 'cma-baritone.properties')
+        def props = new Properties()
+        props.setProperty('kind', entryKind)
+        props.setProperty('repo', entryRepo)
+        props.setProperty('commit', entryCommit)
+        props.setProperty('buildCommit', entryCommit)
+        props.setProperty('branch', entryBranch)
+        props.setProperty('tag', entryTag)
+        props.setProperty('version', entryVersion)
+        props.setProperty('expectedModVersion', entryExpectedModVersion)
+        props.setProperty('file', entryFile)
+        props.setProperty('sha256', entrySha256)
+        props.setProperty('patches', entryPatches.join(','))
+        props.setProperty('loader', targetLoader)
+        props.setProperty('minecraft', targetMcVersion)
+        props.setProperty('reason', entryReason)
+
+        // Use Properties.store for compliant ISO-8859-1 escaping, then sort keys and strip timestamp for determinism.
+        def baos = new ByteArrayOutputStream()
+        props.store(baos, null)
+        def rawLines = new String(baos.toByteArray(), StandardCharsets.ISO_8859_1)
+                .readLines()
+                .findAll { !it.startsWith('#') && !it.trim().isEmpty() }
+                .sort()
+        def rendered = ('# Generated by gradle/cma-baritone.gradle from third_party/baritone/runtimes.json\n' +
+                rawLines.join('\n') + '\n').getBytes(StandardCharsets.ISO_8859_1)
+        atomicWriteBytes(targetProps, rendered)
+    }
+}
+
+def generateBaritoneNoticeTask = project.tasks.register('generateCmaBaritoneNotice') {
+    group = 'build'
+    description = "Generates per-target META-INF/notices/baritone.md provenance notice for ${targetKey}."
+    inputs.file(runtimesFile)
+    inputs.property('targetKey', targetKey)
+    inputs.property('kind', entryKind)
+    inputs.property('repo', entryRepo)
+    inputs.property('commit', entryCommit)
+    inputs.property('branch', entryBranch)
+    inputs.property('tag', entryTag)
+    inputs.property('upstreamPr', entryUpstreamPr)
+    inputs.property('version', entryVersion)
+    inputs.property('expectedModVersion', entryExpectedModVersion)
+    inputs.property('file', entryFile)
+    inputs.property('sha256', entrySha256)
+    inputs.property('patches', entryPatches.join(','))
+    inputs.property('bundleFile', entryBundleFile)
+    inputs.property('bundleSha256', entryBundleSha256)
+    inputs.property('buildRecipe', entryBuildRecipe)
+    inputs.property('license', entryLicense)
+    outputs.file(generatedNoticeFile)
+
+    doLast {
+        def lines = [
+                '# Embedded Baritone Runtime Notice',
+                '',
+                "- **Target:** `${targetKey}`",
+                "- **License:** `${entryLicense}` (see `META-INF/licenses/baritone-LGPL-3.0-or-later.txt`)",
+                "- **Kind:** `${entryKind}`",
+                "- **Repository:** `https://github.com/${entryRepo}`",
+                "- **Branch:** `${entryBranch ?: '(n/a)'}`",
+                "- **Tag:** `${entryTag ?: '(none)'}`",
+                "- **Commit:** `${entryCommit}`",
+                "- **Artifact:** `${entryFile}` (version `${entryVersion}`, mod version `${entryExpectedModVersion}`)",
+                "- **SHA-256:** `${entrySha256}`",
+                '- **Native Libraries / `nether-pathfinder`:** None (pure Java runtime; no `dev.babbaj:nether-pathfinder` classes or native binaries are bundled).'
+        ]
+        if (entryUpstreamPr) {
+            lines.add("- **Upstream PR:** `${entryUpstreamPr}`")
+        }
+        if (!entryPatches.isEmpty()) {
+            lines.add("- **Modified by CMA (LGPL-3.0-or-later patches in `third_party/baritone/patches/`):** ${entryPatches.collect { "`${it}`" }.join(', ')}")
+        } else {
+            lines.add('- **CMA Source Patches:** None (unmodified upstream source at pinned commit)')
+        }
+        if (entryBundleFile) {
+            lines.add("- **Corresponding Source Bundle:** `${entryBundleFile}` (SHA-256 `${entryBundleSha256}`)")
+        }
+        if (entryBuildRecipe) {
+            lines.add("- **Rebuild Recipe:** `${entryBuildRecipe}`")
+        }
+        lines.add('')
+        atomicWriteBytes(generatedNoticeFile.get().asFile, (lines.join('\n')).getBytes(StandardCharsets.UTF_8))
+    }
+}
+
+project.sourceSets.named('main') {
+    resources.srcDir(generateBaritonePropertiesTask)
+}
+
+project.tasks.named('compileJava') {
+    dependsOn(verifyBaritoneRuntimeTask)
+}
+
+project.tasks.withType(Jar).configureEach { Jar jarTask ->
+    def lowerTaskName = jarTask.name.toLowerCase(Locale.ROOT)
+    boolean isAuxJar = lowerTaskName.contains('sources') || lowerTaskName.contains('javadoc')
+    if (embeddedRuntime && !isAuxJar) {
+        jarTask.dependsOn(verifyBaritoneRuntimeTask, generateBaritoneNoticeTask)
+        jarTask.from(cmaLicenseFile) {
+            into 'META-INF/licenses'
+            rename { 'cma-GPL-3.0.txt' }
+            duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+        }
+        jarTask.from(baritoneLicenseFile) {
+            into 'META-INF/licenses'
+            rename { 'baritone-LGPL-3.0-or-later.txt' }
+            duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+        }
+        jarTask.from(generateBaritoneNoticeTask) {
+            into 'META-INF/notices'
+            rename { 'baritone.md' }
+            duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+        }
+    }
+}

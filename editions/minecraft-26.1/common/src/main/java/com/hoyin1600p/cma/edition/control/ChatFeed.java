@@ -32,6 +32,10 @@ public final class ChatFeed {
         }
     }
 
+    public synchronized void clear() {
+        messages.clear();
+    }
+
     public synchronized long latestSequence() {
         return nextSequence - 1L;
     }

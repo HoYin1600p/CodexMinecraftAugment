@@ -1,7 +1,6 @@
 package com.hoyin1600p.cma.edition.mixin.observation;
 
 import com.hoyin1600p.cma.observation.RenderedTextLog;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -14,17 +13,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(Screen.class)
 public abstract class ScreenDrawScopeMixin {
-    @Inject(method = "extractRenderStateWithTooltipAndSubtitles(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIF)V",
-            at = @At("HEAD"))
-    private void cma$screenDrawStart(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta,
-                                     CallbackInfo callback) {
+    @Inject(method = "extractRenderStateWithTooltipAndSubtitles", at = @At("HEAD"))
+    private void cma$screenDrawStart(CallbackInfo callback) {
         RenderedTextLog.screenStart();
     }
 
-    @Inject(method = "extractRenderStateWithTooltipAndSubtitles(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIF)V",
-            at = @At("RETURN"))
-    private void cma$screenDrawEnd(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta,
-                                   CallbackInfo callback) {
+    @Inject(method = "extractRenderStateWithTooltipAndSubtitles", at = @At("RETURN"))
+    private void cma$screenDrawEnd(CallbackInfo callback) {
         RenderedTextLog.screenEnd();
     }
 }

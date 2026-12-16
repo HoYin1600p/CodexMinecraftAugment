@@ -26,6 +26,15 @@ if (-not (Test-Path -LiteralPath $jarPath -PathType Leaf)) { throw "Package JAR 
 $jarHash = (Get-FileHash -LiteralPath $jarPath -Algorithm SHA256).Hash.ToLowerInvariant()
 if ($jarHash -ne ([string]$manifest.mod.sha256).ToLowerInvariant()) { throw 'Package JAR hash does not match manifest.' }
 
+$runtimesPath = Join-Path $root 'third_party/baritone/runtimes.json'
+$enforceNestedBaritone = Test-Path -LiteralPath $runtimesPath -PathType Leaf
+if ($enforceNestedBaritone) {
+    $rootBaritone = Get-CmaJarNestedBaritone -Path $jarPath -MinecraftVersion '1.18.2' -Loader 'forge' -IsRoot -RuntimesPath $runtimesPath
+    if (-not $rootBaritone.ok) {
+        throw "Root package JAR failed nested Baritone verification ($($rootBaritone.code)): $($rootBaritone.reason)"
+    }
+}
+
 # mod.editions (optional; older manifests describe only the Forge 1.18.2 jar above): one jar per Minecraft
 # version and loader, each present on disk with the recorded SHA-256.
 $editionSummaries = @()
@@ -46,6 +55,13 @@ if ($null -ne $editionsProperty -and $null -ne $editionsProperty.Value) {
         if (-not (Test-Path -LiteralPath $editionJar -PathType Leaf)) { throw "$label JAR is missing: $editionJar" }
         if ((Get-FileHash -LiteralPath $editionJar -Algorithm SHA256).Hash.ToLowerInvariant() -ne $edition.sha256) {
             throw "$label JAR hash does not match manifest."
+        }
+        if ($enforceNestedBaritone) {
+            $isRootEdition = ($edition.minecraftVersion -eq '1.18.2' -and $edition.loader -eq 'forge')
+            $edBaritone = Get-CmaJarNestedBaritone -Path $editionJar -MinecraftVersion $edition.minecraftVersion -Loader $edition.loader -IsRoot:$isRootEdition -RuntimesPath $runtimesPath
+            if (-not $edBaritone.ok) {
+                throw "$label failed nested Baritone verification ($($edBaritone.code)): $($edBaritone.reason)"
+            }
         }
         foreach ($requirement in @($edition.requires)) {
             if ($null -eq $requirement -or [string]::IsNullOrWhiteSpace([string]$requirement.modId)) { throw "$label has a requires entry without modId." }

@@ -24,6 +24,7 @@ base.archivesName = "CodexMinecraftAugment-forge-${minecraft_version}"
 ext.editionRoot = file('..')
 repositories { mavenCentral() }
 apply from: file('../shared-sources.gradle')
+apply from: file('../../../gradle/cma-baritone.gradle')
 
 // Forge 1.20.1 patches @Deprecated onto BuiltInRegistries constants used by shared 26.1 edition sources.
 tasks.withType(JavaCompile).configureEach {
@@ -54,7 +55,18 @@ mixin {
 dependencies {
     minecraft "net.minecraftforge:forge:${forge_version}"
     annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
+    if (cmaBaritone.coord) {
+        implementation fg.deobf(cmaBaritone.coord)
+        if (cmaBaritone.embedded) {
+            jarJar(cmaBaritone.coord) {
+                jarJar.ranged(it, cmaBaritone.mavenRange)
+                jarJar.pin(it, cmaBaritone.version)
+            }
+        }
+    }
 }
+
+jarJar.enable()
 
 processResources {
     inputs.properties(version: project.version.toString(), minecraftVersion: minecraft_version)
@@ -63,7 +75,23 @@ processResources {
     }
 }
 
-tasks.named('jar') {
-    manifest.attributes('MixinConfigs': 'cma.mixins.json,cma.screens.mixins.json,cma.observation.mixins.json,cma.input.mixins.json,cma.world.mixins.json,cma.client.mixins.json,cma.forge.mixins.json')
+def cmaForgeMixinConfigs = 'cma.mixins.json,cma.screens.mixins.json,cma.observation.mixins.json,cma.input.mixins.json,cma.world.mixins.json,cma.client.mixins.json,cma.forge.mixins.json'
+
+tasks.named('jar', Jar) {
+    if (cmaBaritone.embedded) {
+        archiveClassifier = 'slim'
+    }
+    manifest.attributes('MixinConfigs': cmaForgeMixinConfigs)
     finalizedBy('reobfJar')
+}
+
+if (cmaBaritone.embedded) {
+    tasks.named('jarJar', Jar) {
+        archiveClassifier = ''
+        manifest.attributes('MixinConfigs': cmaForgeMixinConfigs)
+        finalizedBy('reobfJarJar')
+    }
+    tasks.named('assemble') {
+        dependsOn('jarJar')
+    }
 }

@@ -35,6 +35,7 @@ public final class ActionQueue implements BridgeGateway {
     private final Consumer<ControlResult> completionListener;
 
     private Entry active;
+    private volatile Runnable resetHook;
 
     public ActionQueue(int resultHistoryLimit, int maxActionTicks, Consumer<ControlResult> completionListener) {
         if (resultHistoryLimit < 1) {
@@ -46,6 +47,10 @@ public final class ActionQueue implements BridgeGateway {
         this.resultHistoryLimit = resultHistoryLimit;
         this.maxActionTicks = maxActionTicks;
         this.completionListener = completionListener;
+    }
+
+    public void setResetHook(Runnable resetHook) {
+        this.resetHook = resetHook;
     }
 
     @Override
@@ -60,7 +65,17 @@ public final class ActionQueue implements BridgeGateway {
     /** Advances the queue; must be called once per client tick on the client thread. */
     public void tick(ActionContext context) {
         if (resetPending.getAndSet(false)) {
-            context.heldKeys().releaseAll();
+            if (context != null && context.heldKeys() != null) {
+                context.heldKeys().releaseAll();
+            }
+            Runnable hook = this.resetHook;
+            if (hook != null) {
+                try {
+                    hook.run();
+                } catch (RuntimeException exception) {
+                    LOGGER.warn("CMA action queue reset hook failed", exception);
+                }
+            }
         }
         Entry current = currentOrStartNext(context);
         if (current == null) {

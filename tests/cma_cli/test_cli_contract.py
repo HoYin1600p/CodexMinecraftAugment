@@ -321,8 +321,8 @@ class TestCliContract(unittest.TestCase):
         )
         self.assertEqual(rc_nb, 0, err_nb)
         self.assertEqual(rc_na, 0, err_na)
-        self.assertEqual(json.loads(out_nb)["data"]["count"], 192)
-        self.assertEqual(json.loads(out_na)["data"]["count"], 192)
+        self.assertEqual(json.loads(out_nb)["data"]["count"], 193)
+        self.assertEqual(json.loads(out_na)["data"]["count"], 193)
 
     def test_piped_subprocess_non_ascii_json_and_text_under_cp1252(self) -> None:
         env = dict(os.environ)

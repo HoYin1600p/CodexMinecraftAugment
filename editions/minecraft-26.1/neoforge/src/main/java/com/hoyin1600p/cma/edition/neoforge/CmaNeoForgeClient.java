@@ -2,7 +2,6 @@ package com.hoyin1600p.cma.edition.neoforge;
 
 import com.hoyin1600p.cma.edition.CmaClientCore;
 import com.hoyin1600p.cma.edition.EditionPlatform;
-import com.hoyin1600p.cma.edition.neoforge.mixin.CreativeModeInventoryScreenAccessor;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
@@ -19,12 +18,10 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
 import net.neoforged.neoforge.client.event.lifecycle.ClientStartedEvent;
 import net.neoforged.neoforge.client.event.lifecycle.ClientStoppingEvent;
-import net.neoforged.neoforge.client.gui.CreativeTabsScreenPage;
 import net.neoforged.neoforge.client.extensions.IKeyMappingExtension;
 import net.neoforged.neoforge.common.NeoForge;
 
 import java.nio.file.Path;
-import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 
@@ -82,19 +79,6 @@ public final class CmaNeoForgeClient implements EditionPlatform {
 
     @Override
     public int selectCreativeTab(CreativeModeInventoryScreen screen, CreativeModeTab tab) {
-        CreativeModeInventoryScreenAccessor accessor = (CreativeModeInventoryScreenAccessor) screen;
-        List<CreativeTabsScreenPage> pages = accessor.cma$pages();
-        for (int index = 0; index < pages.size(); index++) {
-            CreativeTabsScreenPage page = pages.get(index);
-            if (page.getVisibleTabs().contains(tab)) {
-                screen.setCurrentPage(page);
-                accessor.cma$selectTab(tab);
-                if (CreativeModeInventoryScreenAccessor.cma$selectedTab() != tab) {
-                    throw new IllegalStateException("The creative inventory did not select " + tab.getDisplayName().getString());
-                }
-                return index;
-            }
-        }
-        throw new IllegalStateException(tab.getDisplayName().getString() + " is not shown on any creative inventory page");
+        return NeoForgeCreativeTabs.select(screen, tab);
     }
 }

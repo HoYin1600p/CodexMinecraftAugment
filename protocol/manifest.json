@@ -13,17 +13,17 @@
       "editions": [
         "root-1.18.2"
       ],
-      "actionCount": 192,
+      "actionCount": 193,
       "nullFieldsSerialized": false,
-      "summary": "Full Forge 1.18.2 bridge catalog including Vault Hunters (vault.*), Baritone (baritone.*), native benchmarks (benchmark.*), Oculus/DH (shader.*, dh.*), JEI (jei.*), ReplayMod (replay.*), Spark (profile.*), scripted actors (actor.*), background control leases, and private clipboard."
+      "summary": "Full Forge 1.18.2 bridge catalog including Vault Hunters (vault.*), embedded pure-Java Baritone (baritone.goto, baritone.stop, baritone.policy, baritone.status, world.checkpoint.return, world.harvest.tree with focusRequirement='focused'), native benchmarks (benchmark.*), Oculus/DH (shader.*, dh.*), JEI (jei.*), ReplayMod (replay.*), Spark (profile.*), scripted actors (actor.*), background control leases, and private clipboard."
     },
     "edition-1.18.2": {
       "editions": [
         "1.18.2-fabric"
       ],
-      "actionCount": 117,
+      "actionCount": 123,
       "nullFieldsSerialized": true,
-      "summary": "Fabric 1.18.2 edition catalog. Compared to 26.1: omits ui.hover; screen.create_world uses gameMode enum [survival, creative, adventure, hardcore] without confirmExperimental; inventory.tooltip item description uses 1.18.2 SNBT syntax; screen.creative_tab notes language-key matching."
+      "summary": "Fabric 1.18.2 edition catalog with embedded pure-Java Baritone (baritone.goto, baritone.stop, baritone.policy, baritone.status, world.checkpoint.return, world.harvest.tree; world.harvest.tree emits focusRequirement='none' on editions vs 'focused' on root). Compared to 26.1: omits ui.hover; screen.create_world uses gameMode enum [survival, creative, adventure, hardcore] without confirmExperimental; inventory.tooltip item description uses 1.18.2 SNBT syntax; screen.creative_tab notes language-key matching."
     },
     "edition-1.20-1.21": {
       "editions": [
@@ -32,17 +32,17 @@
         "1.21.8",
         "1.21.9"
       ],
-      "actionCount": 117,
+      "actionCount": 123,
       "nullFieldsSerialized": true,
-      "summary": "Multi-loader 1.20.1 through 1.21.9 edition catalogs share identical action names, summaries, and argument schemas (only runtime Minecraft API implementations differ across loaders/versions). Compared to 26.1: omits ui.hover; screen.create_world uses gameMode enum [survival, creative, hardcore]."
+      "summary": "Multi-loader 1.20.1 through 1.21.9 edition catalogs share identical action names, summaries, and argument schemas, including embedded pure-Java Baritone (baritone.goto, baritone.stop, baritone.policy, baritone.status, world.checkpoint.return, world.harvest.tree; world.harvest.tree emits focusRequirement='none' on editions vs 'focused' on root). Compared to 26.1: omits ui.hover; screen.create_world uses gameMode enum [survival, creative, hardcore]."
     },
     "edition-26.1": {
       "editions": [
         "26.1"
       ],
-      "actionCount": 118,
+      "actionCount": 124,
       "nullFieldsSerialized": true,
-      "summary": "Multi-loader 26.1.2 / 26.2 / 26.3 edition catalog. Adds ui.hover and uses gameMode enum [survival, creative, adventure, spectator] on screen.create_world."
+      "summary": "Multi-loader 26.1.2 / 26.2 / 26.3 / 26.4 edition catalog with embedded pure-Java Baritone (baritone.goto, baritone.stop, baritone.policy, baritone.status, world.checkpoint.return, world.harvest.tree; world.harvest.tree emits focusRequirement='none' on editions vs 'focused' on root). Adds ui.hover and uses gameMode enum [survival, creative, adventure, spectator] on screen.create_world."
     }
   },
   "editions": {
@@ -54,7 +54,7 @@
         "forge"
       ],
       "javaVersion": 17,
-      "actionCount": 192,
+      "actionCount": 193,
       "nullFieldsSerialized": false,
       "sourceRoot": ".",
       "gradleProjectDir": ".",
@@ -69,7 +69,7 @@
         "fabric"
       ],
       "javaVersion": 17,
-      "actionCount": 117,
+      "actionCount": 123,
       "nullFieldsSerialized": true,
       "sourceRoot": "editions/minecraft-1.18.2",
       "gradleProjectDir": "editions/minecraft-1.18.2",
@@ -91,7 +91,7 @@
         "forge"
       ],
       "javaVersion": 17,
-      "actionCount": 117,
+      "actionCount": 123,
       "nullFieldsSerialized": true,
       "sourceRoot": "editions/minecraft-1.20.1",
       "gradleProjectDir": "editions/minecraft-1.20.1",
@@ -118,7 +118,7 @@
         "neoforge"
       ],
       "javaVersion": 21,
-      "actionCount": 117,
+      "actionCount": 123,
       "nullFieldsSerialized": true,
       "sourceRoot": "editions/minecraft-1.21.1",
       "gradleProjectDir": "editions/minecraft-1.21.1",
@@ -144,7 +144,7 @@
         "neoforge"
       ],
       "javaVersion": 21,
-      "actionCount": 117,
+      "actionCount": 123,
       "nullFieldsSerialized": true,
       "sourceRoot": "editions/minecraft-1.21.8",
       "gradleProjectDir": "editions/minecraft-1.21.8",
@@ -170,7 +170,7 @@
         "neoforge"
       ],
       "javaVersion": 21,
-      "actionCount": 117,
+      "actionCount": 123,
       "nullFieldsSerialized": true,
       "sourceRoot": "editions/minecraft-1.21.9",
       "gradleProjectDir": "editions/minecraft-1.21.9",
@@ -194,7 +194,8 @@
       "supportedMinecraftVersions": [
         "26.1.2",
         "26.2",
-        "26.3"
+        "26.3",
+        "26.4"
       ],
       "loaders": [
         "fabric",
@@ -202,7 +203,7 @@
         "neoforge"
       ],
       "javaVersion": 25,
-      "actionCount": 118,
+      "actionCount": 124,
       "nullFieldsSerialized": true,
       "sourceRoot": "editions/minecraft-26.1",
       "gradleProjectDir": "editions/minecraft-26.1",
