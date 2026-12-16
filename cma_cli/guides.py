@@ -187,7 +187,7 @@ GUIDES: dict[str, GuideCard] = {
     "updates": GuideCard(
         topic="updates",
         title="Package Manifest, Feed, Update Policy & Skill Sync",
-        summary="updates/manifest.json, feed.jsonl, cma update check|ack|apply, seq-31 prebuilt JARs, and install-skill.",
+        summary="updates/manifest.json, feed.jsonl, cma update check|ack|apply, seq-32 prebuilt JARs, and install-skill.",
         body="""# Package Updates, Manifest, Feed & Skill Synchronization
 
 ## Authoritative Files
@@ -207,8 +207,8 @@ GUIDES: dict[str, GuideCard] = {
 - If `onboardingQuestion` is non-empty, ask the user verbatim before any JAR deployment and persist their choice via `cma package preference`; NEVER choose `automatic` or `ask` yourself.
 - Development-channel repo updates run `git merge --ff-only origin/main`. If the branch cannot fast-forward, STOP and report to the user — never force-reset or rewrite history.
 
-## Published Prebuilt JARs (`--auto` / Seq 31) & Safe Installs
-- Package sequence 31 ships prebuilt complete JARs under `libs/` covering root Forge 1.18.2 and all supported multi-version editions (including `/v1/auth/arm|disarm` and `suppressMouseGrab`).
+## Published Prebuilt JARs (`--auto` / Seq 32) & Safe Installs
+- Package sequence 32 ships prebuilt complete JARs under `libs/` covering root Forge 1.18.2 and all 22 multi-version editions (`1.18.2` through `26.4`, with embedded pure-Java LGPL-3.0 Baritone, `/v1/auth/arm|disarm`, and `suppressMouseGrab`).
 - Run `cma instance install --id <name> --auto` to install the manifest-pinned, SHA-256-verified prebuilt JAR for an instance's Minecraft version and loader. When testing local uncommitted Java changes, build once with `cma targets build` and install that explicit JAR.
 - NEVER hot-swap a JAR used by a running client (disk edits do not reload a live JVM and break classloading). Always quit first (`cma instance quit`), verify PID exit, then install (backs up existing CMA JARs to `mods/.cma-backups/<UTC>`, checks loader/MC metadata, verifies SHA-256).
 
