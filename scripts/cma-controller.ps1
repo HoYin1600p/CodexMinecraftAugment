@@ -454,10 +454,10 @@ try {
                         oldestSequence = $eventResponse.oldestSequence
                     }
             }
-            foreach ($event in @($eventResponse.events)) {
-                Write-ControllerLog -Type 'bridge.event' -Message ([string]$event.type) -Data $event
-                $afterSequence = [long]$event.sequence
-                if ($DownloadObservations -and $event.type -eq 'observation.completed') {
+            foreach ($bridgeEvent in @($eventResponse.events)) {
+                Write-ControllerLog -Type 'bridge.event' -Message ([string]$bridgeEvent.type) -Data $bridgeEvent
+                $afterSequence = [long]$bridgeEvent.sequence
+                if ($DownloadObservations -and $bridgeEvent.type -eq 'observation.completed') {
                     Save-LatestObservation
                 }
             }

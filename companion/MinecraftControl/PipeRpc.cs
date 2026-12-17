@@ -60,7 +60,7 @@ public static class BrokerHost {
         } catch(Exception ex) when(ex is IOException or OperationCanceledException or System.Text.Json.JsonException) { }
         finally {
             lifetime.Cancel();
-            try {await Task.WhenAll(calls);}catch {}
+            try {await Task.WhenAll(calls);}catch { /* best-effort drain of in-flight calls on pipe close */ }
             try {await broker.Disconnected(connection);}finally {pipe.Dispose();Interlocked.Decrement(ref connections);}
         }
         async Task Handle(JsonObject message) {
@@ -130,5 +130,5 @@ public sealed class PipeClient: IAsyncDisposable {
         try {while(!lifetime.IsCancellationRequested) {await Task.Delay(2000,lifetime.Token);await PipeFraming.Write(pipe,new JsonObject {["operation"]="ping"},writer,lifetime.Token);}}
         catch {lifetime.Cancel();pipe.Dispose();}
     }
-    public async ValueTask DisposeAsync() {lifetime.Cancel();pipe.Dispose();try {await Task.WhenAll(reader,heartbeat);}catch {}writer.Dispose();lifetime.Dispose();}
+    public async ValueTask DisposeAsync() {lifetime.Cancel();pipe.Dispose();try {await Task.WhenAll(reader,heartbeat);}catch { /* best-effort drain during pipe client disposal */ }writer.Dispose();lifetime.Dispose();}
 }

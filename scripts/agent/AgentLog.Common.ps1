@@ -354,7 +354,7 @@ function Write-CmaAgentEventInternal {
     )
 
     $session = if ($null -ne $Session) { $Session } else { Get-CmaActiveSession }
-    $event = [ordered]@{
+    $eventRecord = [ordered]@{
         schemaVersion = 1
         timestampUtc = [DateTimeOffset]::UtcNow.ToString('o')
         timestampLocal = [DateTimeOffset]::Now.ToString('o')
@@ -365,7 +365,7 @@ function Write-CmaAgentEventInternal {
         data = $Data
     }
     Add-CmaUtf8Line -Path (Join-Path $session.sessionDirectory 'events.jsonl') `
-        -Line ($event | ConvertTo-Json -Depth 20 -Compress)
+        -Line ($eventRecord | ConvertTo-Json -Depth 20 -Compress)
 }
 
 # ConvertFrom-Json turns ISO timestamps into DateTime (Local or Utc kind); keep the exact instant.
@@ -413,8 +413,8 @@ function Get-CmaOpenCommands {
     param([Parameter(Mandatory = $true)]$Session)
     $events = Read-CmaSessionEvents -Session $Session
     $ended = @{}
-    foreach ($event in $events) {
-        if ($event.type -eq 'command.end' -and $null -ne $event.data) { $ended[[string]$event.data.commandId] = $true }
+    foreach ($eventRecord in $events) {
+        if ($eventRecord.type -eq 'command.end' -and $null -ne $eventRecord.data) { $ended[[string]$eventRecord.data.commandId] = $true }
     }
     return @($events | Where-Object { $_.type -eq 'command.start' -and $null -ne $_.data -and -not $ended[[string]$_.data.commandId] } |
         ForEach-Object {

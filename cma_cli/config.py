@@ -281,7 +281,6 @@ def resolve_canonical_git_root(path: Path) -> Path:
 
 def resolve_repo_root(explicit: str | Path | None = None) -> Path:
     """Resolve CMA checkout root independently of current working directory."""
-    candidates: list[Path] = []
     if explicit:
         p = Path(explicit).expanduser().resolve()
         if not is_cma_repo_root(p):
@@ -823,7 +822,7 @@ def edit_bridge_toml(
         kv_m = _KEY_VAL_RE.match(line)
         if kv_m:
             k = kv_m.group(2).strip()
-            if k.startswith("bridge.") or k.startswith("control."):
+            if k.startswith(("bridge.", "control.")):
                 raise SafetyError(
                     f"Unsupported dotted key '{k}' in {toml_path}; edit manually.",
                     code="malformed_toml",

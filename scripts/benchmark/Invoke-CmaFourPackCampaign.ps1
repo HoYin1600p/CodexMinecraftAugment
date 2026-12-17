@@ -700,12 +700,12 @@ function Invoke-CmaAction {
 }
 
 function Get-MinecraftProcess {
-    $matches = @(Get-Process -Name java,javaw -ErrorAction SilentlyContinue |
+    $matchedProcesses = @(Get-Process -Name java,javaw -ErrorAction SilentlyContinue |
         Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -like 'Minecraft*1.18.2*' })
-    if ($matches.Count -gt 1) {
+    if ($matchedProcesses.Count -gt 1) {
         throw 'More than one Minecraft 1.18.2 window is open; the campaign refuses ambiguous focus control.'
     }
-    return $matches | Select-Object -First 1
+    return $matchedProcesses | Select-Object -First 1
 }
 
 function Get-ForegroundProcessId {
@@ -1383,14 +1383,14 @@ function Invoke-Benchmark {
         consecutiveFrames = 40
         timeoutTicks = 2400
     }) 2400 600 -MaintainFocus
-    $profile = "${profilePrefix}_$($Instance.key)_$([DateTimeOffset]::Now.ToString('yyyyMMdd'))"
+    $benchmarkProfile = "${profilePrefix}_$($Instance.key)_$([DateTimeOffset]::Now.ToString('yyyyMMdd'))"
     $attemptId = "attempt-$([DateTimeOffset]::UtcNow.ToString('yyyyMMddTHHmmssfffZ'))-$([Guid]::NewGuid().ToString('N').Substring(0,8))"
     $instanceState.benchmark = 'running'
     $instanceState['benchmarkAttemptId'] = $attemptId
     Save-CampaignState $State
     $runArguments = [ordered]@{
         mode = $(if ($FlightOnly) { 'flight' } else { 'compare-exact' })
-        profile = $profile
+        profile = $benchmarkProfile
         count = $TrialsPerCondition
         routeFile = ''
         timeoutTicks = 144000

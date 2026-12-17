@@ -754,7 +754,7 @@ def verify_nested_baritone(
         candidate_paths: set[str] = set()
         for norm in norm_to_raw:
             low = norm.lower()
-            if low.endswith(".jar") and (low.startswith("meta-inf/jars/") or low.startswith("meta-inf/jarjar/")):
+            if low.endswith(".jar") and low.startswith(("meta-inf/jars/", "meta-inf/jarjar/")):
                 candidate_paths.add(norm)
         for decl in declared_paths:
             if decl in norm_to_raw:

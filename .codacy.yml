@@ -1,0 +1,18 @@
+---
+exclude_paths:
+  - "tests/**"
+  - "tools/tests/**"
+  - "src/test/**"
+  - "companion/MinecraftControl.Tests/**"
+  - ".claude/skills/**"
+  - "libs/**"
+  - "build/**"
+
+engines:
+  duplication:
+    exclude_paths:
+      - "editions/**"
+  bandit:
+    exclude_paths:
+      - "tests/**"
+      - "tools/tests/**"

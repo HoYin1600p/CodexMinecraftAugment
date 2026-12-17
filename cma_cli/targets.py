@@ -89,7 +89,7 @@ def format_mod_version(base_version: str, repo_root: Path | None = None, stamp: 
         resolved = get_git_stamp(repo_root)
     if not resolved:
         return base_version
-    if base_version.endswith(f"+{resolved}") or base_version.endswith(f".{resolved}"):
+    if base_version.endswith((f"+{resolved}", f".{resolved}")):
         return base_version
     if "+" in base_version:
         return f"{base_version}.{resolved}"
@@ -103,7 +103,7 @@ def parse_properties_file(path: Path) -> dict[str, str]:
         return values
     for raw_line in path.read_text(encoding="utf-8-sig").splitlines():
         stripped = raw_line.strip()
-        if not stripped or stripped.startswith("#") or stripped.startswith("!"):
+        if not stripped or stripped.startswith(("#", "!")):
             continue
         match = _PROP_LINE_RE.match(raw_line)
         if match:
@@ -634,7 +634,7 @@ def verify_jar(
         baritone_entries = sorted(
             n
             for n in names
-            if (n.startswith("META-INF/jarjar/") or n.startswith("META-INF/jars/"))
+            if n.startswith(("META-INF/jarjar/", "META-INF/jars/"))
             and "baritone" in n.lower()
             and n.endswith(".jar")
         )

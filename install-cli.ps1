@@ -143,8 +143,8 @@ function Find-CmaPython {
     $searchGlobs += 'C:\Python3*\python.exe'
 
     foreach ($glob in $searchGlobs) {
-        $matches = @(Get-Item -Path $glob -ErrorAction SilentlyContinue | Sort-Object FullName -Descending)
-        foreach ($item in $matches) {
+        $foundPaths = @(Get-Item -Path $glob -ErrorAction SilentlyContinue | Sort-Object FullName -Descending)
+        foreach ($item in $foundPaths) {
             [void]$candidates.Add($item.FullName)
         }
     }

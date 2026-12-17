@@ -218,14 +218,14 @@ function Get-PlanStepOutcome {
         $batch = Invoke-PlanRequest GET "/v1/plans/$Id/events?after=$after&limit=512&waitMillis=0"
         if ([bool]$batch.truncated) { $complete = $false }
         $events = @($batch.events)
-        foreach ($event in $events) {
-            switch ([string]$event.type) {
+        foreach ($planEvent in $events) {
+            switch ([string]$planEvent.type) {
                 'step.succeeded' { $succeeded++ }
                 { $_ -in 'step.failed', 'step.stalled' } {
-                    $failed.Add([pscustomobject]@{ stepId = [string]$event.data.stepId; reason = [string]$event.data.reason })
+                    $failed.Add([pscustomobject]@{ stepId = [string]$planEvent.data.stepId; reason = [string]$planEvent.data.reason })
                 }
             }
-            $after = [long]$event.sequence
+            $after = [long]$planEvent.sequence
         }
         if ($events.Count -lt 512 -or $after -ge [long]$batch.latestSequence) { break }
     }

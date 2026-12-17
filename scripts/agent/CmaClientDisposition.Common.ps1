@@ -14,9 +14,9 @@ $script:CmaClientShutdownMarker = $script:CmaClientShutdownMarkers[0]
 function Get-CmaSessionInstanceNames {
     param([Parameter(Mandatory = $true)]$Session)
     $names = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-    foreach ($event in Read-CmaSessionEvents -Session $Session) {
-        if ($event.type -ne 'command.start') { continue }
-        foreach ($name in Get-CmaCommandInstanceNames -CommandText ([string]$event.message)) { [void]$names.Add($name) }
+    foreach ($eventRecord in Read-CmaSessionEvents -Session $Session) {
+        if ($eventRecord.type -ne 'command.start') { continue }
+        foreach ($name in Get-CmaCommandInstanceNames -CommandText ([string]$eventRecord.message)) { [void]$names.Add($name) }
     }
     return @($names | Sort-Object)
 }

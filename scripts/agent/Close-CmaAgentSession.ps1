@@ -100,9 +100,9 @@ $timelineLines = New-Object System.Collections.Generic.List[string]
 $timelineLines.Add('# CMA Agent Session Timeline')
 $timelineLines.Add('')
 Get-Content -LiteralPath (Join-Path $session.sessionDirectory 'events.jsonl') | ForEach-Object {
-    $event = $_ | ConvertFrom-Json
-    $line = "- [$($event.timestampUtc)] $($event.type): $($event.message)"
-    $transcriptProperty = if ($event.data) { $event.data.PSObject.Properties['transcript'] } else { $null }
+    $eventRecord = $_ | ConvertFrom-Json
+    $line = "- [$($eventRecord.timestampUtc)] $($eventRecord.type): $($eventRecord.message)"
+    $transcriptProperty = if ($eventRecord.data) { $eventRecord.data.PSObject.Properties['transcript'] } else { $null }
     if ($null -ne $transcriptProperty -and -not [string]::IsNullOrWhiteSpace([string]$transcriptProperty.Value)) {
         $line += " (transcript: $($transcriptProperty.Value))"
     }

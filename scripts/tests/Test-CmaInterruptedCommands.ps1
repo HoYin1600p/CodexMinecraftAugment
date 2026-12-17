@@ -45,9 +45,9 @@ function Wait-OpenCommand($Session, [int]$Count) {
 function Set-EventsAge($Session, [int]$Hours) {
     $path = Join-Path $Session.sessionDirectory 'events.jsonl'
     $lines = @(Get-Content -LiteralPath $path | ForEach-Object {
-        $event = $_ | ConvertFrom-Json
-        $event.timestampUtc = (ConvertTo-CmaInstant $event.timestampUtc).AddHours(-$Hours).ToString('o')
-        $event | ConvertTo-Json -Depth 20 -Compress
+        $eventRecord = $_ | ConvertFrom-Json
+        $eventRecord.timestampUtc = (ConvertTo-CmaInstant $eventRecord.timestampUtc).AddHours(-$Hours).ToString('o')
+        $eventRecord | ConvertTo-Json -Depth 20 -Compress
     })
     Write-CmaUtf8Text -Path $path -Text (($lines -join [Environment]::NewLine) + [Environment]::NewLine)
 }

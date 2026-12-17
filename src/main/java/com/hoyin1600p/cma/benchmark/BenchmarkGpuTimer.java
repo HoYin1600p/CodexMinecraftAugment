@@ -74,6 +74,7 @@ final class BenchmarkGpuTimer {
                 GL15.glEndQuery(GL33.GL_TIME_ELAPSED);
                 pending.addLast(new Pending(activeQuery, activeSegment, activeFrame));
             } catch (RuntimeException ignored) {
+                // Best-effort cleanup if the GL context is already torn down.
             }
             activeQuery = 0;
             queryOpen = false;

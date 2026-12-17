@@ -146,7 +146,7 @@ public sealed class Broker(PrivateStore store) {
             return new JsonObject {["sessionId"]=id,["mode"]=mode,["instanceKey"]=key,["bootId"]=bridge.Boot,
                 ["control"]=state,["authoritySeconds"]=session.AuthoritySeconds,["evidenceSession"]=id,["idleReleaseSeconds"]=IdleReleaseSeconds};
         } catch(Exception ex) {
-            if(session.Token!=null) {try {await Stop(session,CancellationToken.None);}catch {}}
+            if(session.Token!=null) {try {await Stop(session,CancellationToken.None);}catch { /* best-effort teardown on attach failure */ }}
             var report=store.Gap(id,purpose,"Attach to the exact client using negotiated ownership",SafeError(ex),"attach");
             bridge.Dispose(); return new JsonObject {["status"]="NEEDS_ATTENTION",["report"]=report,["error"]=SafeError(ex)};
         }
@@ -188,7 +188,7 @@ public sealed class Broker(PrivateStore store) {
         try {
             while(!job.Terminal) {
                 if(Stopwatch.GetElapsedTime(job.Started).TotalSeconds>job.Deadline) {
-                    try {await s.Bridge.Json(job.Kind=="plan"?$"/v1/plans/{job.Id}/cancel":$"/v1/requests/{job.Id}/cancel",new());} catch {}
+                    try {await s.Bridge.Json(job.Kind=="plan"?$"/v1/plans/{job.Id}/cancel":$"/v1/requests/{job.Id}/cancel",new());} catch { /* best-effort cancel before Stop() */ }
                     job.Status="NEEDS_ATTENTION";
                     job.Result=Gap(s,"Bounded job completion","Job deadline expired; cancellation requested, cleanup requires verification",job.Kind,"verification");
                     await Stop(s,CancellationToken.None); break;
@@ -207,7 +207,7 @@ public sealed class Broker(PrivateStore store) {
         } catch(Exception ex) {
             if(s.Detached) {job.Status="CANCELLED";return;}
             job.Status="NEEDS_ATTENTION"; job.Result=Gap(s,"Observable bounded job completion",SafeError(ex),job.Kind,"verification");
-            try {await Stop(s,CancellationToken.None);}catch {}
+            try {await Stop(s,CancellationToken.None);}catch { /* best-effort teardown after monitor error */ }
         } finally {if(s.ActiveJob==job) s.ActiveJob=null; job.Changed.TrySetResult();}
     }
     private async Task<JsonObject> Wait(Session s,JsonObject args,CancellationToken ct) {
@@ -237,7 +237,7 @@ public sealed class Broker(PrivateStore store) {
     private async Task<JsonObject> Stop(Session s,CancellationToken ct) {
         string? token=s.Token; s.Token=null;
         if(s.ActiveJob is {} job) {
-            try {await s.Bridge.Json(job.Kind=="plan"?$"/v1/plans/{job.Id}/cancel":$"/v1/requests/{job.Id}/cancel",new(),ct);} catch {}
+            try {await s.Bridge.Json(job.Kind=="plan"?$"/v1/plans/{job.Id}/cancel":$"/v1/requests/{job.Id}/cancel",new(),ct);} catch { /* best-effort cancel during Stop() */ }
         }
         if(token!=null) {
             try {await s.Bridge.Json("/v1/control/release",new JsonObject {["protocolVersion"]=1,["leaseToken"]=token},ct);} catch(BridgeFailure) { /* takeover may have already revoked it */ }
@@ -257,7 +257,7 @@ public sealed class Broker(PrivateStore store) {
     public async Task Disconnected(string connection) {
         foreach(var session in sessions.Values.Where(s=>s.Connection==connection)) {
             try {await Stop(session,CancellationToken.None);store.Event(session.Id,"adapter_disconnected",new {reportingFailed=session.ReportingFailed});}
-            catch(Exception ex) {try {Gap(session,"Input neutralized after adapter disconnect",SafeError(ex),"disconnect","verification");} catch {}}
+            catch(Exception ex) {try {Gap(session,"Input neutralized after adapter disconnect",SafeError(ex),"disconnect","verification");} catch { /* best-effort gap recording during disconnect */ }}
             sessions.TryRemove(session.Id,out _); // Mod lease also expires independently if cleanup could not be reached.
             session.Detached=true;_=DisposeAfterJob(session);
         }

@@ -109,13 +109,13 @@ class NbtLevelNameTests(unittest.TestCase):
 
     def test_cli_set_and_get(self) -> None:
         world = write_world(self.root)
-        run = subprocess.run([sys.executable, "-B", str(_PATH), str(world), "CLI Name"], capture_output=True, text=True)
+        run = subprocess.run([sys.executable, "-B", str(_PATH), str(world), "CLI Name"], capture_output=True, text=True, check=False)
         self.assertEqual(run.returncode, 0, run.stderr)
-        got = subprocess.run([sys.executable, "-B", str(_PATH), "--get", str(world)], capture_output=True, text=True)
+        got = subprocess.run([sys.executable, "-B", str(_PATH), "--get", str(world)], capture_output=True, text=True, check=False)
         self.assertEqual(got.stdout.strip(), "CLI Name")
-        bad = subprocess.run([sys.executable, "-B", str(_PATH), str(self.root / "missing"), "x"], capture_output=True, text=True)
+        bad = subprocess.run([sys.executable, "-B", str(_PATH), str(self.root / "missing"), "x"], capture_output=True, text=True, check=False)
         self.assertEqual(bad.returncode, 1)
-        usage = subprocess.run([sys.executable, "-B", str(_PATH)], capture_output=True, text=True)
+        usage = subprocess.run([sys.executable, "-B", str(_PATH)], capture_output=True, text=True, check=False)
         self.assertEqual(usage.returncode, 2)
 
 

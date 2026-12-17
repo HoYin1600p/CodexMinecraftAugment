@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import errno
 import hashlib
 import json
 import os
@@ -37,7 +36,6 @@ from .config import (
 )
 from .contract import (
     CmaError,
-    EXIT_OK,
     SafetyError,
     UsageError,
     emit_success,

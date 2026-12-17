@@ -4,7 +4,6 @@ from contextlib import redirect_stdout, redirect_stderr
 import gzip
 import io
 import json
-import os
 from pathlib import Path
 import struct
 import subprocess
@@ -355,7 +354,7 @@ class WorldTests(unittest.TestCase):
     def test_direct_cli_entrypoint_and_raw_nbt(self):
         cli = Path(mcworld.__file__)
         result = subprocess.run([sys.executable, "-B", str(cli), "info", str(self.world)],
-                                capture_output=True, text=True, timeout=20)
+                                capture_output=True, text=True, timeout=20, check=False)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout)["level_name"], "Original")
         raw = self.base / "test.nbt"
