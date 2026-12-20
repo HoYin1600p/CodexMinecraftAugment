@@ -15,8 +15,8 @@ import java.util.regex.Pattern;
  */
 public final class EditionSparkMonitor {
     private static final Pattern SPARK_URL = Pattern.compile("https?://spark\\.lucko\\.me/([A-Za-z0-9_-]+)");
-    private static final String START_COMMAND = "spark profiler start";
-    private static final String STOP_COMMAND = "spark profiler stop";
+    private static final String START_COMMAND = "sparkc profiler start --thread *";
+    private static final String STOP_COMMAND = "sparkc profiler stop";
 
     private volatile Report lastReport;
     private volatile Session session;

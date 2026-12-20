@@ -18,10 +18,13 @@ import net.minecraft.world.phys.Vec3;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.Deque;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -73,22 +76,22 @@ public final class BenchmarkCompat {
         return minecraft.level.getOverworldClockTime();
     }
 
-    public static boolean daylightCycleEnabled(Minecraft minecraft) {
+    public static Boolean daylightCycleEnabled(Minecraft minecraft) {
         if (minecraft == null || minecraft.level == null) {
-            return false;
+            return null;
         }
         IntegratedServer server = minecraft.getSingleplayerServer();
         if (server == null) {
-            return false;
+            return null;
         }
         ServerLevel serverLevel = server.getLevel(minecraft.level.dimension());
         if (serverLevel == null) {
             serverLevel = server.overworld();
         }
         if (serverLevel == null) {
-            return false;
+            return null;
         }
-        return Boolean.TRUE.equals(serverLevel.getGameRules().get(GameRules.ADVANCE_TIME));
+        return serverLevel.getGameRules().get(GameRules.ADVANCE_TIME);
     }
 
     public static boolean clearWeather(Minecraft minecraft) {
@@ -103,10 +106,16 @@ public final class BenchmarkCompat {
     }
 
     public static int renderDistance(Minecraft minecraft) {
+        if (minecraft == null || minecraft.options == null) {
+            return 0;
+        }
         return minecraft.options.renderDistance().get();
     }
 
     public static void setRenderDistance(Minecraft minecraft, int chunks) {
+        if (minecraft == null || minecraft.options == null) {
+            return;
+        }
         minecraft.options.renderDistance().set(chunks);
         if (minecraft.level != null) {
             ClientSettingsCompat.rebuildRenderer(minecraft);
@@ -114,20 +123,46 @@ public final class BenchmarkCompat {
     }
 
     public static boolean vsyncEnabled(Minecraft minecraft) {
+        if (minecraft == null || minecraft.options == null) {
+            return false;
+        }
         return minecraft.options.enableVsync().get();
     }
 
     public static void setVsync(Minecraft minecraft, boolean enabled) {
+        if (minecraft == null || minecraft.options == null) {
+            return;
+        }
         minecraft.options.enableVsync().set(enabled);
     }
 
     public static int framerateLimit(Minecraft minecraft) {
+        if (minecraft == null || minecraft.options == null) {
+            return 0;
+        }
         return minecraft.options.framerateLimit().get();
     }
 
     public static void setFramerateLimit(Minecraft minecraft, int limit) {
+        if (minecraft == null || minecraft.options == null) {
+            return;
+        }
         minecraft.options.framerateLimit().set(limit);
         minecraft.getFramerateLimitTracker().setFramerateLimit(minecraft.options.framerateLimit().get());
+    }
+
+    public static boolean fullscreenEnabled(Minecraft minecraft) {
+        if (minecraft == null || minecraft.options == null) {
+            return false;
+        }
+        return minecraft.options.fullscreen().get();
+    }
+
+    public static int guiScale(Minecraft minecraft) {
+        if (minecraft == null || minecraft.options == null) {
+            return 0;
+        }
+        return minecraft.options.guiScale().get();
     }
 
     public static boolean isWindowFocused(Minecraft minecraft) {
@@ -232,6 +267,39 @@ public final class BenchmarkCompat {
         }
     }
 
+    public static String biomeId(Minecraft minecraft) {
+        if (minecraft == null || minecraft.level == null || minecraft.player == null) {
+            return "unknown";
+        }
+        return BenchmarkBiomeCompat.biomeId(minecraft.level, minecraft.player.blockPosition());
+    }
+
+    public static double serverAverageTickMs(Minecraft minecraft) {
+        if (minecraft == null) {
+            return -1.0D;
+        }
+        IntegratedServer server = minecraft.getSingleplayerServer();
+        if (server == null) {
+            return -1.0D;
+        }
+        return server.getCurrentSmoothedTickTime();
+    }
+
+    public static String worldSeed(Minecraft minecraft) {
+        if (minecraft == null) {
+            return "unavailable";
+        }
+        IntegratedServer server = minecraft.getSingleplayerServer();
+        if (server == null) {
+            return "unavailable";
+        }
+        ServerLevel serverLevel = minecraft.level == null ? server.overworld() : server.getLevel(minecraft.level.dimension());
+        if (serverLevel == null) {
+            serverLevel = server.overworld();
+        }
+        return serverLevel == null ? "unavailable" : Long.toString(serverLevel.getSeed());
+    }
+
     public static boolean hasOpenGlContext(Minecraft minecraft) {
         if (minecraft == null) {
             return false;
@@ -328,12 +396,12 @@ public final class BenchmarkCompat {
         try {
             for (Class<?> type = chunkCacheClass; type != null; type = type.getSuperclass()) {
                 for (Field field : type.getDeclaredFields()) {
-                    if (!field.getType().getSimpleName().equals("Storage")) {
+                    if (field.getType().getEnclosingClass() != ClientChunkCache.class) {
                         continue;
                     }
-                    field.setAccessible(true);
                     for (Field nested : field.getType().getDeclaredFields()) {
                         if (AtomicReferenceArray.class.isAssignableFrom(nested.getType())) {
+                            field.setAccessible(true);
                             nested.setAccessible(true);
                             chunkStorageField = field;
                             chunkArrayField = nested;
@@ -393,9 +461,13 @@ public final class BenchmarkCompat {
             result.put("chunkRenderDistance", configValue(graphics, "chunkRenderDistance"));
             result.put("renderingMode", String.valueOf(configValue(graphics, "renderingMode")));
             result.put("lodOnlyMode", configValue(graphics, "lodOnlyMode"));
-            Object threading = invoke(configs, "multiThreading");
-            result.put("threadCount", configValue(threading, "threadCount"));
-            result.put("threadRuntimeRatio", configValue(threading, "threadRuntimeRatio"));
+            try {
+                Object threading = invoke(configs, "multiThreading");
+                result.put("threadCount", configValue(threading, "threadCount"));
+                result.put("threadRuntimeRatio", configValue(threading, "threadRuntimeRatio"));
+            } catch (ReflectiveOperationException | LinkageError | RuntimeException ignored) {
+                // Optional DH API 4.0+ multi-threading config group.
+            }
         } catch (ReflectiveOperationException | LinkageError | RuntimeException exception) {
             result.put("available", false);
             result.put("renderingEnabled", false);
@@ -480,8 +552,38 @@ public final class BenchmarkCompat {
     }
 
     private static Object invoke(Object target, String methodName) throws ReflectiveOperationException {
-        Method method = target.getClass().getMethod(methodName);
+        Method method = findPublicMethod(target.getClass(), methodName);
         return method.invoke(target);
+    }
+
+    private static Method findPublicMethod(Class<?> startType, String methodName) throws NoSuchMethodException {
+        Deque<Class<?>> queue = new ArrayDeque<>();
+        Set<Class<?>> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+        queue.add(startType);
+        while (!queue.isEmpty()) {
+            Class<?> current = queue.removeFirst();
+            if (current == null || !visited.add(current)) {
+                continue;
+            }
+            if (Modifier.isPublic(current.getModifiers())) {
+                try {
+                    Method method = current.getMethod(methodName);
+                    if (Modifier.isPublic(method.getModifiers())
+                            && Modifier.isPublic(method.getDeclaringClass().getModifiers())) {
+                        return method;
+                    }
+                } catch (NoSuchMethodException ignored) {
+                    // Continue searching public interfaces and superclasses.
+                }
+            }
+            for (Class<?> iface : current.getInterfaces()) {
+                queue.add(iface);
+            }
+            if (current.getSuperclass() != null) {
+                queue.add(current.getSuperclass());
+            }
+        }
+        throw new NoSuchMethodException(startType.getName() + "." + methodName + "()");
     }
 
     private static String concise(Throwable throwable) {

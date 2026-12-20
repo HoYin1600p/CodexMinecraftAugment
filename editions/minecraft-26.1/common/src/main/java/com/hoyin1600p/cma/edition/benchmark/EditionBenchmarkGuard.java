@@ -1,9 +1,11 @@
 package com.hoyin1600p.cma.edition.benchmark;
 
 import com.hoyin1600p.cma.control.FrameMonitor;
+import com.hoyin1600p.cma.edition.client.ClientCompat;
 import net.minecraft.client.Minecraft;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -34,9 +36,9 @@ public final class EditionBenchmarkGuard {
         String dimension = safe(BenchmarkCompat.dimensionId(minecraft));
         String gameMode = safe(BenchmarkCompat.gameModeName(minecraft));
         long dayTime = Math.floorMod(BenchmarkCompat.dayTime(minecraft), 24000L);
-        boolean daylightCycle = BenchmarkCompat.daylightCycleEnabled(minecraft);
+        Boolean daylightCycle = BenchmarkCompat.daylightCycleEnabled(minecraft);
         boolean clearWeather = BenchmarkCompat.clearWeather(minecraft);
-        boolean screenClosed = minecraft.screen == null;
+        boolean screenClosed = ClientCompat.screen(minecraft) == null;
         boolean focused = BenchmarkCompat.isWindowFocused(minecraft);
         int renderDistance = BenchmarkCompat.renderDistance(minecraft);
         boolean vsync = BenchmarkCompat.vsyncEnabled(minecraft);
@@ -78,8 +80,12 @@ public final class EditionBenchmarkGuard {
             failures.add("time is " + dayTime + ", expected " + effective.expectedTimeOfDay()
                     + " +/- " + effective.timeTolerance());
         }
-        if (effective.requireDaylightCycleOff() && daylightCycle) {
-            failures.add("daylight cycle is enabled");
+        if (effective.requireDaylightCycleOff()) {
+            if (daylightCycle == null) {
+                failures.add("daylight cycle could not be verified on this server");
+            } else if (daylightCycle) {
+                failures.add("daylight cycle is enabled");
+            }
         }
         if (effective.requireClearWeather() && !clearWeather) {
             failures.add("weather is not fully clear");
@@ -182,7 +188,9 @@ public final class EditionBenchmarkGuard {
     public record Report(boolean valid, List<String> failures, Map<String, Object> values) {
         public Report {
             failures = failures == null ? List.of() : List.copyOf(failures);
-            values = values == null ? Map.of() : Map.copyOf(new LinkedHashMap<>(values));
+            values = values == null
+                    ? Map.of()
+                    : Collections.unmodifiableMap(new LinkedHashMap<>(values));
         }
 
         public Map<String, Object> data() {

@@ -91,4 +91,17 @@ class EditionBenchmarkGuardTest {
         assertEquals(false, data.get("worldReady"));
         assertEquals(false, data.get("valid"));
     }
+
+    @Test
+    void reportPreservesInsertionOrder() {
+        Map<String, Object> ordered = new java.util.LinkedHashMap<>();
+        ordered.put("first", 1);
+        ordered.put("second", 2);
+        ordered.put("third", 3);
+        EditionBenchmarkGuard.Report report = new EditionBenchmarkGuard.Report(true, List.of(), ordered);
+
+        assertEquals(List.of("first", "second", "third"), List.copyOf(report.values().keySet()));
+        assertEquals(List.of("first", "second", "third", "valid", "failures"),
+                List.copyOf(report.data().keySet()));
+    }
 }

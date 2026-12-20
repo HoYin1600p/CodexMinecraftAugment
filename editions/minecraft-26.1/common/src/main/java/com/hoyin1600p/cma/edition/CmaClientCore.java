@@ -74,7 +74,7 @@ public final class CmaClientCore {
             BaritoneService.get().stopIfPresent();
             EditionBenchmarkService.get().onReset();
         });
-        EditionBenchmarkService.get().initialize(paths, platform, chatFeed, frameMonitor, null);
+        EditionBenchmarkService.get().initialize(paths, platform, chatFeed, heldKeys, frameMonitor, null);
         this.registry = new RuntimeRegistry(platform.edition(), paths.gameDirectory(), paths.runtimeDirectory());
         this.bridge = new BridgeController(platform.edition(), settings, paths, catalog, queue, events,
                 registry::lastPhase);

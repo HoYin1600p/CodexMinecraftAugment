@@ -6,6 +6,7 @@ import com.hoyin1600p.cma.edition.runtime.EditionRuntimePaths;
 import net.minecraft.client.Minecraft;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -107,7 +108,18 @@ public final class EditionBenchmarkRoute {
             if (!Files.isRegularFile(path)) {
                 continue;
             }
-            byte[] bytes = Files.readAllBytes(path);
+            Path realRoot = root.toRealPath();
+            Path realPath = path.toRealPath();
+            if (!realPath.startsWith(realRoot)) {
+                throw new IllegalArgumentException("Route file symlink escapes route directory: " + requestedFile);
+            }
+            if (Files.size(realPath) > MAX_ROUTE_BYTES) {
+                throw new IOException("Benchmark route exceeds the 1 MiB limit");
+            }
+            byte[] bytes;
+            try (InputStream input = Files.newInputStream(realPath)) {
+                bytes = input.readNBytes(MAX_ROUTE_BYTES + 1);
+            }
             if (bytes.length > MAX_ROUTE_BYTES) {
                 throw new IOException("Benchmark route exceeds the 1 MiB limit");
             }

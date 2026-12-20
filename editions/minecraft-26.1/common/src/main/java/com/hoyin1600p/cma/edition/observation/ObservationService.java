@@ -4,6 +4,7 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonObject;
 import com.hoyin1600p.cma.api.ControlResult;
+import com.hoyin1600p.cma.benchmark.BenchmarkIsolation;
 import com.hoyin1600p.cma.edition.client.ClientCompat;
 import com.hoyin1600p.cma.edition.client.WindowCompat;
 import com.hoyin1600p.cma.edition.runtime.EditionRuntimePaths;
@@ -101,23 +102,25 @@ public final class ObservationService {
             }
             service.previousLevel = minecraft.level;
         }
-        if (service.ticks % 4 == 0) {
-            try {
-                WidgetInspector.Inspection current = service.inspect(minecraft);
-                if (current.screenIdentity() != service.polledScreen || !current.fingerprint().equals(service.polledFingerprint)) {
-                    service.automaticCapture("semantic_change");
-                    service.polledScreen = current.screenIdentity();
-                    service.polledFingerprint = current.fingerprint();
+        if (!BenchmarkIsolation.owned()) {
+            if (service.ticks % 4 == 0) {
+                try {
+                    WidgetInspector.Inspection current = service.inspect(minecraft);
+                    if (current.screenIdentity() != service.polledScreen || !current.fingerprint().equals(service.polledFingerprint)) {
+                        service.automaticCapture("semantic_change");
+                        service.polledScreen = current.screenIdentity();
+                        service.polledFingerprint = current.fingerprint();
+                    }
+                } catch (RuntimeException exception) {
+                    service.recordFailure("Semantic inspection failed: " + exception.getClass().getSimpleName());
                 }
-            } catch (RuntimeException exception) {
-                service.recordFailure("Semantic inspection failed: " + exception.getClass().getSimpleName());
             }
-        }
-        int interval = service.heartbeatTicks();
-        if (interval > 0 && service.ticks % interval == 0) service.automaticCapture("heartbeat");
-        if (service.ticks >= service.postActionCaptureAt) {
-            service.postActionCaptureAt = Long.MAX_VALUE;
-            service.automaticCapture("action_completed");
+            int interval = service.heartbeatTicks();
+            if (interval > 0 && service.ticks % interval == 0) service.automaticCapture("heartbeat");
+            if (service.ticks >= service.postActionCaptureAt) {
+                service.postActionCaptureAt = Long.MAX_VALUE;
+                service.automaticCapture("action_completed");
+            }
         }
         HoverCapture.checkActive();
     }
@@ -150,7 +153,8 @@ public final class ObservationService {
     public static void actionCompleted(ControlResult result) {
         String type = result.actionType();
         if (type.startsWith("observe.") || type.startsWith("wait.") || type.startsWith("assert.")
-                || type.startsWith("state.") || type.equals("screenshot") || type.endsWith(".inspect")) return;
+                || type.startsWith("state.") || type.startsWith("benchmark.")
+                || type.equals("screenshot") || type.endsWith(".inspect")) return;
         Minecraft minecraft = Minecraft.getInstance();
         Runnable schedule = () -> {
             ObservationService service = get(minecraft);
@@ -191,9 +195,16 @@ public final class ObservationService {
         if (source == CaptureSource.WINDOW && !WindowCompat.hasOpenGlContext()) {
             throw new IllegalStateException("source=window requires an OpenGL default framebuffer; Vulkan is unsupported");
         }
+        String normalized = normalizeReason(reason);
+        if (!BenchmarkIsolation.allowsCapture(normalized)) {
+            if (explicit) {
+                throw new IllegalStateException("Observation capture is blocked while a benchmark owns isolation");
+            }
+            return null;
+        }
         synchronized (this) {
             if (pending.size() >= 64) throw new IllegalStateException("Too many pending observation requests");
-            CaptureRequest request = new CaptureRequest(normalizeReason(reason), source, deadlineNanos, explicit);
+            CaptureRequest request = new CaptureRequest(normalized, source, deadlineNanos, explicit);
             if (inFlight.get() || !pending.isEmpty()) {
                 coalescedRequests++;
             }
@@ -203,9 +214,28 @@ public final class ObservationService {
     }
 
     private void automaticCapture(String reason) {
+        if (BenchmarkIsolation.owned()) return;
         if (pending.stream().noneMatch(request -> request.source == CaptureSource.WORLD && request.reason.equals(reason))) {
             enqueue(Minecraft.getInstance(), reason, CaptureSource.WORLD, AUTOMATIC_READBACK_DEADLINE_NANOS, false);
         }
+    }
+
+    public synchronized void discardRoutineCaptures() {
+        postActionCaptureAt = Long.MAX_VALUE;
+        List<CaptureRequest> toCancel = new ArrayList<>();
+        for (CaptureRequest request : pending) {
+            if (!request.reason.startsWith("benchmark:")) {
+                toCancel.add(request);
+            }
+        }
+        for (CaptureRequest request : toCancel) {
+            request.result.cancel(false);
+            pending.remove(request);
+        }
+    }
+
+    public synchronized boolean isCaptureIdle() {
+        return !inFlight.get() && awaitingReadbackFrame == 0 && pending.isEmpty();
     }
 
     public void cancel(CaptureRequest request) {
@@ -248,6 +278,7 @@ public final class ObservationService {
     }
 
     private void capturePending(Minecraft minecraft, CaptureSource source) {
+        if (BenchmarkIsolation.measuring()) return;
         List<CaptureRequest> requests;
         synchronized (this) {
             if (pending.stream().noneMatch(request -> request.source == source)) return;

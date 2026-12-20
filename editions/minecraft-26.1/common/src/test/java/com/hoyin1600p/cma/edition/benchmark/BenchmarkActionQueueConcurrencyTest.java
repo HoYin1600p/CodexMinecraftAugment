@@ -108,6 +108,83 @@ class BenchmarkActionQueueConcurrencyTest {
         assertFalse(queue.isControlling());
     }
 
+    @Test
+    void concurrentBypassStartFailureMarksOnlyBypassFailed() {
+        ActionQueue queue = new ActionQueue(32, 1000, null);
+        UUID runId = queue.submit("test", new StubAction("benchmark.run", context -> tickContext -> null));
+        queue.tick(null);
+
+        UUID failingStatusId = queue.submit("test", new StubAction("benchmark.status", context -> {
+            throw new IllegalStateException("boom");
+        }));
+        queue.tick(null);
+
+        assertEquals(ActionStatus.FAILED, statusOf(queue, failingStatusId));
+        assertTrue(queue.result(failingStatusId).orElseThrow().message().contains("boom"));
+        assertEquals(ActionStatus.RUNNING, statusOf(queue, runId));
+        assertTrue(queue.isControlling());
+    }
+
+    @Test
+    void concurrentBypassExecutesDuringBenchmarkRunStoppingCleanup() {
+        ActionQueue queue = new ActionQueue(32, 1000, null);
+        AtomicBoolean finishCleanup = new AtomicBoolean();
+        UUID runId = queue.submit("test", new StubAction("benchmark.run", context -> new ActionRun() {
+            @Override
+            public ActionOutcome tick(ActionContext tickContext) {
+                return null;
+            }
+
+            @Override
+            public ActionOutcome cancellationTick(ActionContext cancelContext) {
+                return finishCleanup.get() ? ActionOutcome.success("Cleanup finished") : null;
+            }
+        }));
+        queue.tick(null);
+        assertTrue(queue.cancel(runId));
+        // Enters stoppingStatus and remains active while waiting for cleanup.
+        queue.tick(null);
+        assertEquals(ActionStatus.RUNNING, statusOf(queue, runId));
+
+        UUID statusId = queue.submit("test", new StubAction("benchmark.status", context ->
+                ActionRun.completed(ActionOutcome.success("stopping"))));
+        queue.tick(null);
+        assertEquals(ActionStatus.SUCCEEDED, statusOf(queue, statusId));
+        assertEquals(ActionStatus.RUNNING, statusOf(queue, runId));
+
+        finishCleanup.set(true);
+        queue.tick(null);
+        assertEquals(ActionStatus.CANCELLED, statusOf(queue, runId));
+        assertFalse(queue.isControlling());
+    }
+
+    @Test
+    void emergencyResetCancelsActiveConcurrentAndQueuedActionsAndSetsResetPending() {
+        ActionQueue queue = new ActionQueue(32, 1000, null);
+        AtomicBoolean resetHookCalled = new AtomicBoolean();
+        queue.setResetHook(() -> resetHookCalled.set(true));
+
+        UUID runId = queue.submit("test", new StubAction("benchmark.run", context -> tickContext -> null));
+        queue.tick(null);
+
+        UUID slowStatusId = queue.submit("test", new StubAction("benchmark.status", context -> tickContext -> null));
+        UUID queuedId = queue.submit("test", new StubAction("state.get", context ->
+                ActionRun.completed(ActionOutcome.success("queued"))));
+        queue.tick(null);
+
+        int cancelled = queue.emergencyReset();
+        assertEquals(3, cancelled);
+        assertTrue(queue.resetPending());
+
+        queue.tick(null);
+        assertTrue(resetHookCalled.get());
+        assertFalse(queue.resetPending());
+        assertEquals(ActionStatus.CANCELLED, statusOf(queue, runId));
+        assertEquals(ActionStatus.CANCELLED, statusOf(queue, slowStatusId));
+        assertEquals(ActionStatus.CANCELLED, statusOf(queue, queuedId));
+        assertFalse(queue.isControlling());
+    }
+
     private static ActionStatus statusOf(ActionQueue queue, UUID id) {
         return queue.result(id).map(ControlResult::status).orElseThrow();
     }

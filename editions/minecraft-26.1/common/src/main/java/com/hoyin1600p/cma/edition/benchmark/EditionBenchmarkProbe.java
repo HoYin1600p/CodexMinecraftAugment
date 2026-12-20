@@ -3,12 +3,9 @@ package com.hoyin1600p.cma.edition.benchmark;
 import com.hoyin1600p.cma.benchmark.BenchmarkIsolation;
 import com.hoyin1600p.cma.benchmark.BenchmarkResult;
 import com.hoyin1600p.cma.edition.EditionPlatform;
+import com.hoyin1600p.cma.edition.client.ClientCompat;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.server.IntegratedServer;
-import net.minecraft.core.BlockPos;
-import net.minecraft.world.entity.Entity;
-import net.minecraft.world.level.block.entity.BlockEntity;
 import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GL11;
 
@@ -23,14 +20,11 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Collections;
 import java.util.HexFormat;
-import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -39,7 +33,7 @@ import java.util.stream.Stream;
 
 /**
  * Edition-shared environment and one-second context probes mirroring root {@code BenchmarkProbe}.
- * All loader- and version-sensitive accesses route through {@link BenchmarkCompat} or safe reflection.
+ * All loader- and version-sensitive accesses route through {@link BenchmarkCompat} or {@link ClientCompat}.
  */
 final class EditionBenchmarkProbe {
     private static final long MAX_FINGERPRINT_FILE_BYTES = 67_108_864L;
@@ -47,7 +41,6 @@ final class EditionBenchmarkProbe {
     private static final int GL_GPU_MEMORY_INFO_TOTAL_AVAILABLE_MEM_NVX = 0x9048;
     private static final int GL_GPU_MEMORY_INFO_CURRENT_AVAILABLE_MEM_NVX = 0x9049;
 
-    private static volatile List<Field> blockEntityCollections;
     private static volatile Field particleCollectionsField;
     private static volatile com.sun.management.ThreadMXBean threadBean;
     private static volatile Method threadIdMethod;
@@ -79,49 +72,14 @@ final class EditionBenchmarkProbe {
             sample.clientAllocationMiBPerSecond = allocation.rate(sample.clientThreadAllocatedBytes, System.nanoTime());
         }
 
-        ClientLevel level = minecraft.level;
         sample.loadedChunks = BenchmarkCompat.loadedChunkCount(minecraft);
-        sample.renderedChunks = renderedChunkCount(minecraft);
-        if (level != null) {
+        sample.renderedChunks = minecraft.levelRenderer == null ? 0 : ClientCompat.renderedSections(minecraft);
+        if (minecraft.level != null) {
             sample.dimension = BenchmarkCompat.dimensionId(minecraft);
-            for (Entity entity : level.entitiesForRendering()) {
-                sample.entityCount++;
-                String name = entity.getClass().getName().toLowerCase(Locale.ROOT);
-                if (name.contains("create") || name.contains("contraption")) {
-                    sample.createEntityCount++;
-                }
-                if (name.contains("contraption")) {
-                    sample.createContraptions++;
-                }
-                if (name.contains("train") || name.contains("carriage")) {
-                    sample.createTrains++;
-                }
-            }
+            sample.entityCount = BenchmarkCompat.entityCount(minecraft);
+            sample.blockEntityCount = BenchmarkCompat.blockEntityCount(minecraft);
             if (minecraft.player != null) {
-                BlockPos position = minecraft.player.blockPosition();
-                sample.biome = biomeId(level, position);
-            }
-            for (BlockEntity entity : blockEntities(level)) {
-                sample.blockEntityCount++;
-                String name = entity.getClass().getName().toLowerCase(Locale.ROOT);
-                if (name.contains("create")) {
-                    sample.createBlockEntityCount++;
-                }
-                if (name.contains("kinetic")) {
-                    sample.createKineticBlockEntities++;
-                }
-                if (name.contains("belt")) {
-                    sample.createBelts++;
-                }
-                if (name.contains("fluid") || name.contains("pipe") || name.contains("pump")) {
-                    sample.createFluidHandlers++;
-                }
-                if (name.contains("contraption")) {
-                    sample.createContraptions++;
-                }
-                if (name.contains("train") || name.contains("station") || name.contains("track")) {
-                    sample.createTrains++;
-                }
+                sample.biome = BenchmarkCompat.biomeId(minecraft);
             }
         }
         sample.particleCount = particleCount(minecraft);
@@ -129,13 +87,10 @@ final class EditionBenchmarkProbe {
         sample.uploadQueueDepth = -1;
         sample.freeChunkBuffers = -1;
 
-        IntegratedServer server = minecraft.getSingleplayerServer();
-        if (server != null) {
-            double mspt = serverAverageTickMs(server);
-            if (mspt >= 0.0D && Double.isFinite(mspt)) {
-                sample.integratedServerMspt = mspt;
-                sample.integratedServerTps = mspt <= 0.0D ? 20.0D : Math.min(20.0D, 1000.0D / mspt);
-            }
+        double mspt = BenchmarkCompat.serverAverageTickMs(minecraft);
+        if (mspt >= 0.0D && Double.isFinite(mspt)) {
+            sample.integratedServerMspt = mspt;
+            sample.integratedServerTps = mspt <= 0.0D ? 20.0D : Math.min(20.0D, 1000.0D / mspt);
         }
         OsLoad load = OsLoadSampler.latest();
         if (load != null) {
@@ -184,8 +139,8 @@ final class EditionBenchmarkProbe {
         out.put("renderDistance", BenchmarkCompat.renderDistance(minecraft));
         out.put("framerateLimit", BenchmarkCompat.framerateLimit(minecraft));
         out.put("vsync", BenchmarkCompat.vsyncEnabled(minecraft));
-        out.put("fullscreen", readOptionValue(minecraft, "fullscreen", false));
-        out.put("guiScale", readOptionValue(minecraft, "guiScale", 0));
+        out.put("fullscreen", BenchmarkCompat.fullscreenEnabled(minecraft));
+        out.put("guiScale", BenchmarkCompat.guiScale(minecraft));
         out.put("windowActive", BenchmarkCompat.isWindowFocused(minecraft));
         Map<String, Object> window = new LinkedHashMap<>();
         if (minecraft.getWindow() != null) {
@@ -255,7 +210,10 @@ final class EditionBenchmarkProbe {
         List<Map<String, Object>> loaded = BenchmarkCompat.loadedMods(platform);
         if (loaded != null) {
             for (Map<String, Object> entry : loaded) {
-                Object id = entry.get("modId");
+                Object id = entry.get("id");
+                if (id == null) {
+                    id = entry.get("modId");
+                }
                 Object version = entry.get("version");
                 if (id != null) {
                     mods.put(String.valueOf(id), version == null ? "" : String.valueOf(version));
@@ -263,137 +221,6 @@ final class EditionBenchmarkProbe {
             }
         }
         return mods;
-    }
-
-    private static int renderedChunkCount(Minecraft minecraft) {
-        if (minecraft.levelRenderer == null) {
-            return 0;
-        }
-        for (String methodName : List.of("countRenderedSections", "countRenderedChunks")) {
-            try {
-                Method method = minecraft.levelRenderer.getClass().getMethod(methodName);
-                Object result = method.invoke(minecraft.levelRenderer);
-                if (result instanceof Number number) {
-                    return number.intValue();
-                }
-            } catch (ReflectiveOperationException | RuntimeException ignored) {
-                // Try fallback name.
-            }
-        }
-        return 0;
-    }
-
-    private static String biomeId(ClientLevel level, BlockPos position) {
-        try {
-            Object holder = level.getBiome(position);
-            Method unwrapKey = holder.getClass().getMethod("unwrapKey");
-            Object optional = unwrapKey.invoke(holder);
-            if (optional instanceof java.util.Optional<?> keyOpt && keyOpt.isPresent()) {
-                Object key = keyOpt.get();
-                for (String accessor : List.of("identifier", "location")) {
-                    try {
-                        Method idMethod = key.getClass().getMethod(accessor);
-                        Object id = idMethod.invoke(key);
-                        if (id != null) {
-                            return id.toString();
-                        }
-                    } catch (ReflectiveOperationException ignored) {
-                        // Try next accessor name.
-                    }
-                }
-            }
-        } catch (ReflectiveOperationException | RuntimeException ignored) {
-            // Best-effort biome lookup.
-        }
-        return "unknown";
-    }
-
-    private static double serverAverageTickMs(IntegratedServer server) {
-        try {
-            Method nanos = server.getClass().getMethod("getAverageTickTimeNanos");
-            Object value = nanos.invoke(server);
-            if (value instanceof Number number) {
-                return number.doubleValue() / 1_000_000.0D;
-            }
-        } catch (ReflectiveOperationException | RuntimeException ignored) {
-            // Pre-1.20.3 server method fallback below.
-        }
-        try {
-            Method millis = server.getClass().getMethod("getAverageTickTime");
-            Object value = millis.invoke(server);
-            if (value instanceof Number number) {
-                return number.doubleValue();
-            }
-        } catch (ReflectiveOperationException | RuntimeException ignored) {
-            // Unavailable on this version.
-        }
-        return -1.0D;
-    }
-
-    private static Object readOptionValue(Minecraft minecraft, String fieldName, Object fallback) {
-        if (minecraft.options == null) {
-            return fallback;
-        }
-        try {
-            Field field = minecraft.options.getClass().getField(fieldName);
-            Object raw = field.get(minecraft.options);
-            if (raw == null) {
-                return fallback;
-            }
-            if (raw instanceof Boolean || raw instanceof Number || raw instanceof String) {
-                return raw;
-            }
-            Method get = raw.getClass().getMethod("get");
-            Object value = get.invoke(raw);
-            return value == null ? fallback : value;
-        } catch (ReflectiveOperationException | RuntimeException ignored) {
-            // Try method accessor (OptionInstance getter style in 1.19+).
-            try {
-                Method method = minecraft.options.getClass().getMethod(fieldName);
-                Object option = method.invoke(minecraft.options);
-                if (option == null) {
-                    return fallback;
-                }
-                Method get = option.getClass().getMethod("get");
-                Object value = get.invoke(option);
-                return value == null ? fallback : value;
-            } catch (ReflectiveOperationException | RuntimeException ignoredAgain) {
-                return fallback;
-            }
-        }
-    }
-
-    private static Set<BlockEntity> blockEntities(ClientLevel level) {
-        Set<BlockEntity> out = Collections.newSetFromMap(new IdentityHashMap<>());
-        try {
-            List<Field> fields = blockEntityCollections;
-            if (fields == null) {
-                fields = new ArrayList<>();
-                for (Class<?> type = level.getClass(); type != null; type = type.getSuperclass()) {
-                    for (Field field : type.getDeclaredFields()) {
-                        if (Collection.class.isAssignableFrom(field.getType())) {
-                            field.setAccessible(true);
-                            fields.add(field);
-                        }
-                    }
-                }
-                blockEntityCollections = fields;
-            }
-            for (Field field : fields) {
-                Object value = field.get(level);
-                if (!(value instanceof Collection<?> collection)) {
-                    continue;
-                }
-                for (Object item : collection) {
-                    if (item instanceof BlockEntity entity) {
-                        out.add(entity);
-                    }
-                }
-            }
-        } catch (ReflectiveOperationException | RuntimeException ignored) {
-            out.clear();
-        }
-        return out;
     }
 
     private static int particleCount(Minecraft minecraft) {
@@ -605,19 +432,7 @@ final class EditionBenchmarkProbe {
         IntegratedServer server = minecraft.getSingleplayerServer();
         out.put("levelName", server == null ? "remote" : server.getWorldData().getLevelName());
         if (server != null) {
-            Object worldData = server.getWorldData();
-            for (String settingsMethod : List.of("worldGenOptions", "worldGenSettings")) {
-                try {
-                    Method getSettings = worldData.getClass().getMethod(settingsMethod);
-                    Object settings = getSettings.invoke(worldData);
-                    Method seed = settings.getClass().getMethod("seed");
-                    out.put("seed", seed.invoke(settings));
-                    return out;
-                } catch (ReflectiveOperationException | RuntimeException ignored) {
-                    // Try fallback name.
-                }
-            }
-            out.put("seed", "unavailable");
+            out.put("seed", BenchmarkCompat.worldSeed(minecraft));
         }
         return out;
     }

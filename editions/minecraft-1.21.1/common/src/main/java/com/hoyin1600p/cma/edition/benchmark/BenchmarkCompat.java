@@ -3,15 +3,18 @@ package com.hoyin1600p.cma.edition.benchmark;
 import com.hoyin1600p.cma.edition.EditionPlatform;
 import net.minecraft.SharedConstants;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.multiplayer.ClientChunkCache;
+import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.chunk.SectionRenderDispatcher;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.chunk.LevelChunk;
 import org.lwjgl.glfw.GLFW;
 import org.lwjgl.opengl.GL;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -22,6 +25,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 
 /** Minecraft 1.21.1 benchmark adapter with the shared edition contract. */
 public final class BenchmarkCompat {
@@ -45,7 +49,9 @@ public final class BenchmarkCompat {
             "net.minecraftforge.fml.ModList"
     };
 
-    private static volatile List<Field> blockEntityCollections;
+    private static volatile Field[] chunkStorageFields;
+    private static volatile boolean chunkStorageResolved;
+    private static volatile List<Field> globalBlockEntityFields;
 
     private BenchmarkCompat() {
     }
@@ -63,9 +69,11 @@ public final class BenchmarkCompat {
         return minecraft == null || minecraft.level == null ? 0L : minecraft.level.getDayTime();
     }
 
-    public static boolean daylightCycleEnabled(Minecraft minecraft) {
-        return minecraft != null && minecraft.level != null
-                && minecraft.level.getGameRules().getBoolean(GameRules.RULE_DAYLIGHT);
+    public static Boolean daylightCycleEnabled(Minecraft minecraft) {
+        if (minecraft == null || minecraft.level == null) {
+            return null;
+        }
+        return Boolean.valueOf(minecraft.level.getGameRules().getBoolean(GameRules.RULE_DAYLIGHT));
     }
 
     public static boolean clearWeather(Minecraft minecraft) {
@@ -74,6 +82,21 @@ public final class BenchmarkCompat {
                 && !minecraft.level.isThundering()
                 && minecraft.level.getRainLevel(1.0F) <= 0.001F
                 && minecraft.level.getThunderLevel(1.0F) <= 0.001F;
+    }
+
+    public static String biomeId(Minecraft minecraft) {
+        if (minecraft == null || minecraft.level == null || minecraft.player == null) {
+            return "unknown";
+        }
+        return minecraft.level.getBiome(minecraft.player.blockPosition()).unwrapKey()
+                .map(key -> key.location().toString()).orElse("unknown");
+    }
+
+    public static double serverAverageTickMs(Minecraft minecraft) {
+        if (minecraft == null || minecraft.getSingleplayerServer() == null) {
+            return -1.0D;
+        }
+        return minecraft.getSingleplayerServer().getCurrentSmoothedTickTime();
     }
 
     public static int renderDistance(Minecraft minecraft) {
@@ -118,6 +141,22 @@ public final class BenchmarkCompat {
         }
     }
 
+    public static boolean fullscreenEnabled(Minecraft minecraft) {
+        return minecraft != null && minecraft.options != null && minecraft.options.fullscreen().get();
+    }
+
+    public static int guiScale(Minecraft minecraft) {
+        return minecraft == null || minecraft.options == null ? 0 : minecraft.options.guiScale().get();
+    }
+
+    public static String worldSeed(Minecraft minecraft) {
+        if (minecraft == null || minecraft.getSingleplayerServer() == null
+                || minecraft.getSingleplayerServer().getWorldData() == null) {
+            return "unavailable";
+        }
+        return Long.toString(minecraft.getSingleplayerServer().getWorldData().worldGenOptions().seed());
+    }
+
     public static boolean isWindowFocused(Minecraft minecraft) {
         return minecraft != null && minecraft.isWindowActive();
     }
@@ -129,6 +168,10 @@ public final class BenchmarkCompat {
         minecraft.player.setPos(x, y, z);
         minecraft.player.setYRot(yaw);
         minecraft.player.setXRot(pitch);
+        minecraft.player.setYHeadRot(yaw);
+        minecraft.player.yRotO = yaw;
+        minecraft.player.xRotO = pitch;
+        minecraft.player.yHeadRotO = yaw;
     }
 
     public static void sendCommand(Minecraft minecraft, String command) {
@@ -161,7 +204,12 @@ public final class BenchmarkCompat {
         if (minecraft == null || minecraft.level == null) {
             return 0;
         }
-        return blockEntities(minecraft.level).size();
+        Set<BlockEntity> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        collectChunkBlockEntities(minecraft.level.getChunkSource(), seen);
+        if (minecraft.levelRenderer != null) {
+            collectGlobalBlockEntities(minecraft.levelRenderer, seen);
+        }
+        return seen.size();
     }
 
     public static int pendingMeshCount(Minecraft minecraft) {
@@ -215,42 +263,97 @@ public final class BenchmarkCompat {
         return platform == null || modId == null || modId.isBlank() ? "" : platform.loadedModVersion(modId).orElse("");
     }
 
-    private static Set<BlockEntity> blockEntities(ClientLevel level) {
-        Set<BlockEntity> out = Collections.newSetFromMap(new IdentityHashMap<>());
+    private static void collectChunkBlockEntities(ClientChunkCache chunkCache, Set<BlockEntity> out) {
+        if (chunkCache == null) {
+            return;
+        }
         try {
-            List<Field> fields = blockEntityCollections;
+            Field[] fields = resolveChunkStorageFields();
+            if (fields == null) {
+                return;
+            }
+            Object storage = fields[0].get(chunkCache);
+            if (storage == null) {
+                return;
+            }
+            Object array = fields[1].get(storage);
+            if (!(array instanceof AtomicReferenceArray<?> chunks)) {
+                return;
+            }
+            for (int i = 0; i < chunks.length(); i++) {
+                Object entry = chunks.get(i);
+                if (entry instanceof LevelChunk chunk) {
+                    out.addAll(chunk.getBlockEntities().values());
+                }
+            }
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+            // Leave already-collected entries intact.
+        }
+    }
+
+    private static Field[] resolveChunkStorageFields() {
+        if (chunkStorageResolved) {
+            return chunkStorageFields;
+        }
+        Field[] resolved = null;
+        for (Field field : ClientChunkCache.class.getDeclaredFields()) {
+            Class<?> fieldType = field.getType();
+            if (fieldType.getEnclosingClass() != ClientChunkCache.class) {
+                continue;
+            }
+            for (Field nested : fieldType.getDeclaredFields()) {
+                if (AtomicReferenceArray.class.isAssignableFrom(nested.getType())) {
+                    try {
+                        field.setAccessible(true);
+                        nested.setAccessible(true);
+                        resolved = new Field[]{field, nested};
+                    } catch (RuntimeException ignored) {
+                        resolved = null;
+                    }
+                    break;
+                }
+            }
+            if (resolved != null) {
+                break;
+            }
+        }
+        chunkStorageFields = resolved;
+        chunkStorageResolved = true;
+        return resolved;
+    }
+
+    private static void collectGlobalBlockEntities(LevelRenderer renderer, Set<BlockEntity> out) {
+        try {
+            List<Field> fields = globalBlockEntityFields;
             if (fields == null) {
                 List<Field> discovered = new ArrayList<>();
-                for (Class<?> type = level.getClass(); type != null && type != Object.class; type = type.getSuperclass()) {
-                    for (Field field : type.getDeclaredFields()) {
-                        if (Collection.class.isAssignableFrom(field.getType())) {
-                            try {
-                                field.setAccessible(true);
-                                discovered.add(field);
-                            } catch (RuntimeException ignored) {
-                                // Skip fields inaccessible under module rules.
-                            }
+                for (Field field : LevelRenderer.class.getDeclaredFields()) {
+                    if (field.getType() == Set.class) {
+                        try {
+                            field.setAccessible(true);
+                            discovered.add(field);
+                        } catch (RuntimeException ignored) {
+                            // Skip inaccessible fields.
                         }
                     }
                 }
                 fields = discovered;
-                blockEntityCollections = fields;
+                globalBlockEntityFields = fields;
             }
             for (Field field : fields) {
-                Object value = field.get(level);
-                if (!(value instanceof Collection<?> collection)) {
+                Object value = field.get(renderer);
+                if (!(value instanceof Set<?> set)) {
                     continue;
                 }
-                for (Object item : collection) {
+                for (Object item : set) {
                     if (item instanceof BlockEntity entity) {
                         out.add(entity);
                     }
                 }
             }
         } catch (ReflectiveOperationException | RuntimeException ignored) {
-            out.clear();
+            // Leave already-collected entries intact.
         }
-        return out;
     }
 
     private static Map<String, Object> shaderStatus() {
@@ -421,12 +524,53 @@ public final class BenchmarkCompat {
 
     private static Object invokeStatic(String className, String method) throws ReflectiveOperationException {
         Class<?> type = Class.forName(className);
-        return type.getMethod(method).invoke(null);
+        return findPublicMethod(type, method).invoke(null);
     }
 
     private static Object invoke(Object target, String method) throws ReflectiveOperationException {
-        Method reflected = target.getClass().getMethod(method);
-        return reflected.invoke(target);
+        return findPublicMethod(target.getClass(), method).invoke(target);
+    }
+
+    private static Method findPublicMethod(Class<?> type, String name) throws NoSuchMethodException {
+        for (Class<?> current = type; current != null; current = current.getSuperclass()) {
+            if (Modifier.isPublic(current.getModifiers())) {
+                try {
+                    Method method = current.getDeclaredMethod(name);
+                    if (Modifier.isPublic(method.getModifiers())) {
+                        return method;
+                    }
+                } catch (NoSuchMethodException ignored) {
+                    // Continue walking.
+                }
+            }
+            for (Class<?> iface : current.getInterfaces()) {
+                Method found = findPublicInterfaceMethod(iface, name);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        throw new NoSuchMethodException(type.getName() + "." + name + "()");
+    }
+
+    private static Method findPublicInterfaceMethod(Class<?> iface, String name) {
+        if (Modifier.isPublic(iface.getModifiers())) {
+            try {
+                Method method = iface.getDeclaredMethod(name);
+                if (Modifier.isPublic(method.getModifiers())) {
+                    return method;
+                }
+            } catch (NoSuchMethodException ignored) {
+                // Check parent interfaces.
+            }
+        }
+        for (Class<?> parent : iface.getInterfaces()) {
+            Method found = findPublicInterfaceMethod(parent, name);
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
     }
 
     private static String concise(Throwable throwable) {

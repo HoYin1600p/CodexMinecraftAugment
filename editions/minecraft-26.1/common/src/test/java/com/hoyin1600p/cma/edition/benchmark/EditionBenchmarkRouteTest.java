@@ -1,5 +1,6 @@
 package com.hoyin1600p.cma.edition.benchmark;
 
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -97,5 +98,33 @@ class EditionBenchmarkRouteTest {
         assertEquals("sample", loaded.route().name);
         assertEquals(2, loaded.route().points.size());
         assertFalse(loaded.hashSha256().isBlank());
+    }
+
+    @Test
+    void loadRejectsOversizedRouteFile(@TempDir Path tempDir) throws IOException {
+        Path oversized = tempDir.resolve("huge.json");
+        Files.write(oversized, new byte[1_048_577]);
+
+        IOException exception = assertThrows(IOException.class,
+                () -> EditionBenchmarkRoute.load(List.of(tempDir), "huge.json"));
+        assertTrue(exception.getMessage().contains("1 MiB"));
+    }
+
+    @Test
+    void loadRejectsSymlinkEscapingRouteDirectory(@TempDir Path tempDir) throws IOException {
+        Path routesDir = tempDir.resolve("routes");
+        Files.createDirectories(routesDir);
+        Path outside = tempDir.resolve("outside.json");
+        Files.writeString(outside, "{\"name\":\"escape\",\"points\":[]}", StandardCharsets.UTF_8);
+        Path link = routesDir.resolve("escape.json");
+        try {
+            Files.createSymbolicLink(link, outside);
+        } catch (UnsupportedOperationException | IOException | SecurityException unavailable) {
+            Assumptions.assumeTrue(false, "Filesystem/user does not permit symbolic links: " + unavailable.getMessage());
+            return;
+        }
+
+        assertThrows(IllegalArgumentException.class,
+                () -> EditionBenchmarkRoute.load(List.of(routesDir), "escape.json"));
     }
 }

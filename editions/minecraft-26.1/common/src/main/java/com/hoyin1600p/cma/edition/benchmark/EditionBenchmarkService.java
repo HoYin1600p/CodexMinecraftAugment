@@ -11,7 +11,10 @@ import com.hoyin1600p.cma.benchmark.BenchmarkResult;
 import com.hoyin1600p.cma.benchmark.BenchmarkResultWriter;
 import com.hoyin1600p.cma.control.FrameMonitor;
 import com.hoyin1600p.cma.edition.EditionPlatform;
+import com.hoyin1600p.cma.edition.baritone.BaritoneService;
+import com.hoyin1600p.cma.edition.client.ClientCompat;
 import com.hoyin1600p.cma.edition.control.ChatFeed;
+import com.hoyin1600p.cma.edition.control.HeldKeys;
 import com.hoyin1600p.cma.edition.observation.ObservationService;
 import com.hoyin1600p.cma.edition.runtime.EditionRuntimePaths;
 import net.minecraft.client.Minecraft;
@@ -21,6 +24,9 @@ import net.minecraft.world.level.storage.LevelResource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.lang.management.GarbageCollectorMXBean;
 import java.lang.management.ManagementFactory;
@@ -76,6 +82,7 @@ public final class EditionBenchmarkService {
     private EditionRuntimePaths paths;
     private EditionPlatform platform;
     private ChatFeed chatFeed;
+    private HeldKeys heldKeys;
     private ObservationService observationService;
     private FrameMonitor frameMonitor = new FrameMonitor();
     private Minecraft activeMinecraft;
@@ -118,7 +125,9 @@ public final class EditionBenchmarkService {
     private long runTick;
     private long frameStartNanos;
     private long previousFrameStartNanos;
-    private long currentFrameIntervalNanos;
+    private long lastRenderPassCpuNanos;
+    private boolean renderPassObserved;
+    private boolean renderPassOpen;
     private long trialFrameNumber;
     private long runFrames;
     private boolean frameBudgetExceeded;
@@ -142,16 +151,28 @@ public final class EditionBenchmarkService {
             EditionRuntimePaths paths,
             EditionPlatform platform,
             ChatFeed chatFeed,
+            HeldKeys heldKeys,
             FrameMonitor frameMonitor,
             ObservationService observationService
     ) {
         this.paths = paths;
         this.platform = platform;
         this.chatFeed = chatFeed;
+        this.heldKeys = heldKeys;
         if (frameMonitor != null) {
             this.frameMonitor = frameMonitor;
         }
         this.observationService = observationService;
+    }
+
+    public synchronized void initialize(
+            EditionRuntimePaths paths,
+            EditionPlatform platform,
+            ChatFeed chatFeed,
+            FrameMonitor frameMonitor,
+            ObservationService observationService
+    ) {
+        initialize(paths, platform, chatFeed, null, frameMonitor, observationService);
     }
 
     public synchronized void setObservationService(ObservationService observationService) {
@@ -222,8 +243,9 @@ public final class EditionBenchmarkService {
         if (requestedMode == Mode.WARM_STREAMING && settings.preloadRuns < 1) {
             throw new IllegalStateException("warm-streaming requires at least one preload run");
         }
+        EditionBenchmarkRoute.Loaded nextRoute;
         try {
-            loadedRoute = requestedMode == Mode.ROUTE
+            nextRoute = requestedMode == Mode.ROUTE
                     ? EditionBenchmarkRoute.load(paths, routeFile)
                     : EditionBenchmarkRoute.generated(minecraft, requestedMode.routeProfile);
         } catch (IOException exception) {
@@ -231,11 +253,11 @@ public final class EditionBenchmarkService {
         }
 
         int currentRenderDistance = BenchmarkCompat.renderDistance(minecraft);
-        plans = buildPlans(requestedMode, count, settings, currentRenderDistance);
-        if (plans.size() > 100) {
+        List<TrialPlan> nextPlans = buildPlans(requestedMode, count, settings, currentRenderDistance);
+        if (nextPlans.size() > 100) {
             throw new IllegalArgumentException("Benchmark ladder expands beyond 100 measured trials");
         }
-        if (requestedMode == Mode.COLD_GENERATION && plans.size() != 1) {
+        if (requestedMode == Mode.COLD_GENERATION && nextPlans.size() != 1) {
             throw new IllegalArgumentException(
                     "cold-generation requires exactly one expanded trial; use a fresh clone for every ladder step");
         }
@@ -243,6 +265,8 @@ public final class EditionBenchmarkService {
             throw new IllegalStateException("Stop the existing Spark session before starting a benchmark");
         }
 
+        this.loadedRoute = nextRoute;
+        this.plans = nextPlans;
         this.activeMinecraft = minecraft;
         currentTrialIndex = 0;
         routePointIndex = 1;
@@ -254,6 +278,9 @@ public final class EditionBenchmarkService {
         routeHoldTicks = 0;
         runTick = 0L;
         runFrames = 0L;
+        renderPassObserved = false;
+        renderPassOpen = false;
+        lastRenderPassCpuNanos = 0L;
         frameBudgetExceeded = false;
         sparkStarted = false;
         sparkStopInvoked = false;
@@ -302,6 +329,7 @@ public final class EditionBenchmarkService {
         result.metadata.put("coldGenerationEvidence", requestedMode == Mode.COLD_GENERATION
                 ? "operator-declared fresh clone; actual terrain generation timing is unavailable"
                 : "not applicable");
+        result.metadata.put("clientCpuScope", "unavailable");
         result.telemetryCapabilities.putAll(EditionBenchmarkProbe.capabilities(minecraft, platform));
 
         Path gameDirectory = paths.gameDirectory();
@@ -323,6 +351,9 @@ public final class EditionBenchmarkService {
 
         state = State.PREPARING;
         BenchmarkIsolation.acquire();
+        if (observationService != null) {
+            observationService.discardRoutineCaptures();
+        }
         EditionBenchmarkProbe.OsLoadSampler.latest();
         return "Preparing native CMA " + requestedMode.externalName + " benchmark '" + profile + "' with "
                 + plans.size() + " measured trial(s); file fingerprints are collected off the client thread";
@@ -425,7 +456,7 @@ public final class EditionBenchmarkService {
         }
         try {
             preparePlayer(minecraft);
-            if (!BenchmarkCompat.isWindowFocused(minecraft) || minecraft.screen != null) {
+            if (!BenchmarkCompat.isWindowFocused(minecraft) || ClientCompat.screen(minecraft) != null) {
                 if (Mode.COLD_GENERATION.externalName.equals(result.mode)) {
                     abort("Cold-generation interrupted; discard this clone and use a fresh snapshot clone");
                     return;
@@ -466,7 +497,13 @@ public final class EditionBenchmarkService {
         }
     }
 
-    public synchronized void onRenderStart(Minecraft minecraft) {
+    /**
+     * Records frame-to-frame interval at {@code runTick} HEAD without spanning {@code ObservationService.renderEnd}.
+     * Render-pass CPU/GPU timing is recorded separately by {@link #onRenderPassStart}/{@link #onRenderPassEnd}
+     * from {@code GameRenderer.render(...)}.
+     */
+    public synchronized void onFrameInterval(Minecraft minecraft) {
+        frameMonitor.frameRendered();
         if (state != State.TRIAL_FLYING || frames == null || frameBudgetExceeded) {
             return;
         }
@@ -474,36 +511,57 @@ public final class EditionBenchmarkService {
             frameBudgetExceeded = true;
             return;
         }
-        if (gpuTimer != null && previousFrameStartNanos != 0L) {
-            gpuTimer.frameStart(trialFrameNumber, currentSegment);
-        }
         long now = System.nanoTime();
-        currentFrameIntervalNanos = previousFrameStartNanos == 0L ? 0L : now - previousFrameStartNanos;
+        if (previousFrameStartNanos != 0L) {
+            long intervalNanos = now - previousFrameStartNanos;
+            long cpuNanos = renderPassObserved ? lastRenderPassCpuNanos : 0L;
+            frames.add(intervalNanos, cpuNanos);
+            segmentFrames.computeIfAbsent(currentSegment, ignored -> new BenchmarkFrameSeries(1024))
+                    .add(intervalNanos, cpuNanos);
+            segmentOrder.computeIfAbsent(currentSegment, ignored -> segmentOrder.size() + 1);
+            trialFrameNumber++;
+            runFrames++;
+            if (intervalNanos / 1_000_000.0D >= settings.hitchThresholdMs
+                    && trialHitches.size() < settings.maxHitches) {
+                trialHitches.add(recordHitch(minecraft, intervalNanos));
+            }
+            lastRenderPassCpuNanos = 0L;
+        }
         previousFrameStartNanos = now;
-        frameStartNanos = now;
     }
 
-    public synchronized void onRenderEnd(Minecraft minecraft) {
-        frameMonitor.frameRendered();
+    /** Closes any open GPU query if the window becomes iconified mid-frame. */
+    public synchronized void onFrameEnd(Minecraft minecraft) {
+        if (renderPassOpen) {
+            onRenderPassEnd(minecraft);
+        }
+    }
+
+    /** Invoked by per-version {@code GameRendererBenchmarkMixin} at {@code GameRenderer.render} HEAD. */
+    public synchronized void onRenderPassStart(Minecraft minecraft) {
         if (state != State.TRIAL_FLYING || frames == null || frameBudgetExceeded) {
             return;
         }
+        renderPassObserved = true;
+        renderPassOpen = true;
+        if (gpuTimer != null && previousFrameStartNanos != 0L) {
+            gpuTimer.frameStart(trialFrameNumber, currentSegment);
+        }
+        frameStartNanos = System.nanoTime();
+    }
+
+    /** Invoked by per-version {@code GameRendererBenchmarkMixin} at {@code GameRenderer.render} RETURN. */
+    public synchronized void onRenderPassEnd(Minecraft minecraft) {
+        if (!renderPassOpen) {
+            return;
+        }
+        renderPassOpen = false;
         if (gpuTimer != null) {
             gpuTimer.frameEnd();
         }
-        if (frameStartNanos == 0L || currentFrameIntervalNanos == 0L) {
-            return;
-        }
-        long cpu = System.nanoTime() - frameStartNanos;
-        frames.add(currentFrameIntervalNanos, cpu);
-        segmentFrames.computeIfAbsent(currentSegment, ignored -> new BenchmarkFrameSeries(1024))
-                .add(currentFrameIntervalNanos, cpu);
-        segmentOrder.computeIfAbsent(currentSegment, ignored -> segmentOrder.size() + 1);
-        trialFrameNumber++;
-        runFrames++;
-        if (currentFrameIntervalNanos / 1_000_000.0D >= settings.hitchThresholdMs
-                && trialHitches.size() < settings.maxHitches) {
-            trialHitches.add(recordHitch(minecraft, currentFrameIntervalNanos));
+        if (frameStartNanos != 0L) {
+            lastRenderPassCpuNanos = Math.max(0L, System.nanoTime() - frameStartNanos);
+            frameStartNanos = 0L;
         }
     }
 
@@ -527,6 +585,19 @@ public final class EditionBenchmarkService {
             pendingScreenshots.clear();
             BenchmarkInstrumentation.setActive(false);
             BenchmarkIsolation.release();
+            Minecraft minecraft = activeMinecraft;
+            if (minecraft != null) {
+                try {
+                    restorePlayer(minecraft);
+                } catch (RuntimeException exception) {
+                    LOGGER.warn("Failed to restore player state on client stop: {}", concise(exception));
+                }
+                try {
+                    restoreRenderDistance(minecraft);
+                } catch (RuntimeException exception) {
+                    LOGGER.warn("Failed to restore render distance on client stop: {}", concise(exception));
+                }
+            }
             sparkMonitor.reset();
             state = State.IDLE;
         }
@@ -540,7 +611,9 @@ public final class EditionBenchmarkService {
             BenchmarkInstrumentation.setActive(false);
             BenchmarkIsolation.release();
         }
-        sparkMonitor.reset();
+        if (state == State.IDLE) {
+            sparkMonitor.reset();
+        }
     }
 
     private void tickPreparation(Minecraft minecraft) {
@@ -549,6 +622,10 @@ public final class EditionBenchmarkService {
         }
         try {
             result.metadata.putAll(preparation.join());
+            if (heldKeys != null) {
+                heldKeys.releaseAll();
+            }
+            BaritoneService.get().stopIfPresent();
             originalPlayerState = PlayerState.capture(minecraft);
             BenchmarkInstrumentation.setActive(true);
             applyPlan(minecraft, plans.get(0));
@@ -616,6 +693,12 @@ public final class EditionBenchmarkService {
     private void tickTrialWarmup(Minecraft minecraft) {
         holdAtStart(minecraft);
         if (++stateTicks < settings.warmupTicks) {
+            return;
+        }
+        if (observationService != null && !observationService.isCaptureIdle()) {
+            if (stateTicks > settings.warmupTicks + REPORT_SCREENSHOT_WAIT_TICKS) {
+                abort("Observation capture did not drain before measurement");
+            }
             return;
         }
         if (result.mode.equals(Mode.DIAGNOSE.externalName) && !sparkStarted && sparkMonitor.isAvailable(platform)) {
@@ -810,6 +893,9 @@ public final class EditionBenchmarkService {
             result.metadata.put("cleanupErrors", cleanupErrors);
             reason = "Benchmark cleanup incomplete: " + String.join("; ", cleanupErrors);
         }
+        if (result != null) {
+            result.metadata.put("clientCpuScope", renderPassObserved ? "render" : "unavailable");
+        }
         result.stopReason = reason;
         result.valid = "Completed all measured trials".equals(reason)
                 && result.trials.size() == result.requestedTrials
@@ -931,12 +1017,19 @@ public final class EditionBenchmarkService {
         }
     }
 
-    private synchronized void onScreenshotCompleted(String token, Map<String, Object> data, Throwable error) {
-        PendingScreenshot pending = pendingScreenshots.remove(token);
-        if (pending == null || error != null || data == null || result == null
-                || state == State.IDLE || state == State.WRITING
-                || result.screenshots.size() >= MAX_REPORT_SCREENSHOTS) {
-            return;
+    private void onScreenshotCompleted(String token, Map<String, Object> data, Throwable error) {
+        PendingScreenshot pending;
+        BenchmarkResult targetResult;
+        Path observationRoot;
+        synchronized (this) {
+            pending = pendingScreenshots.remove(token);
+            if (pending == null || error != null || data == null || result == null || paths == null
+                    || state == State.IDLE || state == State.WRITING
+                    || result.screenshots.size() >= MAX_REPORT_SCREENSHOTS) {
+                return;
+            }
+            targetResult = result;
+            observationRoot = paths.runtimeDirectory().resolve("observations").toAbsolutePath().normalize();
         }
         Object imagePathValue = data.get("imagePath");
         if (imagePathValue == null) {
@@ -944,15 +1037,22 @@ public final class EditionBenchmarkService {
         }
         try {
             Path image = Path.of(String.valueOf(imagePathValue)).toAbsolutePath().normalize();
-            Path observationRoot = paths.runtimeDirectory().resolve("observations").toAbsolutePath().normalize();
             if (!image.startsWith(observationRoot) || !Files.isRegularFile(image)) {
                 return;
             }
             long size = Files.size(image);
-            if (size <= 0L || size > MAX_SCREENSHOT_BYTES || screenshotBytes() + size > MAX_TOTAL_SCREENSHOT_BYTES) {
+            if (size <= 0L || size > MAX_SCREENSHOT_BYTES) {
                 return;
             }
             byte[] bytes = Files.readAllBytes(image);
+            String digest = sha256(bytes);
+            int width = 0;
+            int height = 0;
+            BufferedImage decoded = ImageIO.read(new ByteArrayInputStream(bytes));
+            if (decoded != null) {
+                width = decoded.getWidth();
+                height = decoded.getHeight();
+            }
             BenchmarkResult.ReportScreenshot screenshot = new BenchmarkResult.ReportScreenshot();
             screenshot.label = pending.label;
             screenshot.capturedAt = Instant.now().toString();
@@ -960,9 +1060,18 @@ public final class EditionBenchmarkService {
             screenshot.trial = pending.trial;
             Object frameId = data.get("frameId");
             screenshot.observationFrameId = frameId instanceof Number number ? number.longValue() : 0L;
-            screenshot.sha256 = sha256(bytes);
+            screenshot.width = width;
+            screenshot.height = height;
+            screenshot.sha256 = digest;
             screenshot.jpegBytes = bytes;
-            result.screenshots.add(screenshot);
+            synchronized (this) {
+                if (result != targetResult || state == State.IDLE || state == State.WRITING
+                        || result.screenshots.size() >= MAX_REPORT_SCREENSHOTS
+                        || screenshotBytes() + bytes.length > MAX_TOTAL_SCREENSHOT_BYTES) {
+                    return;
+                }
+                result.screenshots.add(screenshot);
+            }
         } catch (IOException | RuntimeException ignored) {
             // Screenshots enrich the report but never invalidate benchmark measurements.
         }
@@ -1060,7 +1169,8 @@ public final class EditionBenchmarkService {
         frames = null;
         frameStartNanos = 0L;
         previousFrameStartNanos = 0L;
-        currentFrameIntervalNanos = 0L;
+        lastRenderPassCpuNanos = 0L;
+        renderPassOpen = false;
     }
 
     private void cancelGpuTimer() {
@@ -1113,13 +1223,7 @@ public final class EditionBenchmarkService {
         if (originalRenderDistance <= 0 || BenchmarkCompat.renderDistance(minecraft) == originalRenderDistance) {
             return;
         }
-        try {
-            BenchmarkCompat.setRenderDistance(minecraft, originalRenderDistance);
-        } catch (RuntimeException exception) {
-            if (result != null) {
-                result.metadata.put("renderDistanceRestoreError", concise(exception));
-            }
-        }
+        BenchmarkCompat.setRenderDistance(minecraft, originalRenderDistance);
     }
 
     private List<BenchmarkResult.Segment> segmentResults(Map<String, long[]> gpuBySegment) {
@@ -1509,10 +1613,16 @@ public final class EditionBenchmarkService {
             }
             List<Integer> out = new ArrayList<>();
             for (Object item : list) {
-                if (!(item instanceof Number number) || number.intValue() < minimum || number.intValue() > maximum) {
-                    throw new IllegalArgumentException(key + " values must be between " + minimum + " and " + maximum);
+                if (!(item instanceof Number number)) {
+                    throw new IllegalArgumentException(key + " values must be whole integers between "
+                            + minimum + " and " + maximum);
                 }
-                int parsed = number.intValue();
+                double raw = number.doubleValue();
+                if (!Double.isFinite(raw) || raw != Math.rint(raw) || raw < minimum || raw > maximum) {
+                    throw new IllegalArgumentException(key + " values must be whole integers between "
+                            + minimum + " and " + maximum);
+                }
+                int parsed = (int) raw;
                 if (!out.contains(parsed)) {
                     out.add(parsed);
                 }

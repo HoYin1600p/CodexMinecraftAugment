@@ -21,9 +21,8 @@ public abstract class MinecraftObservationMixin {
         RenderedTextLog.frameStart();
         Minecraft minecraft = (Minecraft) (Object) this;
         ObservationService.renderStart(minecraft);
-        EditionBenchmarkService benchmark = EditionBenchmarkService.get();
-        if (benchmark != null && !ObservationService.isIconified(minecraft)) {
-            benchmark.onRenderStart(minecraft);
+        if (!ObservationService.isIconified(minecraft)) {
+            EditionBenchmarkService.get().onFrameInterval(minecraft);
         }
     }
 
@@ -32,9 +31,6 @@ public abstract class MinecraftObservationMixin {
         RenderedTextLog.frameEnd();
         Minecraft minecraft = (Minecraft) (Object) this;
         ObservationService.renderEnd(minecraft);
-        EditionBenchmarkService benchmark = EditionBenchmarkService.get();
-        if (benchmark != null && !ObservationService.isIconified(minecraft)) {
-            benchmark.onRenderEnd(minecraft);
-        }
+        EditionBenchmarkService.get().onFrameEnd(minecraft);
     }
 }

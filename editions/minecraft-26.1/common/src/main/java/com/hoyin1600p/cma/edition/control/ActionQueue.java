@@ -204,7 +204,9 @@ public final class ActionQueue implements BridgeGateway {
                 return next;
             } catch (Exception exception) {
                 logActionFailure("Unable to start CMA action {}", next.action.type(), exception);
-                context.heldKeys().releaseAll();
+                if (context != null && context.heldKeys() != null) {
+                    context.heldKeys().releaseAll();
+                }
                 finish(next, ActionStatus.FAILED, exception.toString(), exceptionData(exception));
             }
         }

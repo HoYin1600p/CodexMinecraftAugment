@@ -218,7 +218,12 @@ public final class BenchmarkActions {
             if (!element.isJsonPrimitive() || !element.getAsJsonPrimitive().isNumber()) {
                 throw new IllegalArgumentException("renderDistanceLadder values must be integers");
             }
-            out.add(element.getAsInt());
+            double raw = element.getAsDouble();
+            if (!Double.isFinite(raw) || raw != Math.rint(raw)
+                    || raw < Integer.MIN_VALUE || raw > Integer.MAX_VALUE) {
+                throw new IllegalArgumentException("renderDistanceLadder values must be whole integers");
+            }
+            out.add((int) raw);
         }
         return out;
     }
