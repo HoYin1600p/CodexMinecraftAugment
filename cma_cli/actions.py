@@ -537,7 +537,7 @@ def _handle_actions_list(args: argparse.Namespace) -> int:
     if str(cat.get("source", "")).startswith("offline"):
         try:
             all_editions, edition_matrix = action_edition_matrix(repo=getattr(args, "repo", None))
-        except Exception:
+        except (CmaError, OSError, json.JSONDecodeError, KeyError, TypeError, ValueError):
             all_editions, edition_matrix = None, None
     schemas.sort(key=lambda s: (str(s.get("category", "")), str(s.get("name", ""))))
     rows = [
@@ -616,7 +616,7 @@ def _handle_actions_search(args: argparse.Namespace) -> int:
     if str(cat.get("source", "")).startswith("offline"):
         try:
             all_editions, edition_matrix = action_edition_matrix(repo=getattr(args, "repo", None))
-        except Exception:
+        except (CmaError, OSError, json.JSONDecodeError, KeyError, TypeError, ValueError):
             all_editions, edition_matrix = None, None
 
     scored: list[tuple[int, str, dict[str, Any]]] = []

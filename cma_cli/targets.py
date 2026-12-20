@@ -638,7 +638,7 @@ def _collect_jar_mixin_info(
     loader: str,
     metadata_text: str,
     has_mixin_refmap: bool,
-) -> tuple[list[str], list[str], list[str], dict[str, str], dict[str, Any]]:
+) -> dict[str, Any]:
     raw_mc_hdr = mf_headers.get("mixinconfigs", "")
     manifest_mixin_configs = [c.strip() for c in raw_mc_hdr.split(",") if c.strip()] if raw_mc_hdr else []
 
@@ -682,7 +682,13 @@ def _collect_jar_mixin_info(
         except json.JSONDecodeError:
             refmap_data = {}
 
-    return manifest_mixin_configs, toml_mixin_configs, dangling_refmap_configs, compat_levels, refmap_data
+    return {
+        "manifestMixinConfigs": manifest_mixin_configs,
+        "tomlMixinConfigs": toml_mixin_configs,
+        "danglingRefmapConfigs": dangling_refmap_configs,
+        "compatLevels": compat_levels,
+        "refmapData": refmap_data,
+    }
 
 
 def _verify_jar_mixin_packaging(
@@ -694,13 +700,14 @@ def _verify_jar_mixin_packaging(
     names: set[str],
     has_mixin_config: bool,
     has_mixin_refmap: bool,
-    manifest_mixin_configs: list[str],
-    toml_mixin_configs: list[str],
-    dangling_refmap_configs: list[str],
-    compat_levels: dict[str, str],
-    refmap_data: dict[str, Any],
+    mixin_info: dict[str, Any],
     metadata_entry: str,
 ) -> None:
+    manifest_mixin_configs: list[str] = mixin_info["manifestMixinConfigs"]
+    toml_mixin_configs: list[str] = mixin_info["tomlMixinConfigs"]
+    dangling_refmap_configs: list[str] = mixin_info["danglingRefmapConfigs"]
+    compat_levels: dict[str, str] = mixin_info["compatLevels"]
+    refmap_data: dict[str, Any] = mixin_info["refmapData"]
     srg_forge_versions = {"1.18.2", "1.19.2", "1.20.1", "1.20.4"}
     if is_root_forge:
         if not has_mixin_config or not has_mixin_refmap:
@@ -862,9 +869,7 @@ def verify_jar(
         )
         has_mixin_config = "cma.mixins.json" in names
         has_mixin_refmap = "cma.refmap.json" in names
-        manifest_mixin_configs, toml_mixin_configs, dangling_refmap_configs, compat_levels, refmap_data = (
-            _collect_jar_mixin_info(zf, names, mf_headers, loader, metadata_text, has_mixin_refmap)
-        )
+        mixin_info = _collect_jar_mixin_info(zf, names, mf_headers, loader, metadata_text, has_mixin_refmap)
         is_root_forge = loader == "forge" and (
             (bool(declared_mc) and version_in_range("1.18.2", declared_mc, style="maven") is True)
             or bool(re.match(r"^CodexMinecraftAugment-(?:forge-1\.18\.2-|\d+\.\d+)", path.name))
@@ -895,11 +900,7 @@ def verify_jar(
         names=names,
         has_mixin_config=has_mixin_config,
         has_mixin_refmap=has_mixin_refmap,
-        manifest_mixin_configs=manifest_mixin_configs,
-        toml_mixin_configs=toml_mixin_configs,
-        dangling_refmap_configs=dangling_refmap_configs,
-        compat_levels=compat_levels,
-        refmap_data=refmap_data,
+        mixin_info=mixin_info,
         metadata_entry=metadata_entry,
     )
 
