@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import difflib
 import json
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +15,7 @@ from .contract import BridgeError, CmaError, SafetyError, UsageError, emit_succe
 
 DEFAULT_OFFLINE_EDITION = "root-1.18.2"
 
+_LOG = logging.getLogger(__name__)
 _EDITION_MATRIX_CACHE: dict[tuple[str, int], tuple[list[str], dict[str, list[str]]]] = {}
 
 
@@ -64,7 +66,7 @@ def _unsupported_or_unknown_action_error(
     try:
         _, matrix = action_edition_matrix(repo=repo)
         supported = matrix.get(needle, [])
-    except Exception:
+    except (CmaError, OSError, json.JSONDecodeError, KeyError, TypeError, ValueError):
         supported = []
     if supported:
         supported_str = ", ".join(supported)
@@ -227,8 +229,8 @@ def lookup_offline_schema(
         result["availableEditions"] = all_eds
         result["supportedEditions"] = supported
         result["editionRestricted"] = len(supported) < len(all_eds)
-    except Exception:
-        pass
+    except (CmaError, OSError, json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+        _LOG.debug("Offline edition matrix unavailable: %s", exc)
     return result
 
 
@@ -386,8 +388,8 @@ def _load_single_schema(
         result["availableEditions"] = all_eds
         result["supportedEditions"] = supported
         result["editionRestricted"] = len(supported) < len(all_eds)
-    except Exception:
-        pass
+    except (CmaError, OSError, json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+        _LOG.debug("Offline edition matrix unavailable: %s", exc)
     return result, []
 
 
@@ -445,8 +447,10 @@ def _format_schema_detail(payload: dict[str, Any]) -> str:
     name = s.get("name", "")
     lines = [
         f"action:   {name}  (source={payload['source']}, edition={payload['edition']})",
-        f"category: {s.get('category', '')}  readOnly={bool(s.get('readOnly', False))}  "
-        f"focus={s.get('focusRequirement', 'none')}",
+        (
+            f"category: {s.get('category', '')}  readOnly={bool(s.get('readOnly', False))}  "
+            f"focus={s.get('focusRequirement', 'none')}"
+        ),
     ]
     supported = payload.get("supportedEditions")
     available = payload.get("availableEditions")

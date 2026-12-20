@@ -71,7 +71,7 @@ def _expand_windows_short_path(abs_path: str) -> str:
         for seg in reversed(tail):
             expanded = expanded / seg
         return str(expanded)
-    except Exception:
+    except (OSError, AttributeError, ValueError, TypeError):
         return abs_path
 
 
@@ -128,12 +128,11 @@ def assert_no_reparse_components(path: Path, *, stop_at: Path | None = None) -> 
     cur = Path(os.path.abspath(str(path)))
     stop = Path(os.path.abspath(str(stop_at))) if stop_at is not None else None
     while True:
-        if cur.exists() or cur.is_symlink():
-            if is_reparse_or_symlink(cur):
-                raise SafetyError(
-                    f"Refusing path containing symlink or NTFS reparse point: {cur}",
-                    code="reparse_point_rejected",
-                )
+        if (cur.exists() or cur.is_symlink()) and is_reparse_or_symlink(cur):
+            raise SafetyError(
+                f"Refusing path containing symlink or NTFS reparse point: {cur}",
+                code="reparse_point_rejected",
+            )
         if stop is not None and cur == stop:
             break
         if cur.parent == cur:
@@ -816,9 +815,7 @@ def read_bridge_toml(toml_path: Path) -> dict[str, Any]:
             continue
         key = _unquote_toml_key(kv_m.group(2))
         val_raw = kv_m.group(4).strip()
-        if section == "bridge" and key in BRIDGE_KEYS:
-            result[key] = _parse_toml_scalar(val_raw)
-        elif section == "control" and key in CONTROL_KEYS:
+        if (section == "bridge" and key in BRIDGE_KEYS) or (section == "control" and key in CONTROL_KEYS):
             result[key] = _parse_toml_scalar(val_raw)
     return result
 

@@ -272,9 +272,7 @@ def select_jdk_for_target(target: dict[str, Any], jdks: list[dict[str, Any]]) ->
     req_jvm, note = _required_gradle_jvm(is_root, java_version, mc_version)
 
     toolchain = next((j for j in jdks if j["major"] == java_version), None)
-    if is_root:
-        runtime = toolchain
-    elif java_version >= 21:
+    if is_root or java_version >= 21:
         runtime = toolchain
     elif mc_version == "1.18.2":
         # Gradle 8.6 + Loom 1.6.12 runs on JDK 21 or JDK 17, never JDK 25.
@@ -539,6 +537,266 @@ def _parse_manifest_headers(raw_manifest: str) -> dict[str, str]:
     return headers
 
 
+def _detect_jar_loader_and_metadata(
+    zf: zipfile.ZipFile,
+    path: Path,
+    names: set[str],
+    mf_headers: dict[str, str],
+    expected_loader: str | None,
+) -> tuple[str, str, str, str, str, str, list[str]]:
+    internal_evidence: set[str] = set()
+    mf_cma_loader = mf_headers.get("cma-loader", "").strip().lower()
+    if mf_cma_loader in VALID_LOADERS:
+        internal_evidence.add(mf_cma_loader)
+    if "cma.neoforge.mixins.json" in names:
+        internal_evidence.add("neoforge")
+    if "cma.forge.mixins.json" in names:
+        internal_evidence.add("forge")
+    for bp_name in ("cma-baritone.properties", "META-INF/cma-baritone.properties"):
+        if bp_name in names:
+            bp_text = zf.read(bp_name).decode("utf-8", errors="replace")
+            m_ldr = re.search(r"(?m)^\s*loader\s*=\s*(fabric|forge|neoforge)\s*$", bp_text)
+            if m_ldr:
+                internal_evidence.add(m_ldr.group(1).strip().lower())
+    if len(internal_evidence) > 1:
+        raise CmaError(
+            f"{path.name} contains contradictory internal loader markers: {sorted(internal_evidence)}.",
+            code="loader_mismatch",
+        )
+    internal_loader = next(iter(internal_evidence), "")
+
+    detected: list[tuple[str, str]] = []
+    if "META-INF/neoforge.mods.toml" in names:
+        detected.append(("neoforge", "META-INF/neoforge.mods.toml"))
+    if "META-INF/mods.toml" in names:
+        mods_toml_text = zf.read("META-INF/mods.toml").decode("utf-8", errors="replace")
+        has_neo_dep = bool(re.search(r'modId\s*=\s*["\']neoforge["\']', mods_toml_text))
+        has_forge_dep = bool(re.search(r'modId\s*=\s*["\']forge["\']', mods_toml_text))
+        if (has_neo_dep and not has_forge_dep) or internal_loader == "neoforge":
+            detected.append(("neoforge", "META-INF/mods.toml"))
+        else:
+            detected.append(("forge", "META-INF/mods.toml"))
+    if "fabric.mod.json" in names:
+        detected.append(("fabric", "fabric.mod.json"))
+    if not detected:
+        raise CmaError(
+            f"{path.name} is missing loader metadata (META-INF/mods.toml, META-INF/neoforge.mods.toml, or fabric.mod.json).",
+            code="missing_loader_metadata",
+        )
+
+    if expected_loader:
+        match_pair = next((pair for pair in detected if pair[0] == expected_loader), None)
+        if match_pair is None:
+            found_loaders = [p[0] for p in detected]
+            raise CmaError(
+                f"{path.name} does not contain metadata for loader '{expected_loader}' (found: {', '.join(found_loaders)}).",
+                code="loader_mismatch",
+            )
+        loader, metadata_entry = match_pair
+    else:
+        loader, metadata_entry = detected[0]
+
+    if internal_loader and internal_loader != loader:
+        raise CmaError(
+            f"{path.name}: metadata classifies loader '{loader}' but internal markers declare '{internal_loader}'.",
+            code="loader_mismatch",
+        )
+
+    metadata_text = zf.read(metadata_entry).decode("utf-8", errors="replace")
+    if "${" in metadata_text:
+        raise CmaError(
+            f"{path.name}: {metadata_entry} still contains unexpanded '${{...}}' placeholders.",
+            code="unexpanded_placeholders",
+        )
+
+    declared_mc = ""
+    mc_ranges: list[str] = []
+    if loader == "fabric":
+        try:
+            fmod = json.loads(metadata_text)
+        except json.JSONDecodeError as exc:
+            raise CmaError(f"{path.name}: fabric.mod.json is invalid JSON: {exc}", code="invalid_metadata") from exc
+        mod_id = str(fmod.get("id", ""))
+        mod_version = str(fmod.get("version", ""))
+        mc_dep = (fmod.get("depends") or {}).get("minecraft", "")
+        if isinstance(mc_dep, list):
+            mc_ranges = [str(item).strip() for item in mc_dep if str(item).strip()]
+            declared_mc = " || ".join(mc_ranges)
+        else:
+            declared_mc = str(mc_dep).strip()
+            mc_ranges = [declared_mc] if declared_mc else []
+    else:
+        mod_id, mod_version, declared_mc = _parse_toml_mod_metadata(metadata_text)
+        mc_ranges = [declared_mc] if declared_mc else []
+    return loader, metadata_entry, metadata_text, mod_id, mod_version, declared_mc, mc_ranges
+
+
+def _collect_jar_mixin_info(
+    zf: zipfile.ZipFile,
+    names: set[str],
+    mf_headers: dict[str, str],
+    loader: str,
+    metadata_text: str,
+    has_mixin_refmap: bool,
+) -> tuple[list[str], list[str], list[str], dict[str, str], dict[str, Any]]:
+    raw_mc_hdr = mf_headers.get("mixinconfigs", "")
+    manifest_mixin_configs = [c.strip() for c in raw_mc_hdr.split(",") if c.strip()] if raw_mc_hdr else []
+
+    toml_mixin_configs: list[str] = []
+    if loader in {"forge", "neoforge"}:
+        in_mixins_tbl = False
+        for raw_ln in metadata_text.splitlines():
+            ln = raw_ln.strip()
+            if re.match(r"^\[\[\s*mixins\s*\]\]$", ln):
+                in_mixins_tbl = True
+                continue
+            if ln.startswith("["):
+                in_mixins_tbl = False
+                continue
+            if in_mixins_tbl:
+                mm = re.match(r'^config\s*=\s*["\']([^"\']+)["\']', ln)
+                if mm:
+                    toml_mixin_configs.append(mm.group(1).strip())
+
+    dangling_refmap_configs: list[str] = []
+    compat_levels: dict[str, str] = {}
+    for entry_name in sorted(names):
+        if not re.match(r"^cma[^/]*\.mixins\.json$", entry_name):
+            continue
+        try:
+            cfg_obj = json.loads(zf.read(entry_name).decode("utf-8", errors="replace"))
+        except json.JSONDecodeError:
+            continue
+        if isinstance(cfg_obj, dict):
+            if cfg_obj.get("refmap"):
+                dangling_refmap_configs.append(f"{entry_name}:{cfg_obj.get('refmap')}")
+            if cfg_obj.get("compatibilityLevel"):
+                compat_levels[entry_name] = str(cfg_obj.get("compatibilityLevel")).strip().upper()
+
+    refmap_data: dict[str, Any] = {}
+    if has_mixin_refmap:
+        try:
+            rm_obj = json.loads(zf.read("cma.refmap.json").decode("utf-8", errors="replace"))
+            if isinstance(rm_obj, dict):
+                refmap_data = rm_obj
+        except json.JSONDecodeError:
+            refmap_data = {}
+
+    return manifest_mixin_configs, toml_mixin_configs, dangling_refmap_configs, compat_levels, refmap_data
+
+
+def _verify_jar_mixin_packaging(
+    path: Path,
+    *,
+    loader: str,
+    is_root_forge: bool,
+    resolved_mc: str,
+    names: set[str],
+    has_mixin_config: bool,
+    has_mixin_refmap: bool,
+    manifest_mixin_configs: list[str],
+    toml_mixin_configs: list[str],
+    dangling_refmap_configs: list[str],
+    compat_levels: dict[str, str],
+    refmap_data: dict[str, Any],
+    metadata_entry: str,
+) -> None:
+    srg_forge_versions = {"1.18.2", "1.19.2", "1.20.1", "1.20.4"}
+    if is_root_forge:
+        if not has_mixin_config or not has_mixin_refmap:
+            missing_mixins = [
+                name
+                for name, present in (("cma.mixins.json", has_mixin_config), ("cma.refmap.json", has_mixin_refmap))
+                if not present
+            ]
+            raise CmaError(
+                f"Root Forge JAR {path.name} is missing required Mixin packaging file(s): {', '.join(missing_mixins)}.",
+                code="missing_mixin_packaging",
+            )
+        if "cma.mixins.json" not in manifest_mixin_configs:
+            raise CmaError(
+                f"Forge JAR {path.name} MANIFEST.MF MixinConfigs is missing required config(s): "
+                f"cma.mixins.json (found: {manifest_mixin_configs}).",
+                code="missing_mixin_packaging",
+            )
+        return
+
+    if loader == "forge":
+        missing_manifest = [m for m in ("cma.mixins.json", "cma.forge.mixins.json") if m not in manifest_mixin_configs]
+        if missing_manifest:
+            raise CmaError(
+                f"Forge JAR {path.name} MANIFEST.MF MixinConfigs is missing required config(s): "
+                f"{', '.join(missing_manifest)} (found: {manifest_mixin_configs}).",
+                code="missing_mixin_packaging",
+            )
+        if resolved_mc in srg_forge_versions and not has_mixin_refmap:
+            raise CmaError(
+                f"Forge {resolved_mc} JAR {path.name} is missing required production refmap cma.refmap.json.",
+                code="missing_mixin_packaging",
+            )
+        if resolved_mc == "1.19.2" and "cma.observation.mixins.json" in names:
+            mappings = refmap_data.get("mappings") if isinstance(refmap_data.get("mappings"), dict) else {}
+            wfc = mappings.get("com/hoyin1600p/cma/edition/mixin/observation/WindowFramebufferCaptureMixin")
+            flip_target = wfc.get("flipFrame", "") if isinstance(wfc, dict) else ""
+            if "m_69495_" not in str(flip_target):
+                raise CmaError(
+                    f"Forge 1.19.2 JAR {path.name} cma.refmap.json is missing WindowFramebufferCaptureMixin "
+                    f"flipFrame -> m_69495_ mapping (found: {flip_target!r}).",
+                    code="missing_mixin_packaging",
+                )
+        if resolved_mc == "1.20.6":
+            bad_compat = [
+                f"{cfg_name}:{lvl}"
+                for cfg_name, lvl in compat_levels.items()
+                if (cm := re.match(r"^JAVA_(\d+)$", lvl)) and int(cm.group(1)) > 17
+            ]
+            if bad_compat:
+                raise CmaError(
+                    f"Forge 1.20.6 JAR {path.name} declares Mixin compatibilityLevel above JAVA_17 "
+                    f"(unsupported by Mixin 0.8.5): {', '.join(bad_compat)}.",
+                    code="incompatible_mixin_level",
+                )
+        if (resolved_mc in {"1.20.6", "1.21.1", "1.21.4"} or resolved_mc.startswith("26.")) and (
+            has_mixin_refmap or dangling_refmap_configs
+        ):
+            raise CmaError(
+                f"Mojmap Forge {resolved_mc} JAR {path.name} must not ship cma.refmap.json or dangling refmap declarations "
+                f"(has_refmap={has_mixin_refmap}, dangling={dangling_refmap_configs}).",
+                code="unexpected_refmap",
+            )
+        return
+
+    if loader != "neoforge":
+        return
+
+    if resolved_mc == "1.20.1":
+        missing_manifest = [m for m in ("cma.mixins.json", "cma.neoforge.mixins.json") if m not in manifest_mixin_configs]
+        if missing_manifest:
+            raise CmaError(
+                f"NeoForge 1.20.1 JAR {path.name} MANIFEST.MF MixinConfigs is missing required config(s): "
+                f"{', '.join(missing_manifest)} (found: {manifest_mixin_configs}).",
+                code="missing_mixin_packaging",
+            )
+        if not has_mixin_refmap:
+            raise CmaError(
+                f"NeoForge 1.20.1 JAR {path.name} is missing required SRG refmap cma.refmap.json.",
+                code="missing_mixin_packaging",
+            )
+    elif resolved_mc in {"1.20.4", "1.20.6", "1.21.1", "1.21.4", "1.21.8", "1.21.9"} or resolved_mc.startswith("26."):
+        if "cma.mixins.json" not in toml_mixin_configs or "cma.neoforge.mixins.json" not in toml_mixin_configs:
+            raise CmaError(
+                f"NeoForge {resolved_mc} JAR {path.name} {metadata_entry} [[mixins]] is missing required config(s) "
+                f"(found: {toml_mixin_configs}).",
+                code="missing_mixin_packaging",
+            )
+        if has_mixin_refmap or dangling_refmap_configs:
+            raise CmaError(
+                f"Mojmap NeoForge {resolved_mc} JAR {path.name} must not ship cma.refmap.json or dangling refmap declarations "
+                f"(has_refmap={has_mixin_refmap}, dangling={dangling_refmap_configs}).",
+                code="unexpected_refmap",
+            )
+
+
 def verify_jar(
     jar_path: Path | str,
     *,
@@ -578,109 +836,17 @@ def verify_jar(
 
     with zf:
         names = set(zf.namelist())
-        mf_headers: dict[str, str] = {}
-        if "META-INF/MANIFEST.MF" in names:
-            mf_headers = _parse_manifest_headers(zf.read("META-INF/MANIFEST.MF").decode("utf-8", errors="replace"))
-
-        internal_evidence: set[str] = set()
-        mf_cma_loader = mf_headers.get("cma-loader", "").strip().lower()
-        if mf_cma_loader in VALID_LOADERS:
-            internal_evidence.add(mf_cma_loader)
-        if "cma.neoforge.mixins.json" in names:
-            internal_evidence.add("neoforge")
-        if "cma.forge.mixins.json" in names:
-            internal_evidence.add("forge")
-        for bp_name in ("cma-baritone.properties", "META-INF/cma-baritone.properties"):
-            if bp_name in names:
-                bp_text = zf.read(bp_name).decode("utf-8", errors="replace")
-                m_ldr = re.search(r"(?m)^\s*loader\s*=\s*(fabric|forge|neoforge)\s*$", bp_text)
-                if m_ldr:
-                    internal_evidence.add(m_ldr.group(1).strip().lower())
-        if len(internal_evidence) > 1:
-            raise CmaError(
-                f"{path.name} contains contradictory internal loader markers: {sorted(internal_evidence)}.",
-                code="loader_mismatch",
-            )
-        internal_loader = next(iter(internal_evidence), "")
-
-        detected: list[tuple[str, str]] = []
-        if "META-INF/neoforge.mods.toml" in names:
-            detected.append(("neoforge", "META-INF/neoforge.mods.toml"))
-        if "META-INF/mods.toml" in names:
-            mods_toml_text = zf.read("META-INF/mods.toml").decode("utf-8", errors="replace")
-            has_neo_dep = bool(re.search(r'modId\s*=\s*["\']neoforge["\']', mods_toml_text))
-            has_forge_dep = bool(re.search(r'modId\s*=\s*["\']forge["\']', mods_toml_text))
-            if has_neo_dep and not has_forge_dep:
-                detected.append(("neoforge", "META-INF/mods.toml"))
-            elif internal_loader == "neoforge":
-                detected.append(("neoforge", "META-INF/mods.toml"))
-            else:
-                detected.append(("forge", "META-INF/mods.toml"))
-        if "fabric.mod.json" in names:
-            detected.append(("fabric", "fabric.mod.json"))
-        if not detected:
-            raise CmaError(
-                f"{path.name} is missing loader metadata (META-INF/mods.toml, META-INF/neoforge.mods.toml, or fabric.mod.json).",
-                code="missing_loader_metadata",
-            )
-
-        if expected_loader:
-            match_pair = next((pair for pair in detected if pair[0] == expected_loader), None)
-            if match_pair is None:
-                found_loaders = [p[0] for p in detected]
-                raise CmaError(
-                    f"{path.name} does not contain metadata for loader '{expected_loader}' (found: {', '.join(found_loaders)}).",
-                    code="loader_mismatch",
-                )
-            loader, metadata_entry = match_pair
-        else:
-            loader, metadata_entry = detected[0]
-
-        if internal_loader and internal_loader != loader:
-            raise CmaError(
-                f"{path.name}: metadata classifies loader '{loader}' but internal markers declare '{internal_loader}'.",
-                code="loader_mismatch",
-            )
-
-        metadata_text = zf.read(metadata_entry).decode("utf-8", errors="replace")
-        has_placeholders = "${" in metadata_text
-        if has_placeholders:
-            raise CmaError(
-                f"{path.name}: {metadata_entry} still contains unexpanded '${{...}}' placeholders.",
-                code="unexpanded_placeholders",
-            )
-
-        declared_mc = ""
-        mc_ranges: list[str] = []
-        mod_id = ""
-        mod_version = ""
-        if loader == "fabric":
-            try:
-                fmod = json.loads(metadata_text)
-                mod_id = str(fmod.get("id", ""))
-                mod_version = str(fmod.get("version", ""))
-                depends = fmod.get("depends") or {}
-                mc_dep = depends.get("minecraft", "")
-                if isinstance(mc_dep, list):
-                    mc_ranges = [str(item).strip() for item in mc_dep if str(item).strip()]
-                    declared_mc = " || ".join(mc_ranges)
-                else:
-                    declared_mc = str(mc_dep).strip()
-                    if declared_mc:
-                        mc_ranges = [declared_mc]
-            except json.JSONDecodeError as exc:
-                raise CmaError(f"{path.name}: fabric.mod.json is invalid JSON: {exc}", code="invalid_metadata") from exc
-        else:
-            mod_id, mod_version, declared_mc = _parse_toml_mod_metadata(metadata_text)
-            if declared_mc:
-                mc_ranges = [declared_mc]
-
+        mf_headers = (
+            _parse_manifest_headers(zf.read("META-INF/MANIFEST.MF").decode("utf-8", errors="replace"))
+            if "META-INF/MANIFEST.MF" in names
+            else {}
+        )
+        loader, metadata_entry, metadata_text, mod_id, mod_version, declared_mc, mc_ranges = (
+            _detect_jar_loader_and_metadata(zf, path, names, mf_headers, expected_loader)
+        )
         if expected_mc:
             range_style = "semver" if loader == "fabric" else "maven"
-            mc_match = bool(mc_ranges) and any(
-                version_in_range(expected_mc, rng, style=range_style) is True for rng in mc_ranges
-            )
-            if not mc_match:
+            if not (mc_ranges and any(version_in_range(expected_mc, rng, style=range_style) is True for rng in mc_ranges)):
                 raise CmaError(
                     f"{path.name}: {metadata_entry} declares Minecraft '{declared_mc}', which does not match '{expected_mc}'.",
                     code="minecraft_version_mismatch",
@@ -696,53 +862,12 @@ def verify_jar(
         )
         has_mixin_config = "cma.mixins.json" in names
         has_mixin_refmap = "cma.refmap.json" in names
-        manifest_mixin_configs: list[str] = []
-        raw_mc_hdr = mf_headers.get("mixinconfigs", "")
-        if raw_mc_hdr:
-            manifest_mixin_configs = [c.strip() for c in raw_mc_hdr.split(",") if c.strip()]
-        toml_mixin_configs: list[str] = []
-        if loader in {"forge", "neoforge"}:
-            in_mixins_tbl = False
-            for _raw_ln in metadata_text.splitlines():
-                _ln = _raw_ln.strip()
-                if re.match(r"^\[\[\s*mixins\s*\]\]$", _ln):
-                    in_mixins_tbl = True
-                    continue
-                if _ln.startswith("["):
-                    in_mixins_tbl = False
-                    continue
-                if in_mixins_tbl:
-                    _mm = re.match(r'^config\s*=\s*["\']([^"\']+)["\']', _ln)
-                    if _mm:
-                        toml_mixin_configs.append(_mm.group(1).strip())
-        dangling_refmap_configs: list[str] = []
-        compat_levels: dict[str, str] = {}
-        for _n in sorted(names):
-            if re.match(r"^cma[^/]*\.mixins\.json$", _n):
-                try:
-                    _cfg_obj = json.loads(zf.read(_n).decode("utf-8", errors="replace"))
-                    if isinstance(_cfg_obj, dict):
-                        if _cfg_obj.get("refmap"):
-                            dangling_refmap_configs.append(f"{_n}:{_cfg_obj.get('refmap')}")
-                        if _cfg_obj.get("compatibilityLevel"):
-                            compat_levels[_n] = str(_cfg_obj.get("compatibilityLevel")).strip().upper()
-                except json.JSONDecodeError:
-                    pass
-        refmap_data: dict[str, Any] = {}
-        if has_mixin_refmap:
-            try:
-                _rm_obj = json.loads(zf.read("cma.refmap.json").decode("utf-8", errors="replace"))
-                if isinstance(_rm_obj, dict):
-                    refmap_data = _rm_obj
-            except json.JSONDecodeError:
-                refmap_data = {}
-
-        is_root_forge = (
-            loader == "forge"
-            and (
-                (bool(declared_mc) and version_in_range("1.18.2", declared_mc, style="maven") is True)
-                or bool(re.match(r"^CodexMinecraftAugment-(?:forge-1\.18\.2-|\d+\.\d+)", path.name))
-            )
+        manifest_mixin_configs, toml_mixin_configs, dangling_refmap_configs, compat_levels, refmap_data = (
+            _collect_jar_mixin_info(zf, names, mf_headers, loader, metadata_text, has_mixin_refmap)
+        )
+        is_root_forge = loader == "forge" and (
+            (bool(declared_mc) and version_in_range("1.18.2", declared_mc, style="maven") is True)
+            or bool(re.match(r"^CodexMinecraftAugment-(?:forge-1\.18\.2-|\d+\.\d+)", path.name))
         )
 
     resolved_mc = _resolve_target_mc_from_jar(
@@ -762,96 +887,21 @@ def verify_jar(
         runtimes_path=runtimes_path,
         allow_unpinned=allow_unpinned,
     )
-
-    srg_forge_versions = {"1.18.2", "1.19.2", "1.20.1", "1.20.4"}
-    if is_root_forge:
-        if not has_mixin_config or not has_mixin_refmap:
-            missing_mixins = [
-                name
-                for name, present in (("cma.mixins.json", has_mixin_config), ("cma.refmap.json", has_mixin_refmap))
-                if not present
-            ]
-            raise CmaError(
-                f"Root Forge JAR {path.name} is missing required Mixin packaging file(s): {', '.join(missing_mixins)}.",
-                code="missing_mixin_packaging",
-            )
-        if "cma.mixins.json" not in manifest_mixin_configs:
-            raise CmaError(
-                f"Forge JAR {path.name} MANIFEST.MF MixinConfigs is missing required config(s): "
-                f"cma.mixins.json (found: {manifest_mixin_configs}).",
-                code="missing_mixin_packaging",
-            )
-    elif loader == "forge":
-        required_manifest_mixins = ["cma.mixins.json", "cma.forge.mixins.json"]
-        missing_manifest = [m for m in required_manifest_mixins if m not in manifest_mixin_configs]
-        if missing_manifest:
-            raise CmaError(
-                f"Forge JAR {path.name} MANIFEST.MF MixinConfigs is missing required config(s): "
-                f"{', '.join(missing_manifest)} (found: {manifest_mixin_configs}).",
-                code="missing_mixin_packaging",
-            )
-        if resolved_mc in srg_forge_versions and not has_mixin_refmap:
-            raise CmaError(
-                f"Forge {resolved_mc} JAR {path.name} is missing required production refmap cma.refmap.json.",
-                code="missing_mixin_packaging",
-            )
-        if resolved_mc == "1.19.2" and "cma.observation.mixins.json" in names:
-            _mappings = refmap_data.get("mappings") if isinstance(refmap_data.get("mappings"), dict) else {}
-            _wfc = _mappings.get("com/hoyin1600p/cma/edition/mixin/observation/WindowFramebufferCaptureMixin")
-            _flip_target = _wfc.get("flipFrame", "") if isinstance(_wfc, dict) else ""
-            if "m_69495_" not in str(_flip_target):
-                raise CmaError(
-                    f"Forge 1.19.2 JAR {path.name} cma.refmap.json is missing WindowFramebufferCaptureMixin "
-                    f"flipFrame -> m_69495_ mapping (found: {_flip_target!r}).",
-                    code="missing_mixin_packaging",
-                )
-        if resolved_mc == "1.20.6":
-            _bad_compat: list[str] = []
-            for _cfg_name, _lvl in compat_levels.items():
-                _cm = re.match(r"^JAVA_(\d+)$", _lvl)
-                if _cm and int(_cm.group(1)) > 17:
-                    _bad_compat.append(f"{_cfg_name}:{_lvl}")
-            if _bad_compat:
-                raise CmaError(
-                    f"Forge 1.20.6 JAR {path.name} declares Mixin compatibilityLevel above JAVA_17 "
-                    f"(unsupported by Mixin 0.8.5): {', '.join(_bad_compat)}.",
-                    code="incompatible_mixin_level",
-                )
-        if resolved_mc in {"1.20.6", "1.21.1", "1.21.4"} or resolved_mc.startswith("26."):
-            if has_mixin_refmap or dangling_refmap_configs:
-                raise CmaError(
-                    f"Mojmap Forge {resolved_mc} JAR {path.name} must not ship cma.refmap.json or dangling refmap declarations "
-                    f"(has_refmap={has_mixin_refmap}, dangling={dangling_refmap_configs}).",
-                    code="unexpected_refmap",
-                )
-    elif loader == "neoforge":
-        if resolved_mc == "1.20.1":
-            required_manifest_mixins = ["cma.mixins.json", "cma.neoforge.mixins.json"]
-            missing_manifest = [m for m in required_manifest_mixins if m not in manifest_mixin_configs]
-            if missing_manifest:
-                raise CmaError(
-                    f"NeoForge 1.20.1 JAR {path.name} MANIFEST.MF MixinConfigs is missing required config(s): "
-                    f"{', '.join(missing_manifest)} (found: {manifest_mixin_configs}).",
-                    code="missing_mixin_packaging",
-                )
-            if not has_mixin_refmap:
-                raise CmaError(
-                    f"NeoForge 1.20.1 JAR {path.name} is missing required SRG refmap cma.refmap.json.",
-                    code="missing_mixin_packaging",
-                )
-        elif resolved_mc in {"1.20.4", "1.20.6", "1.21.1", "1.21.4", "1.21.8", "1.21.9"} or resolved_mc.startswith("26."):
-            if "cma.mixins.json" not in toml_mixin_configs or "cma.neoforge.mixins.json" not in toml_mixin_configs:
-                raise CmaError(
-                    f"NeoForge {resolved_mc} JAR {path.name} {metadata_entry} [[mixins]] is missing required config(s) "
-                    f"(found: {toml_mixin_configs}).",
-                    code="missing_mixin_packaging",
-                )
-            if has_mixin_refmap or dangling_refmap_configs:
-                raise CmaError(
-                    f"Mojmap NeoForge {resolved_mc} JAR {path.name} must not ship cma.refmap.json or dangling refmap declarations "
-                    f"(has_refmap={has_mixin_refmap}, dangling={dangling_refmap_configs}).",
-                    code="unexpected_refmap",
-                )
+    _verify_jar_mixin_packaging(
+        path,
+        loader=loader,
+        is_root_forge=is_root_forge,
+        resolved_mc=resolved_mc,
+        names=names,
+        has_mixin_config=has_mixin_config,
+        has_mixin_refmap=has_mixin_refmap,
+        manifest_mixin_configs=manifest_mixin_configs,
+        toml_mixin_configs=toml_mixin_configs,
+        dangling_refmap_configs=dangling_refmap_configs,
+        compat_levels=compat_levels,
+        refmap_data=refmap_data,
+        metadata_entry=metadata_entry,
+    )
 
     return {
         "valid": True,
@@ -866,7 +916,7 @@ def verify_jar(
         "modVersion": mod_version,
         "declaredMinecraft": declared_mc,
         "resolvedMinecraft": resolved_mc,
-        "hasPlaceholders": has_placeholders,
+        "hasPlaceholders": False,
         "isRootForge": is_root_forge,
         "hasJarJarMetadata": jarjar_metadata,
         "baritoneJarJarEntries": baritone_entries,
@@ -1190,9 +1240,7 @@ def compute_parity(repo_root: Path, edition: str | None = None) -> dict[str, Any
     root_actions = set(_load_protocol_actions(root_file))
 
     if edition:
-        key = edition.strip()
-        if key.startswith("minecraft-"):
-            key = key[len("minecraft-") :]
+        key = edition.strip().removeprefix("minecraft-")
         if key == "1.18.2":
             key = "1.18.2-fabric"
         if key in editions_map:
