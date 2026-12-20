@@ -1,5 +1,36 @@
 # Changelog
 
+## [0.3.33] - 2026-12-19 (Package Sequence 33)
+
+- **Unified `0.3.33` versioning across all 23 targets, CLI, and package metadata:**
+  Root Forge `1.18.2` (`gradle.properties`), all 6 multi-version edition trees (`editions/*/gradle.properties` and
+  `editions/*/versions/*.properties`, 22 loader targets across `1.18.2`–`26.4`), `cma_cli`, `pyproject.toml`,
+  `updates/manifest.json` (`sequence: 33`, `packageVersion: "0.3.33+skill.33"`), and release JAR filenames now share the
+  single version `0.3.33` (`.33` tracks the package sequence). Release and CurseForge JAR filenames follow
+  `CodexMinecraftAugment-<loader>-<mc>-0.3.33+<commitCount>.<shortSha>.jar`.
+- **7 CMA & `mc-check` harness fixes ported across root and all 6 editions:**
+  - Bounded HTTP timeouts across `cma-cli`, `cma-agent`, `cma-native-plan`, `cma-controller`, `cma-plan`,
+    `cma_cli/bridge.py`, and `mc-check`, plus a single monotonic wall-clock deadline and scaled action budget in
+    `cma-instance.ps1 quit` and `cma_cli/instance.py` (without prematurely cancelling healthy >5s saves).
+  - Mid-spec fail-fast in bundled `mc-check` on new crash reports (respecting `log.failOnCrash`), end-of-run `INFO`
+    crash summary when all crashes were warned mid-run, and cleaner warning/error diagnostics.
+  - Hardened command/chat failure telemetry, `screen.text` visible actionable widgets, and `mc-check` quit/title-screen
+    detection across HTTP and `-Transport process` modes.
+- **3 live-verified bugs caught and fixed across 20-target in-game testing:**
+  - Guarded `RuntimeRegistry.tick()` and `close()` across all 6 edition copies with `AtomicBoolean closed`,
+    `!closed.get()` inside queued writes, `writer.isShutdown()`, `RejectedExecutionException` handling, and
+    `writer.shutdownNow()` on timeout/interruption (fixes the shutdown crash observed on `26.3` Forge).
+  - Updated `widgetCount` in shared `ScreenTextInspect.filterActionable()` so `screen.inspect { actionableOnly: true }`
+    matches returned `widgets.size()` (fixes `26.4` NeoForge `widgetCount=11 != 10`).
+  - Stripped edition `"Command rejected: "` prefix in `Test-McBenignCommandNoOp`, tightened `tag` remove selector
+    matching, and treated `title_screen`, `world_loading`, and `screen:*` as left-world after HTTP clicks (including
+    Fabric Intermediary `class_442`).
+- **Verification scope:** All **23/23** targets build cleanly with pure-Java LGPL-3.0 Baritone embedded and both
+  `META-INF/licenses/cma-GPL-3.0.txt` and `META-INF/licenses/baritone-LGPL-3.0-or-later.txt` packaged. All **20** local
+  live-runnable targets (`18` Prism instances across `1.18.2`–`26.3` + `2` `26.4` Gradle devruns) were verified in-game
+  during the harness fix cycle (`26.1.2` and `26.4` Forge are build-and-package verified with no local Prism loader
+  instance).
+
 ## 0.18.3-dev (Package Sequence 32) - Embedded pure-Java Baritone across all editions, MC 26.4 support
 
 - **Embedded pure-Java Baritone across all 23 targets (including Minecraft `26.4` Fabric, Forge, and NeoForge):**

@@ -322,7 +322,7 @@ def discover_targets(repo_root: Path, *, shadow_workspace: Path | None = None) -
     root_props = parse_properties_file(repo_root / "gradle.properties")
     if root_props:
         root_mc = root_props.get("minecraft_version", "1.18.2")
-        base_ver = root_props.get("mod_version", "0.18.3-dev")
+        base_ver = root_props.get("mod_version", "0.3.33")
         mod_ver = format_mod_version(base_ver, repo_root=repo_root, stamp=stamp)
         jar_name = f"CodexMinecraftAugment-forge-{root_mc}-{mod_ver}.jar"
         build_jar = repo_root / "build" / "libs" / jar_name
@@ -965,7 +965,7 @@ def build_targets(
     for plan in plans:
         _run_gradle_plan(plan, as_json=as_json)
         if plan["kind"] == "root":
-            base_ver = root_props.get("mod_version", "0.18.3-dev")
+            base_ver = root_props.get("mod_version", "0.3.33")
             mod_ver = format_mod_version(base_ver, repo_root=repo_root, stamp=stamp)
             jar_name = f"CodexMinecraftAugment-forge-{root_mc}-{mod_ver}.jar"
             jar_file = repo_root / "build" / "libs" / jar_name

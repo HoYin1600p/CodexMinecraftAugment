@@ -9,7 +9,7 @@ labels: []
 <!-- One or two sentences describing the bug or missing CMA capability. -->
 
 ## Environment
-- **CMA Version / JAR Filename:** <!-- e.g. CodexMinecraftAugment-neoforge-26.3-0.3.0+26.3.374.7801a8a.jar -->
+- **CMA Version / JAR Filename:** <!-- e.g. CodexMinecraftAugment-neoforge-26.3-0.3.33+<count>.<sha>.jar -->
 - **Minecraft Version & Loader:** <!-- e.g. 1.21.1 NeoForge, 1.18.2 Forge, 26.4 Fabric -->
 - **OS & Python Version:** <!-- e.g. Windows 11 / Python 3.12, Ubuntu 24.04 / Python 3.12 -->
 - **Driver / Harness:** <!-- e.g. cma CLI, cma mcp, Antigravity, Claude Code, Codex, Cursor, script -->

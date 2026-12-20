@@ -1,6 +1,6 @@
 # Codex Minecraft Augment (CMA)
 
-CMA (`0.18.3-dev`) is a client-only Minecraft mod with a zero-dependency Python 3.10+ CLI (`cma`) and stdio MCP server (`cma mcp`) for **Windows, Linux, and macOS** that lets coding agents and scripts play, observe, benchmark, and test real Minecraft clients over an authenticated IPv4 loopback (`127.0.0.1`) HTTP/1.1 bridge. The bridge is off and disarmed by default, guarded by a 256-bit Bearer token (`config/cma/bridge-token.txt`) and `allowMultiplayerControl = false`.
+CMA (`0.3.33`) is a client-only Minecraft mod with a zero-dependency Python 3.10+ CLI (`cma`) and stdio MCP server (`cma mcp`) for **Windows, Linux, and macOS** that lets coding agents and scripts play, observe, benchmark, and test real Minecraft clients over an authenticated IPv4 loopback (`127.0.0.1`) HTTP/1.1 bridge. The bridge is off and disarmed by default, guarded by a 256-bit Bearer token (`config/cma/bridge-token.txt`) and `allowMultiplayerControl = false`.
 
 ## Supported Targets
 
