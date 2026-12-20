@@ -1,0 +1,69 @@
+plugins {
+    id 'java'
+    id 'net.minecraftforge.gradle'
+}
+def defaults = new Properties()
+file('../gradle.properties').withInputStream { defaults.load(it) }
+defaults.each { key, value -> if (!project.hasProperty(key.toString())) project.ext.set(key.toString(), value) }
+apply from: file('../../../gradle/cma-version.gradle')
+group = mod_group_id
+version = cmaResolveVersion(mod_version.toString(), file('../../..'))
+base.archivesName = "CodexMinecraftAugment-forge-${minecraft_version}"
+ext.editionRoot = file('..')
+repositories { mavenCentral() }
+apply from: file('../shared-sources.gradle')
+apply from: file('../../../gradle/cma-baritone.gradle')
+
+minecraft {
+    // Forge 1.20.6+ ships Mojang names; do not reobfuscate to legacy SRG names.
+    reobf = false
+    mappings channel: 'official', version: minecraft_version
+    runs {
+        client {
+            workingDirectory project.file('run')
+            mods { cma { source sourceSets.main } }
+        }
+    }
+}
+dependencies {
+    minecraft "net.minecraftforge:forge:${forge_version}"
+    if (cmaBaritone.coord) {
+        implementation cmaBaritone.coord
+        if (cmaBaritone.embedded) {
+            jarJar(cmaBaritone.coord) {
+                jarJar.ranged(it, cmaBaritone.mavenRange)
+                jarJar.pin(it, cmaBaritone.version)
+            }
+        }
+    }
+}
+
+jarJar.enable()
+
+processResources {
+    inputs.properties(version: project.version.toString(), minecraftVersion: minecraft_version)
+    filesMatching('META-INF/mods.toml') {
+        expand(version: project.version.toString(), minecraft_version: minecraft_version)
+    }
+    // Forge 1.20.6 uses Mojang names; refmaps are only needed by Fabric's remap.
+    filesMatching('cma*.mixins.json') { filter { it.contains('"refmap"') ? '' : it } }
+}
+
+def cmaForgeMixinConfigs = 'cma.mixins.json,cma.screens.mixins.json,cma.observation.mixins.json,cma.input.mixins.json,cma.world.mixins.json,cma.client.mixins.json,cma-benchmark.mixins.json,cma.forge.mixins.json'
+
+tasks.named('jar', Jar) {
+    if (cmaBaritone.embedded) {
+        archiveClassifier = 'slim'
+    }
+    manifest.attributes('MixinConfigs': cmaForgeMixinConfigs)
+}
+
+if (cmaBaritone.embedded) {
+    tasks.named('jarJar', Jar) {
+        archiveClassifier = ''
+        manifest.attributes('MixinConfigs': cmaForgeMixinConfigs)
+    }
+    tasks.named('assemble') {
+        dependsOn('jarJar')
+    }
+}

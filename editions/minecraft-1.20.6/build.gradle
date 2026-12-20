@@ -1,0 +1,61 @@
+plugins { id 'base' }
+
+apply from: file('../../gradle/cma-version.gradle')
+def resolvedModVersion = cmaResolveVersion(providers.gradleProperty('mod_version').get(), file('../..'))
+
+allprojects {
+    group = providers.gradleProperty('mod_group_id').get()
+    version = resolvedModVersion
+    repositories { mavenCentral() }
+}
+
+subprojects { sub ->
+    sub.ext.editionRoot = rootProject.projectDir
+    sub.plugins.withId('java') {
+        sub.apply from: rootProject.file('shared-sources.gradle')
+    }
+}
+
+// ForgeGradle 6 stays on its own Gradle 8.8 runtime, separate from Loom's runtime.
+def forgeBuild = tasks.register('buildForge', Exec) {
+    group = 'build'
+    // Finish the root build's heavy loader work before starting another Gradle runtime.
+    mustRunAfter(subprojects.collect { "${it.path}:build" })
+    workingDir = file('forge')
+    doFirst {
+        def args = ['build', '--no-daemon', '--parallel', '--max-workers=2']
+        def forgeClean = 'true'.equalsIgnoreCase(providers.gradleProperty('cma.forgeClean').orElse('false').get().toString().trim())
+        if (forgeClean || gradle.startParameter.taskNames.any { it.tokenize(':').last() == 'clean' }) args.add(0, 'clean')
+        if (gradle.startParameter.offline) args.add('--offline')
+        // Forward the resolved profile, including defaults, to the standalone build.
+        ['java_version', 'minecraft_version', 'forge_version', 'forgegradle_version',
+         'baritone_version', 'mod_id', 'mod_name', 'mod_group_id'].each {
+            args.add("-P${it}=${providers.gradleProperty(it).get()}")
+        }
+        def baritoneCacheProp = providers.gradleProperty('cma.baritone.cacheDir').orNull ?: System.getProperty('cma.baritone.cacheDir')
+        if (baritoneCacheProp) {
+            args.add("-Pcma.baritone.cacheDir=${baritoneCacheProp}")
+        }
+        def allowMissingProp = providers.gradleProperty('cma.baritone.allowMissing').orNull
+        if (allowMissingProp) {
+            args.add("-Pcma.baritone.allowMissing=${allowMissingProp}")
+        }
+        args.add("-Pmod_version=${resolvedModVersion}")
+        def outerHome = gradle.gradleUserHomeDir
+        // The outer build holds locks in its Gradle home (caches/jars-9); the nested runtime needs its own.
+        args.addAll(['--gradle-user-home', new File(outerHome.parentFile, outerHome.name + '-forge-nested').absolutePath])
+        // Start the wrapper on this build's JVM directly: cmd /c mangles paths with spaces and arguments with
+        // parentheses (the checkout lives under a folder with spaces and an apostrophe).
+        def java = new File(System.getProperty('java.home'), 'bin/java').absolutePath
+        def wrapperJar = new File(workingDir, 'gradle/wrapper/gradle-wrapper.jar').absolutePath
+        commandLine([java, '-cp', wrapperJar, 'org.gradle.wrapper.GradleWrapperMain'] + args)
+    }
+}
+
+tasks.register('buildAll') {
+    group = 'build'
+    description = 'Builds all selected 1.20.6 loader jars and shared unit tests.'
+    providers.gradleProperty('loaders').get().split(',')*.trim().each { loader ->
+        dependsOn(loader == 'forge' ? forgeBuild : ":${loader}:build")
+    }
+}
