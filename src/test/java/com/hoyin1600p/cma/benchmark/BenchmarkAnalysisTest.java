@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class BenchmarkAnalysisTest {
@@ -38,6 +39,23 @@ final class BenchmarkAnalysisTest {
                 && value.title.contains("prior run")));
         assertTrue(findings.stream().anyMatch(value -> value.severity.equals("warning")
                 && value.title.contains("variability")));
+    }
+
+    @Test
+    void skipsCpuAndGpuFindingsWhenNoRenderPassSamplesExist() {
+        BenchmarkResult current = result("factory", "flight", "route-a", 83.3D, 60.0D, 18.0D, 0.0D);
+        current.stopReason = "Completed all measured trials";
+        BenchmarkResult.Condition condition = current.conditions.get(0);
+        condition.clientCpu = BenchmarkFrameStats.fromNanos(new long[0]);
+        condition.gpuFrame = stats(100.0D, 80.0D, 12.0D, 10.0D);
+
+        List<BenchmarkResult.Finding> findings = BenchmarkAnalysis.findings(current);
+
+        assertFalse(findings.stream().anyMatch(value -> value.title.contains("Client render CPU pressure")));
+        assertFalse(findings.stream().anyMatch(value -> value.title.contains("Work outside measured render CPU")));
+        assertFalse(findings.stream().anyMatch(value -> value.detail.contains("GPU-bound candidate")));
+        assertFalse(findings.stream().anyMatch(value -> value.detail.contains("client render-thread-bound candidate")));
+        assertTrue(findings.stream().anyMatch(value -> value.title.contains("No dominant bottleneck classified")));
     }
 
     static BenchmarkResult result(

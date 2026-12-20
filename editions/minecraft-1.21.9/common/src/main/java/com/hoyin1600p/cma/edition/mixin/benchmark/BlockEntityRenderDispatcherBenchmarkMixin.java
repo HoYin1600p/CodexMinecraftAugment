@@ -11,6 +11,10 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+/**
+ * Measures {@code BlockEntityRenderDispatcher.submit} command-submission time only; deferred GPU/feature draw
+ * execution runs separately inside the render-pass frame timing.
+ */
 @Mixin(BlockEntityRenderDispatcher.class)
 abstract class BlockEntityRenderDispatcherBenchmarkMixin {
     @Inject(method = "submit", at = @At("HEAD"), require = 0)

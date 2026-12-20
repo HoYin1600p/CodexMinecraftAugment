@@ -10,6 +10,10 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+/**
+ * Measures {@code ParticleEngine.extract} state-extraction time only; particle draw submission/execution runs
+ * separately inside the render-pass frame timing.
+ */
 @Mixin(ParticleEngine.class)
 abstract class ParticleEngineBenchmarkMixin {
     @Inject(method = "extract", at = @At("HEAD"), require = 0)

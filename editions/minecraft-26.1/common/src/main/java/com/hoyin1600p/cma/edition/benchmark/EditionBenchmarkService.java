@@ -27,6 +27,7 @@ import org.slf4j.LoggerFactory;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
 import javax.imageio.stream.ImageInputStream;
+import javax.imageio.stream.MemoryCacheImageInputStream;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.lang.management.GarbageCollectorMXBean;
@@ -128,11 +129,9 @@ public final class EditionBenchmarkService {
     private int routeHoldTicks;
     private int originalRenderDistance;
     private long runTick;
-    private long frameStartNanos;
     private long previousFrameStartNanos;
-    private long lastRenderPassCpuNanos;
-    private boolean renderPassObserved;
-    private boolean renderPassOpen;
+    private final RenderPassTracker renderPassTracker = new RenderPassTracker();
+    private boolean trialWarmupCaptureDrainTimedOut;
     private long trialFrameNumber;
     private long runFrames;
     private boolean frameBudgetExceeded;
@@ -283,9 +282,8 @@ public final class EditionBenchmarkService {
         routeHoldTicks = 0;
         runTick = 0L;
         runFrames = 0L;
-        renderPassObserved = false;
-        renderPassOpen = false;
-        lastRenderPassCpuNanos = 0L;
+        renderPassTracker.resetRun();
+        trialWarmupCaptureDrainTimedOut = false;
         frameBudgetExceeded = false;
         sparkStarted = false;
         sparkStopInvoked = false;
@@ -378,7 +376,9 @@ public final class EditionBenchmarkService {
         }
         String effectiveReason = reason == null || reason.isBlank() ? "Aborted" : reason;
         if (state == State.REPORT_WAIT || state == State.SPARK_WAIT) {
+            recordIncompleteScreenshots();
             cancelPendingBenchmarkScreenshots();
+            flushIncompleteScreenshotMetadata();
             result.stopReason = effectiveReason;
             result.valid = false;
             result.validityReason = effectiveReason;
@@ -506,8 +506,8 @@ public final class EditionBenchmarkService {
 
     /**
      * Records frame-to-frame interval at {@code runTick} HEAD without spanning {@code ObservationService.renderEnd}.
-     * Render-pass CPU/GPU timing is recorded separately by {@link #onRenderPassStart}/{@link #onRenderPassEnd}
-     * from {@code GameRenderer.render(...)}.
+     * Render-pass CPU/GPU timing is recorded separately by {@link #onRenderCpuStart}/{@link #onRenderCpuEnd}
+     * and {@link #onRenderGpuStart}/{@link #onRenderGpuEnd} (or {@link #onRenderPassStart}/{@link #onRenderPassEnd}).
      */
     public synchronized void onFrameInterval(Minecraft minecraft) {
         frameMonitor.frameRendered();
@@ -521,55 +521,79 @@ public final class EditionBenchmarkService {
         long now = System.nanoTime();
         if (previousFrameStartNanos != 0L) {
             long intervalNanos = now - previousFrameStartNanos;
-            long cpuNanos = renderPassObserved ? lastRenderPassCpuNanos : 0L;
-            frames.add(intervalNanos, cpuNanos);
-            segmentFrames.computeIfAbsent(currentSegment, ignored -> new BenchmarkFrameSeries(1024))
-                    .add(intervalNanos, cpuNanos);
-            segmentOrder.computeIfAbsent(currentSegment, ignored -> segmentOrder.size() + 1);
-            trialFrameNumber++;
-            runFrames++;
-            if (intervalNanos / 1_000_000.0D >= settings.hitchThresholdMs
-                    && trialHitches.size() < settings.maxHitches) {
-                trialHitches.add(recordHitch(minecraft, intervalNanos));
+            long cpuNanos = renderPassTracker.consumeFrameCpuNanos();
+            if (cpuNanos >= 0L) {
+                frames.add(intervalNanos, cpuNanos);
+                segmentFrames.computeIfAbsent(currentSegment, ignored -> new BenchmarkFrameSeries(1024))
+                        .add(intervalNanos, cpuNanos);
+                segmentOrder.computeIfAbsent(currentSegment, ignored -> segmentOrder.size() + 1);
+                trialFrameNumber++;
+                runFrames++;
+                if (intervalNanos / 1_000_000.0D >= settings.hitchThresholdMs
+                        && trialHitches.size() < settings.maxHitches) {
+                    trialHitches.add(recordHitch(minecraft, intervalNanos));
+                }
             }
-            lastRenderPassCpuNanos = 0L;
         }
         previousFrameStartNanos = now;
     }
 
-    /** Closes any open GPU query if the window becomes iconified mid-frame. */
+    /** Closes any open GPU query or abandoned CPU pass if a frame exits early or iconifies mid-frame. */
     public synchronized void onFrameEnd(Minecraft minecraft) {
-        if (renderPassOpen) {
-            onRenderPassEnd(minecraft);
+        if (renderPassTracker.closeOpenGpu()) {
+            if (gpuTimer != null) {
+                gpuTimer.frameEnd();
+            }
         }
+        renderPassTracker.discardOpenCpu();
     }
 
-    /** Invoked by per-version {@code GameRendererBenchmarkMixin} at {@code GameRenderer.render} HEAD. */
-    public synchronized void onRenderPassStart(Minecraft minecraft) {
-        if (state != State.TRIAL_FLYING || frames == null || frameBudgetExceeded) {
+    /** Starts CPU render timing (called from {@code GameRenderer.update} HEAD on 26.x). */
+    public synchronized void onRenderCpuStart(Minecraft minecraft) {
+        if (state != State.TRIAL_FLYING || frames == null || frameBudgetExceeded
+                || (minecraft != null && ObservationService.isIconified(minecraft))) {
             return;
         }
-        renderPassObserved = true;
-        renderPassOpen = true;
-        if (gpuTimer != null && previousFrameStartNanos != 0L) {
+        renderPassTracker.beginCpu(System.nanoTime());
+    }
+
+    /** Starts GPU render timing (called from {@code GameRenderer.render} HEAD on 26.x). */
+    public synchronized void onRenderGpuStart(Minecraft minecraft) {
+        if (state != State.TRIAL_FLYING || frames == null || frameBudgetExceeded
+                || (minecraft != null && ObservationService.isIconified(minecraft))) {
+            return;
+        }
+        if (renderPassTracker.beginGpu() && gpuTimer != null && previousFrameStartNanos != 0L) {
             gpuTimer.frameStart(trialFrameNumber, currentSegment);
         }
-        frameStartNanos = System.nanoTime();
     }
 
-    /** Invoked by per-version {@code GameRendererBenchmarkMixin} at {@code GameRenderer.render} RETURN. */
-    public synchronized void onRenderPassEnd(Minecraft minecraft) {
-        if (!renderPassOpen) {
-            return;
-        }
-        renderPassOpen = false;
-        if (gpuTimer != null) {
+    /** Ends GPU render timing (called from {@code GameRenderer.render} RETURN on 26.x). */
+    public synchronized void onRenderGpuEnd(Minecraft minecraft) {
+        if (renderPassTracker.endGpu() && gpuTimer != null) {
             gpuTimer.frameEnd();
         }
-        if (frameStartNanos != 0L) {
-            lastRenderPassCpuNanos = Math.max(0L, System.nanoTime() - frameStartNanos);
-            frameStartNanos = 0L;
+    }
+
+    /** Ends CPU render timing (called from {@code GameRenderer.render} RETURN on 26.x). */
+    public synchronized void onRenderCpuEnd(Minecraft minecraft) {
+        renderPassTracker.endCpu(System.nanoTime());
+    }
+
+    /** Combined CPU+GPU start invoked by {@code GameRenderer.render} HEAD on 1.18.2–1.21.9. */
+    public synchronized void onRenderPassStart(Minecraft minecraft) {
+        if (state != State.TRIAL_FLYING || frames == null || frameBudgetExceeded
+                || (minecraft != null && ObservationService.isIconified(minecraft))) {
+            return;
         }
+        onRenderCpuStart(minecraft);
+        onRenderGpuStart(minecraft);
+    }
+
+    /** Combined GPU+CPU end invoked by {@code GameRenderer.render} RETURN on 1.18.2–1.21.9. */
+    public synchronized void onRenderPassEnd(Minecraft minecraft) {
+        onRenderGpuEnd(minecraft);
+        onRenderCpuEnd(minecraft);
     }
 
     public synchronized void onWorldUnload() {
@@ -691,6 +715,7 @@ public final class EditionBenchmarkService {
         currentPhase = "warmup";
         trialTicks = 0;
         stateTicks = 0;
+        trialWarmupCaptureDrainTimedOut = false;
         periodicContext.clear();
         cancelFrames();
         cancelGpuTimer();
@@ -706,8 +731,10 @@ public final class EditionBenchmarkService {
             if (stateTicks <= settings.warmupTicks + REPORT_SCREENSHOT_WAIT_TICKS) {
                 return;
             }
+            trialWarmupCaptureDrainTimedOut = true;
             recordIncompleteScreenshots();
             cancelPendingBenchmarkScreenshots();
+            observationService.discardRoutineCaptures();
             if (result != null) {
                 result.metadata.put("warmupCaptureDrainTimedOut", true);
             }
@@ -749,7 +776,7 @@ public final class EditionBenchmarkService {
         gpuTimer.begin(BenchmarkCompat.hasOpenGlContext(minecraft), GPU_UNAVAILABLE_REASON);
         frames = new BenchmarkFrameSeries(2048);
         previousFrameStartNanos = 0L;
-        frameStartNanos = 0L;
+        renderPassTracker.beginTrial();
         state = State.TRIAL_FLYING;
     }
 
@@ -785,14 +812,16 @@ public final class EditionBenchmarkService {
         trial.speedBlocksPerSecond = plan.speed;
         trial.renderDistance = plan.renderDistance;
         trial.factoryState = settings.factoryState;
+        boolean trialObserved = renderPassTracker.trialObserved();
         trial.rawIntervalsNanos = finished.intervals();
-        trial.rawCpuNanos = renderPassObserved ? finished.cpuTimes() : new long[0];
+        trial.rawCpuNanos = trialObserved ? finished.cpuTimes() : new long[0];
         trial.frameIntervals = BenchmarkFrameStats.fromNanos(trial.rawIntervalsNanos);
         trial.clientCpu = BenchmarkFrameStats.fromNanos(trial.rawCpuNanos);
-        trial.rawGpuNanos = renderPassObserved ? gpu.nanos() : new long[0];
-        trial.rawGpuByFrameNanos = renderPassObserved ? gpu.aligned(trial.rawIntervalsNanos.length) : new long[0];
+        trial.rawGpuNanos = trialObserved ? gpu.nanos() : new long[0];
+        trial.rawGpuByFrameNanos = trialObserved ? gpu.aligned(trial.rawIntervalsNanos.length) : new long[0];
         trial.instrumentation.put("gpuUnmatchedFrames",
-                renderPassObserved ? trial.rawIntervalsNanos.length - gpu.byFrame().size() : 0);
+                trialObserved ? trial.rawIntervalsNanos.length - gpu.byFrame().size() : 0);
+        trial.instrumentation.put("warmupCaptureDrainTimedOut", trialWarmupCaptureDrainTimedOut);
         trial.gpuFrame = BenchmarkFrameStats.fromNanos(trial.rawGpuNanos);
         trial.gcDelta = gcSnapshot().delta(trialStartGc);
         trial.startContext = trialStartContext;
@@ -800,12 +829,12 @@ public final class EditionBenchmarkService {
         trial.periodicContext = new ArrayList<>(periodicContext);
         trial.hitches = new ArrayList<>(trialHitches);
         trial.instrumentation.putAll(BenchmarkInstrumentation.snapshot().delta(trialInstrumentationStart).asMap());
-        boolean gpuSupported = renderPassObserved && gpu.supported();
+        boolean gpuSupported = trialObserved && gpu.supported();
         trial.instrumentation.put("gpuTimerSupported", gpuSupported);
         trial.instrumentation.put("gpuTimerQuery", gpuSupported);
         trial.instrumentation.put("gpuTimerUnavailableReason",
-                renderPassObserved ? gpu.unavailableReason() : "render pass hook was not observed during this trial");
-        trial.segments = segmentResults(gpu.bySegment());
+                trialObserved ? gpu.unavailableReason() : "render pass hook was not observed during this trial");
+        trial.segments = segmentResults(gpu.bySegment(), trialObserved);
         result.trials.add(trial);
 
         if (!completedRoute || trial.rawIntervalsNanos.length == 0) {
@@ -909,7 +938,7 @@ public final class EditionBenchmarkService {
             reason = "Benchmark cleanup incomplete: " + String.join("; ", cleanupErrors);
         }
         if (result != null) {
-            result.metadata.put("clientCpuScope", renderPassObserved ? "render" : "unavailable");
+            result.metadata.put("clientCpuScope", renderPassTracker.runObserved() ? "render" : "unavailable");
         }
         result.stopReason = reason;
         result.valid = "Completed all measured trials".equals(reason)
@@ -1134,10 +1163,7 @@ public final class EditionBenchmarkService {
     }
 
     private static int[] readImageDimensions(byte[] bytes) throws IOException {
-        try (ImageInputStream stream = ImageIO.createImageInputStream(new ByteArrayInputStream(bytes))) {
-            if (stream == null) {
-                return new int[]{0, 0};
-            }
+        try (ImageInputStream stream = new MemoryCacheImageInputStream(new ByteArrayInputStream(bytes))) {
             Iterator<ImageReader> readers = ImageIO.getImageReaders(stream);
             if (!readers.hasNext()) {
                 return new int[]{0, 0};
@@ -1243,10 +1269,8 @@ public final class EditionBenchmarkService {
 
     private void cancelFrames() {
         frames = null;
-        frameStartNanos = 0L;
         previousFrameStartNanos = 0L;
-        lastRenderPassCpuNanos = 0L;
-        renderPassOpen = false;
+        renderPassTracker.cancelFrameState();
     }
 
     private void cancelGpuTimer() {
@@ -1302,7 +1326,7 @@ public final class EditionBenchmarkService {
         BenchmarkCompat.setRenderDistance(minecraft, originalRenderDistance);
     }
 
-    private List<BenchmarkResult.Segment> segmentResults(Map<String, long[]> gpuBySegment) {
+    private List<BenchmarkResult.Segment> segmentResults(Map<String, long[]> gpuBySegment, boolean trialObserved) {
         List<BenchmarkResult.Segment> out = new ArrayList<>();
         segmentFrames.entrySet().stream()
                 .sorted(Map.Entry.comparingByKey((left, right) -> Integer.compare(
@@ -1317,9 +1341,9 @@ public final class EditionBenchmarkService {
                     segment.frames = series.size();
                     segment.frameIntervals = BenchmarkFrameStats.fromNanos(series.intervals());
                     segment.clientCpu = BenchmarkFrameStats.fromNanos(
-                            renderPassObserved ? series.cpuTimes() : new long[0]);
+                            trialObserved ? series.cpuTimes() : new long[0]);
                     segment.gpuFrame = BenchmarkFrameStats.fromNanos(
-                            renderPassObserved ? gpuBySegment.getOrDefault(entry.getKey(), new long[0]) : new long[0]);
+                            trialObserved ? gpuBySegment.getOrDefault(entry.getKey(), new long[0]) : new long[0]);
                     segment.hitchesOver50Ms = (int) trialHitches.stream()
                             .filter(hitch -> entry.getKey().equals(hitch.segment) && hitch.frameMs > 50.0D).count();
                     EditionBenchmarkRoute.RoutePoint first = loadedRoute.route().points.stream()
@@ -1705,6 +1729,113 @@ public final class EditionBenchmarkService {
                 }
             }
             return List.copyOf(out);
+        }
+    }
+
+    /** Pure-Java pairing state for CPU/GPU render-pass hooks and skipped-frame suppression. */
+    static final class RenderPassTracker {
+        private boolean runObserved;
+        private boolean trialObserved;
+        private boolean cpuPassOpen;
+        private boolean gpuPassOpen;
+        private boolean renderPassRecorded;
+        private long cpuStartNanos;
+        private long lastCpuNanos;
+
+        void resetRun() {
+            runObserved = false;
+            beginTrial();
+        }
+
+        void beginTrial() {
+            trialObserved = false;
+            cancelFrameState();
+        }
+
+        void cancelFrameState() {
+            cpuPassOpen = false;
+            gpuPassOpen = false;
+            renderPassRecorded = false;
+            cpuStartNanos = 0L;
+            lastCpuNanos = 0L;
+        }
+
+        boolean beginCpu(long nowNanos) {
+            if (cpuPassOpen) {
+                return false;
+            }
+            cpuPassOpen = true;
+            cpuStartNanos = nowNanos;
+            return true;
+        }
+
+        boolean endCpu(long nowNanos) {
+            if (!cpuPassOpen) {
+                return false;
+            }
+            cpuPassOpen = false;
+            trialObserved = true;
+            runObserved = true;
+            if (cpuStartNanos != 0L) {
+                lastCpuNanos = Math.max(0L, nowNanos - cpuStartNanos);
+                cpuStartNanos = 0L;
+                renderPassRecorded = true;
+                return true;
+            }
+            return false;
+        }
+
+        void discardOpenCpu() {
+            cpuPassOpen = false;
+            cpuStartNanos = 0L;
+        }
+
+        boolean beginGpu() {
+            if (gpuPassOpen) {
+                return false;
+            }
+            gpuPassOpen = true;
+            trialObserved = true;
+            runObserved = true;
+            return true;
+        }
+
+        boolean endGpu() {
+            if (!gpuPassOpen) {
+                return false;
+            }
+            gpuPassOpen = false;
+            return true;
+        }
+
+        boolean closeOpenGpu() {
+            return endGpu();
+        }
+
+        /**
+         * Returns the CPU duration to record for the completed frame, or {@code -1L} when this trial has observed
+         * the render-pass hook but the current frame was skipped (so no spurious {@code 0 ms} sample is emitted).
+         */
+        long consumeFrameCpuNanos() {
+            long value;
+            if (!trialObserved) {
+                value = 0L;
+            } else if (renderPassRecorded) {
+                value = lastCpuNanos;
+            } else {
+                value = -1L;
+            }
+            lastCpuNanos = 0L;
+            renderPassRecorded = false;
+            return value;
+        }
+
+        boolean runObserved() {
+            return runObserved;
+        }
+
+        boolean trialObserved() {
+            return trialObserved;
         }
     }
 

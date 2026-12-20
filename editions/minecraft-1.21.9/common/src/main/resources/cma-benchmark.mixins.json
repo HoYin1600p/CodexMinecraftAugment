@@ -14,7 +14,8 @@
     "LevelRendererReadyBenchmarkMixin",
     "EntityRenderDispatcherBenchmarkMixin",
     "BlockEntityRenderDispatcherBenchmarkMixin",
-    "ParticleEngineBenchmarkMixin"
+    "ParticleEngineBenchmarkMixin",
+    "BaritoneIdleBenchmarkMixin"
   ],
   "injectors": {
     "defaultRequire": 0

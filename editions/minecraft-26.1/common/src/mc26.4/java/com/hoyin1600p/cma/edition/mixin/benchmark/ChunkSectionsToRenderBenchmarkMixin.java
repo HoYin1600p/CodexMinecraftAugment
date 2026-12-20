@@ -11,6 +11,11 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+/**
+ * Times {@code ChunkSectionsToRender.renderGroup} calls. Note: when order-independent transparency
+ * ({@code improvedTransparency}) is enabled, translucent draw work may execute in separate composite passes
+ * outside this hook's direct scope.
+ */
 @Mixin(ChunkSectionsToRender.class)
 abstract class ChunkSectionsToRenderBenchmarkMixin {
     @Inject(

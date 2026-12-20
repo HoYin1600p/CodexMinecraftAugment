@@ -7,6 +7,7 @@ import baritone.utils.BlockStateInterface;
 import com.hoyin1600p.cma.benchmark.BenchmarkIsolation;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
@@ -15,6 +16,7 @@ import org.spongepowered.asm.mixin.injection.Redirect;
  * Reuses Baritone's previous BlockStateInterface while a CMA benchmark owns an idle client
  * so idle chunk-cache copies do not pollute measured frames.
  */
+@Pseudo
 @Mixin(value = GameEventHandler.class, remap = false)
 abstract class BaritoneIdleBenchmarkMixin {
     @Shadow @Final private Baritone baritone;

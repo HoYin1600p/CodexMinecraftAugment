@@ -1745,6 +1745,31 @@ class PackageVerificationAndOpsTests(unittest.TestCase):
             self.assertFalse(jar_results[0]["pending"])
             self.assertEqual(jar_results[0]["errorCode"], "no_matching_edition")
 
+    def test_compute_parity_reports_focus_differences_for_benchmark_actions(self) -> None:
+        parity = targets.compute_parity(REPO_ROOT)
+        expected_actions = {
+            "world.harvest.tree",
+            "benchmark.status",
+            "benchmark.configure",
+            "benchmark.preflight",
+            "benchmark.run",
+            "benchmark.abort",
+        }
+        self.assertTrue(parity["comparisons"])
+        for comparison in parity["comparisons"]:
+            by_action = {entry["action"]: entry for entry in comparison["knownDifferences"]}
+            for action in expected_actions:
+                self.assertIn(action, by_action, msg=f"Missing {action} in {comparison['edition']}")
+                self.assertEqual(
+                    by_action[action],
+                    {
+                        "action": action,
+                        "field": "focusRequirement",
+                        "root": "focused",
+                        "edition": "none",
+                    },
+                )
+
 
 if __name__ == "__main__":
     unittest.main()
