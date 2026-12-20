@@ -1530,7 +1530,9 @@ class ShadowInitAndReadyObserveTests(unittest.TestCase):
         fresh_shadow = self.tmp_path / "fresh-shadow-devrun"
         fake_repo = self._make_fake_repo("fake-devrun-repo")
         wrapper = fake_repo / ("gradlew.bat" if os.name == "nt" else "gradlew")
-        wrapper.write_text("", encoding="utf-8")
+        wrapper.write_text("#!/usr/bin/env sh\n", encoding="utf-8")
+        if os.name != "nt":
+            wrapper.chmod(wrapper.stat().st_mode | stat.S_IXUSR)
         (fake_repo / "run").mkdir(parents=True, exist_ok=True)
 
         with (
