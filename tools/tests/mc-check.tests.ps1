@@ -2219,7 +2219,7 @@ Case 'fail-fast: log.failOnCrash=false warns without aborting, and pre-quit cras
     $rep = ConvertFrom-TestJson $r.Out
     AssertEqual $rep.aborted $false 'must not abort when failOnCrash=false'
     AssertEqual (@(Get-StubLog $logPath | Where-Object { $_ -match 'say continued' }).Count) 1 'continued after crash'
-    Assert ((@($rep.results | Where-Object { $_.kind -eq 'crash' -and $_.status -eq 'WARN' }).Count) -ge 1) 'crash logged as WARN'
+    AssertEqual (@($rep.results | Where-Object { $_.kind -eq 'crash' -and $_.status -eq 'WARN' }).Count) 1 'exactly 1 crash WARN row (not 2)'
 
     # Crash report written during pre-quit must be ignored after baseline refresh before ready.
     $game2 = New-TestGame 'ff-prequit-crash'
@@ -2312,6 +2312,13 @@ Case 'warnings: benign vanilla setup/reset no-op rejections are counted in suppr
     Assert (Test-McBenignCommandNoOp 'effect clear @s' 'Target has no effects to remove') 'effect no-op'
     Assert (Test-McBenignCommandNoOp 'clear @s' 'No items were found on player Dev') 'clear no-op'
     Assert (Test-McBenignCommandNoOp 'gamemode creative' 'Command produced no feedback within 4 ticks; pass allowUnverified for silent commands') 'silent gamemode'
+    Assert (Test-McBenignCommandNoOp 'difficulty peaceful' 'Command rejected: The difficulty did not change; it is already set to peaceful') 'Edition difficulty no-op'
+    Assert (Test-McBenignCommandNoOp 'fill 0 0 0 1 1 1 air' 'Command rejected: No blocks were filled') 'Edition fill no-op'
+    Assert (Test-McBenignCommandNoOp 'kill @e[type=item]' 'Command rejected: No entity was found') 'Edition kill no-op'
+    Assert (Test-McBenignCommandNoOp 'effect clear @s' 'Command rejected: Target has no effects to remove') 'Edition effect clear no-op'
+    Assert (Test-McBenignCommandNoOp 'effect clear @s' 'Command rejected: Unable to clear effects') 'Edition unable to clear effects no-op'
+    Assert (Test-McBenignCommandNoOp 'clear @s' 'status=FAILED routing=rejected | Command rejected: No items were found on player Dev') 'Edition wrapped Command rejected no-op'
+    Assert (Test-McBenignCommandNoOp 'tag @s remove foo' 'Command rejected: No entity was found') 'tag remove no-op'
 
     $fixRepo = New-FixTestRepo 'warn-benign'
     $game = New-TestGame 'warn-benign'
@@ -2362,6 +2369,10 @@ Case 'warnings: real command errors, required commands, strictCommands, and chec
     Assert (-not (Test-McBenignCommandNoOp 'recipe give @s *' 'Command produced no feedback within 4 ticks')) 'recipe not in silent allowlist'
     Assert (-not (Test-McBenignCommandNoOp 'function mypack:setup' 'Command produced no feedback within 4 ticks')) 'function not in silent allowlist'
     Assert (-not (Test-McBenignCommandNoOp 'unknowncmd' 'Command produced no feedback within 4 ticks')) 'unknown silent command never benign'
+    Assert (-not (Test-McBenignCommandNoOp 'fill 0 0 0 1 1 1 air' 'Command rejected: Unknown or incomplete command')) 'Edition syntax error never benign'
+    Assert (-not (Test-McBenignCommandNoOp 'tp @e[tag=foo] 0 64 0' 'Command rejected: No entity was found')) 'Edition tp verb rejected never benign'
+    Assert (-not (Test-McBenignCommandNoOp 'tag @e[tag=remove_me] add x' 'No entity was found')) 'tag add with remove_me selector never benign'
+    Assert (-not (Test-McBenignCommandNoOp 'tag @e[tag=remove_me] add x' 'Command rejected: No entity was found')) 'Edition tag add with remove_me selector never benign'
 
     $fixRepo = New-FixTestRepo 'warn-real'
     $game = New-TestGame 'warn-real'
@@ -2428,6 +2439,90 @@ Case 'install-mod: alreadyInstalled reports already installed (sha256 match)' {
     AssertEqual $inst.Count 1 'install row'
     AssertEqual $inst[0].status 'INFO' 'install status'
     AssertEqual $inst[0].detail 'already installed (sha256 match)' 'install detail'
+}
+
+Case 'click-to-title: Fabric obfuscated class_442 clears ExpectInWorld via /v1/status lifecyclePhase' {
+    $tPort = (New-Object Net.Sockets.TcpListener ([Net.IPAddress]::Loopback, 0))
+    $tPort.Start(); $tp = $tPort.LocalEndpoint.Port; $tPort.Stop()
+    $tState = [hashtable]::Synchronized(@{ Prefix = "http://127.0.0.1:$tp/"; Token = $stubToken; Ready = $false; Stop = $false; Phase = 'in_game'; StatusCallsAfterClick = 0; Clicked = $false })
+    $tServer = {
+        param($State)
+        $listener = [Net.HttpListener]::new(); $listener.Prefixes.Add($State.Prefix); $listener.Start(); $State.Ready = $true
+        $reqs = @{}
+        $send = {
+            param($Ctx, [int]$Code, $Obj)
+            $bytes = [Text.Encoding]::UTF8.GetBytes(($Obj | ConvertTo-Json -Depth 10 -Compress))
+            $Ctx.Response.StatusCode = $Code; $Ctx.Response.ContentType = 'application/json'; $Ctx.Response.ContentLength64 = $bytes.Length
+            $Ctx.Response.OutputStream.Write($bytes, 0, $bytes.Length); $Ctx.Response.OutputStream.Close()
+        }
+        while (-not $State.Stop) {
+            $t = $listener.GetContextAsync(); while (-not $t.Wait(100)) { if ($State.Stop) { break } }
+            if ($State.Stop) { break }
+            $ctx = $t.Result; $m = $ctx.Request.HttpMethod; $p = $ctx.Request.Url.AbsolutePath
+            $b = if ($m -eq 'POST') { [IO.StreamReader]::new($ctx.Request.InputStream, [Text.Encoding]::UTF8).ReadToEnd() } else { '' }
+            if ($m -eq 'GET' -and $p -eq '/v1/health') { & $send $ctx 200 @{ ok = $true }; continue }
+            if ($m -eq 'GET' -and $p -eq '/v1/status') {
+                if ($State.Clicked) { $State.StatusCallsAfterClick++ }
+                & $send $ctx 200 @{ running = $true; armed = $true; maxEventWaitMillis = 1000; lifecyclePhase = $State.Phase }; continue
+            }
+            if ($m -eq 'POST' -and $p -eq '/v1/actions') {
+                $req = ConvertFrom-Json -InputObject $b -AsHashtable
+                if ($req.action -eq 'screen.inspect') {
+                    if (-not $State.Clicked) {
+                        $res = @{ status = 'SUCCEEDED'; message = ''; data = @{ open = $true; class = 'net.minecraft.class_433'; title = 'Game Menu'; widgets = @(@{ text = 'Save and Quit to Title'; x = 100; y = 100; width = 120; height = 20; active = $true; visible = $true }) } }
+                    } else {
+                        $res = @{ status = 'SUCCEEDED'; message = ''; data = @{ open = $true; class = 'net.minecraft.class_442'; title = 'Title Screen'; widgets = @() } }
+                    }
+                } elseif ($req.action -eq 'ui.click') {
+                    $State.Clicked = $true
+                    $State.Phase = 'title_screen'
+                    $res = @{ status = 'SUCCEEDED'; message = ''; data = @{ clicked = $true } }
+                } elseif ($req.action -eq 'command') {
+                    $res = @{ status = 'FAILED'; message = 'No client player is loaded'; data = @{ routing = 'rejected'; feedback = @('No client player is loaded') } }
+                } else {
+                    $res = @{ status = 'SUCCEEDED'; message = ''; data = @{} }
+                }
+                $reqs[$req.requestId] = $res
+                & $send $ctx 202 @{ requestId = $req.requestId }; continue
+            }
+            if ($m -eq 'GET' -and $p -match '^/v1/requests/([0-9a-f-]{36})$') {
+                & $send $ctx 200 @{ result = $reqs[$Matches[1]] }; continue
+            }
+            & $send $ctx 404 @{ error = "no route $m $p" }
+        }
+        $listener.Stop()
+    }
+    $tPs = [powershell]::Create(); $null = $tPs.AddScript($tServer.ToString()).AddArgument($tState); $tH = $tPs.BeginInvoke()
+    $tl = [DateTime]::UtcNow.AddSeconds(10); while (-not $tState.Ready -and [DateTime]::UtcNow -lt $tl) { Start-Sleep -Milliseconds 50 }
+    try {
+        $fixRepo = New-FixTestRepo 'click-title-442'
+        Write-Text (Join-Path $fixRepo 'scripts/cma-instance-bridge.ps1') @'
+function Resolve-CmaInstanceBridge {
+    param([string]$InstanceName, [string]$PrismRoot = '')
+    [pscustomobject]@{ GameRoot = ''; TokenFile = $env:MCCHECK_STUB_TOKENFILE; BaseUrl = $env:MCCHECK_STUB_BASEURL }
+}
+'@
+        $game = New-TestGame 'click-title-442'; $work = Join-Path $testRoot 'click-title-442/work'; $logPath = Join-Path $testRoot 'click-title-442/stub.log'
+        $specPath = Join-Path $testRoot 'click-title-442/quit.spec.json'
+        Write-Text $specPath (@{
+            instance = 'Stub Inst'
+            world = @{ name = 'Run World' }
+            options = @{ settleMs = 0; batchCommands = $false }
+            steps = @(
+                @{ clickWidget = @{ text = 'Save and Quit to Title'; name = 'click_quit'; retries = 0; settleMs = 0 } },
+                @{ cmd = 'say after-quit' }
+            )
+            log = @{ mustMatch = @('__none__'); failOnErrors = $false }
+        } | ConvertTo-Json -Depth 6)
+        $r = Invoke-Runner @('-Spec', $specPath, '-CmaRepo', $fixRepo, '-GameDir', $game, '-WorkDir', $work, '-Json', '-Transport', 'http') @{ MCCHECK_STUB_LOG = $logPath; MCCHECK_STUB_GAMEDIR = $game; MCCHECK_STUB_TOKENFILE = $stubTokenFile; MCCHECK_STUB_BASEURL = "http://127.0.0.1:$tp" }
+        AssertEqual $r.Code 0 "expected exit 0 after click-to-title on class_442 (stderr: $($r.Err))"
+        $report = ConvertFrom-TestJson $r.Out
+        AssertEqual $report.aborted $false 'must not falsely abort as client_disconnected after class_442 title screen'
+        AssertEqual $report.abortReason '' 'abortReason'
+        Assert ($tState.StatusCallsAfterClick -ge 1) 'expected /v1/status probe after clickWidget'
+    } finally {
+        $tState.Stop = $true; try { $null = $tPs.EndInvoke($tH) } catch { $null = $_ }; $tPs.Dispose()
+    }
 }
 
 $stub.Stop = $true

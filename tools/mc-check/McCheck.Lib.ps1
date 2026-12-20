@@ -1596,14 +1596,14 @@ function Test-McBenignCommandNoOp {
         return $false
     }
 
-    # Normalize vanilla Brigadier prefix and optional status=... routing=... wrapper.
+    # Normalize optional status=... routing=... wrapper and vanilla Brigadier / Edition prefix.
     $core = $reasonText
-    if ($core -match '(?i)Minecraft rejected the command:\s*(.+)$') {
-        $core = $Matches[1].Trim()
-    }
-    elseif ($core -match '\|') {
+    if ($core -match '\|') {
         $parts = $core -split '\|', 2
         if ($parts.Count -eq 2) { $core = $parts[1].Trim() }
+    }
+    if ($core -match '(?i)^(?:Minecraft rejected the command|Command rejected):\s*(.+)$') {
+        $core = $Matches[1].Trim()
     }
 
     # Category A: anchored vanilla idempotent no-op rejections.
@@ -1611,7 +1611,7 @@ function Test-McBenignCommandNoOp {
         return $true
     }
     if ($core -match '(?i)^(No entity was found\.?|No player was found\.?)$') {
-        return ($cmd -match '(?i)^(kill|clear|effect\s+clear|tag\b.*\bremove|team\s+leave)\b')
+        return ($cmd -match '(?i)^(kill|clear|effect\s+clear|tag\s+\S+\s+remove|team\s+leave)\b')
     }
 
     # Category B: silent unchanged-state / no-feedback commands only.

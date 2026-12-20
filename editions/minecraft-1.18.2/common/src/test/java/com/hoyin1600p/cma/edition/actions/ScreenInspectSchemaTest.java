@@ -85,9 +85,12 @@ class ScreenInspectSchemaTest {
         assertEquals(false, zeroSized.get("actionable"));
 
         Map<String, Object> filtered = new LinkedHashMap<>();
+        filtered.put("widgetCount", 4);
         filtered.put("widgets", List.of(enabled, disabled, hidden, zeroSized));
         ScreenTextInspect.filterActionable(filtered);
         List<?> kept = assertInstanceOf(List.class, filtered.get("widgets"));
         assertEquals(List.of(enabled), kept);
+        assertEquals(1, kept.size());
+        assertEquals(1, filtered.get("widgetCount"));
     }
 }

@@ -7,8 +7,18 @@ import net.minecraft.client.gui.screens.ReceivingLevelScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RuntimeRegistryPhaseTest {
     private static final class ExtendedMenuScreen extends TitleScreen {
@@ -54,5 +64,32 @@ class RuntimeRegistryPhaseTest {
         assertEquals("world_loading", RuntimeRegistry.classifyScreenClass(ReceivingLevelScreen.class));
         assertEquals("world_loading", RuntimeRegistry.classifyScreenClass(CustomReceivingLevelScreen.class));
         assertEquals("screen:CustomModScreen", RuntimeRegistry.classifyScreenClass(CustomModScreen.class));
+    }
+
+    @Test
+    void closeIsIdempotentAndTickAfterCloseDoesNotThrow(@TempDir Path tempDir) throws IOException {
+        RuntimeRegistry registry = new RuntimeRegistry("1.18.2-test", tempDir, tempDir);
+        assertFalse(registry.isClosed());
+        assertEquals("starting", registry.lastPhase());
+
+        registry.closeWithSnapshot(() -> Map.of("lifecyclePhase", "stopped", "processActive", false));
+        assertTrue(registry.isClosed());
+        assertEquals("stopped", registry.lastPhase());
+
+        Path registryFile = tempDir.resolve("runtime").resolve("bridge-instance.json");
+        assertTrue(Files.exists(registryFile));
+        String written = Files.readString(registryFile);
+        assertTrue(written.contains("\"lifecyclePhase\": \"stopped\""));
+        assertTrue(written.contains("\"processActive\": false"));
+
+        AtomicInteger snapshotCalls = new AtomicInteger();
+        registry.closeWithSnapshot(() -> {
+            snapshotCalls.incrementAndGet();
+            return Map.of();
+        });
+        assertEquals(0, snapshotCalls.get());
+        assertDoesNotThrow(() -> registry.close(null, null, Map.of()));
+        assertDoesNotThrow(() -> registry.tick(null, null, Map::of));
+        assertDoesNotThrow(() -> registry.submitWrite("{}"));
     }
 }

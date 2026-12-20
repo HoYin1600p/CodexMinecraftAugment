@@ -30,6 +30,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 
 /** Writes runtime/bridge-instance.json in the Forge edition's discovery format for repository scripts. */
@@ -48,6 +49,7 @@ public final class RuntimeRegistry {
     private final Path gameDirectory;
     private final Path runtimeDirectory;
     private final Path path;
+    private final AtomicBoolean closed = new AtomicBoolean(false);
     private long ticks;
     private volatile String lastPhase = "starting";
 
@@ -64,6 +66,9 @@ public final class RuntimeRegistry {
 
     /** Refreshes once per second or immediately when the lifecycle phase changes. */
     public void tick(Minecraft minecraft, ActionQueue queue, Supplier<Map<String, Object>> bridgeStatus) {
+        if (closed.get() || writer.isShutdown()) {
+            return;
+        }
         ticks++;
         String phase = phase(minecraft);
         if (ticks % 20L != 0L && phase.equals(lastPhase)) {
@@ -71,11 +76,22 @@ public final class RuntimeRegistry {
         }
         lastPhase = phase;
         String json = GSON.toJson(snapshot(minecraft, queue, bridgeStatus.get(), true, phase));
-        writer.execute(() -> write(json));
+        submitWrite(json);
     }
 
     public void close(Minecraft minecraft, ActionQueue queue, Map<String, Object> bridgeStatus) {
-        String json = GSON.toJson(snapshot(minecraft, queue, bridgeStatus, false, "stopped"));
+        if (closed.get()) {
+            return;
+        }
+        closeWithSnapshot(() -> snapshot(minecraft, queue, bridgeStatus, false, "stopped"));
+    }
+
+    void closeWithSnapshot(Supplier<Map<String, Object>> snapshotSupplier) {
+        if (!closed.compareAndSet(false, true)) {
+            return;
+        }
+        lastPhase = "stopped";
+        String json = GSON.toJson(snapshotSupplier.get());
         try {
             writer.submit(() -> write(json)).get(2, TimeUnit.SECONDS);
         } catch (ExecutionException | TimeoutException | RejectedExecutionException exception) {
@@ -85,6 +101,21 @@ public final class RuntimeRegistry {
             write(json);
         } finally {
             writer.shutdown();
+        }
+    }
+
+    boolean isClosed() {
+        return closed.get();
+    }
+
+    void submitWrite(String json) {
+        if (closed.get() || writer.isShutdown()) {
+            return;
+        }
+        try {
+            writer.execute(() -> write(json));
+        } catch (RejectedExecutionException ignored) {
+            /* client stopping raced with final tick */
         }
     }
 

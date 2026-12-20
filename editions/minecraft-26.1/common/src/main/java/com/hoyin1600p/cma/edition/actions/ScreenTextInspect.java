@@ -80,5 +80,6 @@ final class ScreenTextInspect {
             }
         }
         data.put("widgets", kept);
+        data.put("widgetCount", kept.size());
     }
 }

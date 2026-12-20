@@ -534,15 +534,27 @@ function Invoke-McClick {
         if ($Op.name) { Add-McResult 'click' $label 'PASS' $target.Detail $attempt }
         else { Write-McProgress "  click $label -> $($target.Label)" }
         if ($Op.settleMs -gt 0) { Start-Sleep -Milliseconds $Op.settleMs }
-        try {
-            $postScr = Invoke-McCall (Get-McActionCall $ctx 'screen.inspect' @{} 'screen.inspect') 2
-            if ($postScr -and $postScr.Json -and $postScr.Json['data']) {
-                $postInfo = ConvertTo-McScreenInfo $postScr.Json['data']
-                if ($postInfo -and $postInfo.Open -and $postInfo.Class -match '(?i)(TitleScreen|DisconnectedScreen|MultiplayerScreen)') {
-                    $ctx.ExpectInWorld = $false
+        if ($script:McTransport -eq 'http') {
+            try {
+                $postLeftWorld = $false
+                try {
+                    $postStatus = Invoke-McBridgeRequest -Ctx $ctx -Method GET -Path '/v1/status' -TimeoutSec 2 -RateLimitWindowSeconds 2
+                    if ($postStatus -and ([string]$postStatus.lifecyclePhase) -eq 'title_screen') {
+                        $postLeftWorld = $true
+                    }
+                } catch { $null = $_ }
+                if (-not $postLeftWorld) {
+                    $postScr = Invoke-McCall (Get-McActionCall $ctx 'screen.inspect' @{} 'screen.inspect') 2
+                    if ($postScr -and $postScr.Json -and $postScr.Json['data']) {
+                        $postInfo = ConvertTo-McScreenInfo $postScr.Json['data']
+                        if ($postInfo -and $postInfo.Open -and $postInfo.Class -match '(?i)(TitleScreen|DisconnectedScreen|MultiplayerScreen|SelectWorldScreen)') {
+                            $postLeftWorld = $true
+                        }
+                    }
                 }
-            }
-        } catch { $null = $_ }
+                if ($postLeftWorld) { $ctx.ExpectInWorld = $false }
+            } catch { $null = $_ }
+        }
         return
     }
     else {
@@ -773,9 +785,7 @@ try {
     if ($NoLaunch) {
         # The client from an earlier run is open: keep it, bring it back to the title screen (the world copy below needs
         # the save folder closed). latest.log continues, so the log scan starts at its current size.
-        # Refresh crash-reports baseline after pre-launch quit / recycle so any prior-session crash is excluded.
-    $ctx.CrashSnapshot = Get-McCrashSnapshot -GameDir $ctx.GameDir
-    $launched = $true
+        $launched = $true
         $logOffset = Get-McLogLength (Resolve-McUnder $ctx.GameDir $ctx.Log.path)
         Invoke-McClientRecycle
     }
@@ -891,7 +901,18 @@ if ($launched) {
 $crashes = @()
 if ($launched) {
     $crashes = @(Find-McNewCrashReports -GameDir $ctx.GameDir -Baseline $ctx.CrashSnapshot)
-    if ($crashes.Count -gt 0) { Add-McResult 'crash' "new crash reports: $($crashes.Count)" $(if ($ctx.Log.failOnCrash) { 'FAIL' } else { 'WARN' }) ($crashes -join '; ') }
+    if ($crashes.Count -gt 0) {
+        if ($ctx.Log.failOnCrash) {
+            Add-McResult 'crash' "new crash reports: $($crashes.Count)" 'FAIL' ($crashes -join '; ')
+        }
+        else {
+            $unwarnedCrashes = @($crashes | Where-Object { -not $script:WarnedCrashPaths.Contains($_) })
+            if ($unwarnedCrashes.Count -gt 0) {
+                foreach ($cPath in $unwarnedCrashes) { [void]$script:WarnedCrashPaths.Add($cPath) }
+                Add-McResult 'crash' "new crash reports: $($unwarnedCrashes.Count)" 'WARN' ($unwarnedCrashes -join '; ')
+            }
+        }
+    }
     else { Add-McResult 'crash' 'no new crash reports' 'PASS' }
 }
 $collected = @()
