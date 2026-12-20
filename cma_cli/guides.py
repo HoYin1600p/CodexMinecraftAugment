@@ -285,25 +285,26 @@ GUIDES: dict[str, GuideCard] = {
     "editions": GuideCard(
         topic="editions",
         title="Multi-Version Editions Matrix & Build Tooling",
-        summary="Forge 1.18.2 root (193 actions) + 6 editions (1.18.2 to 26.4, 123-124 actions), embedded pure-Java Baritone, Java/Loom/SDL3 caveats.",
+        summary="Forge 1.18.2 root (193 actions) + 6 editions (1.18.2 to 26.4, 128-129 actions), native benchmarks, embedded pure-Java Baritone, Java/Loom/SDL3 caveats.",
         body="""# Multi-Version Editions Matrix & Build Tooling
 
 ## Supported Targets (`cma targets list`)
 | Target | Path | Loaders | Java | Actions | Key Notes |
 | --- | --- | --- | --- | --- | --- |
 | 1.18.2 (root) | repo root | Forge 40.3.11+ | JDK 17 | 193 | Full catalog: vendored Baritone, JEI, shaders, DH, Spark, benchmarks, defense, `replay.*`/`actor.*`, `vault.*`, `clipboard.*`, `world.inspect.box` |
-| 1.18.2 | `editions/minecraft-1.18.2` | Fabric | JDK 17 | 123 | Official Baritone v1.8.6 release nested; direct `createLevel` for `screen.create_world` |
-| 1.20.1 | `editions/minecraft-1.20.1` | Fabric, Forge | JDK 17 target (Loom 1.11 / Gradle 8.14 needs JDK 21+ to run Gradle) | 123 | Pure-Java Baritone source build (`nether-pathfinder` excluded); nested ForgeGradle 6 uses `<gradle-home>-forge-nested` |
-| 1.21.1 | `editions/minecraft-1.21.1` | Fabric, NeoForge, Forge | JDK 21 | 123 | Pure-Java Baritone source build (`nether-pathfinder` excluded); shared edition harness |
-| 1.21.8 | `editions/minecraft-1.21.8` | Fabric, NeoForge | JDK 21 | 123 | Pure-Java Baritone source build; shared edition harness |
-| 1.21.9 | `editions/minecraft-1.21.9` | Fabric, NeoForge | JDK 21 | 123 | Pure-Java Baritone source build; compiles `21.9.16-beta` with `[21.9.0-beta,)` for Prism `21.9.15-beta` |
-| 26.1.2 / 26.2 / 26.3 / 26.4 | `editions/minecraft-26.1` | Fabric, NeoForge, Forge | JDK 25 | 124 | Pure-Java Baritone source builds; adds `ui.hover`; `26.3`+ uses SDL3 & `renderpearl` (`WindowCompat`); ModDevGradle >=2.0.148 |
+| 1.18.2 | `editions/minecraft-1.18.2` | Fabric | JDK 17 | 128 | Official Baritone v1.8.6 release nested; direct `createLevel` for `screen.create_world` |
+| 1.20.1 | `editions/minecraft-1.20.1` | Fabric, Forge | JDK 17 target (Loom 1.11 / Gradle 8.14 needs JDK 21+ to run Gradle) | 128 | Pure-Java Baritone source build (`nether-pathfinder` excluded); nested ForgeGradle 6 uses `<gradle-home>-forge-nested` |
+| 1.21.1 | `editions/minecraft-1.21.1` | Fabric, NeoForge, Forge | JDK 21 | 128 | Pure-Java Baritone source build (`nether-pathfinder` excluded); shared edition harness |
+| 1.21.8 | `editions/minecraft-1.21.8` | Fabric, NeoForge | JDK 21 | 128 | Pure-Java Baritone source build; shared edition harness |
+| 1.21.9 | `editions/minecraft-1.21.9` | Fabric, NeoForge | JDK 21 | 128 | Pure-Java Baritone source build; compiles `21.9.16-beta` with `[21.9.0-beta,)` for Prism `21.9.15-beta` |
+| 26.1.2 / 26.2 / 26.3 / 26.4 | `editions/minecraft-26.1` | Fabric, NeoForge, Forge | JDK 25 | 129 | Pure-Java Baritone source builds; adds `ui.hover`; `26.3`+ uses SDL3 & `renderpearl` (`WindowCompat`); ModDevGradle >=2.0.148 |
 
 ## Contract Differences (Root vs Editions)
 - Always query `GET /v1/actions?index=true` on the running client before planning.
 - Editions add `wait.chunks` (`LevelRenderer.hasRenderedAllSections()`) — run it after teleports or large block edits before screenshots (root uses `wait.stable_frames`).
 - All 6 editions embed pure-Java LGPL Baritone (`baritone.goto`, `baritone.stop`, `baritone.policy`, `baritone.status`, `world.checkpoint.return`, `world.harvest.tree`) and `/cma baritone`. Per-target runtime provenance (`kind`, `repo`, `commit`, `patches`, SHA-256) is pinned in `third_party/baritone/runtimes.json` and exposed by `baritone.status` (`world.harvest.tree` uses `focusRequirement: "none"` on editions vs `"focused"` on root).
-- Editions omit root-only mod integrations (`jei.*`, `shader.*`, `dh.*`, `profile.*`, `benchmark.*`, `defense.*`, `replay.*`, `actor.*`, `clipboard.*`, `vault.*`, `world.inspect.box`) and return **HTTP 503** on `/v1/control`.
+- All 6 editions include native benchmarks (`benchmark.status`, `benchmark.configure`, `benchmark.preflight`, `benchmark.run`, `benchmark.abort`) with concurrent `status`/`abort` bypass and Vulkan-safe GPU timing.
+- Editions omit root-only mod integrations (`jei.*`, `shader.*`, `dh.*`, `profile.*`, `defense.*`, `replay.*`, `actor.*`, `clipboard.*`, `vault.*`, `world.inspect.box`) and return **HTTP 503** on `/v1/control`.
 - Editions share the full `PlayerSafety` / `IncidentTracker` / `teleport.safe` / `MoveProgress` / `suppressMouseGrab` contract.
 - `inventory.inspect` takes no args on editions (rejects `compact=true` with HTTP 400). `screen.create_world` drives `CreateWorldScreen` on 1.20.1+ (`confirmExperimental=true`, `gameMode` accepts `survival`/`creative`/`adventure`/`spectator`).
 

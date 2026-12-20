@@ -202,30 +202,30 @@ class LoopbackBridgeTest {
     @Test
     void unsupportedActionReturnsStructuredErrorCodeAndEditionMetadata() throws Exception {
         HttpResponse<String> submitResponse = post("/v1/actions",
-                submission(UUID.randomUUID().toString(), "benchmark.run", "{}"));
+                submission(UUID.randomUUID().toString(), "vault.status", "{}"));
         assertEquals(400, submitResponse.statusCode());
         JsonObject submitError = json(submitResponse);
         assertEquals("unsupported_action", submitError.get("errorCode").getAsString());
-        assertEquals("benchmark.run", submitError.get("action").getAsString());
+        assertEquals("vault.status", submitError.get("action").getAsString());
         assertEquals("test-26.1.2", submitError.get("edition").getAsString());
-        assertTrue(submitError.get("message").getAsString().contains("benchmark.run"));
+        assertTrue(submitError.get("message").getAsString().contains("vault.status"));
         assertTrue(submitError.get("message").getAsString().contains("test-26.1.2"));
 
-        HttpResponse<String> schemaResponse = get("/v1/actions/benchmark.run", TOKEN);
+        HttpResponse<String> schemaResponse = get("/v1/actions/vault.status", TOKEN);
         assertEquals(404, schemaResponse.statusCode());
         JsonObject schemaError = json(schemaResponse);
         assertEquals("unsupported_action", schemaError.get("errorCode").getAsString());
-        assertEquals("benchmark.run", schemaError.get("action").getAsString());
+        assertEquals("vault.status", schemaError.get("action").getAsString());
         assertEquals("test-26.1.2", schemaError.get("edition").getAsString());
 
         LoopbackBridge.HttpResponse guarded = LoopbackBridge.error(400, "real message", "unsupported_action",
-                Map.of("status", 999, "error", "spoofed", "message", "spoofed", "action", "benchmark.run"));
+                Map.of("status", 999, "error", "spoofed", "message", "spoofed", "action", "vault.status"));
         JsonObject guardedJson = JsonParser.parseString(new String(guarded.body(), java.nio.charset.StandardCharsets.UTF_8))
                 .getAsJsonObject();
         assertEquals(400, guardedJson.get("status").getAsInt());
         assertEquals("Bad Request", guardedJson.get("error").getAsString());
         assertEquals("real message", guardedJson.get("message").getAsString());
-        assertEquals("benchmark.run", guardedJson.get("action").getAsString());
+        assertEquals("vault.status", guardedJson.get("action").getAsString());
     }
 
     @Test

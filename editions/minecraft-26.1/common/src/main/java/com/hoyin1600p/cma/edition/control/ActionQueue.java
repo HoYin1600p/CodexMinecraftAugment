@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
@@ -26,9 +27,11 @@ import java.util.function.Consumer;
 public final class ActionQueue implements BridgeGateway {
     private static final Logger LOGGER = LoggerFactory.getLogger("cma/control");
     private static final int STACK_TRACE_LIMIT = 16_384;
+    private static final Set<String> BENCHMARK_BYPASS_ACTIONS = Set.of("benchmark.status", "benchmark.abort");
 
     private final Deque<UUID> queued = new ArrayDeque<>();
     private final Map<UUID, Entry> entries = new LinkedHashMap<>();
+    private final List<Entry> concurrentActive = new ArrayList<>();
     private final AtomicBoolean resetPending = new AtomicBoolean();
     private final int resultHistoryLimit;
     private final int maxActionTicks;
@@ -77,6 +80,7 @@ public final class ActionQueue implements BridgeGateway {
                 }
             }
         }
+        tickConcurrentBypass(context);
         Entry current = currentOrStartNext(context);
         if (current == null) {
             return;
@@ -107,6 +111,72 @@ public final class ActionQueue implements BridgeGateway {
         } catch (Exception exception) {
             logActionFailure("CMA action {} failed", current.action.type(), exception);
             stop(current, context, ActionStatus.FAILED, exception.toString(), exceptionData(exception));
+        }
+    }
+
+    private void tickConcurrentBypass(ActionContext context) {
+        List<Entry> startedNow = new ArrayList<>();
+        List<Entry> toTick;
+        synchronized (this) {
+            if (active != null && "benchmark.run".equals(active.action.type()) && !queued.isEmpty()) {
+                Deque<UUID> remaining = new ArrayDeque<>(queued.size());
+                while (!queued.isEmpty()) {
+                    UUID id = queued.pollFirst();
+                    Entry entry = entries.get(id);
+                    if (entry != null && entry.status == ActionStatus.QUEUED
+                            && BENCHMARK_BYPASS_ACTIONS.contains(entry.action.type())) {
+                        entry.status = ActionStatus.RUNNING;
+                        entry.startedAt = Instant.now();
+                        concurrentActive.add(entry);
+                        startedNow.add(entry);
+                    } else if (id != null) {
+                        remaining.addLast(id);
+                    }
+                }
+                queued.addAll(remaining);
+            }
+            if (concurrentActive.isEmpty()) {
+                return;
+            }
+            toTick = new ArrayList<>(concurrentActive);
+        }
+        for (Entry entry : startedNow) {
+            try {
+                entry.run = Objects.requireNonNull(entry.action.start(context), "Action returned no run");
+            } catch (Exception exception) {
+                logActionFailure("Unable to start concurrent CMA action {}", entry.action.type(), exception);
+                finish(entry, ActionStatus.FAILED, exception.toString(), exceptionData(exception));
+                toTick.remove(entry);
+            }
+        }
+        for (Entry entry : toTick) {
+            if (entry.stoppingStatus != null) {
+                pollCleanup(entry, context, false);
+                continue;
+            }
+            if (entry.cancelRequested) {
+                stop(entry, context, ActionStatus.CANCELLED, "Cancelled", Map.of(), false);
+                continue;
+            }
+            if (++entry.elapsedTicks > maxActionTicks && !entry.run.managesTimeout()) {
+                stop(entry, context, ActionStatus.FAILED,
+                        "Action exceeded the global timeout of " + maxActionTicks + " ticks", Map.of(), false);
+                continue;
+            }
+            try {
+                ActionOutcome outcome = entry.run.tick(context);
+                if (outcome == null) {
+                    continue;
+                }
+                if (outcome.success()) {
+                    finish(entry, ActionStatus.SUCCEEDED, outcome.message(), outcome.data());
+                } else {
+                    stop(entry, context, ActionStatus.FAILED, outcome.message(), outcome.data(), false);
+                }
+            } catch (Exception exception) {
+                logActionFailure("Concurrent CMA action {} failed", entry.action.type(), exception);
+                stop(entry, context, ActionStatus.FAILED, exception.toString(), exceptionData(exception), false);
+            }
         }
     }
 
@@ -141,6 +211,11 @@ public final class ActionQueue implements BridgeGateway {
     }
 
     private void stop(Entry entry, ActionContext context, ActionStatus status, String message, Map<String, Object> data) {
+        stop(entry, context, status, message, data, true);
+    }
+
+    private void stop(Entry entry, ActionContext context, ActionStatus status, String message,
+                      Map<String, Object> data, boolean releaseHeldKeys) {
         Map<String, Object> resultData = new LinkedHashMap<>(data);
         entry.stoppingStatus = status;
         entry.stoppingMessage = message;
@@ -152,12 +227,18 @@ public final class ActionQueue implements BridgeGateway {
         } catch (RuntimeException exception) {
             resultData.put("cleanupError", exception.toString());
         } finally {
-            context.heldKeys().releaseAll();
+            if (releaseHeldKeys && context != null && context.heldKeys() != null) {
+                context.heldKeys().releaseAll();
+            }
         }
-        pollCleanup(entry, context);
+        pollCleanup(entry, context, releaseHeldKeys);
     }
 
     private void pollCleanup(Entry entry, ActionContext context) {
+        pollCleanup(entry, context, true);
+    }
+
+    private void pollCleanup(Entry entry, ActionContext context, boolean releaseHeldKeys) {
         try {
             ActionOutcome cleanup = entry.run == null ? ActionOutcome.success("No cleanup")
                     : entry.run.cancellationTick(context);
@@ -171,7 +252,9 @@ public final class ActionQueue implements BridgeGateway {
         } catch (Exception exception) {
             entry.stoppingData.put("cleanupError", exception.toString());
         }
-        context.heldKeys().releaseAll();
+        if (releaseHeldKeys && context != null && context.heldKeys() != null) {
+            context.heldKeys().releaseAll();
+        }
         finish(entry, entry.stoppingStatus, entry.stoppingMessage, entry.stoppingData);
     }
 
@@ -185,6 +268,7 @@ public final class ActionQueue implements BridgeGateway {
             if (active == entry) {
                 active = null;
             }
+            concurrentActive.remove(entry);
             snapshot = entry.snapshot();
         }
         notifyCompletion(snapshot);
@@ -215,7 +299,7 @@ public final class ActionQueue implements BridgeGateway {
             if (entry == null) {
                 return false;
             }
-            if (entry == active) {
+            if (entry == active || concurrentActive.contains(entry)) {
                 entry.cancelRequested = true;
                 return true;
             }
@@ -238,6 +322,11 @@ public final class ActionQueue implements BridgeGateway {
         synchronized (this) {
             if (active != null && !active.cancelRequested) {
                 targets.add(active.id);
+            }
+            for (Entry entry : concurrentActive) {
+                if (!entry.cancelRequested) {
+                    targets.add(entry.id);
+                }
             }
             targets.addAll(queued);
         }
@@ -273,7 +362,7 @@ public final class ActionQueue implements BridgeGateway {
     }
 
     public synchronized boolean isControlling() {
-        return active != null || !queued.isEmpty();
+        return active != null || !concurrentActive.isEmpty() || !queued.isEmpty();
     }
 
     public synchronized String activeActionType() {

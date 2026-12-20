@@ -1,9 +1,11 @@
 package com.hoyin1600p.cma.edition;
 
 import com.hoyin1600p.cma.api.ControlResult;
+import com.hoyin1600p.cma.control.FrameMonitor;
 import com.hoyin1600p.cma.control.MouseGrabPolicy;
 import com.hoyin1600p.cma.edition.actions.ActionCatalog;
 import com.hoyin1600p.cma.edition.baritone.BaritoneService;
+import com.hoyin1600p.cma.edition.benchmark.EditionBenchmarkService;
 import com.hoyin1600p.cma.edition.bridge.BridgeController;
 import com.hoyin1600p.cma.edition.bridge.RuntimeRegistry;
 import com.hoyin1600p.cma.edition.client.BaritoneCommands;
@@ -17,6 +19,7 @@ import com.hoyin1600p.cma.edition.control.ChatFeed;
 import com.hoyin1600p.cma.edition.control.DisplayedTextCapture;
 import com.hoyin1600p.cma.edition.control.HeldKeys;
 import com.hoyin1600p.cma.edition.control.ShutdownScheduler;
+import com.hoyin1600p.cma.edition.observation.ObservationService;
 import com.hoyin1600p.cma.edition.runtime.EditionRuntimePaths;
 import com.hoyin1600p.cma.edition.state.IncidentSampler;
 import com.hoyin1600p.cma.state.IncidentTracker;
@@ -49,6 +52,7 @@ public final class CmaClientCore {
     private final BridgeController bridge;
     private final HeldKeys heldKeys = new HeldKeys();
     private final ChatFeed chatFeed = new ChatFeed();
+    private final FrameMonitor frameMonitor = new FrameMonitor();
     private final ShutdownScheduler shutdownScheduler = new ShutdownScheduler();
     private long incidentTick;
     private boolean hadLevel;
@@ -66,7 +70,11 @@ public final class CmaClientCore {
         this.catalog = ActionCatalog.standard();
         this.queue = new ActionQueue(settings.resultHistoryLimit(), settings.maxActionTicks(),
                 result -> onCompleted(result, audit, events));
-        this.queue.setResetHook(() -> BaritoneService.get().stopIfPresent());
+        this.queue.setResetHook(() -> {
+            BaritoneService.get().stopIfPresent();
+            EditionBenchmarkService.get().onReset();
+        });
+        EditionBenchmarkService.get().initialize(paths, platform, chatFeed, frameMonitor, null);
         this.registry = new RuntimeRegistry(platform.edition(), paths.gameDirectory(), paths.runtimeDirectory());
         this.bridge = new BridgeController(platform.edition(), settings, paths, catalog, queue, events,
                 registry::lastPhase);
@@ -103,8 +111,12 @@ public final class CmaClientCore {
             heldKeys.releaseAll();
             chatFeed.clear();
             BaritoneService.get().stopIfPresent();
+            EditionBenchmarkService.get().onWorldUnload();
         }
         hadLevel = hasLevel;
+        EditionBenchmarkService benchmark = EditionBenchmarkService.get();
+        benchmark.setObservationService(ObservationService.get(minecraft));
+        benchmark.onClientTick(minecraft);
         IncidentTracker.CLIENT.observe(IncidentSampler.sample(minecraft, ++incidentTick));
         queue.tick(new ActionContext(minecraft, platform, heldKeys, chatFeed, paths.screenshotDirectory(), shutdownScheduler));
         shutdownScheduler.tick(minecraft);
@@ -136,6 +148,7 @@ public final class CmaClientCore {
         queue.cancelAll();
         heldKeys.releaseAll();
         BaritoneService.get().stopIfPresent();
+        EditionBenchmarkService.get().onClientStopping();
         Map<String, Object> finalStatus = bridge.status();
         bridge.stop();
         registry.close(minecraft, queue, finalStatus);

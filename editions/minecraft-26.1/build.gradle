@@ -27,6 +27,19 @@ def sharedProtocolSources = [
         "com/hoyin1600p/cma/baritone/BaritonePolicy.java",
         "com/hoyin1600p/cma/baritone/BaritoneRuntimeUrls.java",
         "com/hoyin1600p/cma/baritone/BaritoneSettingsMapper.java",
+        "com/hoyin1600p/cma/benchmark/BenchmarkAggregation.java",
+        "com/hoyin1600p/cma/benchmark/BenchmarkAnalysis.java",
+        "com/hoyin1600p/cma/benchmark/BenchmarkBaselinePolicy.java",
+        "com/hoyin1600p/cma/benchmark/BenchmarkFrameSeries.java",
+        "com/hoyin1600p/cma/benchmark/BenchmarkFrameStats.java",
+        "com/hoyin1600p/cma/benchmark/BenchmarkGpuTimer.java",
+        "com/hoyin1600p/cma/benchmark/BenchmarkHtmlReport.java",
+        "com/hoyin1600p/cma/benchmark/BenchmarkInstrumentation.java",
+        "com/hoyin1600p/cma/benchmark/BenchmarkIsolation.java",
+        "com/hoyin1600p/cma/benchmark/BenchmarkResult.java",
+        "com/hoyin1600p/cma/benchmark/BenchmarkResultWriter.java",
+        "com/hoyin1600p/cma/benchmark/BenchmarkStatistics.java",
+        "com/hoyin1600p/cma/control/FrameMonitor.java",
 ]
 
 apply from: file("../../gradle/cma-version.gradle")

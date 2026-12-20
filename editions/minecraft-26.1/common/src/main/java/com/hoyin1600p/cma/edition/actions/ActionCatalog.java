@@ -48,6 +48,7 @@ public final class ActionCatalog {
         ClientSettingsActions.register(builder);
         BaritoneActions.register(builder);
         BaritoneWorldActions.registerTreeHarvest(builder);
+        BenchmarkActions.register(builder);
         return builder.build();
     }
 

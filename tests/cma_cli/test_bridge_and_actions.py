@@ -1167,27 +1167,29 @@ class TestOfflineActionsCatalog(unittest.TestCase):
         self.assertIn("availableEditions", data)
         self.assertEqual(len(data["availableEditions"]), 7)
         by_name = {row["name"]: row for row in data["actions"]}
-        self.assertEqual(by_name["benchmark.run"]["supportedEditions"], ["root-1.18.2"])
-        self.assertTrue(by_name["benchmark.run"]["editionRestricted"])
+        self.assertEqual(by_name["vault.status"]["supportedEditions"], ["root-1.18.2"])
+        self.assertTrue(by_name["vault.status"]["editionRestricted"])
+        self.assertFalse(by_name["benchmark.run"]["editionRestricted"])
+        self.assertEqual(len(by_name["benchmark.run"]["supportedEditions"]), 7)
         self.assertFalse(by_name["teleport.safe"]["editionRestricted"])
         self.assertEqual(len(by_name["teleport.safe"]["supportedEditions"]), 7)
 
         # 3. Offline search JSON exposes availableEditions & per-match edition metadata.
         rc_s, out_s, err_s = _run_cli(
-            ["actions", "search", "benchmark", "--offline", "--json"],
+            ["actions", "search", "vault", "--offline", "--json"],
             env_overrides=self.env,
         )
         self.assertEqual(rc_s, EXIT_OK, err_s)
         s_data = json.loads(out_s)["data"]
         self.assertEqual(len(s_data["availableEditions"]), 7)
-        bm_matches = {m["name"]: m for m in s_data["matches"]}
-        self.assertIn("benchmark.run", bm_matches)
-        self.assertTrue(bm_matches["benchmark.run"]["editionRestricted"])
-        self.assertEqual(bm_matches["benchmark.run"]["supportedEditions"], ["root-1.18.2"])
+        v_matches = {m["name"]: m for m in s_data["matches"]}
+        self.assertIn("vault.status", v_matches)
+        self.assertTrue(v_matches["vault.status"]["editionRestricted"])
+        self.assertEqual(v_matches["vault.status"]["supportedEditions"], ["root-1.18.2"])
 
         # 4. Offline schema text shows `editions: ... (not in: ...)`.
         rc_sc, out_sc, err_sc = _run_cli(
-            ["actions", "schema", "benchmark.run", "--offline", "--edition", "root-1.18.2"],
+            ["actions", "schema", "vault.status", "--offline", "--edition", "root-1.18.2"],
             env_overrides=self.env,
         )
         self.assertEqual(rc_sc, EXIT_OK, err_sc)
@@ -1196,7 +1198,7 @@ class TestOfflineActionsCatalog(unittest.TestCase):
 
         # 5. Offline schema for root-only action on 26.1 raises structured `unsupported_action`.
         rc_u, out_u, err_u = _run_cli(
-            ["actions", "schema", "benchmark.run", "--offline", "--edition", "26.1", "--json"],
+            ["actions", "schema", "vault.status", "--offline", "--edition", "26.1", "--json"],
             env_overrides=self.env,
         )
         self.assertEqual(rc_u, 2)
@@ -1223,9 +1225,9 @@ class TestOfflineActionsCatalog(unittest.TestCase):
         body_struct = json.dumps(
             {
                 "error": "Bad Request",
-                "message": "Action 'benchmark.run' is not supported by edition '26.1'",
+                "message": "Action 'vault.status' is not supported by edition '26.1'",
                 "errorCode": "unsupported_action",
-                "action": "benchmark.run",
+                "action": "vault.status",
                 "edition": "26.1",
             }
         ).encode("utf-8")
@@ -1236,8 +1238,8 @@ class TestOfflineActionsCatalog(unittest.TestCase):
         self.assertIn("root-1.18.2", str(err_struct))
         self.assertEqual(err_struct.details["supportedEditions"], ["root-1.18.2"])
 
-        # Legacy HTTP 400 "Unknown action: benchmark.run"
-        body_legacy_400 = json.dumps({"message": "Unknown action: benchmark.run"}).encode("utf-8")
+        # Legacy HTTP 400 "Unknown action: vault.status"
+        body_legacy_400 = json.dumps({"message": "Unknown action: vault.status"}).encode("utf-8")
         err_400 = client._build_http_error("POST", "/v1/actions", 400, body_legacy_400)
         self.assertEqual(err_400.error_code, "unsupported_action")
         self.assertIn("offline catalogs list it in:", str(err_400))
@@ -1247,15 +1249,15 @@ class TestOfflineActionsCatalog(unittest.TestCase):
 
         # Legacy HTTP 404 on /v1/actions/{name} with "Unknown action schema"
         body_legacy_404 = json.dumps({"message": "Unknown action schema"}).encode("utf-8")
-        err_404_path = client._build_http_error("GET", "/v1/actions/benchmark.run", 404, body_legacy_404)
+        err_404_path = client._build_http_error("GET", "/v1/actions/vault.status", 404, body_legacy_404)
         self.assertEqual(err_404_path.error_code, "unsupported_action")
         self.assertIn("offline catalogs list it in:", str(err_404_path))
         self.assertNotIn("(supported in:", str(err_404_path))
         self.assertIn("root-1.18.2", str(err_404_path))
         self.assertEqual(err_404_path.details["supportedEditions"], ["root-1.18.2"])
 
-        # Legacy HTTP 404 on /v1/actions/schema?name=benchmark.run with "Unknown action schema"
-        err_404_qs = client._build_http_error("GET", "/v1/actions/schema?name=benchmark.run", 404, body_legacy_404)
+        # Legacy HTTP 404 on /v1/actions/schema?name=vault.status with "Unknown action schema"
+        err_404_qs = client._build_http_error("GET", "/v1/actions/schema?name=vault.status", 404, body_legacy_404)
         self.assertEqual(err_404_qs.error_code, "unsupported_action")
         self.assertEqual(err_404_qs.details["supportedEditions"], ["root-1.18.2"])
 

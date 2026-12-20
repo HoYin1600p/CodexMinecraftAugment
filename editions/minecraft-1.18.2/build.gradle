@@ -28,6 +28,19 @@ def sharedProtocolSources = [
         "com/hoyin1600p/cma/baritone/BaritonePolicy.java",
         "com/hoyin1600p/cma/baritone/BaritoneRuntimeUrls.java",
         "com/hoyin1600p/cma/baritone/BaritoneSettingsMapper.java",
+        "com/hoyin1600p/cma/benchmark/BenchmarkAggregation.java",
+        "com/hoyin1600p/cma/benchmark/BenchmarkAnalysis.java",
+        "com/hoyin1600p/cma/benchmark/BenchmarkBaselinePolicy.java",
+        "com/hoyin1600p/cma/benchmark/BenchmarkFrameSeries.java",
+        "com/hoyin1600p/cma/benchmark/BenchmarkFrameStats.java",
+        "com/hoyin1600p/cma/benchmark/BenchmarkGpuTimer.java",
+        "com/hoyin1600p/cma/benchmark/BenchmarkHtmlReport.java",
+        "com/hoyin1600p/cma/benchmark/BenchmarkInstrumentation.java",
+        "com/hoyin1600p/cma/benchmark/BenchmarkIsolation.java",
+        "com/hoyin1600p/cma/benchmark/BenchmarkResult.java",
+        "com/hoyin1600p/cma/benchmark/BenchmarkResultWriter.java",
+        "com/hoyin1600p/cma/benchmark/BenchmarkStatistics.java",
+        "com/hoyin1600p/cma/control/FrameMonitor.java",
 ]
 
 // Unchanged Java 17 sources, including classes whose Minecraft APIs are stable on 1.18.2.
@@ -121,6 +134,12 @@ def sharedEditionSources = [
         "com/hoyin1600p/cma/edition/baritone/BaritoneRuntimeInfo.java",
         "com/hoyin1600p/cma/edition/baritone/BaritoneService.java",
         "com/hoyin1600p/cma/edition/baritone/NavigationFallback.java",
+        "com/hoyin1600p/cma/edition/benchmark/EditionBenchmarkGuard.java",
+        "com/hoyin1600p/cma/edition/benchmark/EditionBenchmarkRoute.java",
+        "com/hoyin1600p/cma/edition/benchmark/EditionBenchmarkProbe.java",
+        "com/hoyin1600p/cma/edition/benchmark/EditionSparkMonitor.java",
+        "com/hoyin1600p/cma/edition/benchmark/EditionBenchmarkService.java",
+        "com/hoyin1600p/cma/edition/actions/BenchmarkActions.java",
 ]
 
 def sharedEditionTests = [
@@ -159,6 +178,10 @@ def sharedEditionTests = [
         "com/hoyin1600p/cma/edition/baritone/BaritoneServiceTest.java",
         "com/hoyin1600p/cma/edition/baritone/NavigationFallbackTest.java",
         "com/hoyin1600p/cma/edition/baritone/TreeHarvestLogicTest.java",
+        "com/hoyin1600p/cma/edition/benchmark/EditionBenchmarkGuardTest.java",
+        "com/hoyin1600p/cma/edition/benchmark/EditionBenchmarkRouteTest.java",
+        "com/hoyin1600p/cma/edition/benchmark/BenchmarkActionQueueConcurrencyTest.java",
+        "com/hoyin1600p/cma/edition/benchmark/BenchmarkSchemaParityTest.java",
 ]
 
 apply from: file("../../gradle/cma-version.gradle")
