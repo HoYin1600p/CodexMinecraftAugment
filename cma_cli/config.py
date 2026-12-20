@@ -483,7 +483,9 @@ def _verify_existing_shadow_workspace(
         return False
     if not ws.is_dir() or not marker_path.is_file():
         raise SafetyError(
-            f"Existing shadow workspace has no identity marker at {ws}; verify it before use.",
+            f"Existing shadow workspace has no identity marker at {ws}; verify it before use. "
+            "If it is an empty or log-only directory created by an older `launch`/`ready` run (e.g. v0.3.33), "
+            "inspect and remove it or initialize a clean shadow root from a repository checkout.",
             code="shadow_collision",
         )
     try:
@@ -618,7 +620,14 @@ def ensure_shadow_workspace_for_write(
 
     if repo_root is not None:
         eff_root = _abs_path_no_follow(shadow_root) if shadow_root is not None else ws.parent
-        return resolve_shadow_workspace(repo_root, shadow_root=eff_root, ensure=True)
+        resolved = resolve_shadow_workspace(repo_root, shadow_root=eff_root, ensure=True)
+        if resolved != ws:
+            raise SafetyError(
+                f"Resolved shadow workspace {resolved} does not match expected {ws}; "
+                "verify --shadow and repository identity.",
+                code="shadow_collision",
+            )
+        return resolved
 
     if not ws.exists():
         return None
@@ -626,7 +635,9 @@ def ensure_shadow_workspace_for_write(
     marker_path = ws / "workspace-identity.json"
     if not ws.is_dir() or not marker_path.is_file():
         raise SafetyError(
-            f"Existing shadow workspace has no identity marker at {ws}; verify it before use.",
+            f"Existing shadow workspace has no identity marker at {ws}; verify it before use. "
+            "If it is an empty or log-only directory created by an older `launch`/`ready` run (e.g. v0.3.33), "
+            "inspect and remove it or initialize a clean shadow root from a repository checkout.",
             code="shadow_collision",
         )
     assert_no_reparse_components(marker_path, stop_at=ws)

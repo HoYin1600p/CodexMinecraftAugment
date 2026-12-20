@@ -1635,7 +1635,7 @@ class ShadowInitAndReadyObserveTests(unittest.TestCase):
                         }
                     }
                 if action == "state.player":
-                    raise BridgeError("unsupported", status_code=400, code="unsupported_action")
+                    raise AssertionError("state.player does not exist and must not be called")
                 if action == "state.full":
                     return {
                         "result": {
@@ -1657,6 +1657,7 @@ class ShadowInitAndReadyObserveTests(unittest.TestCase):
         self.assertEqual(res_skip["ready"]["dimension"], "minecraft:overworld")
         self.assertIn("TitleScreen", res_skip["ready"]["screen"])
         self.assertNotIn("observe.capture", seen_actions)
+        self.assertNotIn("state.player", seen_actions)
 
         # 2. observe.capture readback timeout + healthy bridge falls back instead of raising observe_failed
         class _TimeoutHealthyClient(_SemanticClient):
@@ -1665,7 +1666,7 @@ class ShadowInitAndReadyObserveTests(unittest.TestCase):
                     return {
                         "result": {
                             "status": "FAILED",
-                            "message": "Readback timed out within 30 seconds",
+                            "message": "Observation readback did not complete within 30 seconds",
                             "data": {},
                         }
                     }
@@ -1683,7 +1684,22 @@ class ShadowInitAndReadyObserveTests(unittest.TestCase):
         self.assertIn("readback", res_fb["observationWarning"].lower())
         self.assertTrue(res_fb["ready"]["playerPresent"])
 
-        # 3. observe.capture readback timeout + unhealthy bridge still raises observe_failed
+        # 3. observe.capture readback timeout + empty/invalid status still raises observe_failed
+        class _TimeoutEmptyStatusClient(_TimeoutHealthyClient):
+            def status(self) -> dict[str, object]:
+                return {}
+
+        with (
+            mock.patch.object(
+                instance, "_probe_instance_bridge", return_value=(object(), _TimeoutEmptyStatusClient(), {"armed": True})
+            ),
+            mock.patch.object(instance, "_sleep_lifecycle", return_value=None),
+        ):
+            with self.assertRaises(BridgeError) as ctx_empty:
+                instance._ready_instance(fake_inst, prism_root=self.prism_root, menu_only=True)
+        self.assertEqual(ctx_empty.exception.error_code, "observe_failed")
+
+        # 4. observe.capture readback timeout + unhealthy bridge still raises observe_failed
         class _TimeoutUnhealthyClient(_TimeoutHealthyClient):
             def status(self) -> dict[str, object]:
                 raise BridgeError("connection refused", code="bridge_unreachable")
@@ -1697,6 +1713,127 @@ class ShadowInitAndReadyObserveTests(unittest.TestCase):
             with self.assertRaises(BridgeError) as ctx:
                 instance._ready_instance(fake_inst, prism_root=self.prism_root, menu_only=True)
         self.assertEqual(ctx.exception.error_code, "observe_failed")
+
+    def test_inspect_ready_state_handles_root_1182_state_full_shape(self) -> None:
+        seen_actions: list[str] = []
+
+        class _Root1182Client:
+            def call_action(self, action: str, args: dict[str, object], **_kw: object):
+                seen_actions.append(action)
+                if action == "screen.inspect":
+                    return {"result": {"status": "FAILED", "message": "not needed"}}
+                if action == "state.full":
+                    return {
+                        "result": {
+                            "status": "SUCCEEDED",
+                            "data": {
+                                "screen": "net.minecraft.client.gui.screens.PauseScreen",
+                                "worldReady": True,
+                                "player": {"dimension": "minecraft:overworld"},
+                            },
+                        }
+                    }
+                raise AssertionError(f"Unexpected action: {action}")
+
+        obs = instance._inspect_ready_state(_Root1182Client())
+        self.assertEqual(seen_actions, ["screen.inspect", "state.full"])
+        self.assertTrue(obs["player"]["present"])
+        self.assertEqual(obs["player"]["dimension"], "minecraft:overworld")
+        self.assertEqual(obs["screen"]["className"], "net.minecraft.client.gui.screens.PauseScreen")
+
+    def test_observe_and_arg_heuristics_are_narrow(self) -> None:
+        self.assertTrue(
+            instance._is_observe_readback_timeout("Observation readback did not complete within 600 ticks")
+        )
+        self.assertTrue(
+            instance._is_observe_readback_timeout("Observation readback exceeded its 10 second deadline")
+        )
+        self.assertFalse(instance._is_observe_readback_timeout("timeout waiting for player"))
+        self.assertFalse(instance._is_observe_readback_timeout("command failed within 5 ticks"))
+        self.assertFalse(instance._is_observe_readback_timeout("deadline exceeded"))
+
+        self.assertTrue(instance._is_unsupported_arg_text("Unknown argument timeoutTicks", "timeoutTicks"))
+        self.assertTrue(
+            instance._is_unsupported_arg_text("Action does not accept arguments: overlayWaitTicks", "overlayWaitTicks")
+        )
+        self.assertTrue(instance._is_unsupported_arg_text("Unexpected field 'timeoutTicks'", "timeoutTicks"))
+        self.assertFalse(instance._is_unsupported_arg_text("Unexpected error in render thread", "timeoutTicks"))
+        self.assertFalse(instance._is_unsupported_arg_text("Unknown argument otherArg", "timeoutTicks"))
+
+    def test_ensure_shadow_workspace_for_write_verifies_resolved_match_and_recovery_hint(self) -> None:
+        from cma_cli.config import ensure_shadow_workspace_for_write
+
+        fake_repo = self._make_fake_repo("mismatch-repo")
+        sroot = self.tmp_path / "mismatch-shadow"
+        wrong_ws = sroot / "WrongWorkspaceName"
+        with self.assertRaises(SafetyError) as ctx:
+            ensure_shadow_workspace_for_write(wrong_ws, repo_root=fake_repo, shadow_root=sroot)
+        self.assertEqual(ctx.exception.error_code, "shadow_collision")
+        self.assertIn("does not match", str(ctx.exception))
+
+        poisoned_ws = sroot / "CodexMinecraftAugment"
+        (poisoned_ws / "logs" / "prism-runtime").mkdir(parents=True, exist_ok=True)
+        with self.assertRaises(SafetyError) as ctx2:
+            ensure_shadow_workspace_for_write(poisoned_ws, repo_root=None)
+        self.assertEqual(ctx2.exception.error_code, "shadow_collision")
+        self.assertIn("v0.3.33", str(ctx2.exception))
+
+    def test_handle_join_reads_wait_world_from_dotted_and_underscored_keys(self) -> None:
+        fake_repo = self._make_fake_repo("join-repo")
+        fresh_shadow = self.tmp_path / "join-shadow"
+        fake_inst = InstanceRecord(
+            {
+                "instanceId": "TestInst",
+                "name": "Test Instance",
+                "running": True,
+                "pid": 123,
+                "gameRoot": str(self.game_root),
+                "instancePath": str(self.inst_dir),
+                "processStartTimeUtc": "",
+            }
+        )
+        for key in ("wait.world", "wait_world"):
+            with self.subTest(key=key):
+                fake_client = mock.MagicMock()
+                fake_client.call_action.return_value = {
+                    "result": {
+                        "status": "FAILED",
+                        "message": "disconnected",
+                        "data": {key: {"disconnect": f"Server closed ({key})"}},
+                    }
+                }
+                with (
+                    mock.patch.object(instance, "resolve_instance", return_value=fake_inst),
+                    mock.patch.object(
+                        instance,
+                        "_probe_instance_bridge",
+                        return_value=(object(), fake_client, {"armed": True}),
+                    ),
+                ):
+                    rc, out, err = self._run_main(
+                        [
+                            "instance",
+                            "join",
+                            "--ids",
+                            "TestInst",
+                            "--address",
+                            "127.0.0.1:25565",
+                            "--repo",
+                            str(fake_repo),
+                            "--prism",
+                            str(self.prism_root),
+                            "--shadow",
+                            str(fresh_shadow),
+                            "--json",
+                        ]
+                    )
+                self.assertEqual(rc, 1, err or out)
+                payload = json.loads(out if out.strip() else err)
+                self.assertEqual(payload["error"]["code"], "join_failed")
+                self.assertEqual(
+                    payload["error"]["details"]["results"][0]["disconnect"],
+                    f"Server closed ({key})",
+                )
 
     def test_ready_instance_enter_world_passes_overlay_wait_and_falls_back(self) -> None:
         fake_inst = InstanceRecord(

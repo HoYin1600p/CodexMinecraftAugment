@@ -1217,7 +1217,10 @@ def _extract_action_status(result: dict[str, Any]) -> tuple[str, str, dict[str, 
     return status, message, data
 
 
-_OBSERVE_TIMEOUT_MARKERS = ("readback", "within", "deadline", "timed out", "timeout")
+_OBSERVE_TIMEOUT_MARKERS = (
+    "readback did not complete within",
+    "readback exceeded its",
+)
 
 
 def _is_observe_readback_timeout(exc_or_msg: BaseException | str) -> bool:
@@ -1227,14 +1230,12 @@ def _is_observe_readback_timeout(exc_or_msg: BaseException | str) -> bool:
 
 def _is_unsupported_arg_text(msg: str, arg_name: str) -> bool:
     low = (msg or "").lower()
-    if not low:
+    arg_low = (arg_name or "").lower()
+    if not low or not arg_low or arg_low not in low:
         return False
-    return (
-        arg_name.lower() in low
-        or "unknown argument" in low
-        or "unknown field" in low
-        or "unknown parameter" in low
-        or "unexpected" in low
+    return any(
+        phrase in low
+        for phrase in ("unknown argument", "does not accept arguments", "unexpected field")
     )
 
 
@@ -1281,35 +1282,39 @@ def _inspect_ready_state(
             raise
 
     state_data: dict[str, Any] = {}
-    for action_name, action_args in (("state.player", {}), ("state.full", {"compact": True})):
-        try:
-            _check_lifecycle_cancelled(cancel_event, f"inspect_{action_name}")
-            st_res = _call_bridge_action(
-                client,
-                action_name,
-                action_args,
-                timeout_ticks=200,
-                wall_timeout=30,
-                cancel_event=cancel_event,
-            )
-            st_status, _, data = _extract_action_status(st_res)
-            if st_status == "SUCCEEDED" and isinstance(data, dict):
-                state_data = data
-                break
-        except BridgeError as exc:
-            if exc.error_code == "cancelled":
-                raise
-            continue
+    try:
+        _check_lifecycle_cancelled(cancel_event, "inspect_state.full")
+        st_res = _call_bridge_action(
+            client,
+            "state.full",
+            {"compact": True},
+            timeout_ticks=200,
+            wall_timeout=30,
+            cancel_event=cancel_event,
+        )
+        st_status, _, data = _extract_action_status(st_res)
+        if st_status == "SUCCEEDED" and isinstance(data, dict):
+            state_data = data
+    except BridgeError as exc:
+        if exc.error_code == "cancelled":
+            raise
 
     if state_data:
-        player_obj = state_data.get("player") if isinstance(state_data.get("player"), dict) else state_data
-        if "present" in player_obj:
-            player_present = bool(player_obj.get("present"))
+        player_obj = state_data.get("player") if isinstance(state_data.get("player"), dict) else {}
+        if state_data.get("worldReady") is True or bool(player_obj.get("present")):
+            player_present = True
+        elif "worldReady" not in state_data and "present" not in player_obj and player_obj.get("dimension"):
+            player_present = True
         if player_obj.get("dimension"):
             player_dimension = str(player_obj.get("dimension"))
         if not screen_class:
-            st_screen = state_data.get("screen") if isinstance(state_data.get("screen"), dict) else {}
-            raw_cls = st_screen.get("className") or st_screen.get("class") or ""
+            raw_screen = state_data.get("screen")
+            if isinstance(raw_screen, dict):
+                raw_cls = raw_screen.get("className") or raw_screen.get("class") or ""
+            elif isinstance(raw_screen, str):
+                raw_cls = raw_screen
+            else:
+                raw_cls = ""
             if isinstance(raw_cls, str) and raw_cls and raw_cls != "none":
                 screen_class = raw_cls
 
@@ -1416,7 +1421,11 @@ def _try_observe_ready(
         healthy = False
         try:
             st = client.status()
-            healthy = isinstance(st, dict)
+            healthy = isinstance(st, dict) and (
+                st.get("protocolVersion") is not None
+                or st.get("enabled") is True
+                or "armed" in st
+            )
         except Exception:
             healthy = False
         if not healthy:
@@ -3243,7 +3252,8 @@ def _handle_join(args: argparse.Namespace) -> int:
                 wall_timeout=timeout + 30,
             )
             st, msg, data = _extract_action_status(res)
-            wait_world = data.get("wait_world") if isinstance(data.get("wait_world"), dict) else {}
+            wait_world_raw = data.get("wait.world") or data.get("wait_world")
+            wait_world = wait_world_raw if isinstance(wait_world_raw, dict) else {}
             disconnect = str(wait_world.get("disconnect") or "")
             results.append(
                 {

@@ -56,6 +56,7 @@ import java.util.function.Supplier;
 
 public final class LoopbackHttpTransport implements ControlTransport {
     public static final int PROTOCOL_VERSION = 1;
+    private static final String EDITION = "root-1.18.2";
 
     private static final Logger LOGGER = LogManager.getLogger("cma/bridge-http");
     private static final Gson GSON = new GsonBuilder()
@@ -515,9 +516,9 @@ public final class LoopbackHttpTransport implements ControlTransport {
             if (schema == null) {
                 throw new HttpFailure(
                         404,
-                        "Action '" + actionName + "' is not supported by edition 'root-1.18.2'",
+                        "Action '" + actionName + "' is not supported by edition '" + EDITION + "'",
                         "unsupported_action",
-                        Map.of("action", actionName, "edition", "root-1.18.2")
+                        Map.of("action", actionName, "edition", EDITION)
                 );
             }
             return json(200, Map.of("protocolVersion", PROTOCOL_VERSION, "schema", schema));
@@ -870,9 +871,9 @@ public final class LoopbackHttpTransport implements ControlTransport {
         if (schemas.get(actionName) == null) {
             throw new HttpFailure(
                     400,
-                    "Action '" + actionName + "' is not supported by edition 'root-1.18.2'",
+                    "Action '" + actionName + "' is not supported by edition '" + EDITION + "'",
                     "unsupported_action",
-                    Map.of("action", actionName, "edition", "root-1.18.2")
+                    Map.of("action", actionName, "edition", EDITION)
             );
         }
         JsonObject arguments = request.has("arguments")

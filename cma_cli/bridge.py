@@ -1944,6 +1944,7 @@ class BridgeClient:
         detail = server_msg or server_err or f"HTTP {status}"
         detail = redact_text(detail, extra_tokens=[self.conn.token])
 
+        # Explicit server errorCode (e.g. "unsupported_action") takes precedence over generic HTTP status mapping.
         code = server_code or f"http_{status}"
         if not server_code:
             if status == 401:

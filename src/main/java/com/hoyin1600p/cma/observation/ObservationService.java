@@ -72,11 +72,26 @@ public final class ObservationService {
             .ofPattern("yyyyMMdd'T'HHmmss.SSS'Z'", Locale.ROOT)
             .withZone(ZoneOffset.UTC);
 
+    static final Set<String> AUTO_CAPTURE_SKIP_TYPES = Set.of(
+            "observe.capture",
+            "observe.status",
+            "debug.snapshot",
+            "profile.report",
+            "wait"
+    );
+
+    static boolean shouldAutoCaptureAfter(String actionType) {
+        return actionType != null && !AUTO_CAPTURE_SKIP_TYPES.contains(actionType);
+    }
+
     private final WidgetInspector inspector = new WidgetInspector();
     private final Path outputDirectory = CmaRuntimePaths.currentInstance().resolve("observations");
     private final Path historyDirectory = outputDirectory.resolve("history");
     private final Set<String> pendingReasons = new TreeSet<>();
     private final Set<String> pendingWindowReasons = new TreeSet<>();
+    private final Map<String, Set<Long>> pendingWorldTickets = new LinkedHashMap<>();
+    private final Map<String, Set<Long>> pendingWindowTickets = new LinkedHashMap<>();
+    private final AtomicLong nextRequestTicket = new AtomicLong();
     private final AtomicBoolean captureInFlight = new AtomicBoolean();
     private final AtomicLong nextFrameId = new AtomicLong();
     private final PriorityQueue<ScheduledCapture> scheduledCaptures = new PriorityQueue<>(
@@ -256,16 +271,49 @@ public final class ObservationService {
     }
 
     public synchronized boolean requestCapture(String reason, CaptureSource source) {
-        if (!com.hoyin1600p.cma.benchmark.BenchmarkIsolation.allowsCapture(reason)) return false;
+        return requestCaptureTicket(reason, source).isPresent();
+    }
+
+    public synchronized Optional<CaptureTicket> requestCaptureTicket(String reason, CaptureSource source) {
+        if (!com.hoyin1600p.cma.benchmark.BenchmarkIsolation.allowsCapture(reason)) return Optional.empty();
         if (!CmaConfig.OBSERVATIONS_ENABLED.get()) {
-            return false;
+            return Optional.empty();
         }
         String normalized = normalizeReason(reason);
-        boolean added = (source == CaptureSource.WINDOW ? pendingWindowReasons : pendingReasons).add(normalized);
+        Set<String> pending = source == CaptureSource.WINDOW ? pendingWindowReasons : pendingReasons;
+        Map<String, Set<Long>> ticketsByReason = source == CaptureSource.WINDOW ? pendingWindowTickets : pendingWorldTickets;
+        boolean added = pending.add(normalized);
+        long ticketId = nextRequestTicket.incrementAndGet();
+        ticketsByReason.computeIfAbsent(normalized, ignored -> new java.util.LinkedHashSet<>()).add(ticketId);
         if (!added || captureInFlight.get()) {
             recordCoalescedRequest();
         }
-        return true;
+        return Optional.of(new CaptureTicket(ticketId, source, normalized));
+    }
+
+    /**
+     * Cancels a single pending capture ticket if it has not yet been drained for capture.
+     * Other coalesced tickets (or newer generations) for the same reason are preserved.
+     * Returns true if this call removed the reason from the pending queue.
+     */
+    public synchronized boolean cancelPending(CaptureTicket ticket) {
+        if (ticket == null) {
+            return false;
+        }
+        Set<String> pending = ticket.source() == CaptureSource.WINDOW ? pendingWindowReasons : pendingReasons;
+        Map<String, Set<Long>> ticketsByReason = ticket.source() == CaptureSource.WINDOW ? pendingWindowTickets : pendingWorldTickets;
+        Set<Long> tickets = ticketsByReason.get(ticket.normalizedReason());
+        if (tickets == null || !tickets.remove(ticket.id())) {
+            return false;
+        }
+        if (tickets.isEmpty()) {
+            ticketsByReason.remove(ticket.normalizedReason());
+            return pending.remove(ticket.normalizedReason());
+        }
+        return false;
+    }
+
+    public record CaptureTicket(long id, CaptureSource source, String normalizedReason) {
     }
 
     /** The form a capture reason takes in the pending queues and in completed frames. */
@@ -285,7 +333,9 @@ public final class ObservationService {
 
     public synchronized void discardRoutineCaptures() {
         pendingReasons.removeIf(reason -> !reason.startsWith("benchmark:"));
+        pendingWorldTickets.keySet().removeIf(reason -> !reason.startsWith("benchmark:"));
         pendingWindowReasons.removeIf(reason -> !reason.startsWith("benchmark:"));
+        pendingWindowTickets.keySet().removeIf(reason -> !reason.startsWith("benchmark:"));
         scheduledCaptures.clear();
     }
 
@@ -299,9 +349,7 @@ public final class ObservationService {
             return;
         }
         String type = result.actionType();
-        if (type.startsWith("observe.") || type.startsWith("wait.") || type.startsWith("assert.")
-                || type.startsWith("state.") || type.equals("wait") || type.equals("screenshot")
-                || type.endsWith(".inspect") || type.equals("debug.snapshot") || type.equals("profile.report")) {
+        if (!shouldAutoCaptureAfter(type)) {
             return;
         }
         scheduleCapture(
@@ -599,8 +647,12 @@ public final class ObservationService {
 
     private synchronized List<String> drainReasons(CaptureSource source) {
         Set<String> pending = source == CaptureSource.WINDOW ? pendingWindowReasons : pendingReasons;
+        Map<String, Set<Long>> ticketsByReason = source == CaptureSource.WINDOW ? pendingWindowTickets : pendingWorldTickets;
         List<String> reasons = new ArrayList<>(pending);
         pending.removeAll(reasons);
+        for (String reason : reasons) {
+            ticketsByReason.remove(reason);
+        }
         return reasons;
     }
 

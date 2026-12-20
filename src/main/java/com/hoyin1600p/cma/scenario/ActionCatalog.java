@@ -244,9 +244,9 @@ public final class ActionCatalog {
                     optionalString(values, "name", ""), optionalString(values, "address", ""),
                     optionalInteger(values, "index"));
             case "screen.connect" -> bool(values, "waitForWorld", false)
-                    ? new SequentialAction("screen.connect", "Connect directly and wait for the world", List.of(
-                            ScreenActions.connect(string(values, "address")),
-                            ScenarioActions.waitForWorld(integer(values, "timeoutTicks", 1200))))
+                    ? SequentialAction.keyed("screen.connect", "Connect directly and wait for the world", List.of(
+                            new SequentialAction.Step("screen_connect", ScreenActions.connect(string(values, "address"))),
+                            new SequentialAction.Step("wait_world", ScenarioActions.waitForWorld(integer(values, "timeoutTicks", 1200)))))
                     : ScreenActions.connect(string(values, "address"));
             case "task.begin" -> TaskActions.begin(taskContract(values));
             case "task.status" -> TaskActions.status();

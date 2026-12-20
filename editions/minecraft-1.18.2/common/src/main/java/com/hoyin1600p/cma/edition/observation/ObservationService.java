@@ -29,7 +29,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /** Client-thread scheduling with a single image worker and bounded, coalesced capture requests. */
 public final class ObservationService {
     public static final int DEFAULT_READBACK_TIMEOUT_TICKS = 600;
-    private static final long MIN_READBACK_DEADLINE_NANOS = 30_000_000_000L;
+    static final long AUTOMATIC_READBACK_DEADLINE_NANOS = 10_000_000_000L;
+    private static final long MIN_EXPLICIT_READBACK_DEADLINE_NANOS = 10_000_000_000L;
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().serializeNulls().create();
     private static volatile ObservationService instance;
     private final ExecutorService writer = Executors.newSingleThreadExecutor(task -> {
@@ -45,9 +46,10 @@ public final class ObservationService {
     private final List<CaptureRequest> pending = new ArrayList<>();
     private volatile Completed latest;
     private long awaitingReadbackFrame;
+    private long readbackStartedNanos;
     private long readbackDeadline;
-    private long readbackTimeoutNanos = MIN_READBACK_DEADLINE_NANOS;
-    private List<CaptureRequest> readbackRequests = List.of();
+    private long readbackTimeoutNanos = AUTOMATIC_READBACK_DEADLINE_NANOS;
+    private List<CaptureRequest> readbackRequests = new ArrayList<>();
     private long nextFrame;
     private long ticks;
     private Integer heartbeatOverride;
@@ -180,49 +182,90 @@ public final class ObservationService {
     }
 
     public CaptureRequest request(Minecraft minecraft, String reason, CaptureSource source, int timeoutTicks) {
+        return enqueue(minecraft, reason, source, explicitDeadlineNanos(timeoutTicks), true);
+    }
+
+    private CaptureRequest enqueue(Minecraft minecraft, String reason, CaptureSource source,
+                                   long deadlineNanos, boolean explicit) {
         requireClientThread(minecraft);
         if (source == CaptureSource.WINDOW && GLFW.glfwGetCurrentContext() == 0) {
             throw new IllegalStateException("source=window requires an OpenGL default framebuffer; Vulkan is unsupported");
         }
-        if (pending.size() >= 64) throw new IllegalStateException("Too many pending observation requests");
-        long deadlineNanos = Math.max(MIN_READBACK_DEADLINE_NANOS, timeoutTicks * 50_000_000L);
-        CaptureRequest request = new CaptureRequest(normalizeReason(reason), source, deadlineNanos);
-        if (inFlight.get() || !pending.isEmpty()) {
-            synchronized (this) { coalescedRequests++; }
+        synchronized (this) {
+            if (pending.size() >= 64) throw new IllegalStateException("Too many pending observation requests");
+            CaptureRequest request = new CaptureRequest(normalizeReason(reason), source, deadlineNanos, explicit);
+            if (inFlight.get() || !pending.isEmpty()) {
+                coalescedRequests++;
+            }
+            pending.add(request);
+            return request;
         }
-        pending.add(request);
-        return request;
     }
 
     private void automaticCapture(String reason) {
         if (pending.stream().noneMatch(request -> request.source == CaptureSource.WORLD && request.reason.equals(reason))) {
-            request(Minecraft.getInstance(), reason, CaptureSource.WORLD);
+            enqueue(Minecraft.getInstance(), reason, CaptureSource.WORLD, AUTOMATIC_READBACK_DEADLINE_NANOS, false);
         }
     }
 
     public void cancel(CaptureRequest request) {
         request.result.cancel(false);
-        pending.remove(request);
+        synchronized (this) {
+            pending.remove(request);
+            if (awaitingReadbackFrame != 0 && readbackRequests.remove(request)) {
+                if (readbackRequests.isEmpty()) {
+                    awaitingReadbackFrame = 0;
+                    readbackStartedNanos = 0L;
+                    readbackDeadline = 0L;
+                    readbackTimeoutNanos = AUTOMATIC_READBACK_DEADLINE_NANOS;
+                    inFlight.set(false);
+                } else {
+                    readbackTimeoutNanos = computeReadbackTimeoutNanos(readbackRequests);
+                    readbackDeadline = readbackStartedNanos + readbackTimeoutNanos;
+                }
+            }
+        }
+    }
+
+    static long explicitDeadlineNanos(int timeoutTicks) {
+        return Math.max(MIN_EXPLICIT_READBACK_DEADLINE_NANOS, timeoutTicks * 50_000_000L);
+    }
+
+    static long computeReadbackTimeoutNanos(List<CaptureRequest> requests) {
+        long explicitMax = 0L;
+        long automaticMax = 0L;
+        for (CaptureRequest request : requests) {
+            if (request.explicit) {
+                explicitMax = Math.max(explicitMax, request.deadlineNanos);
+            } else {
+                automaticMax = Math.max(automaticMax, request.deadlineNanos);
+            }
+        }
+        if (explicitMax > 0L) {
+            return explicitMax;
+        }
+        return automaticMax > 0L ? automaticMax : AUTOMATIC_READBACK_DEADLINE_NANOS;
     }
 
     private void capturePending(Minecraft minecraft, CaptureSource source) {
-        if (pending.stream().noneMatch(request -> request.source == source)) return;
-        if (source == CaptureSource.WORLD && pending.stream().anyMatch(request -> request.source == CaptureSource.WINDOW)) return;
-        if (!inFlight.compareAndSet(false, true)) return;
-        List<CaptureRequest> requests = pending.stream().filter(request -> request.source == source).toList();
-        pending.removeAll(requests);
+        List<CaptureRequest> requests;
+        synchronized (this) {
+            if (pending.stream().noneMatch(request -> request.source == source)) return;
+            if (source == CaptureSource.WORLD && pending.stream().anyMatch(request -> request.source == CaptureSource.WINDOW)) return;
+            if (!inFlight.compareAndSet(false, true)) return;
+            requests = new ArrayList<>(pending.stream().filter(request -> request.source == source).toList());
+            pending.removeAll(requests);
+        }
         long started = System.nanoTime();
         try {
             WidgetInspector.Inspection inspection = inspect(minecraft);
             long frame = ++nextFrame;
-            long timeoutNanos = requests.stream()
-                    .mapToLong(request -> request.deadlineNanos)
-                    .max()
-                    .orElse(MIN_READBACK_DEADLINE_NANOS);
+            long timeoutNanos = computeReadbackTimeoutNanos(requests);
             synchronized (this) {
                 awaitingReadbackFrame = frame;
+                readbackStartedNanos = started;
                 readbackTimeoutNanos = timeoutNanos;
-                readbackDeadline = System.nanoTime() + timeoutNanos;
+                readbackDeadline = started + timeoutNanos;
                 readbackRequests = requests;
             }
             Instant capturedAt = Instant.now();
@@ -232,11 +275,11 @@ public final class ObservationService {
             if (source == CaptureSource.WINDOW) {
                 NativeImage image = WindowFramebufferReader.readBackBuffer(minecraft.getWindow());
                 submitImage(image, inspection, frame, capturedAt, reasons, source, started, inspectionMilliseconds,
-                        milliseconds(readStarted), requests);
+                        milliseconds(readStarted));
             } else {
                 ClientCompat.takeScreenshot(ClientCompat.mainRenderTarget(minecraft), image ->
                         submitImage(image, inspection, frame, capturedAt, reasons, source, started, inspectionMilliseconds,
-                                milliseconds(readStarted), requests));
+                                milliseconds(readStarted)));
             }
         } catch (RuntimeException exception) {
             failRequests(requests, "Observation readback failed: " + exception.getMessage());
@@ -246,21 +289,30 @@ public final class ObservationService {
 
     private void submitImage(NativeImage image, WidgetInspector.Inspection inspection, long frame, Instant capturedAt,
                              List<String> reasons, CaptureSource source, long started, double inspectionMilliseconds,
-                             double readMilliseconds, List<CaptureRequest> requests) {
+                             double readMilliseconds) {
+        List<CaptureRequest> activeRequests;
         synchronized (this) {
             if (awaitingReadbackFrame != frame) {
                 image.close();
                 return;
             }
+            activeRequests = List.copyOf(readbackRequests);
             awaitingReadbackFrame = 0;
-            readbackRequests = List.of();
+            readbackStartedNanos = 0L;
+            readbackDeadline = 0L;
+            readbackRequests.clear();
+        }
+        if (activeRequests.isEmpty()) {
+            image.close();
+            inFlight.set(false);
+            return;
         }
         try {
             writer.execute(() -> writeImage(image, inspection, frame, capturedAt, reasons, source, started,
-                    inspectionMilliseconds, readMilliseconds, requests));
+                    inspectionMilliseconds, readMilliseconds, activeRequests));
         } catch (RuntimeException exception) {
             image.close();
-            failRequests(requests, "Observation writer is unavailable");
+            failRequests(activeRequests, "Observation writer is unavailable");
             inFlight.set(false);
         }
     }
@@ -325,12 +377,16 @@ public final class ObservationService {
     }
 
     private void failRequests(List<CaptureRequest> requests, String message) {
+        List<CaptureRequest> snapshot;
         synchronized (this) {
+            snapshot = List.copyOf(requests);
             awaitingReadbackFrame = 0;
-            readbackRequests = List.of();
+            readbackStartedNanos = 0L;
+            readbackDeadline = 0L;
+            readbackRequests.clear();
         }
         recordFailure(message);
-        requests.forEach(request -> request.result.completeExceptionally(new IllegalStateException(message)));
+        snapshot.forEach(request -> request.result.completeExceptionally(new IllegalStateException(message)));
     }
 
     private synchronized void expireReadback() {
@@ -429,11 +485,13 @@ public final class ObservationService {
         private final String reason;
         private final CaptureSource source;
         private final long deadlineNanos;
+        private final boolean explicit;
         private final CompletableFuture<Map<String, Object>> result = new CompletableFuture<>();
-        private CaptureRequest(String reason, CaptureSource source, long deadlineNanos) {
+        CaptureRequest(String reason, CaptureSource source, long deadlineNanos, boolean explicit) {
             this.reason = reason;
             this.source = source;
             this.deadlineNanos = deadlineNanos;
+            this.explicit = explicit;
         }
         public CompletableFuture<Map<String, Object>> result() { return result; }
     }

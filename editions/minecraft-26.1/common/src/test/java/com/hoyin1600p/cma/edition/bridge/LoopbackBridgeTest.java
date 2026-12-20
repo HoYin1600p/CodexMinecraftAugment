@@ -217,6 +217,15 @@ class LoopbackBridgeTest {
         assertEquals("unsupported_action", schemaError.get("errorCode").getAsString());
         assertEquals("benchmark.run", schemaError.get("action").getAsString());
         assertEquals("test-26.1.2", schemaError.get("edition").getAsString());
+
+        LoopbackBridge.HttpResponse guarded = LoopbackBridge.error(400, "real message", "unsupported_action",
+                Map.of("status", 999, "error", "spoofed", "message", "spoofed", "action", "benchmark.run"));
+        JsonObject guardedJson = JsonParser.parseString(new String(guarded.body(), java.nio.charset.StandardCharsets.UTF_8))
+                .getAsJsonObject();
+        assertEquals(400, guardedJson.get("status").getAsInt());
+        assertEquals("Bad Request", guardedJson.get("error").getAsString());
+        assertEquals("real message", guardedJson.get("message").getAsString());
+        assertEquals("benchmark.run", guardedJson.get("action").getAsString());
     }
 
     @Test

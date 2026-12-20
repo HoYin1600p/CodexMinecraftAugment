@@ -6,9 +6,11 @@ import com.hoyin1600p.cma.api.ActionOutcome;
 import com.hoyin1600p.cma.api.ControlAction;
 import com.hoyin1600p.cma.control.BackgroundInput;
 import com.hoyin1600p.cma.control.ControlContext;
+import org.lwjgl.glfw.GLFW;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Optional;
 
 public final class ObservationActions {
     public static final int DEFAULT_CAPTURE_TIMEOUT_TICKS = 600;
@@ -38,32 +40,62 @@ public final class ObservationActions {
                 ObservationService service = CodexMinecraftAugment.observations();
                 long previousFrame = service.latestCompletedFrameId();
                 long previousFailures = service.status().failedCaptures();
-                String normalizedReason = ObservationService.normalizeReason(captureReason);
-                if (!service.requestCapture(captureReason, source)) {
+                Optional<ObservationService.CaptureTicket> ticketOpt = service.requestCaptureTicket(captureReason, source);
+                if (ticketOpt.isEmpty()) {
                     return tickContext -> ActionOutcome.failure("Observations are disabled in the CMA client config");
                 }
+                ObservationService.CaptureTicket ticket = ticketOpt.get();
+                String normalizedReason = ticket.normalizedReason();
                 return new ActionExecution() {
                     private int elapsed;
+                    private boolean settled;
 
                     @Override
                     public ActionOutcome tick(ControlContext tickContext) {
                         var completed = service.completedCaptureAfter(previousFrame, source, normalizedReason);
                         if (completed.isPresent()) {
+                            settled = true;
                             return ActionOutcome.success("Captured observation frame " + completed.get().frameId(),
                                     capturedFrameData(service, completed.get()));
                         }
                         if (service.status().failedCaptures() > previousFailures && !service.isPending(source, normalizedReason)) {
+                            settled = true;
                             return ActionOutcome.failure(service.status().latestError());
                         }
                         if (++elapsed >= timeoutTicks) {
+                            if (!settled) {
+                                settled = true;
+                                service.cancelPending(ticket);
+                            }
+                            String suffix = isWindowIconified(tickContext) ? " (window is minimized/iconified)" : "";
                             return ActionOutcome.failure(
-                                    "Observation readback did not complete within " + timeoutTicks + " ticks");
+                                    "Observation readback did not complete within " + timeoutTicks + " ticks" + suffix);
                         }
                         return null;
+                    }
+
+                    @Override
+                    public void cancel(ControlContext cancelContext) {
+                        if (!settled) {
+                            settled = true;
+                            service.cancelPending(ticket);
+                        }
                     }
                 };
             }
         };
+    }
+
+    private static boolean isWindowIconified(ControlContext context) {
+        try {
+            if (context == null || context.minecraft() == null || context.minecraft().getWindow() == null) {
+                return false;
+            }
+            long handle = context.minecraft().getWindow().getWindow();
+            return handle != 0L && GLFW.glfwGetWindowAttrib(handle, GLFW.GLFW_ICONIFIED) == GLFW.GLFW_TRUE;
+        } catch (RuntimeException | UnsatisfiedLinkError ignored) {
+            return false;
+        }
     }
 
     public static ControlAction clickElement(long frameId, String elementId, int button) {

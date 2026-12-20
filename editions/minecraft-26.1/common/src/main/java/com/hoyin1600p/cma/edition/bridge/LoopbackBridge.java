@@ -990,7 +990,7 @@ public final class LoopbackBridge implements AutoCloseable {
             value.put("errorCode", errorCode);
         }
         if (extraFields != null && !extraFields.isEmpty()) {
-            value.putAll(extraFields);
+            extraFields.forEach(value::putIfAbsent);
         }
         return json(status, value);
     }
