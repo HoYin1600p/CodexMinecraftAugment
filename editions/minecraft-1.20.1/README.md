@@ -1,6 +1,6 @@
 # CMA 1.20.1 edition (Fabric, Forge, and NeoForge)
 
-A standalone Minecraft 1.20.1 client-only edition sharing protocol v1 and the shared 123-action edition catalog across Fabric and Forge (`editions/minecraft-26.1` adds `+ui.hover` for 124). The root 1.18.2 build does not include it.
+A standalone Minecraft 1.20.1 client-only edition sharing protocol v1 and the shared 128-action edition catalog across Fabric, Forge, and NeoForge (`editions/minecraft-26.1` adds `+ui.hover` for 129). The root 1.18.2 build does not include it.
 
 ## Layout
 
@@ -14,9 +14,7 @@ A standalone Minecraft 1.20.1 client-only edition sharing protocol v1 and the sh
 
 ## Build
 
-Use a Java 17 JDK (set `JAVA_HOME_17` or `JAVA_HOME`); both loaders use the Java 17 toolchain, `--release 17`,
-`-Xlint:all` and `-Werror`, and Mojang official mappings. Fabric uses Loom's
-`officialMojangMappings()`, and Forge uses ForgeGradle's `official` mapping channel. Dependencies come from public Maven.
+Use a Java 17 toolchain (set `JAVA_HOME_17` or `JAVA_HOME`); all three loaders (Fabric, Forge, and NeoForge) compile Java 17 bytecode (`--release 17`, `-Xlint:all`, `-Werror`) against Mojang official mappings, while Gradle 8.14 / Loom 1.11 / ModDevGradle run on exact JDK 21. Fabric uses Loom's `officialMojangMappings()`, Forge uses ForgeGradle's `official` mapping channel, and NeoForge `47.1.106` uses `net.neoforged.moddev.legacyforge` `2.0.148`. Dependencies come from public Maven.
 
 ```powershell
 cd editions/minecraft-1.20.1
@@ -24,7 +22,7 @@ cd editions/minecraft-1.20.1
 ```
 
 On POSIX use `sh ./gradlew clean buildAll --parallel --max-workers=2`.
-`-Ploaders=fabric` or `-Ploaders=forge` selects a subset. Profile values can be passed as
+`-Ploaders=fabric`, `-Ploaders=forge`, or `-Ploaders=neoforge` selects a subset. Profile values can be passed as
 `-P<key>=<value>`; `buildAll` forwards the resolved Forge values to the nested build.
 The wrapper does not read a profile automatically.
 

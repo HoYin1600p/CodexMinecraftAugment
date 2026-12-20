@@ -63,9 +63,11 @@ Generated directly from `third_party/baritone/runtimes.json`.
 | `26.4/forge` | `source-build` | `MMZaini/baritone`, branch `26.4`, PR `cabaletta/baritone#5199` | `85d16b1169ea4889ece8f2d290a66d2ae3fd5b8f` | `baritone-unoptimized-forge-1.21.0+cma.src.85d16b1.jar` | 943595 | `4973B887A2C93E49CDD2EADCA12E0D0324C063A1E537BC512915E1513701DF40` | `mmzaini-baritone-26.4-85d16b1.bundle` (`E3356E1BA5A00E0392051A0BC41FA743554EA15D411D1E7EC0D689BC9DE5AFCB`) | unmodified |
 | `26.4/neoforge` | `source-build` | `MMZaini/baritone`, branch `26.4`, PR `cabaletta/baritone#5199` | `85d16b1169ea4889ece8f2d290a66d2ae3fd5b8f` | `baritone-unoptimized-neoforge-1.21.0+cma.src.85d16b1.jar` | 943682 | `D6AEE7F0F396A71E6E8DF9DC464A65D8D0670A24798AC00488953E6DED7405F8` | `mmzaini-baritone-26.4-85d16b1.bundle` (`E3356E1BA5A00E0392051A0BC41FA743554EA15D411D1E7EC0D689BC9DE5AFCB`) | unmodified |
 
-### Upstream Release Note (`1.18.2/fabric`)
+### Upstream Release Note (`1.18.2/fabric` and `1.19.2`)
 
 The official `cabaletta/baritone` `v1.8.6` Fabric asset (`baritone-unoptimized-fabric-1.8.6.jar`) was uploaded before GitHub added the release-asset `digest` API field (`githubDigest: null` as checked `2026-12-15T23:54:52Z`). It was verified against upstream `checksums.txt` SHA-1 `4833d7664db9eca20f5a0a177752ea532d9f14cf` and is pinned by SHA-256 `EC275E474C1ECD82BD012884934AD1860BA08E224E016C83D45E1B5A8A30BC6D` for every build.
+
+The official `cabaletta/baritone` `v1.9.4` Fabric and Forge assets (`baritone-unoptimized-fabric-1.9.4.jar`, `baritone-unoptimized-forge-1.9.4.jar`) also predated GitHub's release-asset `digest` API field (`githubDigest: null` as checked `2026-12-20T17:22:30Z`); their SHA-256 pins in `runtimes.json` are trust-on-first-use pins computed locally on initial download and strictly audited for zero native binaries, zero `dev/babbaj/**`, and zero nested JARs.
 
 ### `26.4` Upstream PR Provenance
 

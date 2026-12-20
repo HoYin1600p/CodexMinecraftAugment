@@ -173,7 +173,7 @@ GUIDES: dict[str, GuideCard] = {
 - `DisconnectedScreen` right after login: check server log for `ArgumentTypes ... Could not serialize` (corrupt commands packet from bad server start) before relaunching the client; restart the server cleanly.
 
 ## World Creation, Inventory & Capture Idempotency
-- `screen.create_world`: Forge 1.18.2 root and Fabric 1.18.2 call `Minecraft.createLevel` directly; 1.20.1+ editions drive `CreateWorldScreen` (`confirmExperimental=true` default, reports `experimentalConfirmed`; `gameMode` accepts `survival`, `creative`, `adventure`, or `spectator` per live schema) — follow with `wait.world` (controller resets while loading).
+- `screen.create_world`: Forge 1.18.2 root and Fabric 1.18.2 call `Minecraft.createLevel` directly; 1.19.2+ editions drive `CreateWorldScreen` (`confirmExperimental=true` default, reports `experimentalConfirmed`; `gameMode` accepts `survival`, `creative`, `adventure`, or `spectator` per live schema) — follow with `wait.world` (controller resets while loading).
 - `inventory.inspect`: root Forge supports `compact=true`; editions take NO arguments and reject `compact` with HTTP 400.
 - Idempotent capture scripts: fail on command no-op/red rejections, set `/gamemode spectator` before sky/camera `/tp` (gravity drops survival players), check `DeathScreen` before/after cases, and copy `observations/latest.jpg` immediately because the next capture overwrites it.
 - Window size comes from `options.txt` (`overrideWidth`/`overrideHeight`, `0` = 854x480), NOT Prism `instance.cfg`. KDE/KWin may refuse `client.resize` on maximized windows.
@@ -293,7 +293,7 @@ GUIDES: dict[str, GuideCard] = {
 | --- | --- | --- | --- | --- | --- |
 | 1.18.2 (root) | repo root | Forge 40.3.11+ | JDK 17 | 193 | Full catalog: vendored Baritone, JEI, shaders, DH, Spark, benchmarks, defense, `replay.*`/`actor.*`, `vault.*`, `clipboard.*`, `world.inspect.box` |
 | 1.18.2 | `editions/minecraft-1.18.2` | Fabric | JDK 17 | 128 | Official Baritone v1.8.6 release nested; direct `createLevel` for `screen.create_world` |
-| 1.19.2 | `editions/minecraft-1.19.2` | Fabric, Forge | JDK 17 target (Loom 1.11 / Gradle 8.14 needs exact JDK 21 to run Gradle) | 128 | Official Baritone v1.9.4 release nested; signed chat / `serverContent()`; SRG refmap on both loaders |
+| 1.19.2 | `editions/minecraft-1.19.2` | Fabric, Forge | JDK 17 target (Loom 1.11 / Gradle 8.14 needs exact JDK 21 to run Gradle) | 128 | Official Baritone v1.9.4 release nested; signed chat / `serverContent()`; Intermediary refmap on Fabric, SRG refmap on Forge |
 | 1.20.1 | `editions/minecraft-1.20.1` | Fabric, Forge, NeoForge | JDK 17 target (Loom 1.11 / Gradle 8.14 needs exact JDK 21 to run Gradle) | 128 | Pure-Java Baritone source build (`nether-pathfinder` excluded); legacy NeoForge `47.1.106` (`CMA-Loader: neoforge`, SRG refmap); nested ForgeGradle 6 uses `<gradle-home>-forge-nested` |
 | 1.20.4 | `editions/minecraft-1.20.4` | Fabric, Forge, NeoForge | JDK 17 target (Loom 1.11 / Gradle 8.14 needs exact JDK 21 to run Gradle) | 128 | Pure-Java Baritone source build (`nether-pathfinder` excluded); Forge `49.2.13` SRG refmap; NeoForge `20.4.253` (`META-INF/mods.toml` `[2,)`, `[[mixins]]`, no refmap) |
 | 1.20.6 | `editions/minecraft-1.20.6` | Fabric, Forge, NeoForge | JDK 21 | 128 | Pure-Java Baritone source build (`nether-pathfinder` excluded); Mojang names on Forge `50.2.17` & NeoForge `20.6.144` (no refmap) |
@@ -310,7 +310,7 @@ GUIDES: dict[str, GuideCard] = {
 - All 10 editions include native benchmarks (`benchmark.status`, `benchmark.configure`, `benchmark.preflight`, `benchmark.run`, `benchmark.abort`) with concurrent `status`/`abort` bypass and Vulkan-safe GPU timing (all 5 `benchmark.*` actions use `focusRequirement: "none"` on editions vs `"focused"` on root).
 - Editions omit root-only mod integrations (`jei.*`, `shader.*`, `dh.*`, `profile.*`, `defense.*`, `replay.*`, `actor.*`, `clipboard.*`, `vault.*`, `world.inspect.box`) and return **HTTP 503** on `/v1/control`.
 - Editions share the full `PlayerSafety` / `IncidentTracker` / `teleport.safe` / `MoveProgress` / `suppressMouseGrab` contract.
-- `inventory.inspect` takes no args on editions (rejects `compact=true` with HTTP 400). `screen.create_world` drives `CreateWorldScreen` on 1.20.1+ (`confirmExperimental=true`, `gameMode` accepts `survival`/`creative`/`adventure`/`spectator`).
+- `inventory.inspect` takes no args on editions (rejects `compact=true` with HTTP 400). `screen.create_world` drives `CreateWorldScreen` on 1.19.2+ (`confirmExperimental=true`, `gameMode` accepts `survival`/`creative`/`adventure`/`spectator`).
 
 ## Building, Output Layout & Parity (`cma targets`)
 - `cma targets list`: prints JSON matrix of every edition/version/loader, Java major, Git-stamped `modVersion` (`<ver>.<commitCount>.<shortSha>`), `jarPath`, and `jarExists` without invoking Gradle.
@@ -465,7 +465,7 @@ GUIDES: dict[str, GuideCard] = {
         body="""# Tier-1 CMA MCP Stdio Server (`cma mcp`)
 
 ## Transport, Registration & Tier Boundary
-- Pure stdlib Python 3.10+ MCP JSON-RPC 2.0 server over **stdio** (`2025-03-26` and `2024-11-05`), speaking CMA `loopback-http-v1` directly to all 7 editions with zero Java JAR rebuilds and zero open network ports.
+- Pure stdlib Python 3.10+ MCP JSON-RPC 2.0 server over **stdio** (`2025-03-26` and `2024-11-05`), speaking CMA `loopback-http-v1` directly to all 10 editions with zero Java JAR rebuilds and zero open network ports.
 - **Explicit registration boundary:** `install-cli.ps1` and `cma self-install` NEVER auto-edit Claude Code, Codex, Antigravity, or Cursor configs. Run read-only `cma mcp config [--client claude|codex|json] [--allow-lifecycle] [--default-instance <id>]` to print copy-paste registration snippets pinned to `cma_cli/_shim_entry.py`.
 - Strictly **Tier 1 (normal CMA)** with `cma_*` tool names (zero collision with Tier-2 Windows companion `minecraft-control` / `minecraft_*`). For multi-case test suites, still prefer `mc-check` specs over 1-action-per-turn driving.
 

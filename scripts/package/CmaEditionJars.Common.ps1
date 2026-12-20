@@ -733,20 +733,73 @@ function Get-CmaJarNestedBaritone {
                     -TargetKey $targetKey)
             }
             $srgMc = @('1.19.2', '1.20.1', '1.20.4')
+            if ($rootFlag -and -not $entryMap.ContainsKey('cma.refmap.json')) {
+                return (New-BaritoneCheckResult -Ok $false -Code 'missing_mixin_packaging' `
+                    -Reason "Root Forge JAR $([System.IO.Path]::GetFileName($Path)) is missing required production refmap cma.refmap.json." `
+                    -TargetKey $targetKey)
+            }
             if (-not $rootFlag -and ($srgMc -contains $mc) -and -not $entryMap.ContainsKey('cma.refmap.json')) {
                 return (New-BaritoneCheckResult -Ok $false -Code 'missing_mixin_packaging' `
                     -Reason "$loaderName $mc JAR $([System.IO.Path]::GetFileName($Path)) is missing required production refmap cma.refmap.json." `
                     -TargetKey $targetKey)
             }
-            if (-not $rootFlag -and (@('1.20.6', '1.21.1', '1.21.4') -contains $mc) -and $entryMap.ContainsKey('cma.refmap.json')) {
-                return (New-BaritoneCheckResult -Ok $false -Code 'unexpected_refmap' `
-                    -Reason "Mojmap $loaderName $mc JAR $([System.IO.Path]::GetFileName($Path)) must not ship cma.refmap.json." `
+            if (-not $rootFlag -and ((@('1.20.6', '1.21.1', '1.21.4') -contains $mc) -or $mc.StartsWith('26.'))) {
+                $danglingRefmaps = @()
+                foreach ($cfgEntryName in $entryMap.Keys) {
+                    if ($cfgEntryName -match '^cma[^/]*\.mixins\.json$') {
+                        $cfgReader = [System.IO.StreamReader]::new($entryMap[$cfgEntryName].Open(), [System.Text.UTF8Encoding]::new($false))
+                        try {
+                            $cfgJson = $cfgReader.ReadToEnd() | ConvertFrom-Json
+                            if ($cfgJson.PSObject.Properties['refmap'] -and -not [string]::IsNullOrWhiteSpace([string]$cfgJson.refmap)) {
+                                $danglingRefmaps += "$cfgEntryName`:$($cfgJson.refmap)"
+                            }
+                        } catch { } finally { $cfgReader.Dispose() }
+                    }
+                }
+                if ($entryMap.ContainsKey('cma.refmap.json') -or $danglingRefmaps.Count -gt 0) {
+                    return (New-BaritoneCheckResult -Ok $false -Code 'unexpected_refmap' `
+                        -Reason "Mojmap $loaderName $mc JAR $([System.IO.Path]::GetFileName($Path)) must not ship cma.refmap.json or dangling refmap declarations." `
+                        -TargetKey $targetKey)
+                }
+            }
+        } elseif ($loaderName -eq 'neoforge' -and ((@('1.20.4', '1.20.6', '1.21.1', '1.21.4', '1.21.8', '1.21.9') -contains $mc) -or $mc.StartsWith('26.'))) {
+            $tomlEntry = if ($entryMap.ContainsKey('META-INF/neoforge.mods.toml')) { $entryMap['META-INF/neoforge.mods.toml'] } elseif ($entryMap.ContainsKey('META-INF/mods.toml')) { $entryMap['META-INF/mods.toml'] } else { $null }
+            $tomlMixinConfigs = @()
+            if ($null -ne $tomlEntry) {
+                $tReader = [System.IO.StreamReader]::new($tomlEntry.Open(), [System.Text.UTF8Encoding]::new($false))
+                try {
+                    $inMixins = $false
+                    foreach ($rawLn in (($tReader.ReadToEnd() -replace "`r`n", "`n" -replace "`r", "`n") -split "`n")) {
+                        $ln = $rawLn.Trim()
+                        if ($ln -match '^\[\[\s*mixins\s*\]\]$') { $inMixins = $true; continue }
+                        if ($ln.StartsWith('[')) { $inMixins = $false; continue }
+                        if ($inMixins -and $ln -match '^config\s*=\s*["'']([^"'']+)["'']') {
+                            $tomlMixinConfigs += $Matches[1].Trim()
+                        }
+                    }
+                } finally { $tReader.Dispose() }
+            }
+            $missingTomlMixins = @(@('cma.mixins.json', 'cma.neoforge.mixins.json') | Where-Object { $tomlMixinConfigs -notcontains $_ })
+            if ($missingTomlMixins.Count -gt 0) {
+                return (New-BaritoneCheckResult -Ok $false -Code 'missing_mixin_packaging' `
+                    -Reason "NeoForge $mc JAR $([System.IO.Path]::GetFileName($Path)) [[mixins]] is missing required config(s): $($missingTomlMixins -join ', ')." `
                     -TargetKey $targetKey)
             }
-        } elseif ($loaderName -eq 'neoforge' -and (@('1.20.4', '1.20.6', '1.21.1', '1.21.4', '1.21.8', '1.21.9') -contains $mc)) {
-            if ($entryMap.ContainsKey('cma.refmap.json')) {
+            $danglingRefmaps = @()
+            foreach ($cfgEntryName in $entryMap.Keys) {
+                if ($cfgEntryName -match '^cma[^/]*\.mixins\.json$') {
+                    $cfgReader = [System.IO.StreamReader]::new($entryMap[$cfgEntryName].Open(), [System.Text.UTF8Encoding]::new($false))
+                    try {
+                        $cfgJson = $cfgReader.ReadToEnd() | ConvertFrom-Json
+                        if ($cfgJson.PSObject.Properties['refmap'] -and -not [string]::IsNullOrWhiteSpace([string]$cfgJson.refmap)) {
+                            $danglingRefmaps += "$cfgEntryName`:$($cfgJson.refmap)"
+                        }
+                    } catch { } finally { $cfgReader.Dispose() }
+                }
+            }
+            if ($entryMap.ContainsKey('cma.refmap.json') -or $danglingRefmaps.Count -gt 0) {
                 return (New-BaritoneCheckResult -Ok $false -Code 'unexpected_refmap' `
-                    -Reason "Mojmap neoforge $mc JAR $([System.IO.Path]::GetFileName($Path)) must not ship cma.refmap.json." `
+                    -Reason "Mojmap neoforge $mc JAR $([System.IO.Path]::GetFileName($Path)) must not ship cma.refmap.json or dangling refmap declarations." `
                     -TargetKey $targetKey)
             }
         }

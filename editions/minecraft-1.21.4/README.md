@@ -85,7 +85,7 @@ The bridge binds IPv4 loopback and retains protocol v1 authentication, arming an
 | Benchmarks | `benchmark.preflight`, `benchmark.configure`, `benchmark.run`, `benchmark.status`, `benchmark.abort` |
 | Client | `client.hud`, `client.resize`, `client.disconnect`, `client.quit`, `client.fullscreen`, `client.render_distance`, `client.gui_scale`, `client.video_settings`, `client.reload_resources` |
 | Input | `key.press`, `key.release`, `key.tap`, `key.release_all`, `key.raw`, `mouse.scroll`, `input.apply`, `input.pulse`, `input.catalog`, `input.bindings`, `input.conflicts`, `input.recent`, `input.trace`, `window.pointer`, `window.button`, `window.click`, `window.scroll`, `window.key`, `window.type`, `window.release` |
-| Inventory and recipes | `inventory.inspect`, `inventory.tooltip`, `inventory.select`, `inventory.click`, `recipe.search`, `recipe.plan`, `recipe.craft` (integrated-server RecipeManager in singleplayer, synchronized RecipeHolder values on servers; the result names the source) |
+| Inventory and recipes | `inventory.inspect`, `inventory.tooltip`, `inventory.select`, `inventory.click`, `recipe.search`, `recipe.plan`, `recipe.craft` (integrated-server `RecipeManager` / `RecipeHolder<?>` in singleplayer, `client_recipe_book` `RecipeDisplayEntry` records with numeric `displayId` on servers; the result names the source) |
 | Baritone | `baritone.goto`, `baritone.stop`, `baritone.policy`, `baritone.status` |
 | World | `world.inspect.block`, `world.inspect.ticks`, `world.pick_block`, `world.inspect.blocks`, `world.inspect.crosshair`, `world.inspect.entities`, `world.aim.block`, `world.aim.point`, `world.aim.entity`, `world.use.block`, `world.use.entity`, `world.attack.entity`, `world.mine.block`, `world.find.nearest`, `world.find.connected`, `world.checkpoint.save`/`list`/`return`/`delete`/`clear` (checkpoints last for the session), `world.harvest.tree` |
 | Screens | `screen.enter_world`, `screen.worlds`, `screen.open_world`, `screen.create_world`, `screen.servers`, `screen.join_server`, `screen.connect`, `screen.respawn`, `screen.open_pause_menu`, `screen.open_mod_config` (NeoForge `IConfigScreenFactory`; Forge `ConfigScreenHandler`; Fabric through Mod Menu when installed), `screen.close`, `screen.inspect`, `screen.creative_tab`, `ui.click`, `ui.scroll` (with `modifiers`), `ui.key`, `ui.type`, `ui.replace_text`, `ui.gesture` |
@@ -98,9 +98,10 @@ The bridge binds IPv4 loopback and retains protocol v1 authentication, arming an
   existing world (`selectWorld.backupQuestion.experimental`) is answered with "I know what I'm doing!" (no backup), and the
   result reports `experimentalConfirmed`.
   Hardcore disables cheats as vanilla does. Adventure and spectator require a later `/gamemode`.
-- Recipes use `RecipeHolder<?>` and RecipeManager. Exact recipe IDs, types and serializers are available
-  on servers; there are no numeric display IDs. Multiplayer search still covers unlocked recipes.
-  Special recipes cannot provide an exact static craft plan.
+- Recipes use the integrated server's `RecipeManager` (`RecipeHolder<?>`) in singleplayer, while multiplayer
+  clients receive `RecipeDisplayEntry` records (with numeric `displayId` rather than exact server recipe resource IDs,
+  serializers, or `special` flags; passing an exact `recipeId` on remote servers fails with `IllegalArgumentException`)
+  for unlocked recipes. Special recipes cannot provide an exact static craft plan.
 - GUI actions use raw key, character and mouse callbacks. Modifiers and virtual pointers stay scoped
   to the request; they do not move the desktop cursor. Supplementary text uses UTF-16 character callbacks.
 - Crosshair actions refresh `GameRenderer.pick`, including entity occlusion and loader/mod retargeting.

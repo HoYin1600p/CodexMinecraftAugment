@@ -88,9 +88,6 @@ public final class BenchmarkCompat {
         }
         ServerLevel serverLevel = server.getLevel(minecraft.level.dimension());
         if (serverLevel == null) {
-            serverLevel = server.overworld();
-        }
-        if (serverLevel == null) {
             return null;
         }
         return Boolean.valueOf(serverLevel.getGameRules().getBoolean(GameRules.RULE_DAYLIGHT));

@@ -157,10 +157,12 @@ def _make_edition_jar(
             zf.writestr("fabric.mod.json", json.dumps(fmod))
         else:
             toml_name = "META-INF/neoforge.mods.toml" if loader == "neoforge" else "META-INF/mods.toml"
+            mixins_toml = '[[mixins]]\nconfig="cma.mixins.json"\n[[mixins]]\nconfig="cma.neoforge.mixins.json"\n' if loader == "neoforge" else ""
             zf.writestr(
                 toml_name,
                 'modLoader="javafml"\nloaderVersion="[1,)"\n'
                 '[[mods]]\nmodId="cma"\nversion="0.3.0"\n'
+                f"{mixins_toml}"
                 f'[[dependencies.cma]]\nmodId="{loader}"\nmandatory=true\nversionRange="[1,)"\n'
                 f'[[dependencies.cma]]\nmodId="minecraft"\nmandatory=true\nversionRange="{mc_range}"\n',
             )
@@ -726,6 +728,118 @@ class TargetsAndJdkSelectionTests(unittest.TestCase):
             res_f1206 = verify_jar(f1206_jar, expected_mc="1.20.6", expected_loader="forge", runtimes_path=rt_legacy_path)
             self.assertTrue(res_f1206["valid"])
 
+            # Negative: contradictory loader markers (cma.forge.mixins.json + CMA-Loader: neoforge) -> loader_mismatch
+            bad_contra = tmp_path / "bad-contra-1.20.1.jar"
+            with zipfile.ZipFile(bad_contra, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                zf.writestr("META-INF/licenses/cma-GPL-3.0.txt", "GNU GENERAL PUBLIC LICENSE Version 3\n")
+                zf.writestr("META-INF/licenses/baritone-LGPL-3.0-or-later.txt", "GNU LESSER GENERAL PUBLIC LICENSE Version 3\n")
+                zf.writestr(
+                    "META-INF/mods.toml",
+                    'modLoader="javafml"\nloaderVersion="[47,)"\n'
+                    '[[mods]]\nmodId="cma"\nversion="0.3.33"\n'
+                    '[[dependencies.cma]]\nmodId="forge"\nmandatory=true\nversionRange="[47.1,)"\n'
+                    '[[dependencies.cma]]\nmodId="minecraft"\nmandatory=true\nversionRange="[1.20.1]"\n',
+                )
+                zf.writestr("META-INF/MANIFEST.MF", "Manifest-Version: 1.0\nCMA-Loader: neoforge\nMixinConfigs: cma.mixins.json, cma.forge.mixins.json\n")
+                zf.writestr("cma.forge.mixins.json", "{}\n")
+                zf.writestr("cma.refmap.json", '{"mappings":{}}\n')
+                np_c = "META-INF/jarjar/baritone-unoptimized-forge-1.10.5+cma.src.ccccccc.jar"
+                zf.writestr(np_c, neo1201_bytes)
+                zf.writestr("META-INF/jarjar/metadata.json", json.dumps({"jars": [{"path": np_c, "version": {"range": "[1.10.5+cma.src.ccccccc]", "artifactVersion": "1.10.5+cma.src.ccccccc"}}]}))
+            with self.assertRaises(CmaError) as ctx_contra:
+                verify_jar(bad_contra, expected_mc="1.20.1", expected_loader="neoforge", runtimes_path=rt_legacy_path)
+            self.assertEqual(ctx_contra.exception.error_code, "loader_mismatch")
+
+            # Negative: Mojmap Forge 1.20.6 shipping cma.refmap.json -> unexpected_refmap
+            bad_refmap_file = _make_edition_jar(
+                tmp_path / "bad-refmap-1.20.6.jar",
+                loader="forge",
+                mc_range="[1.20.6]",
+                baritone_file="baritone-unoptimized-forge-1.10.8+cma.src.eeeeeee.jar",
+                baritone_bytes=f1206_bytes,
+                include_mixin_refmap=True,
+            )
+            with self.assertRaises(CmaError) as ctx_rf:
+                verify_jar(bad_refmap_file, expected_mc="1.20.6", expected_loader="forge", runtimes_path=rt_legacy_path)
+            self.assertEqual(ctx_rf.exception.error_code, "unexpected_refmap")
+
+            # Negative: Mojmap Forge 1.20.6 with leftover "refmap" key in cma.mixins.json -> unexpected_refmap
+            bad_dangling = tmp_path / "bad-dangling-1.20.6.jar"
+            with zipfile.ZipFile(bad_dangling, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                zf.writestr("META-INF/licenses/cma-GPL-3.0.txt", "GNU GENERAL PUBLIC LICENSE Version 3\n")
+                zf.writestr("META-INF/licenses/baritone-LGPL-3.0-or-later.txt", "GNU LESSER GENERAL PUBLIC LICENSE Version 3\n")
+                zf.writestr(
+                    "META-INF/mods.toml",
+                    'modLoader="javafml"\nloaderVersion="[50,)"\n'
+                    '[[mods]]\nmodId="cma"\nversion="0.3.33"\n'
+                    '[[dependencies.cma]]\nmodId="forge"\nmandatory=true\nversionRange="[50.2,)"\n'
+                    '[[dependencies.cma]]\nmodId="minecraft"\nmandatory=true\nversionRange="[1.20.6]"\n',
+                )
+                zf.writestr("META-INF/MANIFEST.MF", "Manifest-Version: 1.0\nMixinConfigs: cma.mixins.json, cma.forge.mixins.json\n")
+                zf.writestr("cma.mixins.json", '{"required":true,"refmap":"cma.refmap.json"}\n')
+                np_d = "META-INF/jarjar/baritone-unoptimized-forge-1.10.8+cma.src.eeeeeee.jar"
+                zf.writestr(np_d, f1206_bytes)
+                zf.writestr("META-INF/jarjar/metadata.json", json.dumps({"jars": [{"path": np_d, "version": {"range": "[1.10.8+cma.src.eeeeeee]", "artifactVersion": "1.10.8+cma.src.eeeeeee"}}]}))
+            with self.assertRaises(CmaError) as ctx_dang:
+                verify_jar(bad_dangling, expected_mc="1.20.6", expected_loader="forge", runtimes_path=rt_legacy_path)
+            self.assertEqual(ctx_dang.exception.error_code, "unexpected_refmap")
+
+            # Negative: Mojmap NeoForge 1.20.4 missing [[mixins]] -> missing_mixin_packaging
+            bad_neo_nomix = tmp_path / "bad-neo-nomix-1.20.4.jar"
+            with zipfile.ZipFile(bad_neo_nomix, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                zf.writestr("META-INF/licenses/cma-GPL-3.0.txt", "GNU GENERAL PUBLIC LICENSE Version 3\n")
+                zf.writestr("META-INF/licenses/baritone-LGPL-3.0-or-later.txt", "GNU LESSER GENERAL PUBLIC LICENSE Version 3\n")
+                zf.writestr(
+                    "META-INF/mods.toml",
+                    'modLoader="javafml"\nloaderVersion="[2,)"\n'
+                    '[[mods]]\nmodId="cma"\nversion="0.3.33"\n'
+                    '[[dependencies.cma]]\nmodId="neoforge"\nmandatory=true\nversionRange="[20.4,)"\n'
+                    '[[dependencies.cma]]\nmodId="minecraft"\nmandatory=true\nversionRange="[1.20.4]"\n',
+                )
+                zf.writestr("META-INF/MANIFEST.MF", "Manifest-Version: 1.0\nCMA-Loader: neoforge\n")
+                np_nm = "META-INF/jarjar/baritone-unoptimized-neoforge-1.10.7+cma.src.ddddddd.jar"
+                zf.writestr(np_nm, neo1204_bytes)
+                zf.writestr("META-INF/jarjar/metadata.json", json.dumps({"jars": [{"path": np_nm, "version": {"range": "[1.10.7+cma.src.ddddddd]", "artifactVersion": "1.10.7+cma.src.ddddddd"}}]}))
+            with self.assertRaises(CmaError) as ctx_nm:
+                verify_jar(bad_neo_nomix, expected_mc="1.20.4", expected_loader="neoforge", runtimes_path=rt_legacy_path)
+            self.assertEqual(ctx_nm.exception.error_code, "missing_mixin_packaging")
+
+            # Negative: NeoForge 1.20.1 missing SRG cma.refmap.json -> missing_mixin_packaging
+            bad_neo_noref = tmp_path / "bad-neo-noref-1.20.1.jar"
+            with zipfile.ZipFile(bad_neo_noref, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                zf.writestr("META-INF/licenses/cma-GPL-3.0.txt", "GNU GENERAL PUBLIC LICENSE Version 3\n")
+                zf.writestr("META-INF/licenses/baritone-LGPL-3.0-or-later.txt", "GNU LESSER GENERAL PUBLIC LICENSE Version 3\n")
+                zf.writestr(
+                    "META-INF/mods.toml",
+                    'modLoader="javafml"\nloaderVersion="[47,)"\n'
+                    '[[mods]]\nmodId="cma"\nversion="0.3.33"\n'
+                    '[[dependencies.cma]]\nmodId="forge"\nmandatory=true\nversionRange="[47.1,)"\n'
+                    '[[dependencies.cma]]\nmodId="minecraft"\nmandatory=true\nversionRange="[1.20.1]"\n',
+                )
+                zf.writestr("META-INF/MANIFEST.MF", "Manifest-Version: 1.0\nCMA-Loader: neoforge\nMixinConfigs: cma.mixins.json, cma.neoforge.mixins.json\n")
+                np_nr = "META-INF/jarjar/baritone-unoptimized-forge-1.10.5+cma.src.ccccccc.jar"
+                zf.writestr(np_nr, neo1201_bytes)
+                zf.writestr("META-INF/jarjar/metadata.json", json.dumps({"jars": [{"path": np_nr, "version": {"range": "[1.10.5+cma.src.ccccccc]", "artifactVersion": "1.10.5+cma.src.ccccccc"}}]}))
+            with self.assertRaises(CmaError) as ctx_nr:
+                verify_jar(bad_neo_noref, expected_mc="1.20.1", expected_loader="neoforge", runtimes_path=rt_legacy_path)
+            self.assertEqual(ctx_nr.exception.error_code, "missing_mixin_packaging")
+
+            # read_jar_metadata: CMA legacy NeoForge 1.20.1 -> neoforge, third-party Forge [47.2,) -> forge
+            from cma_cli.instance import read_jar_metadata
+            meta_cma_neo = read_jar_metadata(neo1201_jar)
+            self.assertEqual(meta_cma_neo["loader"], "neoforge")
+            tp_forge = tmp_path / "third-party-forge-1.20.1.jar"
+            with zipfile.ZipFile(tp_forge, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                zf.writestr(
+                    "META-INF/mods.toml",
+                    'modLoader="javafml"\nloaderVersion="[47,)"\n'
+                    '[[mods]]\nmodId="someothermod"\nversion="1.0.0"\n'
+                    '[[dependencies.someothermod]]\nmodId="forge"\nmandatory=true\nversionRange="[47.2,)"\n'
+                    '[[dependencies.someothermod]]\nmodId="minecraft"\nmandatory=true\nversionRange="[1.20.1,1.21)"\n',
+                )
+            meta_tp = read_jar_metadata(tp_forge)
+            self.assertEqual(meta_tp["loader"], "forge")
+
             # Duplicate nested Baritone -> multiple_baritone_runtimes
             dup_bar = _make_edition_jar(
                 tmp_path / "dup-bar.jar",
@@ -809,7 +923,7 @@ class TargetsAndJdkSelectionTests(unittest.TestCase):
             self.assertEqual(ctx.exception.error_code, "baritone_target_ambiguous")
 
             # not-embedded opt-out passes with zero nested Baritone
-            opt_out = _make_edition_jar(tmp_path / "opt-out.jar", loader="forge", mc_range="[26.4]", include_baritone=False)
+            opt_out = _make_edition_jar(tmp_path / "opt-out.jar", loader="forge", mc_range="[26.4]", include_baritone=False, include_mixin_refmap=False)
             res_opt = verify_jar(opt_out, expected_mc="26.4", expected_loader="forge", runtimes_path=rt_path)
             self.assertTrue(res_opt["valid"])
             self.assertFalse(res_opt["baritone"]["embedded"])

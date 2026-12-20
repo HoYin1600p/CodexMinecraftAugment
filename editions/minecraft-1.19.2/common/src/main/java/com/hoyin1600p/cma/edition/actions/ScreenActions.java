@@ -403,10 +403,21 @@ final class ScreenActions {
     }
 
     private static boolean hasFormatter(EditBox box) {
-        String value = box.getValue();
-        StringBuilder formatted = new StringBuilder();
-        ((EditBoxAccessor) box).cma$formatter().apply(value, 0)
-                .accept((index, style, codepoint) -> { formatted.appendCodePoint(codepoint); return true; });
-        return !value.contentEquals(formatted);
+        try {
+            String value = box.getValue();
+            var formatter = ((EditBoxAccessor) box).cma$formatter();
+            if (value == null || formatter == null) {
+                return true;
+            }
+            StringBuilder formatted = new StringBuilder();
+            var sequence = formatter.apply(value, 0);
+            if (sequence == null) {
+                return true;
+            }
+            sequence.accept((index, style, codepoint) -> { formatted.appendCodePoint(codepoint); return true; });
+            return !value.contentEquals(formatted);
+        } catch (RuntimeException ignored) {
+            return true;
+        }
     }
 }

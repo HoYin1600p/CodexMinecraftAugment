@@ -51,7 +51,7 @@ public final class RecipeService {
                 ingredients.add(java.util.Arrays.stream(ingredient.getItems()).filter(stack -> !stack.isEmpty())
                         .map(stack -> Registry.ITEM.getKey(stack.getItem()).toString()).distinct().sorted().toList());
             }
-            result.add(new Candidate(recipe.getId().toString(), known ? index : null, recipe, output.copy(), List.copyOf(ingredients), known, true));
+            result.add(new Candidate(recipe.getId().toString(), known ? index : null, recipe, output.copy(), List.copyOf(ingredients), known, !recipe.isSpecial()));
         }
         return List.copyOf(result);
     }
@@ -116,7 +116,7 @@ public final class RecipeService {
         data.put("recipeId", recipe.id);
         data.put("recipeIdAvailable", recipe.holder != null);
         if (recipe.displayId != null) data.put("displayId", recipe.displayId);
-        data.put("recipeClass", recipe.holder.getClass().getName());
+        data.put("recipeClass", recipe.holder == null ? "unknown" : recipe.holder.getClass().getName());
         data.put("serializer", recipe.holder == null ? "unknown"
                 : Registry.RECIPE_SERIALIZER.getKey(recipe.holder.getSerializer()).toString());
         data.put("type", recipe.holder == null ? (recipe.crafting() ? "minecraft:crafting" : "unknown")
@@ -136,7 +136,7 @@ public final class RecipeService {
 
     private static List<String> limitations(Minecraft minecraft) {
         return List.of("Ingredient planning counts item IDs; NBT requirements and remainder behavior are verified by the server during crafting.",
-                "displayId is an edition-local recipe-list index; exact recipeId is available on 1.18.2 servers.");
+                "displayId is an edition-local recipe-list index; exact recipeId is available on 1.19.2 servers.");
     }
 
     public static Map<String, Integer> itemCounts(Minecraft minecraft) {

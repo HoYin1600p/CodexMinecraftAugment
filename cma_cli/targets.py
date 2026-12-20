@@ -132,11 +132,13 @@ def _extract_java_major(version_str: str) -> int | None:
 
 def _probe_jdk_home(candidate_home: Path, source: str) -> dict[str, Any] | None:
     java_name = "java.exe" if is_windows() else "java"
+    javac_name = "javac.exe" if is_windows() else "javac"
     java_exe = candidate_home / "bin" / java_name
-    if not java_exe.is_file():
+    javac_exe = candidate_home / "bin" / javac_name
+    if not java_exe.is_file() or not javac_exe.is_file():
         # macOS JDK bundles place Home under Contents/Home
         mac_home = candidate_home / "Contents" / "Home"
-        if (mac_home / "bin" / java_name).is_file():
+        if (mac_home / "bin" / java_name).is_file() and (mac_home / "bin" / javac_name).is_file():
             candidate_home = mac_home
             java_exe = mac_home / "bin" / java_name
         else:
@@ -703,7 +705,7 @@ def verify_jar(
             in_mixins_tbl = False
             for _raw_ln in metadata_text.splitlines():
                 _ln = _raw_ln.strip()
-                if _ln == "[[mixins]]":
+                if re.match(r"^\[\[\s*mixins\s*\]\]$", _ln):
                     in_mixins_tbl = True
                     continue
                 if _ln.startswith("["):
@@ -781,12 +783,13 @@ def verify_jar(
                 f"Forge {resolved_mc} JAR {path.name} is missing required production refmap cma.refmap.json.",
                 code="missing_mixin_packaging",
             )
-        if resolved_mc in {"1.20.6", "1.21.1", "1.21.4"} and (has_mixin_refmap or dangling_refmap_configs):
-            raise CmaError(
-                f"Mojmap Forge {resolved_mc} JAR {path.name} must not ship cma.refmap.json or dangling refmap declarations "
-                f"(has_refmap={has_mixin_refmap}, dangling={dangling_refmap_configs}).",
-                code="unexpected_refmap",
-            )
+        if resolved_mc in {"1.20.6", "1.21.1", "1.21.4"} or resolved_mc.startswith("26."):
+            if has_mixin_refmap or dangling_refmap_configs:
+                raise CmaError(
+                    f"Mojmap Forge {resolved_mc} JAR {path.name} must not ship cma.refmap.json or dangling refmap declarations "
+                    f"(has_refmap={has_mixin_refmap}, dangling={dangling_refmap_configs}).",
+                    code="unexpected_refmap",
+                )
     elif loader == "neoforge":
         if resolved_mc == "1.20.1":
             required_manifest_mixins = ["cma.mixins.json", "cma.neoforge.mixins.json"]
@@ -802,7 +805,7 @@ def verify_jar(
                     f"NeoForge 1.20.1 JAR {path.name} is missing required SRG refmap cma.refmap.json.",
                     code="missing_mixin_packaging",
                 )
-        elif resolved_mc in {"1.20.4", "1.20.6", "1.21.1", "1.21.4", "1.21.8", "1.21.9"}:
+        elif resolved_mc in {"1.20.4", "1.20.6", "1.21.1", "1.21.4", "1.21.8", "1.21.9"} or resolved_mc.startswith("26."):
             if "cma.mixins.json" not in toml_mixin_configs or "cma.neoforge.mixins.json" not in toml_mixin_configs:
                 raise CmaError(
                     f"NeoForge {resolved_mc} JAR {path.name} {metadata_entry} [[mixins]] is missing required config(s) "

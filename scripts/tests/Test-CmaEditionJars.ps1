@@ -98,7 +98,9 @@ function New-CmaTestJar(
         $entries['fabric.mod.json'] = ($fmod | ConvertTo-Json -Depth 6)
     } else {
         $file = if ($Loader -eq 'neoforge') { 'META-INF/neoforge.mods.toml' } else { 'META-INF/mods.toml' }
+        $mixinsToml = if ($Loader -eq 'neoforge') { "[[mixins]]`nconfig=`"cma.mixins.json`"`n[[mixins]]`nconfig=`"cma.neoforge.mixins.json`"`n" } else { '' }
         $entries[$file] = "modLoader=`"javafml`"`nloaderVersion=`"[1,)`"`n[[mods]]`nmodId=`"cma`"`nversion=`"1.0`"`n" +
+            $mixinsToml +
             "[[dependencies.cma]]`nmodId=`"$Loader`"`nmandatory=true`nversionRange=`"[1,)`"`n" +
             "[[dependencies.cma]]`nmodId=`"minecraft`"`nmandatory=true`nversionRange=`"$Range`"`n"
         if ($Loader -eq 'forge' -and -not $OmitManifestMixins) {
@@ -584,6 +586,30 @@ param([string]$GameRoot, [string]$RepositoryRoot, [string]$RuntimeRoot, [switch]
     New-CmaTestJar $notEmbBad 'forge' '[26.4]'
     $resNotEmbBad = Get-CmaJarNestedBaritone -Path $notEmbBad -MinecraftVersion '26.4' -Loader 'forge' -RuntimesPath $testRuntimesPath
     Assert-True (-not $resNotEmbBad.ok -and $resNotEmbBad.code -eq 'baritone_runtime_mismatch') "not-embedded opt-out fails if Baritone is unexpectedly embedded"
+
+    # Legacy NeoForge classification (CMA-Loader: neoforge -> neoforge) vs third-party Forge [47.2,) -> forge
+    $neoLegacyJar = Join-Path $barDir 'cma-legacy-neo-1.20.1.jar'
+    New-ZipFile $neoLegacyJar @{
+        'META-INF/mods.toml' = "modLoader=`"javafml`"`nloaderVersion=`"[47,)`"`n[[mods]]`nmodId=`"cma`"`nversion=`"0.3.33`"`n[[dependencies.cma]]`nmodId=`"forge`"`nmandatory=true`nversionRange=`"[47.1,)`"`n[[dependencies.cma]]`nmodId=`"minecraft`"`nmandatory=true`nversionRange=`"[1.20.1]`"`n"
+        'META-INF/MANIFEST.MF' = "Manifest-Version: 1.0`nCMA-Loader: neoforge`nMixinConfigs: cma.mixins.json, cma.neoforge.mixins.json`n"
+    }
+    Assert-True ((Get-CmaJarMetadata -Path $neoLegacyJar).loader -eq 'neoforge') 'CMA legacy NeoForge 1.20.1 classifies as neoforge'
+
+    $tpForgeJar = Join-Path $barDir 'third-party-forge-1.20.1.jar'
+    New-ZipFile $tpForgeJar @{
+        'META-INF/mods.toml' = "modLoader=`"javafml`"`nloaderVersion=`"[47,)`"`n[[mods]]`nmodId=`"someothermod`"`nversion=`"1.0.0`"`n[[dependencies.someothermod]]`nmodId=`"forge`"`nmandatory=true`nversionRange=`"[47.2,)`"`n[[dependencies.someothermod]]`nmodId=`"minecraft`"`nmandatory=true`nversionRange=`"[1.20.1,1.21)`"`n"
+    }
+    Assert-True ((Get-CmaJarMetadata -Path $tpForgeJar).loader -eq 'forge') 'third-party Forge [47.2,) classifies as forge'
+
+    # Negative: Mojmap NeoForge missing [[mixins]] fails closed
+    $neoNoMixJar = Join-Path $barDir 'neo-nomix-26.2.jar'
+    New-ZipFile $neoNoMixJar @{
+        'META-INF/licenses/cma-GPL-3.0.txt' = "GNU GENERAL PUBLIC LICENSE Version 3`n"
+        'META-INF/licenses/baritone-LGPL-3.0-or-later.txt' = "GNU LESSER GENERAL PUBLIC LICENSE Version 3`n"
+        'META-INF/neoforge.mods.toml' = "modLoader=`"javafml`"`nloaderVersion=`"[1,)`"`n[[mods]]`nmodId=`"cma`"`nversion=`"0.3.33`"`n[[dependencies.cma]]`nmodId=`"neoforge`"`nmandatory=true`nversionRange=`"[1,)`"`n[[dependencies.cma]]`nmodId=`"minecraft`"`nmandatory=true`nversionRange=`"[26.2]`"`n"
+    }
+    $resNeoNoMix = Get-CmaJarNestedBaritone -Path $neoNoMixJar -MinecraftVersion '26.2' -Loader 'neoforge' -RuntimesPath $testRuntimesPath
+    Assert-True (-not $resNeoNoMix.ok -and $resNeoNoMix.code -eq 'missing_mixin_packaging') "Mojmap NeoForge missing [[mixins]] fails closed: $($resNeoNoMix.code)"
 
     Write-Output 'CMA edition jar selection tests passed.'
 } finally {
