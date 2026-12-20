@@ -23,7 +23,11 @@ abstract class SectionRenderDispatcherUploadMixin {
             ChunkSectionLayer layer, CompiledSectionMesh mesh, ByteBuffer vertexBuffer, ByteBuffer indexBuffer,
             CallbackInfoReturnable<Boolean> callback
     ) {
-        if (BenchmarkInstrumentation.active() && Boolean.TRUE.equals(callback.getReturnValue())) {
+        if (BenchmarkInstrumentation.active()
+                && vertexBuffer != null
+                && mesh != null
+                && mesh.getSectionDraw(layer) != null
+                && Boolean.TRUE.equals(callback.getReturnValue())) {
             BenchmarkInstrumentation.uploadQueued();
         }
     }

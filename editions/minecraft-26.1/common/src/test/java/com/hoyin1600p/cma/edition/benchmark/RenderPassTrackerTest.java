@@ -75,4 +75,30 @@ class RenderPassTrackerTest {
         assertTrue(tracker.closeOpenGpu());
         assertFalse(tracker.endGpu());
     }
+
+    @Test
+    void beginGpuAloneDoesNotMarkTrialObservedOrDropFrames() {
+        EditionBenchmarkService.RenderPassTracker tracker = new EditionBenchmarkService.RenderPassTracker();
+        tracker.resetRun();
+
+        assertTrue(tracker.beginGpu());
+        assertTrue(tracker.endGpu());
+        assertFalse(tracker.trialObserved());
+        assertFalse(tracker.runObserved());
+        assertEquals(0L, tracker.consumeFrameCpuNanos());
+    }
+
+    @Test
+    void drainingFrameZeroPreventsStaleCpuLeakOnSkippedFrameOne() {
+        EditionBenchmarkService.RenderPassTracker tracker = new EditionBenchmarkService.RenderPassTracker();
+        tracker.resetRun();
+
+        // Frame 0 finishes a render pass before Frame 1 initializes previousFrameStartNanos.
+        assertTrue(tracker.beginCpu(100L));
+        assertTrue(tracker.endCpu(600L));
+        assertEquals(500L, tracker.consumeFrameCpuNanos());
+
+        // Frame 1 skips rendering: must report -1L rather than Frame 0's 500L.
+        assertEquals(-1L, tracker.consumeFrameCpuNanos());
+    }
 }
