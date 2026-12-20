@@ -134,6 +134,69 @@
       "reproducible": true,
       "builtAt": "2026-12-16T00:05:48Z"
     },
+    "1.20.4/fabric": {
+      "kind": "source-build",
+      "repo": "cabaletta/baritone",
+      "branch": "1.20.4",
+      "commit": "8269aab8ce6980eb3f3bd89109e349993aa0c7b0",
+      "sourceBundleFile": "cabaletta-baritone-1.20.4-8269aab.bundle",
+      "sourceBundleSha256": "D4BDA6050249DB0B5A4007B83A823E8866ACF49C0CF1FB84C0DE0A4B888A6553",
+      "buildRecipe": "./gradlew --no-daemon --init-script <CMA_REPO>/third_party/baritone/cma-determinize.init.gradle -Pavailable_loaders=fabric :fabric:cmaUnoptimized",
+      "buildJdk": 17,
+      "patches": [
+        "1.20.4-exclude-nether-pathfinder"
+      ],
+      "artifactId": "baritone-unoptimized-fabric",
+      "version": "1.10.7+cma.src.8269aab",
+      "expectedModVersion": "1.10.7",
+      "file": "baritone-unoptimized-fabric-1.10.7+cma.src.8269aab.jar",
+      "bytes": 847681,
+      "sha256": "3081A1EE845625D94BEF7596EC5605F37F912BA6CCD08DB07898815A44FC4D0B",
+      "reproducible": null,
+      "builtAt": "2026-12-20T18:02:41Z"
+    },
+    "1.20.4/forge": {
+      "kind": "source-build",
+      "repo": "cabaletta/baritone",
+      "branch": "1.20.4",
+      "commit": "8269aab8ce6980eb3f3bd89109e349993aa0c7b0",
+      "sourceBundleFile": "cabaletta-baritone-1.20.4-8269aab.bundle",
+      "sourceBundleSha256": "D4BDA6050249DB0B5A4007B83A823E8866ACF49C0CF1FB84C0DE0A4B888A6553",
+      "buildRecipe": "./gradlew --no-daemon --init-script <CMA_REPO>/third_party/baritone/cma-determinize.init.gradle -Pavailable_loaders=forge :forge:cmaUnoptimized",
+      "buildJdk": 17,
+      "patches": [
+        "1.20.4-exclude-nether-pathfinder"
+      ],
+      "artifactId": "baritone-unoptimized-forge",
+      "version": "1.10.7+cma.src.8269aab",
+      "expectedModVersion": "1.10.7",
+      "file": "baritone-unoptimized-forge-1.10.7+cma.src.8269aab.jar",
+      "bytes": 857106,
+      "sha256": "2D40984F6A1F642D3CEAD2831FC3D336585BA67597EC0F814E1ACB1AD404985A",
+      "reproducible": null,
+      "builtAt": "2026-12-20T18:02:41Z"
+    },
+    "1.20.4/neoforge": {
+      "kind": "source-build",
+      "repo": "cabaletta/baritone",
+      "branch": "1.20.4",
+      "commit": "8269aab8ce6980eb3f3bd89109e349993aa0c7b0",
+      "sourceBundleFile": "cabaletta-baritone-1.20.4-8269aab.bundle",
+      "sourceBundleSha256": "D4BDA6050249DB0B5A4007B83A823E8866ACF49C0CF1FB84C0DE0A4B888A6553",
+      "buildRecipe": "./gradlew --no-daemon --init-script <CMA_REPO>/third_party/baritone/cma-determinize.init.gradle -Pavailable_loaders=neoforge :neoforge:cmaUnoptimized",
+      "buildJdk": 17,
+      "patches": [
+        "1.20.4-exclude-nether-pathfinder"
+      ],
+      "artifactId": "baritone-unoptimized-neoforge",
+      "version": "1.10.7+cma.src.8269aab",
+      "expectedModVersion": "1.10.7",
+      "file": "baritone-unoptimized-neoforge-1.10.7+cma.src.8269aab.jar",
+      "bytes": 858373,
+      "sha256": "EDC3440F64964E62CD95111AEDCD5B566FFB3976670C45016B7AD9C0DB6A7F5E",
+      "reproducible": null,
+      "builtAt": "2026-12-20T18:02:41Z"
+    },
     "1.21.1/fabric": {
       "kind": "source-build",
       "repo": "cabaletta/baritone",

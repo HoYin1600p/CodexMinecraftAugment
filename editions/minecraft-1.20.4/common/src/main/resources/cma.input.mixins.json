@@ -1,0 +1,19 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "refmap": "cma.refmap.json",
+  "package": "com.hoyin1600p.cma.edition.mixin.input",
+  "client": [
+    "KeyMappingClicks",
+    "KeyboardInput",
+    "MouseInput",
+    "MouseGrabMixin",
+    "KeyboardTrace",
+    "VirtualKeys",
+    "AxiomImGuiGlfwPollMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  },
+  "compatibilityLevel": "JAVA_17"
+}

@@ -1,0 +1,98 @@
+buildscript {
+    repositories {
+        maven { url = 'https://repo.spongepowered.org/repository/maven-public/' }
+        mavenCentral()
+    }
+    dependencies {
+        classpath 'org.spongepowered:mixingradle:0.7-SNAPSHOT'
+    }
+}
+
+plugins {
+    id 'java'
+    id 'net.minecraftforge.gradle'
+}
+apply plugin: 'org.spongepowered.mixin'
+
+def defaults = new Properties()
+file('../gradle.properties').withInputStream { defaults.load(it) }
+defaults.each { key, value -> if (!project.hasProperty(key.toString())) project.ext.set(key.toString(), value) }
+apply from: file('../../../gradle/cma-version.gradle')
+group = mod_group_id
+version = cmaResolveVersion(mod_version.toString(), file('../../..'))
+base.archivesName = "CodexMinecraftAugment-forge-${minecraft_version}"
+ext.editionRoot = file('..')
+repositories { mavenCentral() }
+apply from: file('../shared-sources.gradle')
+apply from: file('../../../gradle/cma-baritone.gradle')
+
+// Forge 1.20.4 patches @Deprecated onto BuiltInRegistries constants used by shared 26.1 edition sources.
+tasks.withType(JavaCompile).configureEach {
+    options.compilerArgs.add('-Xlint:-deprecation')
+}
+
+minecraft {
+    mappings channel: 'official', version: minecraft_version
+    runs {
+        client {
+            workingDirectory project.file('run')
+            mods { cma { source sourceSets.main } }
+        }
+    }
+}
+
+mixin {
+    add sourceSets.main, 'cma.refmap.json'
+    config 'cma.mixins.json'
+    config 'cma.screens.mixins.json'
+    config 'cma.observation.mixins.json'
+    config 'cma.input.mixins.json'
+    config 'cma.world.mixins.json'
+    config 'cma.client.mixins.json'
+    config 'cma-benchmark.mixins.json'
+    config 'cma.forge.mixins.json'
+}
+
+dependencies {
+    minecraft "net.minecraftforge:forge:${forge_version}"
+    annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
+    if (cmaBaritone.coord) {
+        implementation fg.deobf(cmaBaritone.coord)
+        if (cmaBaritone.embedded) {
+            jarJar(cmaBaritone.coord) {
+                jarJar.ranged(it, cmaBaritone.mavenRange)
+                jarJar.pin(it, cmaBaritone.version)
+            }
+        }
+    }
+}
+
+jarJar.enable()
+
+processResources {
+    inputs.properties(version: project.version.toString(), minecraftVersion: minecraft_version)
+    filesMatching('META-INF/mods.toml') {
+        expand(version: project.version.toString(), minecraft_version: minecraft_version)
+    }
+}
+
+def cmaForgeMixinConfigs = 'cma.mixins.json,cma.screens.mixins.json,cma.observation.mixins.json,cma.input.mixins.json,cma.world.mixins.json,cma.client.mixins.json,cma-benchmark.mixins.json,cma.forge.mixins.json'
+
+tasks.named('jar', Jar) {
+    if (cmaBaritone.embedded) {
+        archiveClassifier = 'slim'
+    }
+    manifest.attributes('MixinConfigs': cmaForgeMixinConfigs)
+    finalizedBy('reobfJar')
+}
+
+if (cmaBaritone.embedded) {
+    tasks.named('jarJar', Jar) {
+        archiveClassifier = ''
+        manifest.attributes('MixinConfigs': cmaForgeMixinConfigs)
+        finalizedBy('reobfJarJar')
+    }
+    tasks.named('assemble') {
+        dependsOn('jarJar')
+    }
+}

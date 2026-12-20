@@ -1,0 +1,40 @@
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev' version "${moddevgradle_version}"
+}
+base.archivesName = "CodexMinecraftAugment-neoforge-${minecraft_version}"
+apply from: file('../../../gradle/cma-baritone.gradle')
+neoForge {
+    version = neoforge_version
+    runs { client { client() } }
+    mods { cma { sourceSet(sourceSets.main) } }
+}
+dependencies {
+    if (cmaBaritone.coord) {
+        implementation cmaBaritone.coord
+        if (cmaBaritone.embedded) {
+            jarJar(cmaBaritone.coord) {
+                version {
+                    strictly cmaBaritone.versionRange
+                    prefer cmaBaritone.version
+                }
+            }
+        }
+    }
+}
+// ModDevGradle uses Mojang's official mappings by default; no Parchment overlay.
+// NeoForge 20.4.x reads META-INF/mods.toml (FML 2.0), not neoforge.mods.toml.
+processResources {
+    inputs.properties(version: project.version.toString(), minecraftVersion: minecraft_version,
+            neoforgeVersion: neoforge_version)
+    filesMatching('META-INF/mods.toml') {
+        expand(version: project.version.toString(), minecraft_version: minecraft_version,
+                neoforge_version: neoforge_version)
+    }
+    // NeoForge 20.4.x runs on Mojang names and does not use Loom's Fabric refmap.
+    filesMatching('cma*.mixins.json') { filter { it.contains('"refmap"') ? '' : it } }
+}
+// Corroborating internal loader marker for CMA jar inspection (mods.toml alone also matches Forge).
+tasks.named('jar', Jar) {
+    manifest.attributes('CMA-Loader': 'neoforge')
+}
