@@ -4,14 +4,14 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-final class BenchmarkAnalysis {
+public final class BenchmarkAnalysis {
     private static final double MATERIAL_CHANGE_PERCENT = 2.0D;
     private static final double VARIABILITY_WARNING_PERCENT = 5.0D;
 
     private BenchmarkAnalysis() {
     }
 
-    static BenchmarkResult.BaselineComparison compareBaseline(
+    public static BenchmarkResult.BaselineComparison compareBaseline(
             BenchmarkResult current,
             BenchmarkResult baseline,
             String sourceFile
@@ -55,7 +55,7 @@ final class BenchmarkAnalysis {
         return comparison;
     }
 
-    static List<BenchmarkResult.Finding> findings(BenchmarkResult result) {
+    public static List<BenchmarkResult.Finding> findings(BenchmarkResult result) {
         List<BenchmarkResult.Finding> findings = new ArrayList<>();
         if (!result.valid || !"Completed all measured trials".equals(result.stopReason)) {
             findings.add(finding("warning", "Run did not finish normally",

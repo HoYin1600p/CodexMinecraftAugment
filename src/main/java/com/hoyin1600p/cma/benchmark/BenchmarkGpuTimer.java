@@ -13,7 +13,7 @@ import java.util.List;
 import java.util.Map;
 
 /** Non-blocking OpenGL elapsed-time queries. Unsupported or occupied query targets are skipped. */
-final class BenchmarkGpuTimer {
+public final class BenchmarkGpuTimer {
     private static final int MAX_PENDING = 12;
 
     private final Deque<Pending> pending = new ArrayDeque<>();
@@ -27,7 +27,19 @@ final class BenchmarkGpuTimer {
     private String activeSegment = "unknown";
     private String unavailableReason = "not initialized";
 
-    void begin() {
+    public BenchmarkGpuTimer() {
+    }
+
+    public void begin() {
+        begin(true);
+    }
+
+    public void begin(boolean openGlContextAvailable) {
+        if (!openGlContextAvailable) {
+            supported = false;
+            unavailableReason = "OpenGL context unavailable (Vulkan backend)";
+            return;
+        }
         try {
             supported = GL.getCapabilities().OpenGL33 || GL.getCapabilities().GL_ARB_timer_query;
             unavailableReason = supported ? "" : "GL_ARB_timer_query/OpenGL 3.3 is unavailable";
@@ -37,7 +49,7 @@ final class BenchmarkGpuTimer {
         }
     }
 
-    void frameStart(long frame, String segment) {
+    public void frameStart(long frame, String segment) {
         poll();
         if (!supported || queryOpen || pending.size() >= MAX_PENDING) return;
         try {
@@ -55,7 +67,7 @@ final class BenchmarkGpuTimer {
         }
     }
 
-    void frameEnd() {
+    public void frameEnd() {
         if (!supported || !queryOpen) return;
         try {
             GL15.glEndQuery(GL33.GL_TIME_ELAPSED);
@@ -68,7 +80,7 @@ final class BenchmarkGpuTimer {
         }
     }
 
-    Result finish() {
+    public Result finish() {
         if (queryOpen) {
             try {
                 GL15.glEndQuery(GL33.GL_TIME_ELAPSED);
@@ -134,12 +146,12 @@ final class BenchmarkGpuTimer {
         return out;
     }
 
-    record Result(boolean supported, String unavailableReason, long[] nanos, Map<String, long[]> bySegment,
+    public record Result(boolean supported, String unavailableReason, long[] nanos, Map<String, long[]> bySegment,
                   Map<Long, Long> byFrame) {
-        Result(boolean supported, String unavailableReason, long[] nanos, Map<String, long[]> bySegment) {
+        public Result(boolean supported, String unavailableReason, long[] nanos, Map<String, long[]> bySegment) {
             this(supported, unavailableReason, nanos, bySegment, Map.of());
         }
-        long[] aligned(int count) {
+        public long[] aligned(int count) {
             long[] aligned = new long[count];
             java.util.Arrays.fill(aligned, -1L);
             byFrame.forEach((frame, nanos) -> { if (frame >= 0 && frame < count) aligned[frame.intValue()] = nanos; });

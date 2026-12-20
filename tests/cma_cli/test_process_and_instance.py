@@ -1883,6 +1883,148 @@ class ShadowInitAndReadyObserveTests(unittest.TestCase):
         self.assertEqual(enter_calls[0][2], 120)
         self.assertEqual(enter_calls[1][0], {"name": "TestWorld"})
 
+    def test_ready_instance_both_semantic_reads_failing_raises_observe_failed(self) -> None:
+        fake_inst = InstanceRecord(
+            {
+                "instanceId": "TestInst",
+                "name": "Test Instance",
+                "running": True,
+                "pid": 123,
+                "gameRoot": str(self.game_root),
+                "instancePath": str(self.inst_dir),
+                "processStartTimeUtc": "",
+            }
+        )
+
+        class _TimeoutAndBrokenSemanticClient:
+            def status(self) -> dict[str, object]:
+                return {"armed": True, "enabled": True}
+
+            def call_action(self, action: str, args: dict[str, object], **_kw: object):
+                if action == "observe.capture":
+                    return {
+                        "result": {
+                            "status": "FAILED",
+                            "message": "Observation readback did not complete within 30 seconds",
+                            "data": {},
+                        }
+                    }
+                if action in ("screen.inspect", "state.full"):
+                    raise BridgeError(f"{action} failed on bridge", code="action_failed")
+                raise AssertionError(f"Unexpected action: {action}")
+
+        # 1. Direct _inspect_ready_state raises observe_failed instead of returning empty dict
+        with self.assertRaises(BridgeError) as ctx_direct:
+            instance._inspect_ready_state(_TimeoutAndBrokenSemanticClient())
+        self.assertEqual(ctx_direct.exception.error_code, "observe_failed")
+
+        # 2. Healthy /v1/status + observe timeout + both semantic reads failing -> observe_failed (re-raised original timeout)
+        with (
+            mock.patch.object(
+                instance,
+                "_probe_instance_bridge",
+                return_value=(object(), _TimeoutAndBrokenSemanticClient(), {"armed": True, "enabled": True}),
+            ),
+            mock.patch.object(instance, "_sleep_lifecycle", return_value=None),
+        ):
+            with self.assertRaises(BridgeError) as ctx_timeout:
+                instance._ready_instance(fake_inst, prism_root=self.prism_root, menu_only=True)
+        self.assertEqual(ctx_timeout.exception.error_code, "observe_failed")
+        self.assertIn("readback", str(ctx_timeout.exception).lower())
+
+        # 3. skip_observe=True + both semantic reads failing -> observe_failed
+        with mock.patch.object(
+            instance,
+            "_probe_instance_bridge",
+            return_value=(object(), _TimeoutAndBrokenSemanticClient(), {"armed": True, "enabled": True}),
+        ):
+            with self.assertRaises(BridgeError) as ctx_skip:
+                instance._ready_instance(
+                    fake_inst, prism_root=self.prism_root, menu_only=True, skip_observe=True
+                )
+        self.assertEqual(ctx_skip.exception.error_code, "observe_failed")
+
+        # 4. Non-exception FAILED statuses on both semantic reads also raise observe_failed
+        class _StatusFailedSemanticClient:
+            def call_action(self, action: str, args: dict[str, object], **_kw: object):
+                return {"result": {"status": "FAILED", "message": f"{action} unavailable", "data": {}}}
+
+        with self.assertRaises(BridgeError) as ctx_status:
+            instance._inspect_ready_state(_StatusFailedSemanticClient())
+        self.assertEqual(ctx_status.exception.error_code, "observe_failed")
+
+    def test_ready_instance_clamps_timeout_ticks_to_bridge_max(self) -> None:
+        fake_inst = InstanceRecord(
+            {
+                "instanceId": "TestInst",
+                "name": "Test Instance",
+                "running": True,
+                "pid": 123,
+                "gameRoot": str(self.game_root),
+                "instancePath": str(self.inst_dir),
+                "processStartTimeUtc": "",
+            }
+        )
+        recorded: list[tuple[str, dict[str, object], int]] = []
+        entered = False
+
+        class _ClampedBridgeClient:
+            def call_action(
+                self, action: str, args: dict[str, object], *, timeout_ticks: int = 0, wall_timeout: int = 0
+            ):
+                nonlocal entered
+                recorded.append((action, dict(args), timeout_ticks))
+                if action in ("screen.enter_world", "screen.create_world"):
+                    entered = True
+                return {"result": {"status": "SUCCEEDED", "message": "ok", "data": {}}}
+
+            def latest_observation(self) -> dict[str, object]:
+                return {
+                    "observation": {
+                        "player": {"present": entered, "dimension": "minecraft:overworld"},
+                        "screen": {"className": ""},
+                    }
+                }
+
+        bridge_status = {"armed": True, "maxTimeoutTicks": 1200}
+
+        # Enter world with default timeout_seconds=300 (would be 6000 ticks unclamped)
+        with (
+            mock.patch.object(
+                instance, "_probe_instance_bridge", return_value=(object(), _ClampedBridgeClient(), bridge_status)
+            ),
+            mock.patch.object(instance, "_sleep_lifecycle", return_value=None),
+        ):
+            res_enter = instance._ready_instance(
+                fake_inst, prism_root=self.prism_root, world_name="ClampedWorld", timeout_seconds=300
+            )
+        self.assertTrue(res_enter["ready"]["playerPresent"])
+        enter_ticks = [t for act, _, t in recorded if act == "screen.enter_world"]
+        wait_ticks = [t for act, _, t in recorded if act == "wait.world"]
+        self.assertEqual(enter_ticks, [1200])
+        self.assertEqual(wait_ticks, [1200])
+        for act, args, _ in recorded:
+            if act == "wait.world":
+                self.assertLessEqual(int(args["timeoutTicks"]), 1200)
+
+        # Create world with default timeout_seconds=300
+        recorded.clear()
+        entered = False
+        with (
+            mock.patch.object(
+                instance, "_probe_instance_bridge", return_value=(object(), _ClampedBridgeClient(), bridge_status)
+            ),
+            mock.patch.object(instance, "_sleep_lifecycle", return_value=None),
+        ):
+            res_create = instance._ready_instance(
+                fake_inst, prism_root=self.prism_root, create_world_name="NewClampedWorld", timeout_seconds=300
+            )
+        self.assertTrue(res_create["ready"]["playerPresent"])
+        create_ticks = [t for act, _, t in recorded if act == "screen.create_world"]
+        create_wait_ticks = [t for act, _, t in recorded if act == "wait.world"]
+        self.assertEqual(create_ticks, [1200])
+        self.assertEqual(create_wait_ticks, [1200])
+
 
 if __name__ == "__main__":
     unittest.main()

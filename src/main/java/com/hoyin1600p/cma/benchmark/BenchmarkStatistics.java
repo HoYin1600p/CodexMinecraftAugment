@@ -1,10 +1,10 @@
 package com.hoyin1600p.cma.benchmark;
 
-final class BenchmarkStatistics {
+public final class BenchmarkStatistics {
     private BenchmarkStatistics() { }
 
     /** Two-sided 95% Student-t critical value for the actual integer degrees of freedom. */
-    static double critical95(int degreesOfFreedom) {
+    public static double critical95(int degreesOfFreedom) {
         if (degreesOfFreedom < 1) throw new IllegalArgumentException("Positive degrees of freedom required");
         double low = 0, high = 32;
         for (int iteration = 0; iteration < 64; iteration++) {

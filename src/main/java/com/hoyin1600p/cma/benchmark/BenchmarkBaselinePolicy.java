@@ -4,8 +4,10 @@ import com.google.gson.*;
 import java.util.*;
 
 /** Only exact, declared file/mod entries may differ; hardware/world/workload checks remain mandatory. */
-final class BenchmarkBaselinePolicy {
-    static List<String> validate(Object requested) {
+public final class BenchmarkBaselinePolicy {
+    private BenchmarkBaselinePolicy() { }
+
+    public static List<String> validate(Object requested) {
         if (!(requested instanceof List<?> list) || list.size() > 16) throw new IllegalArgumentException("independentVariables must be an array of at most 16 exact entries");
         List<String> out = new ArrayList<>();
         for (Object value : list) {
@@ -18,7 +20,7 @@ final class BenchmarkBaselinePolicy {
         return List.copyOf(out);
     }
 
-    static JsonObject withoutDeclared(JsonObject original, List<String> variables) {
+    public static JsonObject withoutDeclared(JsonObject original, List<String> variables) {
         JsonObject copy = original.deepCopy();
         for (String path : variables) {
             String[] parts = path.split("/", 2);
@@ -28,7 +30,7 @@ final class BenchmarkBaselinePolicy {
         return copy;
     }
 
-    static Map<String, Object> changes(JsonObject before, JsonObject after, List<String> variables) {
+    public static Map<String, Object> changes(JsonObject before, JsonObject after, List<String> variables) {
         Map<String, Object> changes = new LinkedHashMap<>();
         for (String path : variables) {
             String[] parts = path.split("/", 2);

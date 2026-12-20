@@ -5122,6 +5122,69 @@ class TestMcpServerEndToEnd(unittest.TestCase):
                 out_stream.close()
                 reader.close()
 
+    def test_no_repo_shadow_workspace_and_no_observe_forwarding(self) -> None:
+        # 1. No-repo mode mirrors _resolve_cli_roots: never creates $WORKSPACES/<basename(cwd)>
+        no_repo_shadow = self.tmp_root / "no-repo-shadow"
+        no_repo_cwd = self.tmp_root / "unrelated-cwd-name"
+        no_repo_cwd.mkdir(parents=True, exist_ok=True)
+        srv_norepo = CmaMcpServer(
+            repo=None,
+            prism=self.prism_root,
+            shadow=no_repo_shadow,
+            allow_lifecycle=True,
+        )
+        old_cwd = Path.cwd()
+        try:
+            os.chdir(no_repo_cwd)
+            with mock.patch.object(
+                mcp_mod,
+                "resolve_paths",
+                side_effect=UsageError("Repository not found", code="repo_not_found"),
+            ):
+                p_root, s_ws = srv_norepo._resolve_prism_and_shadow(ensure_shadow=True)
+        finally:
+            os.chdir(old_cwd)
+        self.assertEqual(p_root, Path(os.path.abspath(str(self.prism_root))))
+        expected_ws = Path(os.path.abspath(str(no_repo_shadow))) / "CodexMinecraftAugment"
+        self.assertEqual(s_ws, expected_ws)
+        self.assertFalse((no_repo_shadow / "unrelated-cwd-name").exists())
+        self.assertFalse(expected_ws.exists())
+
+        # Existing markerless CodexMinecraftAugment dir fails closed on ensure_shadow=True
+        expected_ws.mkdir(parents=True, exist_ok=True)
+        with mock.patch.object(
+            mcp_mod,
+            "resolve_paths",
+            side_effect=UsageError("Repository not found", code="repo_not_found"),
+        ):
+            with self.assertRaises(SafetyError) as ctx_col:
+                srv_norepo._resolve_prism_and_shadow(ensure_shadow=True)
+        self.assertEqual(ctx_col.exception.error_code, "shadow_collision")
+
+        # 2. cma_instance_ready exposes no_observe boolean and forwards skip_observe
+        srv = self._make_server(allow_lifecycle=True)
+        ready_tool = next(t for t in srv._tool_defs if t["name"] == "cma_instance_ready")
+        no_obs_schema = ready_tool["inputSchema"]["properties"].get("no_observe")
+        self.assertIsInstance(no_obs_schema, dict)
+        self.assertEqual(no_obs_schema.get("type"), "boolean")
+
+        with mock.patch.object(mcp_mod, "_ready_instance", return_value={"ready": True}) as ready_mock:
+            res_true, _ = self._call_tool(
+                srv,
+                "cma_instance_ready",
+                {"instance": self.instance_id, "confirm": True, "no_observe": True},
+            )
+            self.assertFalse(res_true["isError"])
+            self.assertIs(ready_mock.call_args.kwargs.get("skip_observe"), True)
+
+            res_default, _ = self._call_tool(
+                srv,
+                "cma_instance_ready",
+                {"instance": self.instance_id, "confirm": True},
+            )
+            self.assertFalse(res_default["isError"])
+            self.assertIs(ready_mock.call_args.kwargs.get("skip_observe"), False)
+
 
 if __name__ == "__main__":
     unittest.main()

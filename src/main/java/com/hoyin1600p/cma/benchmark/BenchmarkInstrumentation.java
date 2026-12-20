@@ -1,7 +1,5 @@
 package com.hoyin1600p.cma.benchmark;
 
-import net.minecraft.client.renderer.RenderType;
-
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
@@ -104,10 +102,10 @@ public final class BenchmarkInstrumentation {
         }
     }
 
-    public static void renderLayerStart(RenderType type) {
+    public static void renderLayerStart(boolean translucent) {
         if (!active) return;
         layerStart.set(System.nanoTime());
-        translucentLayer.set(type == RenderType.translucent());
+        translucentLayer.set(translucent);
     }
 
     public static void renderLayerEnd() {

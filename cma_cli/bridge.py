@@ -2006,14 +2006,17 @@ class BridgeClient:
                     supported = []
                 if supported:
                     supported_str = ", ".join(supported)
-                    if "supported in:" not in detail.lower():
+                    if (
+                        "offline catalogs list it in:" not in detail.lower()
+                        and "supported in:" not in detail.lower()
+                    ):
                         if edition_name:
                             detail = (
                                 f"Action '{action_name}' is not supported by edition '{edition_name}' "
-                                f"(supported in: {supported_str})."
+                                f"(offline catalogs list it in: {supported_str})."
                             )
                         else:
-                            detail = f"{detail} (supported in: {supported_str})."
+                            detail = f"{detail} (offline catalogs list it in: {supported_str})."
                     if isinstance(redacted_details, dict):
                         redacted_details = dict(redacted_details)
                     else:

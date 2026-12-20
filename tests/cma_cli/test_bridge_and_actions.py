@@ -1229,6 +1229,8 @@ class TestOfflineActionsCatalog(unittest.TestCase):
         ).encode("utf-8")
         err_struct = client._build_http_error("POST", "/v1/actions", 400, body_struct)
         self.assertEqual(err_struct.error_code, "unsupported_action")
+        self.assertIn("offline catalogs list it in:", str(err_struct))
+        self.assertNotIn("(supported in:", str(err_struct))
         self.assertIn("root-1.18.2", str(err_struct))
         self.assertEqual(err_struct.details["supportedEditions"], ["root-1.18.2"])
 
@@ -1236,6 +1238,8 @@ class TestOfflineActionsCatalog(unittest.TestCase):
         body_legacy_400 = json.dumps({"message": "Unknown action: benchmark.run"}).encode("utf-8")
         err_400 = client._build_http_error("POST", "/v1/actions", 400, body_legacy_400)
         self.assertEqual(err_400.error_code, "unsupported_action")
+        self.assertIn("offline catalogs list it in:", str(err_400))
+        self.assertNotIn("(supported in:", str(err_400))
         self.assertIn("root-1.18.2", str(err_400))
         self.assertEqual(err_400.details["supportedEditions"], ["root-1.18.2"])
 
@@ -1243,6 +1247,8 @@ class TestOfflineActionsCatalog(unittest.TestCase):
         body_legacy_404 = json.dumps({"message": "Unknown action schema"}).encode("utf-8")
         err_404_path = client._build_http_error("GET", "/v1/actions/benchmark.run", 404, body_legacy_404)
         self.assertEqual(err_404_path.error_code, "unsupported_action")
+        self.assertIn("offline catalogs list it in:", str(err_404_path))
+        self.assertNotIn("(supported in:", str(err_404_path))
         self.assertIn("root-1.18.2", str(err_404_path))
         self.assertEqual(err_404_path.details["supportedEditions"], ["root-1.18.2"])
 

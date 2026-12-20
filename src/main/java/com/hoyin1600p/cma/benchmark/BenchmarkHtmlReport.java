@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
-final class BenchmarkHtmlReport {
+public final class BenchmarkHtmlReport {
     private static final String[] COLORS = {
             "#38bdf8", "#a78bfa", "#34d399", "#fb7185", "#fbbf24", "#60a5fa"
     };
@@ -15,7 +15,7 @@ final class BenchmarkHtmlReport {
     private BenchmarkHtmlReport() {
     }
 
-    static String render(BenchmarkResult result) {
+    public static String render(BenchmarkResult result) {
         StringBuilder html = new StringBuilder(64_000);
         html.append("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">")
                 .append("<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">")

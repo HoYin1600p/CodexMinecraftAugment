@@ -41,11 +41,12 @@ from .bridge import (
 from .config import (
     assert_no_reparse_components,
     assert_path_within,
+    ensure_shadow_workspace_for_write,
     is_windows,
     read_bridge_toml,
     resolve_paths,
     resolve_prism_root,
-    resolve_shadow_workspace,
+    resolve_shadow_root,
     validate_export_relative_path,
 )
 from .contract import BridgeError, CmaError, EXIT_OK, SafetyError, UsageError, emit_success
@@ -951,9 +952,12 @@ class CmaMcpServer:
                 raise
             except CmaError as exc:
                 if self.repo is None and exc.error_code == "repo_not_found":
-                    # Repository-less mode: independently validate the shadow workspace (never bypass safety checks).
-                    ws = resolve_shadow_workspace(Path.cwd(), shadow_root=self.shadow, ensure=ensure_shadow)
-                    return prism_root, ws
+                    # Repository-less mode: mirror _resolve_cli_roots without creating a cwd-named workspace.
+                    shadow_ws = resolve_shadow_root(self.shadow) / "CodexMinecraftAugment"
+                    assert_no_reparse_components(shadow_ws)
+                    if ensure_shadow:
+                        ensure_shadow_workspace_for_write(shadow_ws, repo_root=None)
+                    return prism_root, shadow_ws
                 raise
 
     def _resolve_export_root(self, *, ensure: bool = False) -> Path:
@@ -1529,6 +1533,7 @@ class CmaMcpServer:
                         "world_folder_id": {"type": "string", "minLength": 1, "pattern": _NON_BLANK_PATTERN, "description": "Optional exact singleplayer save folder ID to enter (disambiguates copied worlds with duplicate LevelName)."},
                         "world_index": {"type": "integer", "minimum": 0, "maximum": 2147483647, "description": "Optional 0-based singleplayer world index."},
                         "timeout_seconds": {"type": "integer", "minimum": 10, "maximum": 7200, "description": "Timeout in seconds (10..7200, default 300)."},
+                        "no_observe": {"type": "boolean", "description": "If true, skip GPU framebuffer observation and use semantic readiness checks (screen.inspect + state.full)."},
                     },
                     required=["instance", "confirm"],
                 ),
@@ -2408,6 +2413,7 @@ class CmaMcpServer:
             world_folder_id=(args.get("world_folder_id") or "").strip(),
             world_index=args.get("world_index"),
             timeout_seconds=int(args.get("timeout_seconds", 300)),
+            skip_observe=bool(args.get("no_observe", False)),
             cancel_event=self._current_cancel_event(),
         )
         return self._text_tool_result(res)

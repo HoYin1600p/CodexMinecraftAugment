@@ -40,4 +40,21 @@ final class BenchmarkInstrumentationTest {
         assertTrue(values.containsKey("chunkPacketProcessingMs"));
         assertFalse(values.containsKey("networkBytes"));
     }
+
+    @Test
+    void tracksTranslucentAndSolidRenderLayersViaBooleanFlag() {
+        BenchmarkInstrumentation.setActive(true);
+        BenchmarkInstrumentation.Snapshot start = BenchmarkInstrumentation.snapshot();
+
+        BenchmarkInstrumentation.renderLayerStart(true);
+        BenchmarkInstrumentation.renderLayerEnd();
+        BenchmarkInstrumentation.renderLayerStart(false);
+        BenchmarkInstrumentation.renderLayerEnd();
+        BenchmarkInstrumentation.renderLayerStart(false);
+        BenchmarkInstrumentation.renderLayerEnd();
+
+        BenchmarkInstrumentation.Snapshot delta = BenchmarkInstrumentation.snapshot().delta(start);
+        assertEquals(1L, delta.translucentLayerCalls());
+        assertEquals(2L, delta.solidLayerCalls());
+    }
 }

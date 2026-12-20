@@ -698,11 +698,12 @@ public final class NativeBenchmarkService {
         });
         BenchmarkResult finishedResult = result;
         boolean frameCsv = settings.frameCsv;
+        Path benchmarkRoot = com.hoyin1600p.cma.runtime.CmaRuntimePaths.currentInstance().resolve("benchmarks");
         state = State.WRITING;
         writing = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
             finishedResult.conditions = aggregateConditions(finishedResult.trials);
             finishedResult.comparison = finishedResult.valid ? comparison(finishedResult.conditions) : null;
-            try { return BenchmarkResultWriter.write(finishedResult, frameCsv); }
+            try { return BenchmarkResultWriter.write(benchmarkRoot, finishedResult, frameCsv); }
             catch (IOException exception) { throw new java.util.concurrent.CompletionException(exception); }
         }, FILE_WORK);
     }

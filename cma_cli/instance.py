@@ -1254,6 +1254,9 @@ def _inspect_ready_state(
     screen_class = ""
     player_present = False
     player_dimension = ""
+    screen_ok = False
+    state_ok = False
+    errors: dict[str, str] = {}
 
     try:
         _check_lifecycle_cancelled(cancel_event, "inspect_screen")
@@ -1265,8 +1268,9 @@ def _inspect_ready_state(
             wall_timeout=30,
             cancel_event=cancel_event,
         )
-        scr_status, _, scr_data = _extract_action_status(scr_res)
+        scr_status, scr_msg, scr_data = _extract_action_status(scr_res)
         if scr_status == "SUCCEEDED" and isinstance(scr_data, dict):
+            screen_ok = True
             nested = scr_data.get("screen") if isinstance(scr_data.get("screen"), dict) else {}
             raw_cls = (
                 nested.get("className")
@@ -1277,9 +1281,12 @@ def _inspect_ready_state(
             )
             if isinstance(raw_cls, str) and raw_cls and raw_cls != "none":
                 screen_class = raw_cls
+        else:
+            errors["screen.inspect"] = scr_msg or scr_status or "invalid response"
     except BridgeError as exc:
         if exc.error_code == "cancelled":
             raise
+        errors["screen.inspect"] = str(exc)
 
     state_data: dict[str, Any] = {}
     try:
@@ -1292,12 +1299,23 @@ def _inspect_ready_state(
             wall_timeout=30,
             cancel_event=cancel_event,
         )
-        st_status, _, data = _extract_action_status(st_res)
+        st_status, st_msg, data = _extract_action_status(st_res)
         if st_status == "SUCCEEDED" and isinstance(data, dict):
+            state_ok = True
             state_data = data
+        else:
+            errors["state.full"] = st_msg or st_status or "invalid response"
     except BridgeError as exc:
         if exc.error_code == "cancelled":
             raise
+        errors["state.full"] = str(exc)
+
+    if not screen_ok and not state_ok:
+        raise BridgeError(
+            "Semantic readiness check failed: neither screen.inspect nor state.full succeeded.",
+            code="observe_failed",
+            details={"errors": errors},
+        )
 
     if state_data:
         player_obj = state_data.get("player") if isinstance(state_data.get("player"), dict) else {}
@@ -1430,16 +1448,39 @@ def _try_observe_ready(
             healthy = False
         if not healthy:
             raise
-        return _inspect_ready_state(client, cancel_event=cancel_event), str(exc), False
+        try:
+            return _inspect_ready_state(client, cancel_event=cancel_event), str(exc), False
+        except BridgeError as inspect_exc:
+            if inspect_exc.error_code == "cancelled":
+                raise
+            if exc.error_code == "observe_failed":
+                raise exc from inspect_exc
+            raise BridgeError(
+                str(exc),
+                status_code=exc.status_code,
+                code="observe_failed",
+                details={"observeError": str(exc), "inspectError": str(inspect_exc)},
+            ) from inspect_exc
+
+
+def _clamp_timeout_ticks(timeout_ticks: int, bridge_status: Any) -> int:
+    if isinstance(bridge_status, dict):
+        raw_max = bridge_status.get("maxTimeoutTicks")
+        if isinstance(raw_max, int) and not isinstance(raw_max, bool) and raw_max > 0:
+            return min(timeout_ticks, raw_max)
+    return timeout_ticks
 
 
 def _wait_world_after_entry(
     client: Any,
     timeout_seconds: int,
     *,
+    max_timeout_ticks: int | None = None,
     cancel_event: threading.Event | None = None,
 ) -> dict[str, Any]:
     timeout_ticks = min(144000, max(200, timeout_seconds * 20))
+    if isinstance(max_timeout_ticks, int) and not isinstance(max_timeout_ticks, bool) and max_timeout_ticks > 0:
+        timeout_ticks = min(timeout_ticks, max_timeout_ticks)
     last_res: dict[str, Any] = {}
     for _ in range(4):
         _check_lifecycle_cancelled(cancel_event, "wait_world")
@@ -2396,7 +2437,7 @@ def _ready_instance(
         create_args: dict[str, Any] = {"name": create_world_name.strip()}
         if validated_create_opts:
             create_args.update(validated_create_opts)
-        timeout_ticks = min(144000, max(200, timeout_seconds * 20))
+        timeout_ticks = _clamp_timeout_ticks(min(144000, max(200, timeout_seconds * 20)), bridge_status)
         _check_lifecycle_cancelled(cancel_event, "ready_create_world")
         create_res = _call_bridge_action(
             client,
@@ -2410,7 +2451,10 @@ def _ready_instance(
         if status != "SUCCEEDED":
             raise BridgeError(f"Unable to create world '{create_world_name}': {message}", code="create_world_failed")
         created_world_data = data
-        world_res = _wait_world_after_entry(client, timeout_seconds, cancel_event=cancel_event)
+        raw_max_ticks = bridge_status.get("maxTimeoutTicks") if isinstance(bridge_status, dict) else None
+        world_res = _wait_world_after_entry(
+            client, timeout_seconds, max_timeout_ticks=raw_max_ticks, cancel_event=cancel_event
+        )
         w_status, w_msg, _ = _extract_action_status(world_res)
         if w_status != "SUCCEEDED":
             raise BridgeError(f"World load failed after creating '{create_world_name}': {w_msg}", code="world_load_failed")
@@ -2433,7 +2477,9 @@ def _ready_instance(
                 selector["name"] = world_name
             elif world_index is not None:
                 selector["index"] = world_index
-            enter_timeout_ticks = min(144000, max(600, timeout_seconds * 20))
+            enter_timeout_ticks = _clamp_timeout_ticks(
+                min(144000, max(600, timeout_seconds * 20)), bridge_status
+            )
             enter_wall_timeout = max(90, timeout_seconds)
             overlay_wait_ticks = min(2400, max(600, timeout_seconds * 10))
             enter_args = dict(selector)
@@ -2474,7 +2520,10 @@ def _ready_instance(
             if e_status != "SUCCEEDED":
                 label = "selected world" if selector else "sole world"
                 raise BridgeError(f"Unable to open {label}: {e_msg}", code="enter_world_failed")
-            world_res = _wait_world_after_entry(client, timeout_seconds, cancel_event=cancel_event)
+            raw_max_ticks = bridge_status.get("maxTimeoutTicks") if isinstance(bridge_status, dict) else None
+            world_res = _wait_world_after_entry(
+                client, timeout_seconds, max_timeout_ticks=raw_max_ticks, cancel_event=cancel_event
+            )
             w_status, w_msg, _ = _extract_action_status(world_res)
             if w_status != "SUCCEEDED":
                 raise BridgeError(f"World load failed: {w_msg}", code="world_load_failed")

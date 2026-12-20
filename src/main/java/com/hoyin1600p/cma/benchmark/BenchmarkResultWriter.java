@@ -6,7 +6,6 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import com.hoyin1600p.cma.runtime.CmaRuntimePaths;
 
 import java.io.BufferedWriter;
 import java.io.IOException;
@@ -24,15 +23,15 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.zip.GZIPOutputStream;
 
-final class BenchmarkResultWriter {
+public final class BenchmarkResultWriter {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final DateTimeFormatter FILE_TIME = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
 
     private BenchmarkResultWriter() {
     }
 
-    static WrittenArtifacts write(BenchmarkResult result, boolean writeFrameCsv) throws IOException {
-        Path directory = CmaRuntimePaths.currentInstance().resolve("benchmarks");
+    public static WrittenArtifacts write(Path benchmarkRoot, BenchmarkResult result, boolean writeFrameCsv) throws IOException {
+        Path directory = benchmarkRoot;
         Files.createDirectories(directory);
         String requested = LocalDateTime.now().format(FILE_TIME) + "-" + sanitize(result.profileName);
         String baseName = uniqueBaseName(directory, requested);
@@ -77,7 +76,7 @@ final class BenchmarkResultWriter {
         }
     }
 
-    static BenchmarkResult.BaselineComparison findBaseline(Path directory, BenchmarkResult current) {
+    public static BenchmarkResult.BaselineComparison findBaseline(Path directory, BenchmarkResult current) {
         if (!validForComparison(current)) return null;
         try (var files = Files.list(directory)) {
             List<Path> candidates = files
@@ -198,7 +197,7 @@ final class BenchmarkResultWriter {
         return GSON.toJsonTree(result.metadata).getAsJsonObject();
     }
 
-    static boolean validForComparison(BenchmarkResult result) {
+    public static boolean validForComparison(BenchmarkResult result) {
         return result.valid && result.requestedTrials > 0 && result.trials.size() == result.requestedTrials
                 && result.trials.stream().allMatch(trial -> trial.completedRoute
                 && trial.frameIntervals != null && trial.frameIntervals.frames() > 0);
@@ -440,7 +439,7 @@ final class BenchmarkResultWriter {
         return String.format(Locale.ROOT, "%.4f", value);
     }
 
-    record WrittenArtifacts(Path json, Path html, Path summaryCsv, Path frameCsvGzip, Path telemetryCsvGzip,
+    public record WrittenArtifacts(Path json, Path html, Path summaryCsv, Path frameCsvGzip, Path telemetryCsvGzip,
                             List<String> screenshots) {
     }
 }

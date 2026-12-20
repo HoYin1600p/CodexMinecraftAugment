@@ -2,18 +2,18 @@ package com.hoyin1600p.cma.benchmark;
 
 import java.util.Arrays;
 
-final class BenchmarkFrameSeries {
+public final class BenchmarkFrameSeries {
     private long[] intervalsNanos;
     private long[] cpuNanos;
     private int size;
 
-    BenchmarkFrameSeries(int expectedFrames) {
+    public BenchmarkFrameSeries(int expectedFrames) {
         int capacity = Math.max(1024, expectedFrames);
         intervalsNanos = new long[capacity];
         cpuNanos = new long[capacity];
     }
 
-    void add(long intervalNanos, long frameCpuNanos) {
+    public void add(long intervalNanos, long frameCpuNanos) {
         if (intervalNanos <= 0L || frameCpuNanos < 0L) return;
         ensureCapacity(size + 1);
         intervalsNanos[size] = intervalNanos;
@@ -21,15 +21,15 @@ final class BenchmarkFrameSeries {
         size++;
     }
 
-    int size() {
+    public int size() {
         return size;
     }
 
-    long[] intervals() {
+    public long[] intervals() {
         return Arrays.copyOf(intervalsNanos, size);
     }
 
-    long[] cpuTimes() {
+    public long[] cpuTimes() {
         return Arrays.copyOf(cpuNanos, size);
     }
 

@@ -5,195 +5,222 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-final class BenchmarkResult {
-    String profileName;
-    String mode;
-    String startedAt;
-    String finishedAt;
-    String routeSource;
-    String routeHashSha256;
-    String stopReason;
-    boolean valid;
-    String baselineFile = "";
-    List<String> independentVariables = List.of();
-    String validityReason = "Run has not completed";
-    String suiteProfile;
-    String cacheClassification;
-    String factoryState;
-    double flightSpeedBlocksPerSecond;
-    int preloadRuns;
-    int warmupTicks;
-    int maxTrialTicks;
-    int requestedTrials;
-    Map<String, Object> metadata = new LinkedHashMap<>();
-    GcSnapshot gcDelta;
-    List<Trial> trials = new ArrayList<>();
-    List<Condition> conditions = new ArrayList<>();
-    Comparison comparison;
-    BaselineComparison baselineComparison;
-    List<Finding> findings = new ArrayList<>();
-    List<ReportScreenshot> screenshots = new ArrayList<>();
-    ReportArtifacts reportArtifacts;
-    Map<String, Object> sparkReport;
-    Map<String, Object> telemetryCapabilities = new LinkedHashMap<>();
-    transient String comparisonEnvironmentSignature;
+public final class BenchmarkResult {
+    public String profileName;
+    public String mode;
+    public String startedAt;
+    public String finishedAt;
+    public String routeSource;
+    public String routeHashSha256;
+    public String stopReason;
+    public boolean valid;
+    public String baselineFile = "";
+    public List<String> independentVariables = List.of();
+    public String validityReason = "Run has not completed";
+    public String suiteProfile;
+    public String cacheClassification;
+    public String factoryState;
+    public double flightSpeedBlocksPerSecond;
+    public int preloadRuns;
+    public int warmupTicks;
+    public int maxTrialTicks;
+    public int requestedTrials;
+    public Map<String, Object> metadata = new LinkedHashMap<>();
+    public GcSnapshot gcDelta;
+    public List<Trial> trials = new ArrayList<>();
+    public List<Condition> conditions = new ArrayList<>();
+    public Comparison comparison;
+    public BaselineComparison baselineComparison;
+    public List<Finding> findings = new ArrayList<>();
+    public List<ReportScreenshot> screenshots = new ArrayList<>();
+    public ReportArtifacts reportArtifacts;
+    public Map<String, Object> sparkReport;
+    public Map<String, Object> telemetryCapabilities = new LinkedHashMap<>();
+    public transient String comparisonEnvironmentSignature;
 
-    static final class Trial {
-        int index;
-        String condition;
-        Boolean vroOptimizationsEnabled;
-        boolean completedRoute;
-        int elapsedTicks;
-        double speedBlocksPerSecond;
-        int renderDistance;
-        String factoryState;
-        BenchmarkFrameStats frameIntervals;
-        BenchmarkFrameStats clientCpu;
-        BenchmarkFrameStats gpuFrame;
-        GcSnapshot gcDelta;
-        ContextSnapshot startContext;
-        ContextSnapshot endContext;
-        List<ContextSnapshot> periodicContext = new ArrayList<>();
-        List<Segment> segments = new ArrayList<>();
-        List<Hitch> hitches = new ArrayList<>();
-        Map<String, Object> instrumentation = new LinkedHashMap<>();
-        transient long[] rawIntervalsNanos = new long[0];
-        transient long[] rawCpuNanos = new long[0];
-        transient long[] rawGpuNanos = new long[0];
-        transient long[] rawGpuByFrameNanos = new long[0];
+    public BenchmarkResult() {
     }
 
-    static final class Condition {
-        String condition;
-        Boolean vroOptimizationsEnabled;
-        int trials;
-        BenchmarkFrameStats frameIntervals;
-        BenchmarkFrameStats clientCpu;
-        BenchmarkFrameStats gpuFrame;
-        GcSnapshot gcDelta;
-        double trialAverageFpsMean;
-        double trialAverageFpsStandardDeviation;
-        double trialAverageFpsCi95;
-        double trialP99MsMean;
-        double trialP99MsStandardDeviation;
-        double trialP99MsCi95;
-        double trialClientCpuAverageMsMean;
-        double trialClientCpuAverageMsStandardDeviation;
-        double trialClientCpuAverageMsCi95;
+    public static final class Trial {
+        public int index;
+        public String condition;
+        public Boolean vroOptimizationsEnabled;
+        public boolean completedRoute;
+        public int elapsedTicks;
+        public double speedBlocksPerSecond;
+        public int renderDistance;
+        public String factoryState;
+        public BenchmarkFrameStats frameIntervals;
+        public BenchmarkFrameStats clientCpu;
+        public BenchmarkFrameStats gpuFrame;
+        public GcSnapshot gcDelta;
+        public ContextSnapshot startContext;
+        public ContextSnapshot endContext;
+        public List<ContextSnapshot> periodicContext = new ArrayList<>();
+        public List<Segment> segments = new ArrayList<>();
+        public List<Hitch> hitches = new ArrayList<>();
+        public Map<String, Object> instrumentation = new LinkedHashMap<>();
+        public transient long[] rawIntervalsNanos = new long[0];
+        public transient long[] rawCpuNanos = new long[0];
+        public transient long[] rawGpuNanos = new long[0];
+        public transient long[] rawGpuByFrameNanos = new long[0];
+
+        public Trial() {
+        }
     }
 
-    static final class Comparison {
-        int enabledTrials;
-        int disabledTrials;
-        int enabledFrames;
-        int disabledFrames;
-        double averageFpsDelta;
-        double averageFpsDeltaPercent;
-        double onePercentLowDeltaPercent;
-        double pointOnePercentLowDeltaPercent;
-        double frameP99ImprovementPercent;
-        double frameP999ImprovementPercent;
-        double clientCpuAverageImprovementPercent;
-        double clientCpuP99ImprovementPercent;
-        long enabledGcCount;
-        long disabledGcCount;
-        long enabledGcTimeMs;
-        long disabledGcTimeMs;
-        double gcCountImprovementPercent;
-        double gcTimeImprovementPercent;
+    public static final class Condition {
+        public String condition;
+        public Boolean vroOptimizationsEnabled;
+        public int trials;
+        public BenchmarkFrameStats frameIntervals;
+        public BenchmarkFrameStats clientCpu;
+        public BenchmarkFrameStats gpuFrame;
+        public GcSnapshot gcDelta;
+        public double trialAverageFpsMean;
+        public double trialAverageFpsStandardDeviation;
+        public double trialAverageFpsCi95;
+        public double trialP99MsMean;
+        public double trialP99MsStandardDeviation;
+        public double trialP99MsCi95;
+        public double trialClientCpuAverageMsMean;
+        public double trialClientCpuAverageMsStandardDeviation;
+        public double trialClientCpuAverageMsCi95;
+
+        public Condition() {
+        }
     }
 
-    static final class BaselineComparison {
-        String sourceFile;
-        String baselineStartedAt;
-        String matchingRule;
-        Map<String, Object> declaredChanges = new LinkedHashMap<>();
-        double baselineAverageFps;
-        double currentAverageFps;
-        double averageFpsDeltaPercent;
-        double baselineOnePercentLowFps;
-        double currentOnePercentLowFps;
-        double onePercentLowDeltaPercent;
-        double baselineP99Ms;
-        double currentP99Ms;
-        double p99ImprovementPercent;
-        double baselineClientCpuAverageMs;
-        double currentClientCpuAverageMs;
-        double clientCpuImprovementPercent;
-        long baselineGcTimeMs;
-        long currentGcTimeMs;
-        double gcTimeImprovementPercent;
+    public static final class Comparison {
+        public int enabledTrials;
+        public int disabledTrials;
+        public int enabledFrames;
+        public int disabledFrames;
+        public double averageFpsDelta;
+        public double averageFpsDeltaPercent;
+        public double onePercentLowDeltaPercent;
+        public double pointOnePercentLowDeltaPercent;
+        public double frameP99ImprovementPercent;
+        public double frameP999ImprovementPercent;
+        public double clientCpuAverageImprovementPercent;
+        public double clientCpuP99ImprovementPercent;
+        public long enabledGcCount;
+        public long disabledGcCount;
+        public long enabledGcTimeMs;
+        public long disabledGcTimeMs;
+        public double gcCountImprovementPercent;
+        public double gcTimeImprovementPercent;
+
+        public Comparison() {
+        }
     }
 
-    static final class Finding {
-        String severity;
-        String title;
-        String detail;
+    public static final class BaselineComparison {
+        public String sourceFile;
+        public String baselineStartedAt;
+        public String matchingRule;
+        public Map<String, Object> declaredChanges = new LinkedHashMap<>();
+        public double baselineAverageFps;
+        public double currentAverageFps;
+        public double averageFpsDeltaPercent;
+        public double baselineOnePercentLowFps;
+        public double currentOnePercentLowFps;
+        public double onePercentLowDeltaPercent;
+        public double baselineP99Ms;
+        public double currentP99Ms;
+        public double p99ImprovementPercent;
+        public double baselineClientCpuAverageMs;
+        public double currentClientCpuAverageMs;
+        public double clientCpuImprovementPercent;
+        public long baselineGcTimeMs;
+        public long currentGcTimeMs;
+        public double gcTimeImprovementPercent;
 
-        Finding(String severity, String title, String detail) {
+        public BaselineComparison() {
+        }
+    }
+
+    public static final class Finding {
+        public String severity;
+        public String title;
+        public String detail;
+
+        public Finding(String severity, String title, String detail) {
             this.severity = severity;
             this.title = title;
             this.detail = detail;
         }
     }
 
-    static final class ReportScreenshot {
-        String label;
-        String capturedAt;
-        String condition;
-        int trial;
-        long observationFrameId;
-        int width;
-        int height;
-        String sha256;
-        String filename;
-        transient byte[] jpegBytes = new byte[0];
+    public static final class ReportScreenshot {
+        public String label;
+        public String capturedAt;
+        public String condition;
+        public int trial;
+        public long observationFrameId;
+        public int width;
+        public int height;
+        public String sha256;
+        public String filename;
+        public transient byte[] jpegBytes = new byte[0];
+
+        public ReportScreenshot() {
+        }
     }
 
-    static final class ReportArtifacts {
-        String json;
-        String html;
-        String summaryCsv;
-        String frameCsvGzip;
-        String telemetryCsvGzip;
-        List<String> screenshots = new ArrayList<>();
+    public static final class ReportArtifacts {
+        public String json;
+        public String html;
+        public String summaryCsv;
+        public String frameCsvGzip;
+        public String telemetryCsvGzip;
+        public List<String> screenshots = new ArrayList<>();
+
+        public ReportArtifacts() {
+        }
     }
 
-    static final class Segment {
-        int order;
-        String name;
-        String phase;
-        int frames;
-        BenchmarkFrameStats frameIntervals;
-        BenchmarkFrameStats clientCpu;
-        BenchmarkFrameStats gpuFrame;
-        int hitchesOver50Ms;
-        double startX;
-        double startZ;
-        double endX;
-        double endZ;
+    public static final class Segment {
+        public int order;
+        public String name;
+        public String phase;
+        public int frames;
+        public BenchmarkFrameStats frameIntervals;
+        public BenchmarkFrameStats clientCpu;
+        public BenchmarkFrameStats gpuFrame;
+        public int hitchesOver50Ms;
+        public double startX;
+        public double startZ;
+        public double endX;
+        public double endZ;
+
+        public Segment() {
+        }
     }
 
-    static final class Hitch {
-        int trial;
-        long frame;
-        double frameMs;
-        String segment;
-        String phase;
-        double x;
-        double y;
-        double z;
-        float yaw;
-        float pitch;
-        double speedBlocksPerSecond;
-        int loadedChunks;
-        int meshQueueDepth;
-        int uploadQueueDepth;
-        String factoryState;
+    public static final class Hitch {
+        public int trial;
+        public long frame;
+        public double frameMs;
+        public String segment;
+        public String phase;
+        public double x;
+        public double y;
+        public double z;
+        public float yaw;
+        public float pitch;
+        public double speedBlocksPerSecond;
+        public int loadedChunks;
+        public int meshQueueDepth;
+        public int uploadQueueDepth;
+        public String factoryState;
+
+        public Hitch() {
+        }
     }
 
-    record GcSnapshot(long count, long timeMs) {
-        GcSnapshot delta(GcSnapshot earlier) {
+    public record GcSnapshot(long count, long timeMs) {
+        public GcSnapshot delta(GcSnapshot earlier) {
             return earlier == null ? this : new GcSnapshot(
                     Math.max(0L, count - earlier.count),
                     Math.max(0L, timeMs - earlier.timeMs)
@@ -201,46 +228,49 @@ final class BenchmarkResult {
         }
     }
 
-    static final class ContextSnapshot {
-        long tick;
-        long maxHeapBytes;
-        long committedHeapBytes;
-        long usedHeapBytes;
-        long clientThreadAllocatedBytes;
-        double clientAllocationMiBPerSecond;
-        int loadedChunks;
-        int renderedChunks;
-        int entityCount;
-        int particleCount;
-        int blockEntityCount;
-        int createEntityCount;
-        int createBlockEntityCount;
-        int createKineticBlockEntities;
-        int createBelts;
-        int createFluidHandlers;
-        int createContraptions;
-        int createTrains;
-        int meshQueueDepth;
-        int uploadQueueDepth;
-        int freeChunkBuffers;
-        double integratedServerMspt;
-        double integratedServerTps;
-        double processCpuLoad;
-        double systemCpuLoad;
-        long processCpuTimeNanos;
-        long committedVirtualMemoryBytes;
-        long gpuTotalMemoryKiB;
-        long gpuAvailableMemoryKiB;
-        String segment;
-        String phase;
-        String factoryState;
-        double speedBlocksPerSecond;
-        float yaw;
-        float pitch;
-        String dimension;
-        String biome;
-        double x;
-        double y;
-        double z;
+    public static final class ContextSnapshot {
+        public long tick;
+        public long maxHeapBytes;
+        public long committedHeapBytes;
+        public long usedHeapBytes;
+        public long clientThreadAllocatedBytes;
+        public double clientAllocationMiBPerSecond;
+        public int loadedChunks;
+        public int renderedChunks;
+        public int entityCount;
+        public int particleCount;
+        public int blockEntityCount;
+        public int createEntityCount;
+        public int createBlockEntityCount;
+        public int createKineticBlockEntities;
+        public int createBelts;
+        public int createFluidHandlers;
+        public int createContraptions;
+        public int createTrains;
+        public int meshQueueDepth;
+        public int uploadQueueDepth;
+        public int freeChunkBuffers;
+        public double integratedServerMspt;
+        public double integratedServerTps;
+        public double processCpuLoad;
+        public double systemCpuLoad;
+        public long processCpuTimeNanos;
+        public long committedVirtualMemoryBytes;
+        public long gpuTotalMemoryKiB;
+        public long gpuAvailableMemoryKiB;
+        public String segment;
+        public String phase;
+        public String factoryState;
+        public double speedBlocksPerSecond;
+        public float yaw;
+        public float pitch;
+        public String dimension;
+        public String biome;
+        public double x;
+        public double y;
+        public double z;
+
+        public ContextSnapshot() {
+        }
     }
 }
