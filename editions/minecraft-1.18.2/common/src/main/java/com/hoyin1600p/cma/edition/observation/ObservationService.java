@@ -9,7 +9,6 @@ import com.hoyin1600p.cma.edition.client.ClientCompat;
 import com.hoyin1600p.cma.edition.runtime.EditionRuntimePaths;
 import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.screens.Screen;
 import com.hoyin1600p.cma.edition.input.MouseButtonEvent;
 import com.hoyin1600p.cma.edition.input.MouseButtonInfo;

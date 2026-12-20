@@ -38,7 +38,7 @@ Gradle user home, a sibling of the outer one named `<outer home>-forge-nested`, 
 runtimes sharing one home time out on cache locks (`caches/jars-9`).
 
 Inside a Git checkout, distributable jar filenames include the `.<commitCount>.<shortSha>` build stamp appended to
-`mod_version` (for example `CodexMinecraftAugment-<loader>-1.20.6-0.3.33+<commitCount>.<shortSha>.jar`), and
+`mod_version` (for example `CodexMinecraftAugment-<loader>-1.20.6-0.3.34+<commitCount>.<shortSha>.jar`), and
 `scripts/cma-edition-build.ps1` copies built jars to `build/editions/1.20.6/`. To inspect the exact expected `jarPath`
 and `jarExists` status for each loader (`fabric`, `neoforge`, `forge`), run from the repository root:
 

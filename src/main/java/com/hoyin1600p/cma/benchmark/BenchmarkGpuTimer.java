@@ -136,6 +136,7 @@ public final class BenchmarkGpuTimer {
         try {
             GL15.glDeleteQueries(id);
         } catch (RuntimeException ignored) {
+            // Best-effort OpenGL query cleanup during teardown.
         }
     }
 

@@ -53,6 +53,15 @@ jobs:
           .\scripts\tests\Test-CmaScriptParameters.ps1
           .\scripts\tests\Test-CmaUpdaterWindow.ps1
           .\scripts\tests\Test-CmaPrismLog.ps1
+      - name: Validate edition packaging, parity, Baritone hunks, and release hygiene
+        shell: pwsh
+        run: |
+          .\scripts\tests\Test-CmaEditionJars.ps1
+          .\scripts\tests\Test-CmaEditionBuild.ps1
+          .\scripts\tests\Test-CmaEditionParity.ps1
+          .\scripts\tests\Test-CmaBaritoneEditionHunks.ps1
+          .\scripts\tests\Test-CmaBuildVersion.ps1
+          .\scripts\tests\Test-CmaReleaseHygieneRegressions.ps1
       - name: Build and test
         shell: pwsh
         run: .\gradlew.bat clean build
@@ -102,6 +111,15 @@ jobs:
       - name: Verify audit hardening regressions
         shell: pwsh
         run: ./scripts/tests/Test-CmaAuditRemediation.ps1
+      - name: Validate edition packaging, parity, Baritone hunks, and release hygiene
+        shell: pwsh
+        run: |
+          ./scripts/tests/Test-CmaEditionJars.ps1
+          ./scripts/tests/Test-CmaEditionBuild.ps1
+          ./scripts/tests/Test-CmaEditionParity.ps1
+          ./scripts/tests/Test-CmaBaritoneEditionHunks.ps1
+          ./scripts/tests/Test-CmaBuildVersion.ps1
+          ./scripts/tests/Test-CmaReleaseHygieneRegressions.ps1
       - name: Build and test
         run: ./gradlew clean build
 

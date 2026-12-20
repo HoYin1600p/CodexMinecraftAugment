@@ -39,7 +39,6 @@ from .config import (
 from .contract import (
     BridgeError,
     CmaError,
-    EXIT_OK,
     SafetyError,
     UsageError,
     emit_success,
@@ -2306,7 +2305,6 @@ def _ready_instance(
     attempt_started = datetime.now(timezone.utc)
 
     bridge_status: dict[str, Any] | None = None
-    conn: Any = None
     client: Any = None
 
     # First probe live bridge before launching using a short socket timeout.
@@ -2319,7 +2317,7 @@ def _ready_instance(
         allow_full_resolve=True,
     )
     if probed is not None:
-        conn, client, bridge_status = probed
+        _conn, client, bridge_status = probed
 
     if bridge_status is None:
         if not inst["running"]:
@@ -2360,7 +2358,7 @@ def _ready_instance(
                 allow_full_resolve=allow_full,
             )
             if probed is not None:
-                conn, client, bridge_status = probed
+                _conn, client, bridge_status = probed
                 break
 
             if launched:

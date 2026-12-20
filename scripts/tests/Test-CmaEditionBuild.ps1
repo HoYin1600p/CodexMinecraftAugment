@@ -23,9 +23,11 @@ function Write-Profile {
     $directory = Join-Path $Root "editions/$Edition"
     [IO.Directory]::CreateDirectory((Join-Path $directory 'versions')) | Out-Null
     [IO.File]::WriteAllText((Join-Path $directory 'gradlew.bat'), '@exit /b 99')
+    [IO.File]::WriteAllText((Join-Path $directory 'gradlew'), "#!/bin/sh`nexit 99`n")
     [IO.File]::WriteAllText((Join-Path $directory "versions/$Version.properties"), "minecraft_version=$Version`nmod_version=1.0`n$Extra")
 }
 
+$previousJavaHome21 = $env:JAVA_HOME_21
 $repository = Join-Path ([IO.Path]::GetTempPath()) ('cma-edition-build-' + [Guid]::NewGuid().ToString('N'))
 try {
     Write-Profile $repository 'minecraft-1.18.2' '1.18.2' "java_version=17`nloaders=fabric"
@@ -81,6 +83,15 @@ try {
     Assert-True ((@(Get-CmaProfileLoaders -Profile $modern -RequestedLoader 'forge') -join ',') -eq 'forge') 'A supported single loader must resolve.'
     [IO.Directory]::CreateDirectory((Join-Path $repository 'editions/minecraft-1.21.1/forge')) | Out-Null
     [IO.File]::WriteAllText((Join-Path $repository 'editions/minecraft-1.21.1/forge/settings.gradle'), "rootProject.name = 'forge'`n")
+    # Provide a synthetic JDK 21 so this dry-run test stays portable on CI runners without JDK 21.
+    $fakeJdk21 = Join-Path $repository 'fake-jdk-21'
+    $fakeJdkBin = Join-Path $fakeJdk21 'bin'
+    [IO.Directory]::CreateDirectory($fakeJdkBin) | Out-Null
+    [IO.File]::WriteAllText((Join-Path $fakeJdk21 'release'), "JAVA_VERSION=`"21.0.0`"`n")
+    foreach ($tool in @('java', 'java.exe', 'javac', 'javac.exe')) {
+        [IO.File]::WriteAllText((Join-Path $fakeJdkBin $tool), '')
+    }
+    $env:JAVA_HOME_21 = $fakeJdk21
     $forgeDry = (pwsh -NoProfile -File (Join-Path $PSScriptRoot '../cma-edition-build.ps1') -RepositoryRoot $repository -MinecraftVersion '1.21.1' -Loader 'forge' -SharedGradleHome -DryRun) | ConvertFrom-Json
     $forgeArgs = @($forgeDry.plan.arguments)
     Assert-True ($forgeArgs[0] -eq 'buildForge' -and ($forgeArgs -notcontains 'clean') -and ($forgeArgs -contains '-Pcma.forgeClean=true')) `
@@ -93,6 +104,7 @@ try {
     Write-Profile $repository 'invalid' 'invalid' 'loaders=fabric,unknown'
     Assert-Throws { Get-CmaEditionProfiles -Root $repository } 'Invalid loaders'
 } finally {
+    $env:JAVA_HOME_21 = $previousJavaHome21
     if (Test-Path -LiteralPath $repository) { [IO.Directory]::Delete($repository, $true) }
 }
 Write-Output 'CMA edition build tests passed.'

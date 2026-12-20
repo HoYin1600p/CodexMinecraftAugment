@@ -323,6 +323,7 @@ class LoopbackBridgeTest {
             try {
                 get("/v1/events?after=0&waitMillis=25000", TOKEN);
             } catch (Exception ignored) {
+                // Expected when bridge.close() interrupts the active long-poll.
             } finally {
                 longPollReturned.countDown();
             }

@@ -11,7 +11,6 @@ import com.hoyin1600p.cma.edition.screens.ConfigScreenTransition;
 import com.hoyin1600p.cma.edition.screens.LanServerEntryBridge;
 import com.hoyin1600p.cma.edition.screens.PrivateServerAddress;
 import com.hoyin1600p.cma.edition.screens.RespawnPolicy;
-import com.hoyin1600p.cma.edition.screens.WorldCreationBridge;
 import com.hoyin1600p.cma.edition.screens.WorldCreationOptions;
 import com.hoyin1600p.cma.edition.state.PlayerCompat;
 import net.minecraft.client.Minecraft;
@@ -29,11 +28,8 @@ import net.minecraft.client.gui.screens.worldselection.SelectWorldScreen;
 
 import net.minecraft.client.gui.screens.worldselection.WorldSelectionList;
 import net.minecraft.client.multiplayer.ServerData;
-import com.hoyin1600p.cma.edition.input.KeyEvent;
 import com.hoyin1600p.cma.edition.observation.WidgetLabels;
 import net.minecraft.client.multiplayer.resolver.ServerAddress;
-import net.minecraft.core.Registry;
-import net.minecraft.network.chat.Component;
 
 
 import java.util.ArrayList;

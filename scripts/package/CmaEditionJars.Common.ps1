@@ -57,7 +57,9 @@ function Get-CmaInstanceTarget {
                 $ld = $components | Where-Object { $script:CmaLoaderUidMap.ContainsKey([string]$_.uid) } | Select-Object -First 1
                 if ([string]::IsNullOrWhiteSpace($minecraft) -and $null -ne $mc) { $minecraft = [string]$mc.version }
                 if ([string]::IsNullOrWhiteSpace($loaderUid) -and $null -ne $ld) { $loaderUid = [string]$ld.uid; $loaderVersion = [string]$ld.version }
-            } catch { }
+            } catch {
+                $null = $_ # Ignore unreadable optional mmc-pack.json metadata.
+            }
             break
         }
     }
@@ -509,7 +511,9 @@ function Inspect-CmaBaritoneNestedBytes {
                 if ($null -ne $fJson -and $fJson.PSObject.Properties['id'] -and -not [string]::IsNullOrWhiteSpace([string]$fJson.id)) {
                     $modIds.Add(([string]$fJson.id).Trim())
                 }
-            } catch { } finally { $reader.Dispose() }
+            } catch {
+                $null = $_ # Ignore malformed optional fabric.mod.json inside nested jar.
+            } finally { $reader.Dispose() }
         }
         foreach ($tomlName in @('META-INF/mods.toml', 'META-INF/neoforge.mods.toml')) {
             $tEntry = $innerZip.GetEntry($tomlName)
@@ -743,6 +747,55 @@ function Get-CmaJarNestedBaritone {
                     -Reason "$loaderName $mc JAR $([System.IO.Path]::GetFileName($Path)) is missing required production refmap cma.refmap.json." `
                     -TargetKey $targetKey)
             }
+            if (-not $rootFlag -and $loaderName -eq 'forge' -and $mc -eq '1.19.2' -and $entryMap.ContainsKey('cma.observation.mixins.json')) {
+                $flipTarget = ''
+                if ($entryMap.ContainsKey('cma.refmap.json')) {
+                    $rmReader = [System.IO.StreamReader]::new($entryMap['cma.refmap.json'].Open(), [System.Text.UTF8Encoding]::new($false))
+                    try {
+                        $rmJson = $rmReader.ReadToEnd() | ConvertFrom-Json
+                        if ($null -ne $rmJson -and $rmJson.PSObject.Properties['mappings'] -and $null -ne $rmJson.mappings) {
+                            $wfcProp = $rmJson.mappings.PSObject.Properties['com/hoyin1600p/cma/edition/mixin/observation/WindowFramebufferCaptureMixin']
+                            if ($null -ne $wfcProp -and $null -ne $wfcProp.Value) {
+                                $flipProp = $wfcProp.Value.PSObject.Properties['flipFrame']
+                                if ($null -ne $flipProp -and $null -ne $flipProp.Value) {
+                                    $flipTarget = [string]$flipProp.Value
+                                }
+                            }
+                        }
+                    } catch {
+                        $null = $_ # Malformed cma.refmap.json fails the flipFrame mapping check below.
+                    } finally { $rmReader.Dispose() }
+                }
+                if ($flipTarget -notlike '*m_69495_*') {
+                    return (New-BaritoneCheckResult -Ok $false -Code 'missing_mixin_packaging' `
+                        -Reason "Forge 1.19.2 JAR $([System.IO.Path]::GetFileName($Path)) cma.refmap.json is missing WindowFramebufferCaptureMixin flipFrame -> m_69495_ mapping (found: '$flipTarget')." `
+                        -TargetKey $targetKey)
+                }
+            }
+            if (-not $rootFlag -and $loaderName -eq 'forge' -and $mc -eq '1.20.6') {
+                $badCompat = @()
+                foreach ($cfgEntryName in $entryMap.Keys) {
+                    if ($cfgEntryName -match '^cma[^/]*\.mixins\.json$') {
+                        $cfgReader = [System.IO.StreamReader]::new($entryMap[$cfgEntryName].Open(), [System.Text.UTF8Encoding]::new($false))
+                        try {
+                            $cfgJson = $cfgReader.ReadToEnd() | ConvertFrom-Json
+                            if ($null -ne $cfgJson -and $cfgJson.PSObject.Properties['compatibilityLevel']) {
+                                $lvl = [string]$cfgJson.compatibilityLevel
+                                if ($lvl -match '^JAVA_(\d+)$' -and [int]$Matches[1] -gt 17) {
+                                    $badCompat += "$cfgEntryName`:$lvl"
+                                }
+                            }
+                        } catch {
+                            $null = $_ # Ignore malformed optional mixin config JSON while scanning compatibilityLevel.
+                        } finally { $cfgReader.Dispose() }
+                    }
+                }
+                if ($badCompat.Count -gt 0) {
+                    return (New-BaritoneCheckResult -Ok $false -Code 'incompatible_mixin_level' `
+                        -Reason "Forge 1.20.6 JAR $([System.IO.Path]::GetFileName($Path)) declares Mixin compatibilityLevel above JAVA_17 (unsupported by Mixin 0.8.5): $($badCompat -join ', ')." `
+                        -TargetKey $targetKey)
+                }
+            }
             if (-not $rootFlag -and ((@('1.20.6', '1.21.1', '1.21.4') -contains $mc) -or $mc.StartsWith('26.'))) {
                 $danglingRefmaps = @()
                 foreach ($cfgEntryName in $entryMap.Keys) {
@@ -753,7 +806,9 @@ function Get-CmaJarNestedBaritone {
                             if ($cfgJson.PSObject.Properties['refmap'] -and -not [string]::IsNullOrWhiteSpace([string]$cfgJson.refmap)) {
                                 $danglingRefmaps += "$cfgEntryName`:$($cfgJson.refmap)"
                             }
-                        } catch { } finally { $cfgReader.Dispose() }
+                        } catch {
+                            $null = $_ # Ignore malformed optional mixin config JSON while scanning refmap keys.
+                        } finally { $cfgReader.Dispose() }
                     }
                 }
                 if ($entryMap.ContainsKey('cma.refmap.json') -or $danglingRefmaps.Count -gt 0) {
@@ -794,7 +849,9 @@ function Get-CmaJarNestedBaritone {
                         if ($cfgJson.PSObject.Properties['refmap'] -and -not [string]::IsNullOrWhiteSpace([string]$cfgJson.refmap)) {
                             $danglingRefmaps += "$cfgEntryName`:$($cfgJson.refmap)"
                         }
-                    } catch { } finally { $cfgReader.Dispose() }
+                    } catch {
+                        $null = $_ # Ignore malformed optional mixin config JSON while scanning refmap keys.
+                    } finally { $cfgReader.Dispose() }
                 }
             }
             if ($entryMap.ContainsKey('cma.refmap.json') -or $danglingRefmaps.Count -gt 0) {

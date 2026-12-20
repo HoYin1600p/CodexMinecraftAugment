@@ -24,7 +24,6 @@ import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
 
 import com.hoyin1600p.cma.edition.observation.WidgetLabels;
 import net.minecraft.core.Registry;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.ItemStack;
 import com.hoyin1600p.cma.observation.GuiProbe;

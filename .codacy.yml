@@ -3,6 +3,8 @@ exclude_paths:
   - "tests/**"
   - "tools/tests/**"
   - "src/test/**"
+  - "editions/**/src/test/**"
+  - "scripts/tests/**"
   - "companion/MinecraftControl.Tests/**"
   - ".claude/skills/**"
   - "libs/**"

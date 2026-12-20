@@ -2,7 +2,6 @@ package com.hoyin1600p.cma.edition.mixin.input;
 
 import com.hoyin1600p.cma.edition.input.OwnedInput;
 import com.mojang.blaze3d.platform.InputConstants;
-import com.mojang.blaze3d.platform.Window;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;

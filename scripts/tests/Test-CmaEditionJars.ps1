@@ -611,6 +611,81 @@ param([string]$GameRoot, [string]$RepositoryRoot, [string]$RuntimeRoot, [switch]
     $resNeoNoMix = Get-CmaJarNestedBaritone -Path $neoNoMixJar -MinecraftVersion '26.2' -Loader 'neoforge' -RuntimesPath $testRuntimesPath
     Assert-True (-not $resNeoNoMix.ok -and $resNeoNoMix.code -eq 'missing_mixin_packaging') "Mojmap NeoForge missing [[mixins]] fails closed: $($resNeoNoMix.code)"
 
+    # Forge 1.20.6 Mixin 0.8.5 compatibilityLevel guards + Forge 1.19.2 flipFrame refmap guards
+    $f1206BarBytes = New-BaritoneInnerJarBytes -Loader 'forge' -Marker 'pinned-f1206'
+    $f1192BarBytes = New-BaritoneInnerJarBytes -Loader 'forge' -Marker 'pinned-f1192'
+    $f1206BarSha = Get-CmaBytesSha256 -Bytes $f1206BarBytes
+    $f1192BarSha = Get-CmaBytesSha256 -Bytes $f1192BarBytes
+    $guardRuntimesPath = Join-Path $barDir 'runtimes-guards.json'
+    $guardRuntimes = [ordered]@{
+        schemaVersion = 1
+        license       = 'LGPL-3.0-or-later'
+        mavenGroup    = 'baritone'
+        targets       = [ordered]@{
+            '1.20.6/forge' = [ordered]@{ kind = 'source-build'; repo = 'cabaletta/baritone'; branch = '1.20.6'; commit = ('e' * 40); artifactId = 'baritone-unoptimized-forge'; version = '1.10.8+cma.src.eeeeeee'; file = 'baritone-unoptimized-forge-1.10.8+cma.src.eeeeeee.jar'; sha256 = $f1206BarSha; buildRecipe = './gradlew build'; buildJdk = 21; patches = @() }
+            '1.19.2/forge' = [ordered]@{ kind = 'release'; repo = 'cabaletta/baritone'; branch = '1.19.2'; commit = ('f' * 40); tag = 'v1.9.4'; artifactId = 'baritone-unoptimized-forge'; version = '1.9.4'; file = 'baritone-unoptimized-forge-1.9.4.jar'; sha256 = $f1192BarSha; patches = @() }
+        }
+    }
+    [System.IO.File]::WriteAllText($guardRuntimesPath, ($guardRuntimes | ConvertTo-Json -Depth 10), [System.Text.UTF8Encoding]::new($false))
+
+    $f1206BadPath = 'META-INF/jarjar/baritone-unoptimized-forge-1.10.8+cma.src.eeeeeee.jar'
+    $f1206Meta = (@{ jars = @(@{ path = $f1206BadPath; version = @{ range = '[1.10.8+cma.src.eeeeeee]'; artifactVersion = '1.10.8+cma.src.eeeeeee' } }) } | ConvertTo-Json -Depth 6)
+    $f1206BadJar = Join-Path $barDir 'bad-compat-1.20.6.jar'
+    New-ZipFile $f1206BadJar @{
+        'META-INF/licenses/cma-GPL-3.0.txt' = "GNU GENERAL PUBLIC LICENSE Version 3`n"
+        'META-INF/licenses/baritone-LGPL-3.0-or-later.txt' = "GNU LESSER GENERAL PUBLIC LICENSE Version 3`n"
+        'META-INF/mods.toml' = "modLoader=`"javafml`"`nloaderVersion=`"[50,)`"`n[[mods]]`nmodId=`"cma`"`nversion=`"0.3.34`"`n[[dependencies.cma]]`nmodId=`"forge`"`nmandatory=true`nversionRange=`"[50.2,)`"`n[[dependencies.cma]]`nmodId=`"minecraft`"`nmandatory=true`nversionRange=`"[1.20.6]`"`n"
+        'META-INF/MANIFEST.MF' = "Manifest-Version: 1.0`nMixinConfigs: cma.mixins.json, cma.forge.mixins.json`n"
+        'cma.mixins.json' = '{"required":true,"compatibilityLevel":"JAVA_21"}'
+        $f1206BadPath = $f1206BarBytes
+        'META-INF/jarjar/metadata.json' = $f1206Meta
+    }
+    $resF1206Bad = Get-CmaJarNestedBaritone -Path $f1206BadJar -MinecraftVersion '1.20.6' -Loader 'forge' -RuntimesPath $guardRuntimesPath
+    Assert-True (-not $resF1206Bad.ok -and $resF1206Bad.code -eq 'incompatible_mixin_level') "Forge 1.20.6 JAVA_21 fails closed: $($resF1206Bad.code)"
+
+    $f1206GoodJar = Join-Path $barDir 'good-compat-1.20.6.jar'
+    New-ZipFile $f1206GoodJar @{
+        'META-INF/licenses/cma-GPL-3.0.txt' = "GNU GENERAL PUBLIC LICENSE Version 3`n"
+        'META-INF/licenses/baritone-LGPL-3.0-or-later.txt' = "GNU LESSER GENERAL PUBLIC LICENSE Version 3`n"
+        'META-INF/mods.toml' = "modLoader=`"javafml`"`nloaderVersion=`"[50,)`"`n[[mods]]`nmodId=`"cma`"`nversion=`"0.3.34`"`n[[dependencies.cma]]`nmodId=`"forge`"`nmandatory=true`nversionRange=`"[50.2,)`"`n[[dependencies.cma]]`nmodId=`"minecraft`"`nmandatory=true`nversionRange=`"[1.20.6]`"`n"
+        'META-INF/MANIFEST.MF' = "Manifest-Version: 1.0`nMixinConfigs: cma.mixins.json, cma.forge.mixins.json`n"
+        'cma.mixins.json' = '{"required":true,"compatibilityLevel":"JAVA_17"}'
+        $f1206BadPath = $f1206BarBytes
+        'META-INF/jarjar/metadata.json' = $f1206Meta
+    }
+    $resF1206Good = Get-CmaJarNestedBaritone -Path $f1206GoodJar -MinecraftVersion '1.20.6' -Loader 'forge' -RuntimesPath $guardRuntimesPath
+    Assert-True ($resF1206Good.ok) "Forge 1.20.6 JAVA_17 passes: $($resF1206Good | ConvertTo-Json -Compress)"
+
+    $f1192Path = 'META-INF/jarjar/baritone-unoptimized-forge-1.9.4.jar'
+    $f1192Meta = (@{ jars = @(@{ path = $f1192Path; version = @{ range = '[1.9.4]'; artifactVersion = '1.9.4' } }) } | ConvertTo-Json -Depth 6)
+    $f1192BadJar = Join-Path $barDir 'bad-refmap-1.19.2.jar'
+    New-ZipFile $f1192BadJar @{
+        'META-INF/licenses/cma-GPL-3.0.txt' = "GNU GENERAL PUBLIC LICENSE Version 3`n"
+        'META-INF/licenses/baritone-LGPL-3.0-or-later.txt' = "GNU LESSER GENERAL PUBLIC LICENSE Version 3`n"
+        'META-INF/mods.toml' = "modLoader=`"javafml`"`nloaderVersion=`"[43,)`"`n[[mods]]`nmodId=`"cma`"`nversion=`"0.3.34`"`n[[dependencies.cma]]`nmodId=`"forge`"`nmandatory=true`nversionRange=`"[43.2,)`"`n[[dependencies.cma]]`nmodId=`"minecraft`"`nmandatory=true`nversionRange=`"[1.19.2]`"`n"
+        'META-INF/MANIFEST.MF' = "Manifest-Version: 1.0`nMixinConfigs: cma.mixins.json, cma.forge.mixins.json`n"
+        'cma.observation.mixins.json' = '{"client":["WindowFramebufferCaptureMixin"]}'
+        'cma.refmap.json' = '{"mappings":{}}'
+        $f1192Path = $f1192BarBytes
+        'META-INF/jarjar/metadata.json' = $f1192Meta
+    }
+    $resF1192Bad = Get-CmaJarNestedBaritone -Path $f1192BadJar -MinecraftVersion '1.19.2' -Loader 'forge' -RuntimesPath $guardRuntimesPath
+    Assert-True (-not $resF1192Bad.ok -and $resF1192Bad.code -eq 'missing_mixin_packaging' -and $resF1192Bad.reason -like '*flipFrame -> m_69495_*') "Forge 1.19.2 missing flipFrame -> m_69495_ fails closed: $($resF1192Bad | ConvertTo-Json -Compress)"
+
+    $f1192GoodJar = Join-Path $barDir 'good-refmap-1.19.2.jar'
+    New-ZipFile $f1192GoodJar @{
+        'META-INF/licenses/cma-GPL-3.0.txt' = "GNU GENERAL PUBLIC LICENSE Version 3`n"
+        'META-INF/licenses/baritone-LGPL-3.0-or-later.txt' = "GNU LESSER GENERAL PUBLIC LICENSE Version 3`n"
+        'META-INF/mods.toml' = "modLoader=`"javafml`"`nloaderVersion=`"[43,)`"`n[[mods]]`nmodId=`"cma`"`nversion=`"0.3.34`"`n[[dependencies.cma]]`nmodId=`"forge`"`nmandatory=true`nversionRange=`"[43.2,)`"`n[[dependencies.cma]]`nmodId=`"minecraft`"`nmandatory=true`nversionRange=`"[1.19.2]`"`n"
+        'META-INF/MANIFEST.MF' = "Manifest-Version: 1.0`nMixinConfigs: cma.mixins.json, cma.forge.mixins.json`n"
+        'cma.observation.mixins.json' = '{"client":["WindowFramebufferCaptureMixin"]}'
+        'cma.refmap.json' = '{"mappings":{"com/hoyin1600p/cma/edition/mixin/observation/WindowFramebufferCaptureMixin":{"flipFrame":"m_69495_(J)V"}}}'
+        $f1192Path = $f1192BarBytes
+        'META-INF/jarjar/metadata.json' = $f1192Meta
+    }
+    $resF1192Good = Get-CmaJarNestedBaritone -Path $f1192GoodJar -MinecraftVersion '1.19.2' -Loader 'forge' -RuntimesPath $guardRuntimesPath
+    Assert-True ($resF1192Good.ok) "Forge 1.19.2 valid flipFrame -> m_69495_(J)V passes: $($resF1192Good | ConvertTo-Json -Compress)"
+
     Write-Output 'CMA edition jar selection tests passed.'
 } finally {
     $env:CMA_CODEX_WORKSPACES_ROOT = $previousShadowRoot

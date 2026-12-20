@@ -845,6 +845,26 @@ class TargetsAndJdkSelectionTests(unittest.TestCase):
                 verify_jar(bad_compat_1206, expected_mc="1.20.6", expected_loader="forge", runtimes_path=rt_legacy_path)
             self.assertEqual(ctx_c21.exception.error_code, "incompatible_mixin_level")
 
+            # Positive: Forge 1.20.6 compatibilityLevel JAVA_17 passes (Mixin 0.8.5)
+            good_compat_1206 = tmp_path / "good-compat-1.20.6.jar"
+            with zipfile.ZipFile(good_compat_1206, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                zf.writestr("META-INF/licenses/cma-GPL-3.0.txt", "GNU GENERAL PUBLIC LICENSE Version 3\n")
+                zf.writestr("META-INF/licenses/baritone-LGPL-3.0-or-later.txt", "GNU LESSER GENERAL PUBLIC LICENSE Version 3\n")
+                zf.writestr(
+                    "META-INF/mods.toml",
+                    'modLoader="javafml"\nloaderVersion="[50,)"\n'
+                    '[[mods]]\nmodId="cma"\nversion="0.3.34"\n'
+                    '[[dependencies.cma]]\nmodId="forge"\nmandatory=true\nversionRange="[50.2,)"\n'
+                    '[[dependencies.cma]]\nmodId="minecraft"\nmandatory=true\nversionRange="[1.20.6]"\n',
+                )
+                zf.writestr("META-INF/MANIFEST.MF", "Manifest-Version: 1.0\nMixinConfigs: cma.mixins.json, cma.forge.mixins.json\n")
+                zf.writestr("cma.mixins.json", '{"required":true,"compatibilityLevel":"JAVA_17"}\n')
+                np_c17 = "META-INF/jarjar/baritone-unoptimized-forge-1.10.8+cma.src.eeeeeee.jar"
+                zf.writestr(np_c17, f1206_bytes)
+                zf.writestr("META-INF/jarjar/metadata.json", json.dumps({"jars": [{"path": np_c17, "version": {"range": "[1.10.8+cma.src.eeeeeee]", "artifactVersion": "1.10.8+cma.src.eeeeeee"}}]}))
+            res_c17 = verify_jar(good_compat_1206, expected_mc="1.20.6", expected_loader="forge", runtimes_path=rt_legacy_path)
+            self.assertTrue(res_c17["valid"])
+
             # Negative: Forge 1.19.2 cma.observation.mixins.json missing flipFrame -> m_69495_ refmap entry
             f1192_bytes = _make_baritone_inner_jar_bytes("forge", marker="forge-1192")
             f1192_sha = _sha256_bytes(f1192_bytes)
@@ -877,6 +897,37 @@ class TargetsAndJdkSelectionTests(unittest.TestCase):
             with self.assertRaises(CmaError) as ctx_19rm:
                 verify_jar(bad_1192_rm, expected_mc="1.19.2", expected_loader="forge", runtimes_path=rt_1192)
             self.assertEqual(ctx_19rm.exception.error_code, "missing_mixin_packaging")
+            self.assertIn("flipFrame -> m_69495_", str(ctx_19rm.exception))
+
+            # Positive: Forge 1.19.2 cma.observation.mixins.json with flipFrame -> m_69495_(J)V passes
+            good_1192_rm = tmp_path / "good-refmap-1.19.2.jar"
+            with zipfile.ZipFile(good_1192_rm, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                zf.writestr("META-INF/licenses/cma-GPL-3.0.txt", "GNU GENERAL PUBLIC LICENSE Version 3\n")
+                zf.writestr("META-INF/licenses/baritone-LGPL-3.0-or-later.txt", "GNU LESSER GENERAL PUBLIC LICENSE Version 3\n")
+                zf.writestr(
+                    "META-INF/mods.toml",
+                    'modLoader="javafml"\nloaderVersion="[43,)"\n'
+                    '[[mods]]\nmodId="cma"\nversion="0.3.34"\n'
+                    '[[dependencies.cma]]\nmodId="forge"\nmandatory=true\nversionRange="[43.2,)"\n'
+                    '[[dependencies.cma]]\nmodId="minecraft"\nmandatory=true\nversionRange="[1.19.2]"\n',
+                )
+                zf.writestr("META-INF/MANIFEST.MF", "Manifest-Version: 1.0\nMixinConfigs: cma.mixins.json, cma.forge.mixins.json\n")
+                zf.writestr("cma.observation.mixins.json", '{"client":["WindowFramebufferCaptureMixin"]}\n')
+                zf.writestr(
+                    "cma.refmap.json",
+                    json.dumps({
+                        "mappings": {
+                            "com/hoyin1600p/cma/edition/mixin/observation/WindowFramebufferCaptureMixin": {
+                                "flipFrame": "m_69495_(J)V"
+                            }
+                        }
+                    }),
+                )
+                np_19g = "META-INF/jarjar/baritone-unoptimized-forge-1.9.4.jar"
+                zf.writestr(np_19g, f1192_bytes)
+                zf.writestr("META-INF/jarjar/metadata.json", json.dumps({"jars": [{"path": np_19g, "version": {"range": "[1.9.4]", "artifactVersion": "1.9.4"}}]}))
+            res_19rm = verify_jar(good_1192_rm, expected_mc="1.19.2", expected_loader="forge", runtimes_path=rt_1192)
+            self.assertTrue(res_19rm["valid"])
 
             # read_jar_metadata: CMA legacy NeoForge 1.20.1 -> neoforge, third-party Forge [47.2,) -> forge
             from cma_cli.instance import read_jar_metadata

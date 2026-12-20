@@ -2,7 +2,6 @@ package com.hoyin1600p.cma.edition.actions;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.HitResult;
 
 /**
