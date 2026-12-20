@@ -20,6 +20,7 @@ import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.ConnectScreen;
 import net.minecraft.client.gui.screens.DeathScreen;
 import net.minecraft.client.gui.screens.DisconnectedScreen;
+import net.minecraft.client.gui.screens.GenericDirtMessageScreen;
 import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
@@ -341,7 +342,9 @@ public final class WorldScreenActions {
                         return ActionOutcome.failure("World creation target is no longer an idle menu");
                     }
                     if (!(screen instanceof CreateWorldScreen create)) {
-                        if (screen != preparing) return ActionOutcome.failure("World creation screen was replaced");
+                        if (screen != preparing && !(screen instanceof GenericDirtMessageScreen)) {
+                            return ActionOutcome.failure("World creation screen was replaced");
+                        }
                         return ++ticks < 1200 ? null : ActionOutcome.failure("Timed out preparing world creation");
                     }
                     WorldCreationBridge bridge = (WorldCreationBridge) create;
