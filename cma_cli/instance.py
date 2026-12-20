@@ -636,6 +636,19 @@ def read_jar_metadata(jar_path: str | Path) -> dict[str, Any]:
                 is_neo = (toml_name == "META-INF/neoforge.mods.toml") or (
                     "neoforge" in dep_ids and "forge" not in dep_ids
                 )
+                if not is_neo and result["modId"] == "cma":
+                    if "cma.neoforge.mixins.json" in names:
+                        is_neo = True
+                    else:
+                        mf_txt = _read_entry("META-INF/MANIFEST.MF")
+                        if mf_txt and re.search(r"(?im)^CMA-Loader\s*:\s*neoforge\s*$", mf_txt):
+                            is_neo = True
+                        else:
+                            for bp_name in ("cma-baritone.properties", "META-INF/cma-baritone.properties"):
+                                bp_txt = _read_entry(bp_name)
+                                if bp_txt and re.search(r"(?m)^\s*loader\s*=\s*neoforge\s*$", bp_txt):
+                                    is_neo = True
+                                    break
                 loaders.append("neoforge" if is_neo else "forge")
                 dependencies.extend(dep_ids)
 

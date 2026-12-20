@@ -92,9 +92,11 @@ function Find-CmaJavaHomes {
         if (Test-Path -LiteralPath $root) { $candidates += @(Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue | ForEach-Object FullName) }
     }
     $javaName = if (Test-CmaWindowsPlatform) { 'java.exe' } else { 'java' }
+    $javacName = if (Test-CmaWindowsPlatform) { 'javac.exe' } else { 'javac' }
     foreach ($candidateHome in @($candidates | Select-Object -Unique)) {
         $java = Join-Path (Join-Path $candidateHome 'bin') $javaName
-        if (-not (Test-Path -LiteralPath $java)) { continue }
+        $javac = Join-Path (Join-Path $candidateHome 'bin') $javacName
+        if (-not (Test-Path -LiteralPath $java) -or -not (Test-Path -LiteralPath $javac)) { continue }
         $release = Join-Path $candidateHome 'release'
         $releaseText = if (Test-Path -LiteralPath $release -PathType Leaf) { Get-Content -LiteralPath $release -Raw -ErrorAction SilentlyContinue } else { $null }
         $version = if (-not [string]::IsNullOrEmpty($releaseText)) { [regex]::Match($releaseText, '(?m)^JAVA_VERSION="([^"]+)"').Groups[1].Value } else { '' }
@@ -134,8 +136,8 @@ try { $shadow = Get-CmaShadowWorkspace -RepositoryRoot $repository } catch { $sh
 $homes = @(Find-CmaJavaHomes -ShadowWorkspace $shadow)
 $toolchain = $homes | Where-Object { $_.major -eq $selected.javaVersion } | Select-Object -First 1
 if ($null -eq $toolchain) { throw "Install JDK $($selected.javaVersion) or set JAVA_HOME_$($selected.javaVersion)." }
-$runtime = if ($selected.javaVersion -ge 21) { $toolchain } else { $homes | Where-Object { $_.major -ge 21 } | Sort-Object major | Select-Object -First 1 }
-if ($null -eq $runtime) { throw 'Gradle requires a JDK 21 or newer; set JAVA_HOME_21 or JAVA_HOME_25.' }
+$runtime = if ($selected.javaVersion -ge 21) { $toolchain } else { $homes | Where-Object { $_.major -eq 21 } | Select-Object -First 1 }
+if ($null -eq $runtime) { throw 'Gradle 8.x Java 17 editions require exact JDK 21 to run Gradle; install JDK 21 or set JAVA_HOME_21.' }
 $javaHome = $runtime.home
 $hasNestedForge = Test-Path -LiteralPath (Join-Path $edition 'forge/settings.gradle') -PathType Leaf
 $extraProps = @()
@@ -179,12 +181,21 @@ $jars = foreach ($name in $loaders) {
     $jar = if (Test-Path -LiteralPath $jarPath -PathType Leaf) { Get-Item -LiteralPath $jarPath } else { $null }
     if ($null -eq $jar) { throw "No complete $name jar for $MinecraftVersion found in $name/build/libs (refusing -slim/-all jars)." }
     # The jar must declare the targeted Minecraft version (a hard-coded range made NeoForge refuse 26.2).
-    $metadataEntry = switch ($name) { 'fabric' { 'fabric.mod.json' } 'forge' { 'META-INF/mods.toml' } 'neoforge' { 'META-INF/neoforge.mods.toml' } }
+    $metadataCandidates = switch ($name) {
+        'fabric'   { @('fabric.mod.json') }
+        'forge'    { @('META-INF/mods.toml') }
+        'neoforge' { @('META-INF/neoforge.mods.toml', 'META-INF/mods.toml') }
+    }
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $zip = [System.IO.Compression.ZipFile]::OpenRead($jar.FullName)
+    $metadataEntry = ''
     try {
-        $entry = $zip.GetEntry($metadataEntry)
-        if ($null -eq $entry) { throw "$($jar.Name) has no $metadataEntry." }
+        $entry = $null
+        foreach ($cand in $metadataCandidates) {
+            $e = $zip.GetEntry($cand)
+            if ($null -ne $e) { $entry = $e; $metadataEntry = $cand; break }
+        }
+        if ($null -eq $entry) { throw "$($jar.Name) has no $($metadataCandidates -join ' or ')." }
         $reader = [System.IO.StreamReader]::new($entry.Open())
         try { $metadata = $reader.ReadToEnd() } finally { $reader.Dispose() }
     } finally { $zip.Dispose() }

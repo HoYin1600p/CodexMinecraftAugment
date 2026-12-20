@@ -39,6 +39,38 @@
       "upstreamSha1": "4833d7664db9eca20f5a0a177752ea532d9f14cf",
       "patches": []
     },
+    "1.19.2/fabric": {
+      "kind": "release",
+      "repo": "cabaletta/baritone",
+      "branch": "1.19.2",
+      "commit": "6eeeeb3a1b3b921f5619a178aab0500497cfc292",
+      "tag": "v1.9.4",
+      "artifactId": "baritone-unoptimized-fabric",
+      "version": "1.9.4",
+      "expectedModVersion": "1.9.4",
+      "file": "baritone-unoptimized-fabric-1.9.4.jar",
+      "bytes": 682682,
+      "sha256": "EEE64CCEF1EC6FFC2196357CF686078B8E2CD89A0FF46D587BCA32D646FCC9BC",
+      "githubDigest": null,
+      "digestRetrievedAt": "2026-12-20T17:22:30Z",
+      "patches": []
+    },
+    "1.19.2/forge": {
+      "kind": "release",
+      "repo": "cabaletta/baritone",
+      "branch": "1.19.2",
+      "commit": "6eeeeb3a1b3b921f5619a178aab0500497cfc292",
+      "tag": "v1.9.4",
+      "artifactId": "baritone-unoptimized-forge",
+      "version": "1.9.4",
+      "expectedModVersion": "1.9.4",
+      "file": "baritone-unoptimized-forge-1.9.4.jar",
+      "bytes": 690252,
+      "sha256": "2CF2A76CF6596E7AD69666AF2483F3EEFEA9B36D4B0B4B12031F716E79E93701",
+      "githubDigest": null,
+      "digestRetrievedAt": "2026-12-20T17:22:30Z",
+      "patches": []
+    },
     "1.20.1/fabric": {
       "kind": "source-build",
       "repo": "cabaletta/baritone",
@@ -61,6 +93,27 @@
       "builtAt": "2026-12-16T00:05:48Z"
     },
     "1.20.1/forge": {
+      "kind": "source-build",
+      "repo": "cabaletta/baritone",
+      "branch": "1.20.1",
+      "commit": "efed17c8804252f14bc5ba5b647d91863c5c7e7d",
+      "sourceBundleFile": "cabaletta-baritone-1.20.1-efed17c.bundle",
+      "sourceBundleSha256": "2EF55AE389D9E491ED97F8C63F08E14CEB739769B679198F9B2B1AA426BF19E3",
+      "buildRecipe": "./gradlew --no-daemon --init-script <CMA_REPO>/third_party/baritone/cma-determinize.init.gradle -Pavailable_loaders=forge :forge:cmaUnoptimized",
+      "buildJdk": 17,
+      "patches": [
+        "1.20.1-exclude-nether-pathfinder"
+      ],
+      "artifactId": "baritone-unoptimized-forge",
+      "version": "1.10.5+cma.src.efed17c",
+      "expectedModVersion": "1.10.5",
+      "file": "baritone-unoptimized-forge-1.10.5+cma.src.efed17c.jar",
+      "bytes": 856207,
+      "sha256": "B4256221CA36B063408C14D42EED80C9089988DC4B568903D9E0040333FA4377",
+      "reproducible": true,
+      "builtAt": "2026-12-16T00:05:48Z"
+    },
+    "1.20.1/neoforge": {
       "kind": "source-build",
       "repo": "cabaletta/baritone",
       "branch": "1.20.1",

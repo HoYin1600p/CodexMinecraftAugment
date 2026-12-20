@@ -222,6 +222,21 @@ function Get-CmaJarMetadata {
             }
             & $closeDependency
             $isNeo = ($tomlName -eq 'META-INF/neoforge.mods.toml') -or (($dependencyIds -contains 'neoforge') -and ($dependencyIds -notcontains 'forge'))
+            if (-not $isNeo -and $result.modId -eq 'cma') {
+                if ($null -ne $zip.GetEntry('cma.neoforge.mixins.json')) {
+                    $isNeo = $true
+                } else {
+                    $mfTxt = & $read 'META-INF/MANIFEST.MF'
+                    if ($mfTxt -and $mfTxt -match '(?im)^CMA-Loader\s*:\s*neoforge\s*$') {
+                        $isNeo = $true
+                    } else {
+                        foreach ($bpName in @('cma-baritone.properties', 'META-INF/cma-baritone.properties')) {
+                            $bpTxt = & $read $bpName
+                            if ($bpTxt -and $bpTxt -match '(?m)^\s*loader\s*=\s*neoforge\s*$') { $isNeo = $true; break }
+                        }
+                    }
+                }
+            }
             $loaders += $(if ($isNeo) { 'neoforge' } else { 'forge' })
             $dependencies += $dependencyIds
         }
@@ -688,7 +703,7 @@ function Get-CmaJarNestedBaritone {
             }
         }
 
-        if ($loaderName -eq 'forge') {
+        if ($loaderName -eq 'forge' -or ($loaderName -eq 'neoforge' -and $mc -eq '1.20.1')) {
             $manifestMixinConfigs = @()
             if ($entryMap.ContainsKey('META-INF/MANIFEST.MF')) {
                 $mReader = [System.IO.StreamReader]::new($entryMap['META-INF/MANIFEST.MF'].Open(), [System.Text.UTF8Encoding]::new($false))
@@ -709,16 +724,29 @@ function Get-CmaJarNestedBaritone {
                     }
                 } finally { $mReader.Dispose() }
             }
-            $reqMixins = if ($rootFlag) { @('cma.mixins.json') } else { @('cma.mixins.json', 'cma.forge.mixins.json') }
+            $loaderMixin = if ($loaderName -eq 'neoforge') { 'cma.neoforge.mixins.json' } else { 'cma.forge.mixins.json' }
+            $reqMixins = if ($rootFlag) { @('cma.mixins.json') } else { @('cma.mixins.json', $loaderMixin) }
             $missingMixins = @($reqMixins | Where-Object { $manifestMixinConfigs -notcontains $_ })
             if ($missingMixins.Count -gt 0) {
                 return (New-BaritoneCheckResult -Ok $false -Code 'missing_mixin_packaging' `
-                    -Reason "Forge JAR $([System.IO.Path]::GetFileName($Path)) MANIFEST.MF MixinConfigs is missing required config(s): $($missingMixins -join ', ')." `
+                    -Reason "$loaderName JAR $([System.IO.Path]::GetFileName($Path)) MANIFEST.MF MixinConfigs is missing required config(s): $($missingMixins -join ', ')." `
                     -TargetKey $targetKey)
             }
-            if (-not $rootFlag -and $mc -eq '1.20.1' -and -not $entryMap.ContainsKey('cma.refmap.json')) {
+            $srgMc = @('1.19.2', '1.20.1', '1.20.4')
+            if (-not $rootFlag -and ($srgMc -contains $mc) -and -not $entryMap.ContainsKey('cma.refmap.json')) {
                 return (New-BaritoneCheckResult -Ok $false -Code 'missing_mixin_packaging' `
-                    -Reason "Forge 1.20.1 JAR $([System.IO.Path]::GetFileName($Path)) is missing required production refmap cma.refmap.json." `
+                    -Reason "$loaderName $mc JAR $([System.IO.Path]::GetFileName($Path)) is missing required production refmap cma.refmap.json." `
+                    -TargetKey $targetKey)
+            }
+            if (-not $rootFlag -and (@('1.20.6', '1.21.1', '1.21.4') -contains $mc) -and $entryMap.ContainsKey('cma.refmap.json')) {
+                return (New-BaritoneCheckResult -Ok $false -Code 'unexpected_refmap' `
+                    -Reason "Mojmap $loaderName $mc JAR $([System.IO.Path]::GetFileName($Path)) must not ship cma.refmap.json." `
+                    -TargetKey $targetKey)
+            }
+        } elseif ($loaderName -eq 'neoforge' -and (@('1.20.4', '1.20.6', '1.21.1', '1.21.4', '1.21.8', '1.21.9') -contains $mc)) {
+            if ($entryMap.ContainsKey('cma.refmap.json')) {
+                return (New-BaritoneCheckResult -Ok $false -Code 'unexpected_refmap' `
+                    -Reason "Mojmap neoforge $mc JAR $([System.IO.Path]::GetFileName($Path)) must not ship cma.refmap.json." `
                     -TargetKey $targetKey)
             }
         }

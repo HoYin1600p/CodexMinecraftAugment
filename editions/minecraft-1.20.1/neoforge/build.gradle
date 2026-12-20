@@ -1,0 +1,80 @@
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev.legacyforge' version "${moddevgradle_version}"
+}
+
+base.archivesName = "CodexMinecraftAugment-neoforge-${minecraft_version}"
+
+// LegacyRepositoriesPlugin only attaches maven.minecraftforge.net; explicitly attach NeoForged, Mojang, and Sponge.
+repositories {
+    maven { url = 'https://maven.neoforged.net/releases/' }
+    maven { url = 'https://libraries.minecraft.net/' }
+    maven { url = 'https://repo.spongepowered.org/repository/maven-public/' }
+}
+
+apply from: file('../../../gradle/cma-baritone.gradle')
+
+// NeoForge 1.20.1 (47.1.106) patches @Deprecated onto BuiltInRegistries constants used by shared 26.1 edition sources.
+tasks.withType(JavaCompile).configureEach {
+    options.compilerArgs.add('-Xlint:-deprecation')
+}
+
+legacyForge {
+    enable {
+        neoForgeVersion = neoforge_version
+    }
+    runs {
+        client {
+            client()
+        }
+    }
+    mods {
+        cma {
+            sourceSet(sourceSets.main)
+        }
+    }
+}
+
+mixin {
+    add sourceSets.main, 'cma.refmap.json'
+    config 'cma.mixins.json'
+    config 'cma.screens.mixins.json'
+    config 'cma.observation.mixins.json'
+    config 'cma.input.mixins.json'
+    config 'cma.world.mixins.json'
+    config 'cma.client.mixins.json'
+    config 'cma-benchmark.mixins.json'
+    config 'cma.neoforge.mixins.json'
+}
+
+dependencies {
+    annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
+    if (cmaBaritone.coord) {
+        modImplementation cmaBaritone.coord
+        if (cmaBaritone.embedded) {
+            jarJar(cmaBaritone.coord) {
+                version {
+                    strictly cmaBaritone.versionRange
+                    prefer cmaBaritone.version
+                }
+            }
+        }
+    }
+}
+
+processResources {
+    inputs.properties(version: project.version.toString(), minecraftVersion: minecraft_version)
+    filesMatching('META-INF/mods.toml') {
+        expand(version: project.version.toString(), minecraft_version: minecraft_version)
+    }
+    // Keep "refmap" in cma*.mixins.json: NeoForge 1.20.1 (47.1.106) runs on SRG at runtime.
+}
+
+def cmaNeoForgeMixinConfigs = 'cma.mixins.json,cma.screens.mixins.json,cma.observation.mixins.json,cma.input.mixins.json,cma.world.mixins.json,cma.client.mixins.json,cma-benchmark.mixins.json,cma.neoforge.mixins.json'
+
+tasks.named('jar', Jar) {
+    manifest.attributes(
+            'MixinConfigs': cmaNeoForgeMixinConfigs,
+            'CMA-Loader': 'neoforge'
+    )
+}

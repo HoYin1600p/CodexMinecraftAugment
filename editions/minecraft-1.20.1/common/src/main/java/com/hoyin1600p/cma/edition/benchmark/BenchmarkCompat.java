@@ -6,6 +6,8 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientChunkCache;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.chunk.ChunkRenderDispatcher;
+import net.minecraft.client.server.IntegratedServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -73,7 +75,15 @@ public final class BenchmarkCompat {
         if (minecraft == null || minecraft.level == null) {
             return null;
         }
-        return Boolean.valueOf(minecraft.level.getGameRules().getBoolean(GameRules.RULE_DAYLIGHT));
+        IntegratedServer server = minecraft.getSingleplayerServer();
+        if (server == null) {
+            return null;
+        }
+        ServerLevel serverLevel = server.getLevel(minecraft.level.dimension());
+        if (serverLevel == null) {
+            return null;
+        }
+        return Boolean.valueOf(serverLevel.getGameRules().getBoolean(GameRules.RULE_DAYLIGHT));
     }
 
     public static boolean clearWeather(Minecraft minecraft) {
