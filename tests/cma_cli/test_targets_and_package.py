@@ -276,12 +276,11 @@ SYNTHETIC_JDKS = [
 
 
 class TargetsAndJdkSelectionTests(unittest.TestCase):
-    def test_discover_targets_returns_all_20_targets_across_root_and_6_editions(self) -> None:
+    def test_discover_targets_returns_all_35_targets_across_root_and_10_editions(self) -> None:
         with mock.patch.object(targets, "find_jdks", return_value=SYNTHETIC_JDKS):
             rows = discover_targets(REPO_ROOT)
 
-        has_264 = (REPO_ROOT / "editions" / "minecraft-26.1" / "versions" / "26.4.properties").is_file()
-        self.assertEqual(len(rows), 23 if has_264 else 20)
+        self.assertEqual(len(rows), 35)
         self.assertIn("26.4", targets.SUPPORTED_TARGET_PROFILES)
         editions = {row["edition"] for row in rows}
         self.assertEqual(
@@ -289,8 +288,12 @@ class TargetsAndJdkSelectionTests(unittest.TestCase):
             {
                 "root",
                 "minecraft-1.18.2",
+                "minecraft-1.19.2",
                 "minecraft-1.20.1",
+                "minecraft-1.20.4",
+                "minecraft-1.20.6",
                 "minecraft-1.21.1",
+                "minecraft-1.21.4",
                 "minecraft-1.21.8",
                 "minecraft-1.21.9",
                 "minecraft-26.1",
@@ -609,6 +612,119 @@ class TargetsAndJdkSelectionTests(unittest.TestCase):
             with self.assertRaises(CmaError) as ctx:
                 verify_jar(no_bar, expected_mc="1.21.1", expected_loader="fabric", runtimes_path=rt_path)
             self.assertEqual(ctx.exception.error_code, "missing_baritone_nested")
+
+            # Legacy NeoForge 1.20.1 (META-INF/mods.toml + modId=forge + CMA-Loader: neoforge + SRG refmap)
+            neo1201_bytes = _make_baritone_inner_jar_bytes("forge", marker="neo-1201")
+            neo1201_sha = _sha256_bytes(neo1201_bytes)
+            neo1204_bytes = _make_baritone_inner_jar_bytes("neoforge", marker="neo-1204")
+            neo1204_sha = _sha256_bytes(neo1204_bytes)
+            f1206_bytes = _make_baritone_inner_jar_bytes("forge", marker="forge-1206")
+            f1206_sha = _sha256_bytes(f1206_bytes)
+            rt_legacy_path = tmp_path / "runtimes-legacy.json"
+            rt_legacy_path.write_text(
+                json.dumps(
+                    {
+                        "schemaVersion": 1,
+                        "license": "LGPL-3.0-or-later",
+                        "mavenGroup": "baritone",
+                        "targets": {
+                            "1.20.1/neoforge": {
+                                "kind": "source-build",
+                                "repo": "cabaletta/baritone",
+                                "branch": "1.20.1",
+                                "commit": "c" * 40,
+                                "buildRecipe": "./gradlew build",
+                                "buildJdk": 17,
+                                "patches": ["1.20.1-exclude-nether-pathfinder"],
+                                "artifactId": "baritone-unoptimized-forge",
+                                "version": "1.10.5+cma.src.ccccccc",
+                                "file": "baritone-unoptimized-forge-1.10.5+cma.src.ccccccc.jar",
+                                "sha256": neo1201_sha,
+                            },
+                            "1.20.4/neoforge": {
+                                "kind": "source-build",
+                                "repo": "cabaletta/baritone",
+                                "branch": "1.20.4",
+                                "commit": "d" * 40,
+                                "buildRecipe": "./gradlew build",
+                                "buildJdk": 17,
+                                "patches": ["1.20.4-exclude-nether-pathfinder"],
+                                "artifactId": "baritone-unoptimized-neoforge",
+                                "version": "1.10.7+cma.src.ddddddd",
+                                "file": "baritone-unoptimized-neoforge-1.10.7+cma.src.ddddddd.jar",
+                                "sha256": neo1204_sha,
+                            },
+                            "1.20.6/forge": {
+                                "kind": "source-build",
+                                "repo": "cabaletta/baritone",
+                                "branch": "1.20.5",
+                                "commit": "e" * 40,
+                                "buildRecipe": "./gradlew build",
+                                "buildJdk": 21,
+                                "patches": ["1.20.6-exclude-nether-pathfinder"],
+                                "artifactId": "baritone-unoptimized-forge",
+                                "version": "1.10.8+cma.src.eeeeeee",
+                                "file": "baritone-unoptimized-forge-1.10.8+cma.src.eeeeeee.jar",
+                                "sha256": f1206_sha,
+                            },
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+            neo1201_jar = tmp_path / "CodexMinecraftAugment-neoforge-1.20.1-0.3.33.jar"
+            with zipfile.ZipFile(neo1201_jar, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                zf.writestr("META-INF/licenses/cma-GPL-3.0.txt", "GNU GENERAL PUBLIC LICENSE Version 3\n")
+                zf.writestr("META-INF/licenses/baritone-LGPL-3.0-or-later.txt", "GNU LESSER GENERAL PUBLIC LICENSE Version 3\n")
+                zf.writestr(
+                    "META-INF/mods.toml",
+                    'modLoader="javafml"\nloaderVersion="[47,)"\n'
+                    '[[mods]]\nmodId="cma"\nversion="0.3.33"\n'
+                    '[[dependencies.cma]]\nmodId="forge"\nmandatory=true\nversionRange="[47.1,)"\n'
+                    '[[dependencies.cma]]\nmodId="minecraft"\nmandatory=true\nversionRange="[1.20.1]"\n',
+                )
+                zf.writestr("META-INF/MANIFEST.MF", "Manifest-Version: 1.0\nCMA-Loader: neoforge\nMixinConfigs: cma.mixins.json, cma.neoforge.mixins.json\n")
+                zf.writestr("cma.refmap.json", '{"mappings":{}}\n')
+                np1 = "META-INF/jarjar/baritone-unoptimized-forge-1.10.5+cma.src.ccccccc.jar"
+                zf.writestr(np1, neo1201_bytes)
+                zf.writestr("META-INF/jarjar/metadata.json", json.dumps({"jars": [{"path": np1, "version": {"range": "[1.10.5+cma.src.ccccccc]", "artifactVersion": "1.10.5+cma.src.ccccccc"}}]}))
+            res_neo1201 = verify_jar(neo1201_jar, expected_mc="1.20.1", expected_loader="neoforge", runtimes_path=rt_legacy_path)
+            self.assertTrue(res_neo1201["valid"])
+            self.assertEqual(res_neo1201["loader"], "neoforge")
+
+            # Legacy NeoForge 1.20.4 (META-INF/mods.toml + modId=neoforge + [[mixins]] + NO refmap)
+            neo1204_jar = tmp_path / "CodexMinecraftAugment-neoforge-1.20.4-0.3.33.jar"
+            with zipfile.ZipFile(neo1204_jar, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                zf.writestr("META-INF/licenses/cma-GPL-3.0.txt", "GNU GENERAL PUBLIC LICENSE Version 3\n")
+                zf.writestr("META-INF/licenses/baritone-LGPL-3.0-or-later.txt", "GNU LESSER GENERAL PUBLIC LICENSE Version 3\n")
+                zf.writestr(
+                    "META-INF/mods.toml",
+                    'modLoader="javafml"\nloaderVersion="[2,)"\n'
+                    '[[mods]]\nmodId="cma"\nversion="0.3.33"\n'
+                    '[[mixins]]\nconfig="cma.mixins.json"\n'
+                    '[[mixins]]\nconfig="cma.neoforge.mixins.json"\n'
+                    '[[dependencies.cma]]\nmodId="neoforge"\nmandatory=true\nversionRange="[20.4,)"\n'
+                    '[[dependencies.cma]]\nmodId="minecraft"\nmandatory=true\nversionRange="[1.20.4]"\n',
+                )
+                zf.writestr("META-INF/MANIFEST.MF", "Manifest-Version: 1.0\nCMA-Loader: neoforge\n")
+                np2 = "META-INF/jarjar/baritone-unoptimized-neoforge-1.10.7+cma.src.ddddddd.jar"
+                zf.writestr(np2, neo1204_bytes)
+                zf.writestr("META-INF/jarjar/metadata.json", json.dumps({"jars": [{"path": np2, "version": {"range": "[1.10.7+cma.src.ddddddd]", "artifactVersion": "1.10.7+cma.src.ddddddd"}}]}))
+            res_neo1204 = verify_jar(neo1204_jar, expected_mc="1.20.4", expected_loader="neoforge", runtimes_path=rt_legacy_path)
+            self.assertTrue(res_neo1204["valid"])
+            self.assertEqual(res_neo1204["loader"], "neoforge")
+
+            # Mojmap Forge 1.20.6 (no cma.refmap.json allowed/required)
+            f1206_jar = _make_edition_jar(
+                tmp_path / "CodexMinecraftAugment-forge-1.20.6-0.3.33.jar",
+                loader="forge",
+                mc_range="[1.20.6]",
+                baritone_file="baritone-unoptimized-forge-1.10.8+cma.src.eeeeeee.jar",
+                baritone_bytes=f1206_bytes,
+                include_mixin_refmap=False,
+            )
+            res_f1206 = verify_jar(f1206_jar, expected_mc="1.20.6", expected_loader="forge", runtimes_path=rt_legacy_path)
+            self.assertTrue(res_f1206["valid"])
 
             # Duplicate nested Baritone -> multiple_baritone_runtimes
             dup_bar = _make_edition_jar(

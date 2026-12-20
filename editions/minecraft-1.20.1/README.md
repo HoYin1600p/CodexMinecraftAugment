@@ -1,4 +1,4 @@
-# CMA 1.20.1 edition (Fabric and Forge)
+# CMA 1.20.1 edition (Fabric, Forge, and NeoForge)
 
 A standalone Minecraft 1.20.1 client-only edition sharing protocol v1 and the shared 123-action edition catalog across Fabric and Forge (`editions/minecraft-26.1` adds `+ui.hover` for 124). The root 1.18.2 build does not include it.
 
@@ -81,6 +81,7 @@ The bridge binds IPv4 loopback and retains protocol v1 authentication, arming an
 | Waits and asserts | `wait`, `wait.world`, `wait.screen`, `wait.chunks`, `wait.stable_frames`, `assert.mod`, `assert.dimension`, `assert.screen`, `assert.not_frozen` |
 | Observations | `observe.capture` (`source` world or window), `observe.status`, `observe.heartbeat`, `observe.sounds`, `observe.particles`, `observe.click`, `observe.click_current`, `observe.click_text`, `observe.hover_capture`, `screenshot`; `/v1/observations/latest` and `/latest/image` |
 | Native plans | `/v1/plans` submit, status, events, cancel, list (`cma-native-plan.ps1`, including `commands`) |
+| Benchmarks | `benchmark.preflight`, `benchmark.configure`, `benchmark.run`, `benchmark.status`, `benchmark.abort` |
 | Client | `client.hud`, `client.resize`, `client.gui_scale`, `client.disconnect`, `client.quit`, `client.fullscreen`, `client.render_distance`, `client.video_settings`, `client.reload_resources` |
 | Input | `key.press`, `key.release`, `key.tap`, `key.release_all`, `key.raw`, `mouse.scroll`, `input.apply`, `input.pulse`, `input.catalog`, `input.bindings`, `input.conflicts`, `input.recent`, `input.trace`, `window.pointer`, `window.button`, `window.click`, `window.scroll`, `window.key`, `window.type`, `window.release` |
 | Inventory and recipes | `inventory.inspect`, `inventory.tooltip`, `inventory.select`, `inventory.click`, `recipe.search`, `recipe.plan`, `recipe.craft` |
@@ -120,7 +121,7 @@ The bridge binds IPv4 loopback and retains protocol v1 authentication, arming an
 - **Actions (6):** `baritone.goto`, `baritone.stop`, `baritone.policy`, `baritone.status`, `world.checkpoint.return`, and `world.harvest.tree` (`world.harvest.tree` uses `focusRequirement: "none"` on editions vs `"focused"` on root). Because the edition action queue runs sequentially, `baritone.status` reports state between actions; use `/cma baritone status` to inspect an in-flight navigation synchronously on the client thread.
 - **Commands:** `/cma baritone status|stop|policy|goto <x> <y> <z> [radius]`.
 - **Configuration (`[baritone]` in `config/cma/cma-client.toml`):** Non-destructive defaults: `enabled = true`, `allowBreak = false`, `allowPlace = false`, `allowInventory = false`, `allowWaterBucketFall = false`, `allowPortals = false`, `chatCommands = false`, `renderPath = false`, `renderGoal = false`, `navigationTimeoutTicks = 12000` (`20..144000`). Call `baritone.policy` to reload `[baritone]` edits from disk and reapply policy without restarting the client.
-- **Always-loaded runtime & lockdown:** Baritone is always loaded as a nested mod (Forge advertises mod ID `baritoe` in the mod list sent to servers; Fabric uses `baritone`), and its mixins remain loaded even when the bridge is off or `[baritone] enabled = false`. Setting `enabled = false` keeps Baritone unconditionally locked down (chat/prefix control and all destructive/render flags forced off) without unloading it.
+- **Always-loaded runtime & lockdown:** Baritone is always loaded as a nested mod (Forge and NeoForge advertise mod ID `baritoe` in the mod list sent to servers; Fabric uses `baritone`), and its mixins remain loaded even when the bridge is off or `[baritone] enabled = false`. Setting `enabled = false` keeps Baritone unconditionally locked down (chat/prefix control and all destructive/render flags forced off) without unloading it.
 - **Single-runtime rule:** Never install a second standalone Baritone or Meteor JAR alongside CMA in `mods/`. CMA checks both pinned and measured runtime provenance and fails closed on duplicate or mismatched runtimes.
 
 Validate builds across loaders with `scripts/cma-edition-validate.ps1` and live runtime parity with the

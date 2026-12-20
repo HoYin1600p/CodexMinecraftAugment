@@ -1667,7 +1667,7 @@ class TestBuiltInGuides(IsolatedCmaTestCase):
             "/cma baritone <status|stop|policy|goto",
         ):
             self.assertIn(syntax, cmd_body)
-        self.assertIn("all 6 editions", cmd_body)
+        self.assertIn("all 10 editions", cmd_body)
         editions_body = guides_mod.GUIDES["editions"].body
         root_proto = json.loads((REPO_ROOT / "protocol" / "actions-root-1.18.2.json").read_text(encoding="utf-8"))
         ed_121_proto = json.loads((REPO_ROOT / "protocol" / "actions-1.21.1.json").read_text(encoding="utf-8"))

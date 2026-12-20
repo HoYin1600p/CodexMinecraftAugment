@@ -63,8 +63,12 @@ function Get-GradleListEntries {
 
 $editions = @(
     'minecraft-1.18.2',
+    'minecraft-1.19.2',
     'minecraft-1.20.1',
+    'minecraft-1.20.4',
+    'minecraft-1.20.6',
     'minecraft-1.21.1',
+    'minecraft-1.21.4',
     'minecraft-1.21.8',
     'minecraft-1.21.9',
     'minecraft-26.1'
@@ -190,8 +194,12 @@ $expectedEditionBaritoneTests = @(
 
 $gradleScripts = [ordered]@{
     'minecraft-1.18.2' = 'editions/minecraft-1.18.2/build.gradle'
+    'minecraft-1.19.2' = 'editions/minecraft-1.19.2/shared-sources.gradle'
     'minecraft-1.20.1' = 'editions/minecraft-1.20.1/shared-sources.gradle'
+    'minecraft-1.20.4' = 'editions/minecraft-1.20.4/shared-sources.gradle'
+    'minecraft-1.20.6' = 'editions/minecraft-1.20.6/shared-sources.gradle'
     'minecraft-1.21.1' = 'editions/minecraft-1.21.1/shared-sources.gradle'
+    'minecraft-1.21.4' = 'editions/minecraft-1.21.4/shared-sources.gradle'
     'minecraft-1.21.8' = 'editions/minecraft-1.21.8/shared-sources.gradle'
     'minecraft-1.21.9' = 'editions/minecraft-1.21.9/shared-sources.gradle'
     'minecraft-26.1'   = 'editions/minecraft-26.1/build.gradle'

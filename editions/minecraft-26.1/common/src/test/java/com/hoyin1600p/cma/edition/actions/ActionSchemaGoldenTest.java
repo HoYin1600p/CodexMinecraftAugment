@@ -92,11 +92,23 @@ class ActionSchemaGoldenTest {
                 case "minecraft-1.18.2" -> {
                     return "1.18.2-fabric";
                 }
+                case "minecraft-1.19.2" -> {
+                    return "1.19.2";
+                }
                 case "minecraft-1.20.1" -> {
                     return "1.20.1";
                 }
+                case "minecraft-1.20.4" -> {
+                    return "1.20.4";
+                }
+                case "minecraft-1.20.6" -> {
+                    return "1.20.6";
+                }
                 case "minecraft-1.21.1" -> {
                     return "1.21.1";
+                }
+                case "minecraft-1.21.4" -> {
+                    return "1.21.4";
                 }
                 case "minecraft-1.21.8" -> {
                     return "1.21.8";

@@ -103,7 +103,9 @@ function New-CmaTestJar(
             "[[dependencies.cma]]`nmodId=`"minecraft`"`nmandatory=true`nversionRange=`"$Range`"`n"
         if ($Loader -eq 'forge' -and -not $OmitManifestMixins) {
             $entries['META-INF/MANIFEST.MF'] = "Manifest-Version: 1.0`nMixinConfigs: cma.mixins.json, cma.forge.mixins.json`n"
-            $entries['cma.refmap.json'] = '{"mappings":{}}'
+            if ($Range -match '1\.(18|19|20\.1|20\.4)') {
+                $entries['cma.refmap.json'] = '{"mappings":{}}'
+            }
         }
         if (-not $NoBaritone) {
             $nestedPath = "META-INF/jarjar/$barName"

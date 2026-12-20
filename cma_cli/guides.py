@@ -41,7 +41,7 @@ GUIDES: dict[str, GuideCard] = {
 
 ## Observations, Baritone, Benchmarks & Profiling
 - `/cma observe [capture [reason]|status|click <frameId> <elementId> [button]]`
-- `/cma baritone <status|stop|policy|goto <x> <y> <z> [radius]>` (available on root AND all 6 editions; `/cma baritone status` reads synchronously on the client thread for in-flight inspection while `baritone.status` runs sequentially between queued actions)
+- `/cma baritone <status|stop|policy|goto <x> <y> <z> [radius]>` (available on root AND all 10 editions; `/cma baritone status` reads synchronously on the client thread for in-flight inspection while `baritone.status` runs sequentially between queued actions)
 - `/cma benchmark status` | `/cma benchmark abort`
 - `/cma benchmark <flight|compare|compare-exact|render-sweep|warm-streaming|cold-generation|boundary-churn|create-simulation|mixed-worst-case> <profile> [count]`
 - `/cma benchmark diagnose <profile>` | `/cma benchmark route <profile> <file>`
@@ -52,7 +52,7 @@ GUIDES: dict[str, GuideCard] = {
 - `/cma shader <status|set <bool>|reload|select <pack>|option <option> <value>>`
 - `/cma dh <status|set <bool>|rebuild <radius>>`
 - `/cma client <fullscreen <bool>|resize <width> <height>|hud <hidden>|renderDistance <chunks>|reloadResources>`
-- `/cma bridge <status|start|stop|arm|disarm|token rotate>` (available on root AND all 6 editions)
+- `/cma bridge <status|start|stop|arm|disarm|token rotate>` (available on root AND all 10 editions)
 - `/cma scenario <list|actions|validate <name>|run <name>>`
 
 ## World Interaction (`/cma world ...`)
@@ -238,7 +238,7 @@ GUIDES: dict[str, GuideCard] = {
 - Limit companion attachment strictly to the gap operation, verify cleanup (`minecraft_stop` + `minecraft_detach` with consistent `gapReview=no_gaps|reported`), and return immediately to normal CMA.
 
 ## `/v1/control` Lease & Runtime Boundaries
-- **Root Forge 1.18.2 ONLY:** all six standalone editions return **HTTP 503** on `/v1/control` (no background leases).
+- **Root Forge 1.18.2 ONLY:** all ten standalone editions return **HTTP 503** on `/v1/control` (no background leases).
 - Requires opt-in `[control] allowBackgroundControl = true` in the stopped instance's `config/cma/cma-client.toml` (with user authority); existing bridge arming and multiplayer gates remain in force.
 - Server-owned token lease expires after **10 seconds**; the hidden per-user named-pipe broker renews every 2 s during bounded authority and releases after 120 idle seconds. Physical input delivered to Minecraft requests takeover.
 - Background mutation allowlist: `input.pulse`, `ui.gesture`, `ui.replace_text` (GUI mutations require fresh `screenEpoch`). Rejects `key.press`, `input.apply`, resize/fullscreen, strict benchmarks, and minimized WGC capture.
@@ -263,7 +263,7 @@ GUIDES: dict[str, GuideCard] = {
 - `screen.connect` allowlist: accepts ONLY `localhost`, `127.0.0.0/8`, `::1`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, and RFC 4193 ULA `fc00::/7` (rejects link-local `169.254/16`, `fe80::/10`, `fec0::/10`, zone IDs, port 0, and public hostnames/IPs).
 - Emergency stop: bind the in-game CMA emergency-reset key before unattended movement tests (or run `/cma reset` / `POST /v1/reset`) to immediately cancel queued/active work, release all CMA input, stop Baritone, disarm defense, and abort active task contracts.
 
-## Shared Player Safety & Incidents (Root + All 6 Editions)
+## Shared Player Safety & Incidents (Root + All 10 Editions)
 - `IncidentTracker`: every finished `GET /v1/requests/{id}` result delivers undelivered player incidents once (`died`, `damaged`, `falling`, `landed`, `entered_void`, `dimension_changed`, `screen_opened`, `left_world`, `joined_world`); `GET /v1/status` exposes live `player`, `latestIncidentSequence`, and `recentIncidents` without queueing.
 - `PlayerSafety`: `state.full` / `agent.context` expose `onGround`, `fallDistance`, `velocity`, `flying`, `mayFly`, `invulnerable`, `alive`, `airBelow`, `floorKnown`, `overVoid`, `effects`.
 - `teleport.safe`: applies flight (creative/spectator) or 60 s Slow Falling before `/tp`, verifies arrival/floor, and warns if server refuses `/effect give` (`safety=auto` falls back with explicit warning; `safety=slow_falling` fails).
@@ -272,7 +272,7 @@ GUIDES: dict[str, GuideCard] = {
 ## Conservative Defaults, Instance Authorization & Always-On Governance
 - **Prism instance authorization:** NEVER launch, stop, configure, update, or modify a Prism instance without explicit authorization for that work (automatic update policy applies only to its configured scope).
 - **Server-visible & destructive actions:** client actions are server-visible player actions; breaking, placing, or other destructive work requires explicit narrow scope and an audit trail. NEVER add arbitrary reflection, shell execution, or filesystem access to control actions.
-- **Embedded Baritone & JAR rules:** embedded pure-Java LGPL Baritone across root and all 6 editions defaults to strictly non-destructive settings (`allowBreak`, `allowPlace`, `allowInventory`, `allowWaterBucketFall`, `allowPortals`, `chatCommands`, `renderPath`, `renderGoal` are ALL `false`), applies unconditional lockdown even when `enabled=false`, and excludes `nether-pathfinder` native binaries. NEVER install a second Baritone JAR or a `-slim` CMA JAR.
+- **Embedded Baritone & JAR rules:** embedded pure-Java LGPL Baritone across root and all 10 editions defaults to strictly non-destructive settings (`allowBreak`, `allowPlace`, `allowInventory`, `allowWaterBucketFall`, `allowPortals`, `chatCommands`, `renderPath`, `renderGoal` are ALL `false`), applies unconditional lockdown even when `enabled=false`, and excludes `nether-pathfinder` native binaries. NEVER install a second Baritone JAR or a `-slim` CMA JAR.
 - **Trusted scenarios & diagnostic bundles:** treat `config/cma/scenarios/*.json` as executable instructions — never run an unknown scenario on a valuable world without reviewing it. Review diagnostic bundles before sharing them (they inventory mods, selected render configs, and a bounded `latest.log` tail; they exclude shader ZIPs, saves, credentials, and unbounded logs).
 - Headless/unfocused protection: set `suppressMouseGrab=true` (`cma auth config --instance <name> --suppress-mouse-grab true` or `-Dcma.suppressMouseGrab=true`) to prevent OS cursor capture/warping (`ClipCursor`/`GLFW_CURSOR_DISABLED`/SDL relative); Pause on Lost Focus is kept disabled.
 - File protection (always-on): NEVER delete, revert, or overwrite files you did not create without explicit user approval; preserve dirty files, local commits, and existing evidence.
@@ -285,7 +285,7 @@ GUIDES: dict[str, GuideCard] = {
     "editions": GuideCard(
         topic="editions",
         title="Multi-Version Editions Matrix & Build Tooling",
-        summary="Forge 1.18.2 root (193 actions) + 6 editions (1.18.2 to 26.4, 128-129 actions), native benchmarks, embedded pure-Java Baritone, Java/Loom/SDL3 caveats.",
+        summary="Forge 1.18.2 root (193 actions) + 10 editions (1.18.2 to 26.4, 35 targets, 128-129 actions), native benchmarks, embedded pure-Java Baritone, Java/Loom/SDL3 caveats.",
         body="""# Multi-Version Editions Matrix & Build Tooling
 
 ## Supported Targets (`cma targets list`)
@@ -293,8 +293,12 @@ GUIDES: dict[str, GuideCard] = {
 | --- | --- | --- | --- | --- | --- |
 | 1.18.2 (root) | repo root | Forge 40.3.11+ | JDK 17 | 193 | Full catalog: vendored Baritone, JEI, shaders, DH, Spark, benchmarks, defense, `replay.*`/`actor.*`, `vault.*`, `clipboard.*`, `world.inspect.box` |
 | 1.18.2 | `editions/minecraft-1.18.2` | Fabric | JDK 17 | 128 | Official Baritone v1.8.6 release nested; direct `createLevel` for `screen.create_world` |
-| 1.20.1 | `editions/minecraft-1.20.1` | Fabric, Forge | JDK 17 target (Loom 1.11 / Gradle 8.14 needs JDK 21+ to run Gradle) | 128 | Pure-Java Baritone source build (`nether-pathfinder` excluded); nested ForgeGradle 6 uses `<gradle-home>-forge-nested` |
+| 1.19.2 | `editions/minecraft-1.19.2` | Fabric, Forge | JDK 17 target (Loom 1.11 / Gradle 8.14 needs exact JDK 21 to run Gradle) | 128 | Official Baritone v1.9.4 release nested; signed chat / `serverContent()`; SRG refmap on both loaders |
+| 1.20.1 | `editions/minecraft-1.20.1` | Fabric, Forge, NeoForge | JDK 17 target (Loom 1.11 / Gradle 8.14 needs exact JDK 21 to run Gradle) | 128 | Pure-Java Baritone source build (`nether-pathfinder` excluded); legacy NeoForge `47.1.106` (`CMA-Loader: neoforge`, SRG refmap); nested ForgeGradle 6 uses `<gradle-home>-forge-nested` |
+| 1.20.4 | `editions/minecraft-1.20.4` | Fabric, Forge, NeoForge | JDK 17 target (Loom 1.11 / Gradle 8.14 needs exact JDK 21 to run Gradle) | 128 | Pure-Java Baritone source build (`nether-pathfinder` excluded); Forge `49.2.13` SRG refmap; NeoForge `20.4.253` (`META-INF/mods.toml` `[2,)`, `[[mixins]]`, no refmap) |
+| 1.20.6 | `editions/minecraft-1.20.6` | Fabric, Forge, NeoForge | JDK 21 | 128 | Pure-Java Baritone source build (`nether-pathfinder` excluded); Mojang names on Forge `50.2.17` & NeoForge `20.6.144` (no refmap) |
 | 1.21.1 | `editions/minecraft-1.21.1` | Fabric, NeoForge, Forge | JDK 21 | 128 | Pure-Java Baritone source build (`nether-pathfinder` excluded); shared edition harness |
+| 1.21.4 | `editions/minecraft-1.21.4` | Fabric, Forge, NeoForge | JDK 21 | 128 | Unmodified pure-Java Baritone `#5117` source build; Mojang names on Forge `54.1.22` & NeoForge `21.4.161` (no refmap) |
 | 1.21.8 | `editions/minecraft-1.21.8` | Fabric, NeoForge | JDK 21 | 128 | Pure-Java Baritone source build; shared edition harness |
 | 1.21.9 | `editions/minecraft-1.21.9` | Fabric, NeoForge | JDK 21 | 128 | Pure-Java Baritone source build; compiles `21.9.16-beta` with `[21.9.0-beta,)` for Prism `21.9.15-beta` |
 | 26.1.2 / 26.2 / 26.3 / 26.4 | `editions/minecraft-26.1` | Fabric, NeoForge, Forge | JDK 25 | 129 | Pure-Java Baritone source builds; adds `ui.hover`; `26.3`+ uses SDL3 & `renderpearl` (`WindowCompat`); ModDevGradle >=2.0.148 |
@@ -302,8 +306,8 @@ GUIDES: dict[str, GuideCard] = {
 ## Contract Differences (Root vs Editions)
 - Always query `GET /v1/actions?index=true` on the running client before planning.
 - Editions add `wait.chunks` (`LevelRenderer.hasRenderedAllSections()`) — run it after teleports or large block edits before screenshots (root uses `wait.stable_frames`).
-- All 6 editions embed pure-Java LGPL Baritone (`baritone.goto`, `baritone.stop`, `baritone.policy`, `baritone.status`, `world.checkpoint.return`, `world.harvest.tree`) and `/cma baritone`. Per-target runtime provenance (`kind`, `repo`, `commit`, `patches`, SHA-256) is pinned in `third_party/baritone/runtimes.json` and exposed by `baritone.status` (`world.harvest.tree` uses `focusRequirement: "none"` on editions vs `"focused"` on root).
-- All 6 editions include native benchmarks (`benchmark.status`, `benchmark.configure`, `benchmark.preflight`, `benchmark.run`, `benchmark.abort`) with concurrent `status`/`abort` bypass and Vulkan-safe GPU timing (all 5 `benchmark.*` actions use `focusRequirement: "none"` on editions vs `"focused"` on root).
+- All 10 editions embed pure-Java LGPL Baritone (`baritone.goto`, `baritone.stop`, `baritone.policy`, `baritone.status`, `world.checkpoint.return`, `world.harvest.tree`) and `/cma baritone`. Per-target runtime provenance (`kind`, `repo`, `commit`, `patches`, SHA-256) is pinned in `third_party/baritone/runtimes.json` and exposed by `baritone.status` (`world.harvest.tree` uses `focusRequirement: "none"` on editions vs `"focused"` on root).
+- All 10 editions include native benchmarks (`benchmark.status`, `benchmark.configure`, `benchmark.preflight`, `benchmark.run`, `benchmark.abort`) with concurrent `status`/`abort` bypass and Vulkan-safe GPU timing (all 5 `benchmark.*` actions use `focusRequirement: "none"` on editions vs `"focused"` on root).
 - Editions omit root-only mod integrations (`jei.*`, `shader.*`, `dh.*`, `profile.*`, `defense.*`, `replay.*`, `actor.*`, `clipboard.*`, `vault.*`, `world.inspect.box`) and return **HTTP 503** on `/v1/control`.
 - Editions share the full `PlayerSafety` / `IncidentTracker` / `teleport.safe` / `MoveProgress` / `suppressMouseGrab` contract.
 - `inventory.inspect` takes no args on editions (rejects `compact=true` with HTTP 400). `screen.create_world` drives `CreateWorldScreen` on 1.20.1+ (`confirmExperimental=true`, `gameMode` accepts `survival`/`creative`/`adventure`/`spectator`).
@@ -413,7 +417,7 @@ GUIDES: dict[str, GuideCard] = {
 - `control`: serialized single-action queue (`ControlService`), input ownership, frame/Spark monitors, audit writer.
 - `client`: `/cma` Brigadier commands & emergency reset keybind.
 - `observation` / `inventory` / `world`: framebuffer captures, stale-safe semantic clicks, synchronized menu/slot inspection, checkpoints, aim/raycast/scans (`world.inspect.box`).
-- `baritone` / `diagnostic` / `vault` / `replay` / `actor`: embedded pure-Java Baritone across root and all 6 editions (`third_party/baritone/runtimes.json`, nested JAR verified in every complete CMA JAR), telemetry/bundles/Oculus/DH, allowlisted Vault Hunters & ReplayMod adapters, integrated-server `ActorPlayer`s.
+- `baritone` / `diagnostic` / `vault` / `replay` / `actor`: embedded pure-Java Baritone across root and all 10 editions (`third_party/baritone/runtimes.json`, nested JAR verified in every complete CMA JAR), telemetry/bundles/Oculus/DH, allowlisted Vault Hunters & ReplayMod adapters, integrated-server `ActorPlayer`s.
 - `scenario` / `transport`: strict JSON scenarios (`config/cma/scenarios/`, max 1 MiB / 512 steps) and loopback HTTPv1 bridge.
 
 ## Threading & HTTP Protocol v1 Limits

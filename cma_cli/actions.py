@@ -187,7 +187,7 @@ def _infer_edition_for_instance(
     ).strip().lower()
     if mc == "1.18.2":
         return "1.18.2-fabric" if loader == "fabric" else "root-1.18.2"
-    if mc in {"1.20.1", "1.21.1", "1.21.8", "1.21.9"}:
+    if mc in {"1.19.2", "1.20.1", "1.20.4", "1.20.6", "1.21.1", "1.21.4", "1.21.8", "1.21.9"}:
         return mc
     if mc.startswith("26."):
         return "26.1"

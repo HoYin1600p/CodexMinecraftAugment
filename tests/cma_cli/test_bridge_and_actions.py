@@ -1094,10 +1094,10 @@ class TestOfflineActionsCatalog(unittest.TestCase):
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
-    def test_actions_list_schema_and_search_across_all_7_manifest_editions(self) -> None:
+    def test_actions_list_schema_and_search_across_all_11_manifest_editions(self) -> None:
         manifest = json.loads((REPO_ROOT / "protocol" / "manifest.json").read_text(encoding="utf-8"))
         editions = manifest["editions"]
-        self.assertEqual(len(editions), 7)
+        self.assertEqual(len(editions), 11)
 
         counts_by_edition: dict[str, int] = {}
         for edition_key, entry in editions.items():
@@ -1165,14 +1165,14 @@ class TestOfflineActionsCatalog(unittest.TestCase):
         self.assertEqual(rc_j, EXIT_OK, err_j)
         data = json.loads(out_j)["data"]
         self.assertIn("availableEditions", data)
-        self.assertEqual(len(data["availableEditions"]), 7)
+        self.assertEqual(len(data["availableEditions"]), 11)
         by_name = {row["name"]: row for row in data["actions"]}
         self.assertEqual(by_name["vault.status"]["supportedEditions"], ["root-1.18.2"])
         self.assertTrue(by_name["vault.status"]["editionRestricted"])
         self.assertFalse(by_name["benchmark.run"]["editionRestricted"])
-        self.assertEqual(len(by_name["benchmark.run"]["supportedEditions"]), 7)
+        self.assertEqual(len(by_name["benchmark.run"]["supportedEditions"]), 11)
         self.assertFalse(by_name["teleport.safe"]["editionRestricted"])
-        self.assertEqual(len(by_name["teleport.safe"]["supportedEditions"]), 7)
+        self.assertEqual(len(by_name["teleport.safe"]["supportedEditions"]), 11)
 
         # 3. Offline search JSON exposes availableEditions & per-match edition metadata.
         rc_s, out_s, err_s = _run_cli(
@@ -1181,7 +1181,7 @@ class TestOfflineActionsCatalog(unittest.TestCase):
         )
         self.assertEqual(rc_s, EXIT_OK, err_s)
         s_data = json.loads(out_s)["data"]
-        self.assertEqual(len(s_data["availableEditions"]), 7)
+        self.assertEqual(len(s_data["availableEditions"]), 11)
         v_matches = {m["name"]: m for m in s_data["matches"]}
         self.assertIn("vault.status", v_matches)
         self.assertTrue(v_matches["vault.status"]["editionRestricted"])

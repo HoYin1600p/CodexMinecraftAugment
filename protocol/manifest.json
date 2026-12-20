@@ -27,14 +27,18 @@
     },
     "edition-1.20-1.21": {
       "editions": [
+        "1.19.2",
         "1.20.1",
+        "1.20.4",
+        "1.20.6",
         "1.21.1",
+        "1.21.4",
         "1.21.8",
         "1.21.9"
       ],
       "actionCount": 128,
       "nullFieldsSerialized": true,
-      "summary": "Multi-loader 1.20.1 through 1.21.9 edition catalogs share identical action names, summaries, and argument schemas, including native benchmarks (benchmark.*) and embedded pure-Java Baritone (baritone.goto, baritone.stop, baritone.policy, baritone.status, world.checkpoint.return, world.harvest.tree; world.harvest.tree emits focusRequirement='none' on editions vs 'focused' on root). Compared to 26.1: omits ui.hover; screen.create_world uses gameMode enum [survival, creative, hardcore]."
+      "summary": "Multi-loader 1.19.2 through 1.21.9 edition catalogs share identical action names, summaries, and argument schemas, including native benchmarks (benchmark.*) and embedded pure-Java Baritone (baritone.goto, baritone.stop, baritone.policy, baritone.status, world.checkpoint.return, world.harvest.tree; world.harvest.tree emits focusRequirement='none' on editions vs 'focused' on root). Compared to 26.1: omits ui.hover; screen.create_world uses gameMode enum [survival, creative, hardcore]."
     },
     "edition-26.1": {
       "editions": [
@@ -82,13 +86,44 @@
         "screen.creative_tab tab argument description notes 1.18.2 language-key matching"
       ]
     },
+    "1.19.2": {
+      "file": "actions-1.19.2.json",
+      "schemaProfile": "edition-1.20-1.21",
+      "minecraftVersion": "1.19.2",
+      "loaders": [
+        "fabric",
+        "forge"
+      ],
+      "javaVersion": 17,
+      "actionCount": 128,
+      "nullFieldsSerialized": true,
+      "sourceRoot": "editions/minecraft-1.19.2",
+      "gradleProjectDir": "editions/minecraft-1.19.2",
+      "gradleTestTask": ":fabric:test",
+      "goldenTestClass": "com.hoyin1600p.cma.edition.actions.ActionSchemaGoldenTest",
+      "identicalSchemaGroup": [
+        "1.19.2",
+        "1.20.1",
+        "1.20.4",
+        "1.20.6",
+        "1.21.1",
+        "1.21.4",
+        "1.21.8",
+        "1.21.9"
+      ],
+      "differencesFrom26_1": [
+        "missing action ui.hover",
+        "screen.create_world gameMode enum is [survival, creative, hardcore]"
+      ]
+    },
     "1.20.1": {
       "file": "actions-1.20.1.json",
       "schemaProfile": "edition-1.20-1.21",
       "minecraftVersion": "1.20.1",
       "loaders": [
         "fabric",
-        "forge"
+        "forge",
+        "neoforge"
       ],
       "javaVersion": 17,
       "actionCount": 128,
@@ -98,8 +133,74 @@
       "gradleTestTask": ":fabric:test",
       "goldenTestClass": "com.hoyin1600p.cma.edition.actions.ActionSchemaGoldenTest",
       "identicalSchemaGroup": [
+        "1.19.2",
         "1.20.1",
+        "1.20.4",
+        "1.20.6",
         "1.21.1",
+        "1.21.4",
+        "1.21.8",
+        "1.21.9"
+      ],
+      "differencesFrom26_1": [
+        "missing action ui.hover",
+        "screen.create_world gameMode enum is [survival, creative, hardcore]"
+      ]
+    },
+    "1.20.4": {
+      "file": "actions-1.20.4.json",
+      "schemaProfile": "edition-1.20-1.21",
+      "minecraftVersion": "1.20.4",
+      "loaders": [
+        "fabric",
+        "forge",
+        "neoforge"
+      ],
+      "javaVersion": 17,
+      "actionCount": 128,
+      "nullFieldsSerialized": true,
+      "sourceRoot": "editions/minecraft-1.20.4",
+      "gradleProjectDir": "editions/minecraft-1.20.4",
+      "gradleTestTask": ":fabric:test",
+      "goldenTestClass": "com.hoyin1600p.cma.edition.actions.ActionSchemaGoldenTest",
+      "identicalSchemaGroup": [
+        "1.19.2",
+        "1.20.1",
+        "1.20.4",
+        "1.20.6",
+        "1.21.1",
+        "1.21.4",
+        "1.21.8",
+        "1.21.9"
+      ],
+      "differencesFrom26_1": [
+        "missing action ui.hover",
+        "screen.create_world gameMode enum is [survival, creative, hardcore]"
+      ]
+    },
+    "1.20.6": {
+      "file": "actions-1.20.6.json",
+      "schemaProfile": "edition-1.20-1.21",
+      "minecraftVersion": "1.20.6",
+      "loaders": [
+        "fabric",
+        "forge",
+        "neoforge"
+      ],
+      "javaVersion": 21,
+      "actionCount": 128,
+      "nullFieldsSerialized": true,
+      "sourceRoot": "editions/minecraft-1.20.6",
+      "gradleProjectDir": "editions/minecraft-1.20.6",
+      "gradleTestTask": ":fabric:test",
+      "goldenTestClass": "com.hoyin1600p.cma.edition.actions.ActionSchemaGoldenTest",
+      "identicalSchemaGroup": [
+        "1.19.2",
+        "1.20.1",
+        "1.20.4",
+        "1.20.6",
+        "1.21.1",
+        "1.21.4",
         "1.21.8",
         "1.21.9"
       ],
@@ -125,8 +226,43 @@
       "gradleTestTask": ":fabric:test",
       "goldenTestClass": "com.hoyin1600p.cma.edition.actions.ActionSchemaGoldenTest",
       "identicalSchemaGroup": [
+        "1.19.2",
         "1.20.1",
+        "1.20.4",
+        "1.20.6",
         "1.21.1",
+        "1.21.4",
+        "1.21.8",
+        "1.21.9"
+      ],
+      "differencesFrom26_1": [
+        "missing action ui.hover",
+        "screen.create_world gameMode enum is [survival, creative, hardcore]"
+      ]
+    },
+    "1.21.4": {
+      "file": "actions-1.21.4.json",
+      "schemaProfile": "edition-1.20-1.21",
+      "minecraftVersion": "1.21.4",
+      "loaders": [
+        "fabric",
+        "forge",
+        "neoforge"
+      ],
+      "javaVersion": 21,
+      "actionCount": 128,
+      "nullFieldsSerialized": true,
+      "sourceRoot": "editions/minecraft-1.21.4",
+      "gradleProjectDir": "editions/minecraft-1.21.4",
+      "gradleTestTask": ":fabric:test",
+      "goldenTestClass": "com.hoyin1600p.cma.edition.actions.ActionSchemaGoldenTest",
+      "identicalSchemaGroup": [
+        "1.19.2",
+        "1.20.1",
+        "1.20.4",
+        "1.20.6",
+        "1.21.1",
+        "1.21.4",
         "1.21.8",
         "1.21.9"
       ],
@@ -151,8 +287,12 @@
       "gradleTestTask": ":fabric:test",
       "goldenTestClass": "com.hoyin1600p.cma.edition.actions.ActionSchemaGoldenTest",
       "identicalSchemaGroup": [
+        "1.19.2",
         "1.20.1",
+        "1.20.4",
+        "1.20.6",
         "1.21.1",
+        "1.21.4",
         "1.21.8",
         "1.21.9"
       ],
@@ -177,8 +317,12 @@
       "gradleTestTask": ":fabric:test",
       "goldenTestClass": "com.hoyin1600p.cma.edition.actions.ActionSchemaGoldenTest",
       "identicalSchemaGroup": [
+        "1.19.2",
         "1.20.1",
+        "1.20.4",
+        "1.20.6",
         "1.21.1",
+        "1.21.4",
         "1.21.8",
         "1.21.9"
       ],
