@@ -1248,6 +1248,8 @@ def _is_unsupported_arg_error(exc: BaseException, arg_name: str) -> bool:
 def _inspect_ready_state(
     client: Any,
     *,
+    require_player_state: bool = False,
+    bridge_status: Any = None,
     cancel_event: threading.Event | None = None,
 ) -> dict[str, Any]:
     """Read-only semantic fallback when GPU framebuffer readback is unavailable or skipped."""
@@ -1257,6 +1259,7 @@ def _inspect_ready_state(
     screen_ok = False
     state_ok = False
     errors: dict[str, str] = {}
+    inspect_timeout_ticks = _clamp_timeout_ticks(200, bridge_status)
 
     try:
         _check_lifecycle_cancelled(cancel_event, "inspect_screen")
@@ -1264,7 +1267,7 @@ def _inspect_ready_state(
             client,
             "screen.inspect",
             {},
-            timeout_ticks=200,
+            timeout_ticks=inspect_timeout_ticks,
             wall_timeout=30,
             cancel_event=cancel_event,
         )
@@ -1295,7 +1298,7 @@ def _inspect_ready_state(
             client,
             "state.full",
             {"compact": True},
-            timeout_ticks=200,
+            timeout_ticks=inspect_timeout_ticks,
             wall_timeout=30,
             cancel_event=cancel_event,
         )
@@ -1310,6 +1313,12 @@ def _inspect_ready_state(
             raise
         errors["state.full"] = str(exc)
 
+    if require_player_state and not state_ok:
+        raise BridgeError(
+            "Semantic readiness check failed: state.full did not succeed, so player presence could not be verified.",
+            code="observe_failed",
+            details={"errors": errors},
+        )
     if not screen_ok and not state_ok:
         raise BridgeError(
             "Semantic readiness check failed: neither screen.inspect nor state.full succeeded.",
@@ -1353,8 +1362,10 @@ def _extract_observation(
     *,
     timeout_ticks: int = 600,
     retries: int = 1,
+    bridge_status: Any = None,
     cancel_event: threading.Event | None = None,
 ) -> dict[str, Any]:
+    timeout_ticks = _clamp_timeout_ticks(timeout_ticks, bridge_status)
     wall_timeout = int(math.ceil(max(45.0, timeout_ticks / 20.0 + 15.0)))
     use_timeout_arg = True
     last_message = ""
@@ -1425,13 +1436,26 @@ def _try_observe_ready(
     reason: str,
     *,
     skip_observe: bool = False,
+    require_player_state: bool = False,
+    bridge_status: Any = None,
     cancel_event: threading.Event | None = None,
 ) -> tuple[dict[str, Any], str | None, bool]:
     """Capture an observation, or fall back to semantic state inspection on readback timeout or --no-observe."""
     if skip_observe:
-        return _inspect_ready_state(client, cancel_event=cancel_event), None, False
+        return (
+            _inspect_ready_state(
+                client,
+                require_player_state=require_player_state,
+                bridge_status=bridge_status,
+                cancel_event=cancel_event,
+            ),
+            None,
+            False,
+        )
     try:
-        obs = _extract_observation(client, reason, cancel_event=cancel_event)
+        obs = _extract_observation(
+            client, reason, bridge_status=bridge_status, cancel_event=cancel_event
+        )
         return obs, None, True
     except BridgeError as exc:
         if exc.error_code == "cancelled" or not _is_observe_readback_timeout(exc):
@@ -1449,7 +1473,16 @@ def _try_observe_ready(
         if not healthy:
             raise
         try:
-            return _inspect_ready_state(client, cancel_event=cancel_event), str(exc), False
+            return (
+                _inspect_ready_state(
+                    client,
+                    require_player_state=require_player_state,
+                    bridge_status=bridge_status,
+                    cancel_event=cancel_event,
+                ),
+                str(exc),
+                False,
+            )
         except BridgeError as inspect_exc:
             if inspect_exc.error_code == "cancelled":
                 raise
@@ -1475,12 +1508,10 @@ def _wait_world_after_entry(
     client: Any,
     timeout_seconds: int,
     *,
-    max_timeout_ticks: int | None = None,
+    bridge_status: Any = None,
     cancel_event: threading.Event | None = None,
 ) -> dict[str, Any]:
-    timeout_ticks = min(144000, max(200, timeout_seconds * 20))
-    if isinstance(max_timeout_ticks, int) and not isinstance(max_timeout_ticks, bool) and max_timeout_ticks > 0:
-        timeout_ticks = min(timeout_ticks, max_timeout_ticks)
+    timeout_ticks = _clamp_timeout_ticks(min(144000, max(200, timeout_seconds * 20)), bridge_status)
     last_res: dict[str, Any] = {}
     for _ in range(4):
         _check_lifecycle_cancelled(cancel_event, "wait_world")
@@ -2415,18 +2446,33 @@ def _ready_instance(
                     "startTimeUtc": format_iso_utc(start_utc),
                 }
 
+    requested_timeout_ticks = timeout_seconds * 20
+    clamped_timeout_ticks = _clamp_timeout_ticks(requested_timeout_ticks, bridge_status)
+    timeout_clamped_to: int | None = (
+        clamped_timeout_ticks if clamped_timeout_ticks < requested_timeout_ticks else None
+    )
     created_world_data: dict[str, Any] | None = None
     observation_warning: str | None = None
     observation_captured = not skip_observe
     if menu_only:
         observation, observation_warning, observation_captured = _try_observe_ready(
-            client, "cma-cli-ready-menu", skip_observe=skip_observe, cancel_event=cancel_event
+            client,
+            "cma-cli-ready-menu",
+            skip_observe=skip_observe,
+            require_player_state=False,
+            bridge_status=bridge_status,
+            cancel_event=cancel_event,
         )
     elif create_world_name:
         if any(ord(ch) < 32 for ch in create_world_name):
             raise UsageError("--create-world must not contain control characters.")
         observation, observation_warning, observation_captured = _try_observe_ready(
-            client, "cma-cli-create-world-check", skip_observe=skip_observe, cancel_event=cancel_event
+            client,
+            "cma-cli-create-world-check",
+            skip_observe=skip_observe,
+            require_player_state=True,
+            bridge_status=bridge_status,
+            cancel_event=cancel_event,
         )
         player = observation.get("player") if isinstance(observation.get("player"), dict) else {}
         if player.get("present"):
@@ -2451,22 +2497,31 @@ def _ready_instance(
         if status != "SUCCEEDED":
             raise BridgeError(f"Unable to create world '{create_world_name}': {message}", code="create_world_failed")
         created_world_data = data
-        raw_max_ticks = bridge_status.get("maxTimeoutTicks") if isinstance(bridge_status, dict) else None
         world_res = _wait_world_after_entry(
-            client, timeout_seconds, max_timeout_ticks=raw_max_ticks, cancel_event=cancel_event
+            client, timeout_seconds, bridge_status=bridge_status, cancel_event=cancel_event
         )
         w_status, w_msg, _ = _extract_action_status(world_res)
         if w_status != "SUCCEEDED":
             raise BridgeError(f"World load failed after creating '{create_world_name}': {w_msg}", code="world_load_failed")
         observation, post_warn, post_cap = _try_observe_ready(
-            client, "cma-cli-world-ready", skip_observe=skip_observe, cancel_event=cancel_event
+            client,
+            "cma-cli-world-ready",
+            skip_observe=skip_observe,
+            require_player_state=True,
+            bridge_status=bridge_status,
+            cancel_event=cancel_event,
         )
         observation_captured = post_cap
         if post_warn is not None:
             observation_warning = post_warn
     else:
         observation, observation_warning, observation_captured = _try_observe_ready(
-            client, "cma-cli-ready-check", skip_observe=skip_observe, cancel_event=cancel_event
+            client,
+            "cma-cli-ready-check",
+            skip_observe=skip_observe,
+            require_player_state=True,
+            bridge_status=bridge_status,
+            cancel_event=cancel_event,
         )
         player = observation.get("player") if isinstance(observation.get("player"), dict) else {}
         if not player.get("present"):
@@ -2481,7 +2536,10 @@ def _ready_instance(
                 min(144000, max(600, timeout_seconds * 20)), bridge_status
             )
             enter_wall_timeout = max(90, timeout_seconds)
-            overlay_wait_ticks = min(2400, max(600, timeout_seconds * 10))
+            overlay_wait_ticks = min(
+                _clamp_timeout_ticks(min(2400, max(600, timeout_seconds * 10)), bridge_status),
+                enter_timeout_ticks,
+            )
             enter_args = dict(selector)
             enter_args["overlayWaitTicks"] = overlay_wait_ticks
             _check_lifecycle_cancelled(cancel_event, "ready_enter_world")
@@ -2520,15 +2578,19 @@ def _ready_instance(
             if e_status != "SUCCEEDED":
                 label = "selected world" if selector else "sole world"
                 raise BridgeError(f"Unable to open {label}: {e_msg}", code="enter_world_failed")
-            raw_max_ticks = bridge_status.get("maxTimeoutTicks") if isinstance(bridge_status, dict) else None
             world_res = _wait_world_after_entry(
-                client, timeout_seconds, max_timeout_ticks=raw_max_ticks, cancel_event=cancel_event
+                client, timeout_seconds, bridge_status=bridge_status, cancel_event=cancel_event
             )
             w_status, w_msg, _ = _extract_action_status(world_res)
             if w_status != "SUCCEEDED":
                 raise BridgeError(f"World load failed: {w_msg}", code="world_load_failed")
             observation, post_warn, post_cap = _try_observe_ready(
-                client, "cma-cli-world-ready", skip_observe=skip_observe, cancel_event=cancel_event
+                client,
+                "cma-cli-world-ready",
+                skip_observe=skip_observe,
+                require_player_state=True,
+                bridge_status=bridge_status,
+                cancel_event=cancel_event,
             )
             observation_captured = post_cap
             if post_warn is not None:
@@ -2566,6 +2628,8 @@ def _ready_instance(
     }
     if observation_warning is not None:
         payload["observationWarning"] = observation_warning
+    if timeout_clamped_to is not None:
+        payload["timeoutClampedTo"] = timeout_clamped_to
     return payload
 
 

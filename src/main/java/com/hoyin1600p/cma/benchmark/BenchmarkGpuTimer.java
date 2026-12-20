@@ -35,17 +35,22 @@ public final class BenchmarkGpuTimer {
     }
 
     public void begin(boolean openGlContextAvailable) {
+        begin(openGlContextAvailable, "OpenGL context unavailable");
+    }
+
+    public void begin(boolean openGlContextAvailable, String unavailableReason) {
         if (!openGlContextAvailable) {
             supported = false;
-            unavailableReason = "OpenGL context unavailable (Vulkan backend)";
+            this.unavailableReason = unavailableReason == null || unavailableReason.isBlank()
+                    ? "OpenGL context unavailable" : unavailableReason;
             return;
         }
         try {
             supported = GL.getCapabilities().OpenGL33 || GL.getCapabilities().GL_ARB_timer_query;
-            unavailableReason = supported ? "" : "GL_ARB_timer_query/OpenGL 3.3 is unavailable";
+            this.unavailableReason = supported ? "" : "GL_ARB_timer_query/OpenGL 3.3 is unavailable";
         } catch (RuntimeException exception) {
             supported = false;
-            unavailableReason = exception.getClass().getSimpleName();
+            this.unavailableReason = exception.getClass().getSimpleName();
         }
     }
 

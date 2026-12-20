@@ -5185,6 +5185,56 @@ class TestMcpServerEndToEnd(unittest.TestCase):
             self.assertFalse(res_default["isError"])
             self.assertIs(ready_mock.call_args.kwargs.get("skip_observe"), False)
 
+    def test_no_repo_export_fails_closed_without_creating_markerless_shadow(self) -> None:
+        fresh_shadow = self.tmp_root / "no-repo-export-shadow"
+        expected_ws = Path(os.path.abspath(str(fresh_shadow))) / "CodexMinecraftAugment"
+        srv = CmaMcpServer(
+            repo=None,
+            prism=self.prism_root,
+            shadow=fresh_shadow,
+            default_instance=self.instance_id,
+            allow_lifecycle=True,
+        )
+        init_resp = srv.handle_message({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": VALID_INIT_PARAMS})
+        assert init_resp is not None and "result" in init_resp, init_resp
+        srv.handle_message({"jsonrpc": "2.0", "method": "notifications/initialized"})
+
+        with mock.patch.object(
+            mcp_mod,
+            "resolve_paths",
+            side_effect=UsageError("Repository not found", code="repo_not_found"),
+        ):
+            # Read-only export root resolution (ensure=False) still works without creating dirs
+            ro_root = srv._resolve_export_root(ensure=False)
+            self.assertEqual(ro_root, expected_ws / "mcp-exports")
+            self.assertFalse(expected_ws.exists())
+
+            # First and second cma_export calls fail closed without creating markerless shadow workspace
+            for _ in range(2):
+                res_exp, payload_exp = self._call_tool(
+                    srv,
+                    "cma_export",
+                    {
+                        "kind": "observation",
+                        "relative_path": "shot.png",
+                        "instance": self.instance_id,
+                    },
+                )
+                self.assertTrue(res_exp["isError"])
+                self.assertEqual(payload_exp["error"]["code"], "shadow_uninitialized")
+                self.assertFalse(expected_ws.exists())
+
+            # Subsequent cma_instance_ready succeeds with no shadow_collision
+            with mock.patch.object(mcp_mod, "_ready_instance", return_value={"ready": True}) as ready_mock:
+                res_ready, _ = self._call_tool(
+                    srv,
+                    "cma_instance_ready",
+                    {"instance": self.instance_id, "confirm": True, "no_observe": True},
+                )
+            self.assertFalse(res_ready["isError"])
+            self.assertIs(ready_mock.call_args.kwargs.get("skip_observe"), True)
+            self.assertFalse(expected_ws.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

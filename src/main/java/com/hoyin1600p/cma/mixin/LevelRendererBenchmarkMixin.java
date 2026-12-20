@@ -20,7 +20,9 @@ abstract class LevelRendererBenchmarkMixin {
             RenderType type, PoseStack pose, double x, double y, double z, Matrix4f projection,
             CallbackInfo callback
     ) {
-        BenchmarkInstrumentation.renderLayerStart(type == RenderType.translucent());
+        if (BenchmarkInstrumentation.active()) {
+            BenchmarkInstrumentation.renderLayerStart(type == RenderType.translucent());
+        }
     }
 
     @Inject(method = "renderChunkLayer", at = @At("RETURN"), require = 0)

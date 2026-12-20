@@ -69,7 +69,7 @@ def _unsupported_or_unknown_action_error(
     if supported:
         supported_str = ", ".join(supported)
         return UsageError(
-            f"Action '{action_name}' is not supported by edition '{edition}' (supported in: {supported_str}).",
+            f"Action '{action_name}' is not supported by edition '{edition}' (offline catalogs list it in: {supported_str}).",
             code="unsupported_action",
             details={
                 "action": action_name,

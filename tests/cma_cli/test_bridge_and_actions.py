@@ -1202,6 +1202,8 @@ class TestOfflineActionsCatalog(unittest.TestCase):
         self.assertEqual(rc_u, 2)
         err_payload = json.loads(out_u if out_u.strip() else err_u)
         self.assertEqual(err_payload["error"]["code"], "unsupported_action")
+        self.assertIn("offline catalogs list it in:", err_payload["error"]["message"])
+        self.assertNotIn("(supported in:", err_payload["error"]["message"])
         self.assertIn("root-1.18.2", err_payload["error"]["message"])
 
         # 6. Completely unknown action still returns `unknown_action`.

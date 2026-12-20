@@ -2024,6 +2024,145 @@ class ShadowInitAndReadyObserveTests(unittest.TestCase):
         create_wait_ticks = [t for act, _, t in recorded if act == "wait.world"]
         self.assertEqual(create_ticks, [1200])
         self.assertEqual(create_wait_ticks, [1200])
+        self.assertEqual(res_enter.get("timeoutClampedTo"), 1200)
+        self.assertEqual(res_create.get("timeoutClampedTo"), 1200)
+
+        # Verify observe.capture, screen.inspect, state.full, and overlayWaitTicks are all clamped when maxTimeoutTicks=150
+        tight_recorded: list[tuple[str, dict[str, object], int]] = []
+        tight_entered = False
+
+        class _TightClampedClient:
+            def status(self) -> dict[str, object]:
+                return {"armed": True, "enabled": True}
+
+            def call_action(
+                self, action: str, args: dict[str, object], *, timeout_ticks: int = 0, wall_timeout: int = 0
+            ):
+                nonlocal tight_entered
+                tight_recorded.append((action, dict(args), timeout_ticks))
+                if action == "observe.capture":
+                    return {
+                        "result": {
+                            "status": "FAILED",
+                            "message": "Observation readback did not complete within 150 ticks",
+                            "data": {},
+                        }
+                    }
+                if action == "screen.inspect":
+                    return {
+                        "result": {
+                            "status": "SUCCEEDED",
+                            "data": {"screen": {"className": "net.minecraft.client.gui.screens.TitleScreen"}},
+                        }
+                    }
+                if action == "state.full":
+                    return {
+                        "result": {
+                            "status": "SUCCEEDED",
+                            "data": {"player": {"present": tight_entered, "dimension": "minecraft:overworld"}},
+                        }
+                    }
+                if action == "screen.enter_world":
+                    tight_entered = True
+                return {"result": {"status": "SUCCEEDED", "message": "ok", "data": {}}}
+
+        tight_status = {"armed": True, "maxTimeoutTicks": 150}
+        with (
+            mock.patch.object(
+                instance, "_probe_instance_bridge", return_value=(object(), _TightClampedClient(), tight_status)
+            ),
+            mock.patch.object(instance, "_sleep_lifecycle", return_value=None),
+        ):
+            res_tight = instance._ready_instance(
+                fake_inst, prism_root=self.prism_root, world_name="TightWorld", timeout_seconds=300
+            )
+        self.assertEqual(res_tight.get("timeoutClampedTo"), 150)
+        for act, args, t_ticks in tight_recorded:
+            self.assertLessEqual(t_ticks, 150, f"{act} timeout_ticks={t_ticks} exceeded maxTimeoutTicks=150")
+            if "overlayWaitTicks" in args:
+                self.assertLessEqual(int(args["overlayWaitTicks"]), 150)
+            if act == "wait.world":
+                self.assertLessEqual(int(args["timeoutTicks"]), 150)
+
+    def test_inspect_ready_state_require_player_state_and_wrapping_details(self) -> None:
+        fake_inst = InstanceRecord(
+            {
+                "instanceId": "TestInst",
+                "name": "Test Instance",
+                "running": True,
+                "pid": 123,
+                "gameRoot": str(self.game_root),
+                "instancePath": str(self.inst_dir),
+                "processStartTimeUtc": "",
+            }
+        )
+
+        class _ScreenOkStateFailClient:
+            def status(self) -> dict[str, object]:
+                return {"armed": True, "enabled": True}
+
+            def call_action(self, action: str, args: dict[str, object], **_kw: object):
+                if action == "screen.inspect":
+                    return {
+                        "result": {
+                            "status": "SUCCEEDED",
+                            "data": {"screen": {"className": "net.minecraft.client.gui.screens.TitleScreen"}},
+                        }
+                    }
+                if action == "state.full":
+                    raise BridgeError("state.full unavailable", code="action_failed")
+                raise AssertionError(f"Unexpected action: {action}")
+
+        # (a) screen.inspect OK + state.full failing in non-menu_only raises observe_failed
+        with mock.patch.object(
+            instance,
+            "_probe_instance_bridge",
+            return_value=(object(), _ScreenOkStateFailClient(), {"armed": True}),
+        ):
+            with self.assertRaises(BridgeError) as ctx_non_menu:
+                instance._ready_instance(
+                    fake_inst, prism_root=self.prism_root, menu_only=False, skip_observe=True
+                )
+        self.assertEqual(ctx_non_menu.exception.error_code, "observe_failed")
+        self.assertIn("state.full", ctx_non_menu.exception.details.get("errors", {}))
+
+        # (b) screen.inspect OK + state.full failing in menu_only succeeds
+        with mock.patch.object(
+            instance,
+            "_probe_instance_bridge",
+            return_value=(object(), _ScreenOkStateFailClient(), {"armed": True}),
+        ):
+            res_menu = instance._ready_instance(
+                fake_inst, prism_root=self.prism_root, menu_only=True, skip_observe=True
+            )
+        self.assertFalse(res_menu["observationCaptured"])
+        self.assertIn("TitleScreen", res_menu["ready"]["screen"])
+
+        # (c) wrapping branch in _try_observe_ready preserves inspectError in details
+        class _NonObserveFailedTimeoutClient:
+            def status(self) -> dict[str, object]:
+                return {"armed": True, "enabled": True}
+
+            def call_action(self, action: str, args: dict[str, object], **_kw: object):
+                if action == "observe.capture":
+                    raise BridgeError(
+                        "Observation readback did not complete within 30 seconds",
+                        status_code=504,
+                        code="http_504",
+                    )
+                if action in ("screen.inspect", "state.full"):
+                    raise BridgeError(f"{action} boom", code="action_failed")
+                raise AssertionError(f"Unexpected action: {action}")
+
+        with mock.patch.object(instance, "_sleep_lifecycle", return_value=None):
+            with self.assertRaises(BridgeError) as ctx_wrap:
+                instance._try_observe_ready(
+                    _NonObserveFailedTimeoutClient(), "cma-cli-ready-check", require_player_state=True
+                )
+        self.assertEqual(ctx_wrap.exception.error_code, "observe_failed")
+        self.assertIn("inspectError", ctx_wrap.exception.details)
+        self.assertIn("observeError", ctx_wrap.exception.details)
+        self.assertIn("readback", ctx_wrap.exception.details["observeError"].lower())
 
 
 if __name__ == "__main__":

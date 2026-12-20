@@ -966,6 +966,13 @@ class CmaMcpServer:
             return self.export_root
         with self._export_root_lock:
             _, shadow_ws = self._resolve_prism_and_shadow(ensure_shadow=ensure)
+            if ensure and not shadow_ws.exists():
+                raise SafetyError(
+                    f"Shadow workspace does not exist at {shadow_ws} in repository-less mode; "
+                    "pass --export-root, pass --repo, or initialize the shadow workspace from a CMA checkout "
+                    "before exporting.",
+                    code="shadow_uninitialized",
+                )
             root = shadow_ws / "mcp-exports"
             assert_no_reparse_components(root)
             return root

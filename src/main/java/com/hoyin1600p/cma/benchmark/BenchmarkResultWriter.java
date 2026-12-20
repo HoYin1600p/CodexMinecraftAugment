@@ -211,7 +211,7 @@ public final class BenchmarkResultWriter {
 
     private static String environmentSignature(JsonObject metadata) {
         String[] keys = {
-                "minecraftVersion", "forgeVersion", "javaVersion", "javaVendor", "jvmArgs",
+                "minecraftVersion", "forgeVersion", "loader", "loaderVersion", "javaVersion", "javaVendor", "jvmArgs",
                 "osName", "osVersion", "osArch", "availableProcessors", "maxHeapBytes",
                 "renderDistance", "framerateLimit", "vsync", "fullscreen", "window", "opengl",
                 "renderStack", "activeMods", "modJarFingerprints", "configFingerprints",
