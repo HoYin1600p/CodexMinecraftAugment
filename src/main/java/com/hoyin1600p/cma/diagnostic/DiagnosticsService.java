@@ -53,6 +53,7 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.CompletableFuture;
 
 public final class DiagnosticsService {
@@ -85,7 +86,9 @@ public final class DiagnosticsService {
     private int hitchesInWindow;
     private long lastAutomaticProfileTick = Long.MIN_VALUE / 2L;
     private final AtomicBoolean lifecycleInitialized = new AtomicBoolean();
+    private final AtomicBoolean stopping = new AtomicBoolean();
     private final AtomicBoolean sessionWriteInFlight = new AtomicBoolean();
+    private int currentSessionRank;
     private final ExecutorService lifecycleWriter = Executors.newSingleThreadExecutor(runnable -> {
         Thread thread = new Thread(runnable, "CMA lifecycle writer");
         thread.setDaemon(true);
@@ -107,9 +110,20 @@ public final class DiagnosticsService {
         logBuffer.install();
         writeSessionState("RUNNING", minecraft);
         Runtime.getRuntime().addShutdownHook(new Thread(
-                () -> writeSessionState("STOPPED", null),
+                () -> {
+                    lifecycleWriter.shutdown();
+                    writeSessionState("STOPPED", null);
+                },
                 "CMA session marker"
         ));
+    }
+
+    public void onClientStopping(Minecraft minecraft) {
+        if (!stopping.compareAndSet(false, true)) {
+            return;
+        }
+        lifecycleWriter.shutdown();
+        writeSessionState("STOPPING", minecraft);
     }
 
     public RenderStackAdapter renderStack() {
@@ -288,6 +302,9 @@ public final class DiagnosticsService {
     }
 
     private void queueSessionState(String state, Minecraft minecraft) {
+        if (stopping.get()) {
+            return;
+        }
         String dimension = minecraft != null && minecraft.level != null
                 ? minecraft.level.dimension().location().toString()
                 : "";
@@ -295,13 +312,19 @@ public final class DiagnosticsService {
         if (!sessionWriteInFlight.compareAndSet(false, true)) {
             return;
         }
-        lifecycleWriter.execute(() -> {
-            try {
-                writeSessionState(state, dimension, ticks);
-            } finally {
-                sessionWriteInFlight.set(false);
-            }
-        });
+        try {
+            lifecycleWriter.execute(() -> {
+                try {
+                    if (!stopping.get()) {
+                        writeSessionState(state, dimension, ticks);
+                    }
+                } finally {
+                    sessionWriteInFlight.set(false);
+                }
+            });
+        } catch (RejectedExecutionException ignored) {
+            sessionWriteInFlight.set(false);
+        }
     }
 
     private void writeSessionState(String state, Minecraft minecraft) {
@@ -318,6 +341,11 @@ public final class DiagnosticsService {
         if (sessionFile == null) {
             return;
         }
+        int rank = sessionStateRank(state);
+        if (rank < currentSessionRank) {
+            return;
+        }
+        currentSessionRank = rank;
         Map<String, Object> value = new LinkedHashMap<>();
         value.put("schemaVersion", 1);
         value.put("state", state);
@@ -331,6 +359,16 @@ public final class DiagnosticsService {
         } catch (Exception exception) {
             LOGGER.debug("Unable to write CMA session state", exception);
         }
+    }
+
+    private static int sessionStateRank(String state) {
+        if ("STOPPED".equals(state)) {
+            return 2;
+        }
+        if ("STOPPING".equals(state)) {
+            return 1;
+        }
+        return 0;
     }
 
     public Map<String, Object> modInventory(Path gameDirectory) throws IOException {

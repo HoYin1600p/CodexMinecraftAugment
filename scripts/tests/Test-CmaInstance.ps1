@@ -439,6 +439,174 @@ param([Parameter(Position = 0)]$Operation, $Instance, $PrismRoot, $PrismLauncher
             throw "A process that only mentions the mods folder or names another game root must not count as the game: $json"
         }
     } finally { Stop-Process -Id $stand.Id -Force -ErrorAction SilentlyContinue }
+    # Wedged TCP socket hang test: accept-without-reply using REAL cma-agent.ps1 and cma-cli.ps1 (no -AgentScript stub).
+    $wedgedListener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+    $wedgedListener.Start()
+    $wedgedPort = ([System.Net.IPEndPoint]$wedgedListener.LocalEndpoint).Port
+    $wedgedRunspace = [powershell]::Create()
+    $null = $wedgedRunspace.AddScript({
+        param($Listener, $Sockets)
+        while ($true) {
+            try {
+                $s = $Listener.AcceptSocket()
+                $Sockets.Add($s)
+            } catch { break }
+        }
+    }).AddArgument($wedgedListener).AddArgument(($wedgedSockets = [System.Collections.Generic.List[System.Net.Sockets.Socket]]::new()))
+    $null = $wedgedRunspace.BeginInvoke()
+    $wedgedInstDir = Join-Path $instances 'wedged-tcp-test'
+    $wedgedGameRoot = Join-Path $wedgedInstDir '.minecraft'
+    New-Item -ItemType Directory -Path (Join-Path $wedgedGameRoot 'config/cma') -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $wedgedInstDir 'instance.cfg') -Value "[General]`nname=Wedged TCP Test`n" -Encoding utf8NoBOM
+    Set-Content -LiteralPath (Join-Path $wedgedInstDir 'mmc-pack.json') -Value (@{ components = @(@{ uid = 'net.minecraft'; version = '1.18.2' }) } | ConvertTo-Json -Depth 5) -Encoding utf8NoBOM
+    Set-Content -LiteralPath (Join-Path $wedgedGameRoot 'config/cma/bridge-token.txt') -Value ('B' * 43) -NoNewline -Encoding utf8NoBOM
+    $wedgedStand = Start-Process -FilePath $hostExecutable -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 60' -PassThru @hidden
+    $savedWedgedRuntimeRoot = $env:CMA_RUNTIME_ROOT
+    $savedWedgedPattern = $env:CMA_GAME_PROCESS_PATTERN
+    $savedWedgedCache = $env:CMA_CODEX_WORKSPACES_ROOT
+    $wedgedRuntimeRoot = Join-Path $workspace 'wedged-runtime'
+    $env:CMA_RUNTIME_ROOT = $wedgedRuntimeRoot
+    $env:CMA_CODEX_WORKSPACES_ROOT = Join-Path $workspace 'wedged-workspaces'
+    $env:CMA_GAME_PROCESS_PATTERN = '^pwsh$'
+    try {
+        Start-Sleep -Milliseconds 300
+        . (Join-Path $repository 'scripts/cma-runtime-paths.ps1')
+        $wedgedRegPath = Get-CmaRuntimeRegistryPath -GameRoot $wedgedGameRoot
+        New-Item -ItemType Directory -Path (Split-Path -Parent $wedgedRegPath) -Force | Out-Null
+        $wedgedStartUtc = (Get-Process -Id $wedgedStand.Id).StartTime.ToUniversalTime().ToString('o')
+        @{
+            gameRoot         = [System.IO.Path]::GetFullPath($wedgedGameRoot)
+            processId        = $wedgedStand.Id
+            processStartedAt = $wedgedStartUtc
+            updatedAt        = [DateTime]::UtcNow.ToString('o')
+            processActive    = $true
+            lifecyclePhase   = 'in_world'
+            windowFocused    = $false
+            control          = @{ controlling = $false; activeAction = '' }
+            bridge           = @{ address = "127.0.0.1:$wedgedPort" }
+        } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $wedgedRegPath -Encoding utf8NoBOM
+        Remove-Item -LiteralPath $windowLog -ErrorAction SilentlyContinue
+        $sw = [System.Diagnostics.Stopwatch]::StartNew()
+        $json = & $script quit -Instance 'wedged-tcp-test' -PrismRoot $prismRoot -RuntimeDirectory $runtime `
+            -TimeoutSec 3 -GameProcessPattern '^pwsh$' -WindowCloseScript $windowStub
+        $code = $LASTEXITCODE
+        $sw.Stop()
+        $wedgedResult = ($json -join "`n") | ConvertFrom-Json
+        $wedgedAlive = $null -ne (Get-Process -Id $wedgedStand.Id -ErrorAction SilentlyContinue)
+        if ($sw.Elapsed.TotalSeconds -ge 8.0) {
+            throw "quit against wedged TCP socket exceeded 8s budget (elapsed=$($sw.Elapsed.TotalSeconds)s): $json"
+        }
+        if ($code -ne 1 -or $wedgedResult.exited -or [int]$wedgedResult.pid -ne $wedgedStand.Id -or -not $wedgedAlive) {
+            throw "quit against wedged TCP socket must exit 1 with exited=false and leave stand-in alive (code=$code, alive=$wedgedAlive): $json"
+        }
+    } finally {
+        $env:CMA_RUNTIME_ROOT = $savedWedgedRuntimeRoot
+        $env:CMA_GAME_PROCESS_PATTERN = $savedWedgedPattern
+        $env:CMA_CODEX_WORKSPACES_ROOT = $savedWedgedCache
+        try { $wedgedListener.Stop() } catch { }
+        foreach ($s in $wedgedSockets) { try { $s.Close(); $s.Dispose() } catch { } }
+        try { $wedgedRunspace.Stop() } catch { }
+        $wedgedRunspace.Dispose()
+        Stop-Process -Id $wedgedStand.Id -Force -ErrorAction SilentlyContinue
+    }
+    # Heavy-pack client.quit (>5s world save) with -TimeoutSec 20: must NOT prematurely /cancel at 5s or fall back to WM_CLOSE.
+    $slowPort = Get-Random -Minimum 49152 -Maximum 60000
+    $slowState = [hashtable]::Synchronized(@{
+        port = $slowPort; token = ('C' * 43); ready = $false; listener = $null
+        cancelCount = 0; submitTicks = 0; submittedAt = $null; standPid = 0
+    })
+    $slowRunspace = [powershell]::Create()
+    $null = $slowRunspace.AddScript({
+        param($State)
+        $listener = [System.Net.HttpListener]::new()
+        $listener.Prefixes.Add("http://127.0.0.1:$($State.port)/")
+        $listener.Start()
+        $State.listener = $listener
+        $State.ready = $true
+        function Send-Json($ctx, [int]$status, $obj) {
+            $bytes = [Text.Encoding]::UTF8.GetBytes(($obj | ConvertTo-Json -Depth 10 -Compress))
+            $ctx.Response.StatusCode = $status
+            $ctx.Response.ContentType = 'application/json'
+            $ctx.Response.ContentLength64 = $bytes.Length
+            $ctx.Response.OutputStream.Write($bytes, 0, $bytes.Length)
+            $ctx.Response.Close()
+        }
+        while ($listener.IsListening) {
+            try { $ctx = $listener.GetContext() } catch { break }
+            $path = $ctx.Request.Url.AbsolutePath
+            if ($ctx.Request.HttpMethod -eq 'POST' -and $path -eq '/v1/actions') {
+                $reader = [IO.StreamReader]::new($ctx.Request.InputStream, [Text.Encoding]::UTF8)
+                $body = $reader.ReadToEnd() | ConvertFrom-Json
+                $State.submitTicks = [int]$body.timeoutTicks
+                $State.submittedAt = [DateTimeOffset]::UtcNow
+                Send-Json $ctx 200 @{ protocolVersion = 1; requestId = $body.requestId; status = 'QUEUED' }
+            } elseif ($ctx.Request.HttpMethod -eq 'POST' -and $path -match '/cancel$') {
+                $State.cancelCount++
+                Send-Json $ctx 200 @{ cancelled = $true }
+            } elseif ($ctx.Request.HttpMethod -eq 'GET' -and $path -match '^/v1/requests/([0-9a-fA-F-]+)$') {
+                $elapsed = if ($null -ne $State.submittedAt) { ([DateTimeOffset]::UtcNow - $State.submittedAt).TotalSeconds } else { 0 }
+                if ($elapsed -lt 6.0) {
+                    $waitLeft = [int][Math]::Max(50, [Math]::Min(6100 - ($elapsed * 1000), 6100))
+                    Start-Sleep -Milliseconds $waitLeft
+                }
+                if ($State.standPid -gt 0) {
+                    Stop-Process -Id $State.standPid -Force -ErrorAction SilentlyContinue
+                }
+                Send-Json $ctx 200 @{ result = @{ status = 'SUCCEEDED'; message = 'saved'; data = @{} } }
+            } else {
+                Send-Json $ctx 404 @{ error = 'not found' }
+            }
+        }
+    }).AddArgument($slowState)
+    $null = $slowRunspace.BeginInvoke()
+    $slowWaitDeadline = [DateTime]::UtcNow.AddSeconds(10)
+    while (-not $slowState.ready -and [DateTime]::UtcNow -lt $slowWaitDeadline) { Start-Sleep -Milliseconds 50 }
+    if (-not $slowState.ready) { throw 'Slow fake bridge did not start.' }
+    $slowInstDir = Join-Path $instances 'slow-save-test'
+    $slowGameRoot = Join-Path $slowInstDir '.minecraft'
+    New-Item -ItemType Directory -Path (Join-Path $slowGameRoot 'config/cma') -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $slowInstDir 'instance.cfg') -Value "[General]`nname=Slow Save Test`n" -Encoding utf8NoBOM
+    Set-Content -LiteralPath (Join-Path $slowInstDir 'mmc-pack.json') -Value (@{ components = @(@{ uid = 'net.minecraft'; version = '1.18.2' }) } | ConvertTo-Json -Depth 5) -Encoding utf8NoBOM
+    Set-Content -LiteralPath (Join-Path $slowGameRoot 'config/cma/bridge-token.txt') -Value $slowState.token -NoNewline -Encoding utf8NoBOM
+    $slowStand = Start-Process -FilePath $hostExecutable -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 60' -PassThru @hidden
+    $slowState.standPid = $slowStand.Id
+    $env:CMA_RUNTIME_ROOT = Join-Path $workspace 'slow-runtime'
+    $env:CMA_CODEX_WORKSPACES_ROOT = Join-Path $workspace 'slow-workspaces'
+    $env:CMA_GAME_PROCESS_PATTERN = '^pwsh$'
+    try {
+        Start-Sleep -Milliseconds 300
+        $slowRegPath = Get-CmaRuntimeRegistryPath -GameRoot $slowGameRoot
+        New-Item -ItemType Directory -Path (Split-Path -Parent $slowRegPath) -Force | Out-Null
+        $slowStartUtc = (Get-Process -Id $slowStand.Id).StartTime.ToUniversalTime().ToString('o')
+        @{
+            gameRoot         = [System.IO.Path]::GetFullPath($slowGameRoot)
+            processId        = $slowStand.Id
+            processStartedAt = $slowStartUtc
+            updatedAt        = [DateTime]::UtcNow.ToString('o')
+            processActive    = $true
+            lifecyclePhase   = 'in_world'
+            windowFocused    = $false
+            control          = @{ controlling = $false; activeAction = '' }
+            bridge           = @{ address = "127.0.0.1:$slowPort" }
+        } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $slowRegPath -Encoding utf8NoBOM
+        Remove-Item -LiteralPath $windowLog -ErrorAction SilentlyContinue
+        $json = & $script quit -Instance 'slow-save-test' -PrismRoot $prismRoot -RuntimeDirectory $runtime `
+            -TimeoutSec 20 -GameProcessPattern '^pwsh$' -WindowCloseScript $windowStub
+        $code = $LASTEXITCODE
+        $slowResult = ($json -join "`n") | ConvertFrom-Json
+        if ($code -ne 0 -or -not $slowResult.exited -or $slowResult.reason -ne 'exited' -or
+            $slowState.cancelCount -ne 0 -or $slowState.submitTicks -lt 200 -or (Test-Path -LiteralPath $windowLog)) {
+            throw "quit (>5s world save) must succeed without /cancel or WM_CLOSE (code=$code, cancels=$($slowState.cancelCount), ticks=$($slowState.submitTicks)): $json"
+        }
+    } finally {
+        $env:CMA_RUNTIME_ROOT = $savedWedgedRuntimeRoot
+        $env:CMA_GAME_PROCESS_PATTERN = $savedWedgedPattern
+        $env:CMA_CODEX_WORKSPACES_ROOT = $savedWedgedCache
+        try { $slowState.listener.Stop(); $slowState.listener.Close() } catch { }
+        try { $slowRunspace.Stop() } catch { }
+        $slowRunspace.Dispose()
+        Stop-Process -Id $slowStand.Id -Force -ErrorAction SilentlyContinue
+    }
     Write-Output 'CMA instance quit tests passed.'
 
     # install-mod / restart: per-instance resolver stub over temp game roots; running state from CMA_TEST_RUNNING ("name=pid;...").
@@ -546,6 +714,44 @@ if ($env:CMA_TEST_FASTFAIL -eq '2') { throw 'Expected one exact world named "My 
     if ($run.code -ne 2) { throw "install-mod with a missing jar must exit 2, got $($run.code)." }
     $run = Invoke-Mod @('restart', '-Instance', 'IA')
     if ($run.code -ne 2) { throw "restart without -World must exit 2, got $($run.code)." }
+    # Idempotency (Issue #6):
+    # 1) Exact SHA match at exact enabled destination -> no backup dir, no copy, unchanged mtime.
+    $destA = Join-Path $modsA (Split-Path $devJar -Leaf)
+    $backupsBefore = @(Get-ChildItem -LiteralPath (Join-Path $modsA '.cma-backups') -Directory -ErrorAction SilentlyContinue).Count
+    $mtimeBefore = (Get-Item -LiteralPath $destA).LastWriteTimeUtc
+    Start-Sleep -Milliseconds 30
+    $noopRun = Invoke-Mod @('install-mod', '-Instance', 'IA', '-Jar', $devJar)
+    $noopItem = $noopRun.result.instances[0]
+    $backupsAfter = @(Get-ChildItem -LiteralPath (Join-Path $modsA '.cma-backups') -Directory -ErrorAction SilentlyContinue).Count
+    $mtimeAfter = (Get-Item -LiteralPath $destA).LastWriteTimeUtc
+    if ($noopRun.code -ne 0 -or -not $noopItem.ok -or -not $noopItem.alreadyInstalled -or $noopItem.backedUp -or
+        $noopItem.backup -ne '' -or @($noopItem.replaced).Count -ne 0 -or $noopItem.sha256 -ne $devHash -or
+        $backupsAfter -ne $backupsBefore -or $mtimeAfter -ne $mtimeBefore) {
+        throw "install-mod repeat install must be a zero-backup, zero-copy no-op: $($noopRun.result | ConvertTo-Json -Depth 6 -Compress)"
+    }
+    # 2) Duplicate JARs (exact match + stale older jar) -> full backup & collapse to single enabled jar.
+    $modsDup = New-ModsFolder 'IDUP' @()
+    Copy-Item -LiteralPath $devJar -Destination (Join-Path $modsDup (Split-Path $devJar -Leaf)) -Force
+    Set-Content -LiteralPath (Join-Path $modsDup 'example_render_mod.0.4.0.jar') -Value 'stale duplicate'
+    $dupRun = Invoke-Mod @('install-mod', '-Instance', 'IDUP', '-Jar', $devJar)
+    $dupItem = $dupRun.result.instances[0]
+    $remainingDup = @(Get-ChildItem -LiteralPath $modsDup -File | Where-Object { $_.Name -match '\.jar(?:\.disabled)?$' })
+    if ($dupRun.code -ne 0 -or -not $dupItem.ok -or $dupItem.alreadyInstalled -or -not $dupItem.backedUp -or
+        @($dupItem.replaced).Count -ne 2 -or $remainingDup.Count -ne 1 -or $remainingDup[0].Name -ne (Split-Path $devJar -Leaf)) {
+        throw "install-mod must back up and collapse duplicate JARs even when one matches SHA: $($dupRun.result | ConvertTo-Json -Depth 6 -Compress)"
+    }
+    # 3) Same SHA bytes under .jar.disabled -> backs up .disabled and installs enabled .jar.
+    $modsDis = New-ModsFolder 'IDIS' @()
+    $disabledName = (Split-Path $devJar -Leaf) + '.disabled'
+    Copy-Item -LiteralPath $devJar -Destination (Join-Path $modsDis $disabledName) -Force
+    $disRun = Invoke-Mod @('install-mod', '-Instance', 'IDIS', '-Jar', $devJar)
+    $disItem = $disRun.result.instances[0]
+    if ($disRun.code -ne 0 -or -not $disItem.ok -or $disItem.alreadyInstalled -or -not $disItem.backedUp -or
+        (Test-Path -LiteralPath (Join-Path $modsDis $disabledName)) -or
+        -not (Test-Path -LiteralPath (Join-Path $disItem.backup $disabledName)) -or
+        -not (Test-Path -LiteralPath (Join-Path $modsDis (Split-Path $devJar -Leaf)))) {
+        throw "install-mod must enable a .jar.disabled file even when SHA matches: $($disRun.result | ConvertTo-Json -Depth 6 -Compress)"
+    }
     Write-Output 'CMA instance install-mod tests passed.'
 
     # restart happy path with -Jar: already closed, installs, then fast-session ready -WorldName.

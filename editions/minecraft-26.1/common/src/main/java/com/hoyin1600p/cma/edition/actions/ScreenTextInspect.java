@@ -63,7 +63,7 @@ final class ScreenTextInspect {
         };
     }
 
-    /** Keeps the widgets that have positive bounds, the root's definition of clickable. */
+    /** Keeps the widgets that have positive bounds and are active and visible when those flags are present. */
     @SuppressWarnings("unchecked")
     static void filterActionable(Map<String, Object> data) {
         if (!(data.get("widgets") instanceof List<?> widgets)) {
@@ -73,7 +73,9 @@ final class ScreenTextInspect {
         for (Object widget : widgets) {
             if (widget instanceof Map<?, ?> entry
                     && entry.get("width") instanceof Number width && width.intValue() > 0
-                    && entry.get("height") instanceof Number height && height.intValue() > 0) {
+                    && entry.get("height") instanceof Number height && height.intValue() > 0
+                    && !Boolean.FALSE.equals(entry.get("active"))
+                    && !Boolean.FALSE.equals(entry.get("visible"))) {
                 kept.add(widget);
             }
         }

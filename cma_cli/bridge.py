@@ -2161,17 +2161,29 @@ class BridgeClient:
 
     # --- Actions ---
 
-    def cancel_request(self, request_id: str) -> dict[str, Any]:
+    def cancel_request(self, request_id: str, *, timeout: float | None = None) -> dict[str, Any]:
         req_id = _validate_uuid(request_id, "request_id")
-        return self._request_json("POST", f"/v1/requests/{req_id}/cancel", json_body={})
+        return self._request_json("POST", f"/v1/requests/{req_id}/cancel", json_body={}, timeout=timeout)
 
-    def get_request(self, request_id: str, *, wait_millis: int = 0) -> dict[str, Any]:
+    def get_request(
+        self,
+        request_id: str,
+        *,
+        wait_millis: int = 0,
+        max_request_timeout: float | None = None,
+    ) -> dict[str, Any]:
         req_id = _validate_uuid(request_id, "request_id")
         wait_ms = self._effective_wait_millis(wait_millis)
+        if max_request_timeout is not None:
+            cap_s = max(0.5, float(max_request_timeout))
+            wait_ms = min(wait_ms, max(0, int((cap_s - 0.5) * 1000)))
+            req_timeout = min(max(self.socket_timeout, (wait_ms / 1000.0) + 2.0), cap_s)
+        else:
+            req_timeout = max(self.socket_timeout, (wait_ms / 1000.0) + 15.0)
         return self._request_json(
             "GET",
             f"/v1/requests/{req_id}?waitMillis={wait_ms}",
-            timeout=max(self.socket_timeout, (wait_ms / 1000.0) + 15.0),
+            timeout=req_timeout,
         )
 
     def submit_action(
@@ -2244,6 +2256,7 @@ class BridgeClient:
         expected_screen_epoch: int | None = None,
         request_id: str | None = None,
         cancel_event: threading.Event | None = None,
+        max_request_timeout: float | None = None,
     ) -> dict[str, Any]:
         action_name = (action or "").strip()
         if not action_name:
@@ -2287,8 +2300,13 @@ class BridgeClient:
             remaining_s = deadline - time.monotonic()
             if remaining_s <= 0:
                 break
-            wait_ms = max(0, min(poll_cap, int(remaining_s * 1000)))
-            resp = self.get_request(req_id, wait_millis=wait_ms)
+            if max_request_timeout is not None:
+                poll_timeout_cap = min(max(0.5, float(max_request_timeout)), max(0.5, remaining_s))
+                wait_ms = max(0, min(poll_cap, int(max(0.0, poll_timeout_cap - 0.5) * 1000)))
+                resp = self.get_request(req_id, wait_millis=wait_ms, max_request_timeout=poll_timeout_cap)
+            else:
+                wait_ms = max(0, min(poll_cap, int(remaining_s * 1000)))
+                resp = self.get_request(req_id, wait_millis=wait_ms)
             res = resp.get("result")
             if isinstance(res, dict):
                 st = str(res.get("status") or "").upper()
@@ -2311,7 +2329,8 @@ class BridgeClient:
                         time.sleep(sleep_s)
 
         try:
-            self.cancel_request(req_id)
+            cancel_timeout = min(3.0, max(0.5, float(max_request_timeout))) if max_request_timeout is not None else None
+            self.cancel_request(req_id, timeout=cancel_timeout)
         except BridgeError:
             pass
         raise BridgeError(

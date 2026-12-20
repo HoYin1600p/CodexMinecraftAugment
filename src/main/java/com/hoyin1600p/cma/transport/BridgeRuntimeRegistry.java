@@ -4,6 +4,11 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.hoyin1600p.cma.control.ControlService;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.ConnectScreen;
+import net.minecraft.client.gui.screens.LevelLoadingScreen;
+import net.minecraft.client.gui.screens.ProgressScreen;
+import net.minecraft.client.gui.screens.ReceivingLevelScreen;
+import net.minecraft.client.gui.screens.TitleScreen;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -13,6 +18,7 @@ import java.nio.file.StandardCopyOption;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 final class BridgeRuntimeRegistry {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
@@ -28,6 +34,7 @@ final class BridgeRuntimeRegistry {
     private final Path path;
     private long ticks;
     private volatile String lastPhase = "starting";
+    private final AtomicBoolean closed = new AtomicBoolean();
 
     BridgeRuntimeRegistry(Path gameDirectory, Path runtimeDirectory) {
         this.gameDirectory = gameDirectory;
@@ -46,8 +53,16 @@ final class BridgeRuntimeRegistry {
         return lastPhase;
     }
 
+    public String currentPhase() {
+        String phase = lastPhase;
+        return phase == null || phase.isBlank() ? "starting" : phase;
+    }
+
     /** Builds the bridge status only when a refresh is due (once per second or on a lifecycle change). */
     void tick(Minecraft minecraft, ControlService control, java.util.function.Supplier<Map<String, Object>> bridgeStatus) {
+        if (closed.get()) {
+            return;
+        }
         ticks++;
         String phase = phase(minecraft);
         if (ticks % 20L != 0L && phase.equals(lastPhase)) {
@@ -60,9 +75,17 @@ final class BridgeRuntimeRegistry {
 
     /** Queued behind any pending refresh so the final "stopped" record is never overwritten, then awaited. */
     void close(Minecraft minecraft, ControlService control, Map<String, Object> bridgeStatus) {
+        close(minecraft, control, bridgeStatus, 2000L);
+    }
+
+    void close(Minecraft minecraft, ControlService control, Map<String, Object> bridgeStatus, long timeoutMs) {
+        if (!closed.compareAndSet(false, true)) {
+            return;
+        }
+        lastPhase = "stopped";
         String json = GSON.toJson(snapshot(minecraft, control, bridgeStatus, false, "stopped"));
         try {
-            WRITER.submit(() -> write(json)).get(2, java.util.concurrent.TimeUnit.SECONDS);
+            WRITER.submit(() -> write(json)).get(Math.max(0L, timeoutMs), java.util.concurrent.TimeUnit.MILLISECONDS);
         } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException
                  | java.util.concurrent.RejectedExecutionException exception) {
             write(json);
@@ -140,13 +163,37 @@ final class BridgeRuntimeRegistry {
         if (minecraft.screen == null) {
             return "client_initializing";
         }
-        String screen = minecraft.screen.getClass().getSimpleName();
-        if (screen.contains("ReceivingLevel") || screen.contains("Progress") || screen.contains("Connect")) {
+        return classifyScreenClass(minecraft.screen.getClass());
+    }
+
+    static String classifyScreenClass(Class<?> screenClass) {
+        if (screenClass == null) {
+            return "in_world";
+        }
+        if (ConnectScreen.class.isAssignableFrom(screenClass)
+                || ProgressScreen.class.isAssignableFrom(screenClass)
+                || LevelLoadingScreen.class.isAssignableFrom(screenClass)
+                || ReceivingLevelScreen.class.isAssignableFrom(screenClass)
+                || classHierarchyContains(screenClass, "ReceivingLevel", "LevelLoading", "Progress", "Connect")) {
             return "world_loading";
         }
-        if (screen.contains("TitleScreen")) {
+        if (TitleScreen.class.isAssignableFrom(screenClass)
+                || classHierarchyContains(screenClass, "TitleScreen")) {
             return "title_screen";
         }
-        return "screen:" + screen;
+        String simple = screenClass.getSimpleName();
+        return "screen:" + (simple.isEmpty() ? screenClass.getName() : simple);
+    }
+
+    private static boolean classHierarchyContains(Class<?> type, String... tokens) {
+        for (Class<?> current = type; current != null && current != Object.class; current = current.getSuperclass()) {
+            String name = current.getSimpleName();
+            for (String token : tokens) {
+                if (name.contains(token)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 }

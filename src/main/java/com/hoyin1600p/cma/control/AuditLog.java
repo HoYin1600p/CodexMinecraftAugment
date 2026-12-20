@@ -16,9 +16,14 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Instant;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class AuditLog implements AutoCloseable {
     private static final Logger LOGGER = LogManager.getLogger(CodexMinecraftAugment.MOD_ID + "/audit");
@@ -27,25 +32,49 @@ public final class AuditLog implements AutoCloseable {
             .registerTypeAdapter(Instant.class, (JsonSerializer<Instant>) (value, type, context) -> new JsonPrimitive(value.toString()))
             .create();
 
+    private static final Set<AuditLog> ACTIVE = ConcurrentHashMap.newKeySet();
+
     private final ExecutorService writer = Executors.newSingleThreadExecutor(runnable -> {
         Thread thread = new Thread(runnable, "cma-audit-writer");
         thread.setDaemon(true);
         return thread;
     });
+    private final AtomicBoolean closed = new AtomicBoolean();
     private final Path path;
 
     public AuditLog() {
         this(CmaRuntimePaths.currentAuditLog());
+        ACTIVE.add(this);
         Runtime.getRuntime().addShutdownHook(new Thread(this::close, "cma-audit-flush"));
     }
 
     AuditLog(Path path) { this.path = path; }
 
+    public static void closeAll() {
+        closeAll(5000L);
+    }
+
+    public static void closeAll(long timeoutMs) {
+        for (AuditLog auditLog : List.copyOf(ACTIVE)) {
+            auditLog.close(timeoutMs);
+        }
+    }
+
     @Override
     public void close() {
-        writer.shutdown();
+        close(5000L);
+    }
+
+    public void close(long timeoutMs) {
+        if (closed.compareAndSet(false, true)) {
+            ACTIVE.remove(this);
+            writer.shutdown();
+        }
+        if (writer.isTerminated()) {
+            return;
+        }
         try {
-            if (!writer.awaitTermination(5, TimeUnit.SECONDS)) {
+            if (!writer.awaitTermination(Math.max(0L, timeoutMs), TimeUnit.MILLISECONDS) && timeoutMs >= 5000L) {
                 LOGGER.warn("CMA audit shutdown flush timed out; pending records may be incomplete");
             }
         } catch (InterruptedException interrupted) {
@@ -55,20 +84,27 @@ public final class AuditLog implements AutoCloseable {
     }
 
     public void append(ControlResult result) {
-        writer.execute(() -> {
-            try {
-                Files.createDirectories(path.getParent());
-                Files.writeString(
-                        path,
-                        GSON.toJson(result) + System.lineSeparator(),
-                        StandardCharsets.UTF_8,
-                        StandardOpenOption.CREATE,
-                        StandardOpenOption.WRITE,
-                        StandardOpenOption.APPEND
-                );
-            } catch (IOException exception) {
-                LOGGER.warn("Unable to write CMA audit record", exception);
-            }
-        });
+        if (closed.get()) {
+            return;
+        }
+        try {
+            writer.execute(() -> {
+                try {
+                    Files.createDirectories(path.getParent());
+                    Files.writeString(
+                            path,
+                            GSON.toJson(result) + System.lineSeparator(),
+                            StandardCharsets.UTF_8,
+                            StandardOpenOption.CREATE,
+                            StandardOpenOption.WRITE,
+                            StandardOpenOption.APPEND
+                    );
+                } catch (IOException exception) {
+                    LOGGER.warn("Unable to write CMA audit record", exception);
+                }
+            });
+        } catch (RejectedExecutionException ignored) {
+            // Audit writer was closed concurrently during shutdown.
+        }
     }
 }

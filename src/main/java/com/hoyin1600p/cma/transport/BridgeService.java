@@ -27,6 +27,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import net.minecraft.client.Minecraft;
 
 public final class BridgeService implements AutoCloseable {
@@ -46,6 +47,7 @@ public final class BridgeService implements AutoCloseable {
     private volatile BridgeRuntimeRegistry runtimeRegistry;
     private volatile PlanService planService;
     private volatile boolean shutdownHookRegistered;
+    private final AtomicBoolean closed = new AtomicBoolean();
     private ScheduledExecutorService bindRetryScheduler;
     private ScheduledFuture<?> pendingBindRetry;
     private int failedBindAttempts;
@@ -191,7 +193,7 @@ public final class BridgeService implements AutoCloseable {
         BridgeRuntimeRegistry registry = runtimeRegistry;
         result.put("runtimeRegistryPath", registry == null ? "" : registry.path().toString());
         result.put("runtimeDirectory", registry == null ? "" : registry.runtimeDirectory().toString());
-        result.put("lifecyclePhase", registry == null ? "starting" : registry.lastPhase());
+        result.put("lifecyclePhase", registry == null ? "starting" : registry.currentPhase());
         PlanService plans = planService;
         result.put("plans", plans == null ? Map.of("nativePlanExecution", false) : plans.capabilities());
         return Collections.unmodifiableMap(result);
@@ -302,6 +304,17 @@ public final class BridgeService implements AutoCloseable {
 
     @Override
     public synchronized void close() {
+        close(2000L);
+    }
+
+    public synchronized void closeForStop() {
+        close(200L);
+    }
+
+    private void close(long registryTimeoutMs) {
+        if (!closed.compareAndSet(false, true)) {
+            return;
+        }
         stop();
         if (bindRetryScheduler != null) {
             bindRetryScheduler.shutdownNow();
@@ -309,7 +322,12 @@ public final class BridgeService implements AutoCloseable {
         }
         BridgeRuntimeRegistry registry = runtimeRegistry;
         if (registry != null) {
-            registry.close(Minecraft.getInstance(), gateway instanceof ControlService service ? service : null, status());
+            registry.close(
+                    Minecraft.getInstance(),
+                    gateway instanceof ControlService service ? service : null,
+                    status(),
+                    registryTimeoutMs
+            );
         }
     }
 
@@ -413,7 +431,8 @@ public final class BridgeService implements AutoCloseable {
                 () -> armed,
                 () -> multiplayerConnected,
                 () -> armForEpoch(expectedEpoch),
-                () -> disarmForEpoch(expectedEpoch)
+                () -> disarmForEpoch(expectedEpoch),
+                () -> runtimeRegistry == null ? "starting" : runtimeRegistry.currentPhase()
         );
     }
 

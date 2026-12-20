@@ -30,6 +30,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.HexFormat;
@@ -532,6 +535,87 @@ class LoopbackHttpTransportTest {
         String id = artifactList.getAsJsonArray("artifacts")
                 .get(0).getAsJsonObject().get("id").getAsString();
         assertArrayEquals(screenshotBytes, sendBytes("/v1/artifacts/" + id).body());
+    }
+
+    @Test
+    void statusIncludesLiveLifecyclePhaseAndFallback() throws Exception {
+        transport.close();
+        AtomicReference<String> phase = new AtomicReference<>("title_screen");
+        ActionCatalog catalog = new ActionCatalog();
+        events = new BridgeEventLog(64);
+        transport = new LoopbackHttpTransport(
+                new BridgeSettings(0, 65536, 16, 1000, 1200, false),
+                TOKEN,
+                catalog,
+                new BridgeActionSchemas(catalog),
+                events,
+                null,
+                null,
+                null,
+                armed::get,
+                multiplayer::get,
+                this::armFromHttp,
+                this::disarmFromHttp,
+                phase::get
+        );
+        transport.start(gateway);
+        baseUrl = "http://127.0.0.1:" + transport.boundPort();
+
+        assertEquals("title_screen", json(send("GET", "/v1/status", null, true)).get("lifecyclePhase").getAsString());
+        phase.set("in_world");
+        assertEquals("in_world", json(send("GET", "/v1/status", null, true)).get("lifecyclePhase").getAsString());
+        phase.set("");
+        assertEquals("starting", json(send("GET", "/v1/status", null, true)).get("lifecyclePhase").getAsString());
+    }
+
+    @Test
+    void closeTerminatesActiveLongPollAndIdleSocketQuickly() throws Exception {
+        int port = transport.boundPort();
+        CompletableFuture<HttpResponse<String>> longPoll = client.sendAsync(
+                HttpRequest.newBuilder(URI.create(baseUrl + "/v1/events?after=1000000&waitMillis=25000"))
+                        .header("Authorization", "Bearer " + TOKEN)
+                        .GET()
+                        .build(),
+                HttpResponse.BodyHandlers.ofString()
+        );
+        try (Socket idleSocket = new Socket("127.0.0.1", port)) {
+            idleSocket.setSoTimeout(1000);
+            idleSocket.getOutputStream().write(
+                    "GET /v1/health HTTP/1.1\r\nHost: 127.0.0.1\r\n".getBytes(StandardCharsets.US_ASCII)
+            );
+            idleSocket.getOutputStream().flush();
+            Thread.sleep(150L);
+
+            long started = System.nanoTime();
+            transport.close();
+            long elapsedMillis = (System.nanoTime() - started) / 1_000_000L;
+
+            assertTrue(elapsedMillis < 500L, "close() took " + elapsedMillis + " ms");
+
+            boolean idleClosed = false;
+            try {
+                idleClosed = idleSocket.getInputStream().read() == -1;
+            } catch (java.io.IOException expected) {
+                idleClosed = true;
+            }
+            assertTrue(idleClosed, "idle client socket was not closed on transport.close()");
+
+            boolean pollTerminated = false;
+            try {
+                longPoll.get(1, TimeUnit.SECONDS);
+                pollTerminated = true;
+            } catch (ExecutionException expected) {
+                pollTerminated = true;
+            }
+            assertTrue(pollTerminated, "long-poll did not terminate promptly on transport.close()");
+        }
+    }
+
+    @Test
+    void closeIsIdempotent() {
+        transport.close();
+        transport.close();
+        assertFalse(transport.isRunning());
     }
 
     private HttpResponse<String> send(String method, String path, String body, boolean authenticated)

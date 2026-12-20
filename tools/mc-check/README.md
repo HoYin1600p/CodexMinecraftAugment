@@ -45,7 +45,7 @@ would run. It starts nothing and changes nothing.
 | `-Json` | print the result as one JSON object instead of the table |
 | `-WhatIf` | dry run |
 | `-KeepClient` | do not quit the client at the end (an aborted run still quits it); the log is scanned while it runs |
-| `-NoLaunch` | a client from an earlier `-KeepClient` run is open: no quit, install or launch. Runs `key.release_all`, `screen.close`, `client.disconnect` (title screen), makes a fresh world copy, `screen.enter_world` + `wait.world`, then setup and steps. The log scan starts at the byte offset `latest.log` had when the run began; crash reports stay time-based. Fails the run (nothing launched) when the disconnect fails, so the caller can launch fresh. |
+| `-NoLaunch` | a client from an earlier `-KeepClient` run is open: no quit, install or launch. Runs `key.release_all`, `screen.close`, `client.disconnect` (title screen), makes a fresh world copy, `screen.enter_world` + `wait.world`, then setup and steps. The log scan starts at the byte offset `latest.log` had when the run began; crash reports are tracked against a baseline snapshot of `crash-reports/` taken right before `ready`. Fails the run (nothing launched) when the disconnect fails, so the caller can launch fresh. |
 | `-NoPreQuit` | skip the initial pre-launch quit (used by bulk runners after verifying no foreign JVM is running) and enable ownership-guarded cleanup |
 | `-ExpectedProcessId`, `-ExpectedProcessStartTimeUtc` | bind cleanup and `restart` quits strictly to an already-acquired JVM identity; must be passed together (exits 2 if either is missing or invalid) |
 
@@ -86,7 +86,7 @@ Full detail: `mc-check.schema.json`. Unknown keys are errors, so typos fail fast
   "cleanBefore": ["mod/cache/x.bin"],
   "copyBefore": [ { "from": "fixtures/pack.zip", "to": "resourcepacks/pack.zip" } ],
   "ready": { "launchTimeoutSeconds": 900 },
-  "options": { "settleMs": 3000, "checkRetries": 1, "retryDelayMs": 1000, "feedbackTicks": 4, "batchCommands": true },
+  "options": { "settleMs": 3000, "checkRetries": 1, "retryDelayMs": 1000, "feedbackTicks": 4, "batchCommands": true, "failFastOnDisconnect": true },
   "setup": ["gamerule doFireTick false", "weather clear"],
   "steps": [ ... ],
   "log": { "errorPatterns": ["/ERROR\\]", "Exception"], "mustMatch": ["mymod"], "failOnErrors": true },
@@ -287,8 +287,15 @@ and matches no `ignorePatterns` (stack-trace frames are skipped unless `includeS
 a normalised key: `groupBy` is a list of `timestamp`, `uuid`, `hex`, `numbers`, `whitespace` (default
 `timestamp`, `uuid`, `numbers`), after any custom `normalize` rules `{pattern, replacement}`. The report shows the
 count and a sample per group, plus up to `maxShow` lines matching `showPatterns`. `failOnErrors` (default true)
-and `failOnCrash` (default true) decide whether they fail the run. New crash reports are files in
-`crash-reports` newer than the start. `collect` copies files (SHA-256 recorded) after the client has exited.
+and `failOnCrash` (default true) decide whether they fail the run. Crash reports are tracked against a
+baseline snapshot of `crash-reports/` refreshed right before `ready`; when `failOnCrash` is true, any new or
+modified crash report aborts the run mid-spec (`aborted: true`, `abortReason: "crash_report"`). Unreachable
+bridge errors (`"bridge_lost"`) and unexpected world-unload/disconnect errors while expecting to be in a world
+(set after `ready`/`restart`/`wait.world`, cleared before `client.disconnect`/`vault.exit`/`replay.exit`;
+`"client_disconnected"`, opt-out via `options.failFastOnDisconnect: false`) also fail fast while still running
+the final quit. Benign idempotent setup/reset command no-ops (when not `required` and not `strictCommands`) are
+counted in `counts.suppressedWarnings` and recorded (up to 200 entries) in `suppressed` instead of inflating
+`WARN` rows. `collect` copies files (SHA-256 recorded) after the client has exited.
 
 ## Robustness built in
 

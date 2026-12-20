@@ -185,7 +185,7 @@ function Deploy-Cma {
         throw "Refusing to replace CMA while '$($Instance.name)' is running (PID $($game.processId))."
     }
     $mods = Join-Path ([string]$Instance.gameRoot) 'mods'
-    $destination = Join-Path $mods $Jar.Name
+    $destination = [System.IO.Path]::GetFullPath((Join-Path $mods $Jar.Name))
     $existing = @(Get-ChildItem -LiteralPath $mods -File -ErrorAction SilentlyContinue |
         Where-Object { $_.Name -match '^CodexMinecraftAugment-.*\.jar(?:\.disabled)?$' })
     $backup = Join-Path (Join-Path $mods '.cma-backups') ([DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ'))
@@ -193,6 +193,21 @@ function Deploy-Cma {
     if ((Get-CmaInstanceTarget -Instance $Instance).loader -eq 'fabric') {
         $warnings = @(Get-CmaMissingRequirements -ModsDirectory $mods -Edition ([pscustomobject]@{ loader = 'fabric'; requires = @([pscustomobject]@{ modId = 'fabric-api' }) }))
         foreach ($warning in $warnings) { Write-Warning $warning }
+    }
+    if (-not $DryRun -and (Test-Path -LiteralPath $Jar.FullName -PathType Leaf)) {
+        $sourceHash = (Get-FileHash -LiteralPath $Jar.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+        $isExactCurrent = (
+            $existing.Count -eq 1 -and
+            [string]::Equals([System.IO.Path]::GetFullPath($existing[0].FullName), $destination, [System.StringComparison]::OrdinalIgnoreCase) -and
+            (Test-Path -LiteralPath $destination -PathType Leaf) -and
+            ((Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash.ToLowerInvariant() -eq $sourceHash)
+        )
+        if ($isExactCurrent) {
+            Write-Event 'deploy.current' 'CMA deployment already up to date (SHA-256 match).' @{
+                instance = $Instance.name; source = $Jar.FullName; destination = $destination; sha256 = $sourceHash
+            }
+            return [ordered]@{ destination = $destination; backup = ''; alreadyInstalled = $true; backedUp = $false; dryRun = $false; warnings = $warnings }
+        }
     }
     Write-Event 'deploy.plan' 'Prepared CMA deployment.' @{
         instance = $Instance.name; source = $Jar.FullName; destination = $destination
@@ -209,7 +224,7 @@ function Deploy-Cma {
         if ($enabled.Count -ne 1) { throw "Expected one enabled CMA jar after deployment, found $($enabled.Count)." }
     }
     Write-Event 'deploy.complete' 'CMA deployment completed.' @{ destination = $destination; backup = $backup }
-    return [ordered]@{ destination = $destination; backup = $backup; dryRun = [bool]$DryRun; warnings = $warnings }
+    return [ordered]@{ destination = $destination; backup = $backup; alreadyInstalled = $false; backedUp = (-not [bool]$DryRun); dryRun = [bool]$DryRun; warnings = $warnings }
 }
 
 function Stop-CmaClient {
@@ -306,11 +321,16 @@ function Test-InstanceGameRunning {
 }
 
 function Wait-GameProcessExit {
-    param([int]$ProcessId, $StartTicks, [int]$Seconds)
+    param([int]$ProcessId, $StartTicks, [double]$Seconds)
+    if ($Seconds -le 0) {
+        return (-not (Test-GameProcessAlive -ProcessId $ProcessId -StartTicks $StartTicks))
+    }
     $deadline = [DateTime]::UtcNow.AddSeconds($Seconds)
     while ([DateTime]::UtcNow -lt $deadline) {
         if (-not (Test-GameProcessAlive -ProcessId $ProcessId -StartTicks $StartTicks)) { return $true }
-        Start-Sleep -Milliseconds 500
+        $leftMs = ($deadline - [DateTime]::UtcNow).TotalMilliseconds
+        if ($leftMs -le 0) { break }
+        Start-Sleep -Milliseconds ([int][Math]::Max(50, [Math]::Min(500, $leftMs)))
     }
     return (-not (Test-GameProcessAlive -ProcessId $ProcessId -StartTicks $StartTicks))
 }
@@ -321,7 +341,8 @@ function Send-ClientQuit {
     param(
         $Instance,
         [int]$ExpectedPid = 0,
-        [string]$ExpectedStartUtc = ''
+        [string]$ExpectedStartUtc = '',
+        [int]$BudgetSeconds = 5
     )
     try {
         $agentParams = @{
@@ -330,20 +351,35 @@ function Send-ClientQuit {
             ArgumentsJson = '{}'
             PrismRoot     = $PrismRoot
         }
-        $supportsIdentityGuard = [string]::IsNullOrWhiteSpace($AgentScript)
-        if (-not $supportsIdentityGuard) {
+        $isDefaultAgent = [string]::IsNullOrWhiteSpace($AgentScript)
+        $cmdInfo = $null
+        if (-not $isDefaultAgent) {
             try {
                 $cmdInfo = Get-Command -Name $agentScript -ErrorAction SilentlyContinue
-                $supportsIdentityGuard = ($null -ne $cmdInfo -and $cmdInfo.Parameters.ContainsKey('ExpectedProcessId'))
             } catch {
-                $supportsIdentityGuard = $false
+                $cmdInfo = $null
             }
         }
+        $supportsIdentityGuard = $isDefaultAgent -or ($null -ne $cmdInfo -and $cmdInfo.Parameters.ContainsKey('ExpectedProcessId'))
         if ($supportsIdentityGuard -and $ExpectedPid -gt 0) {
             $agentParams['ExpectedProcessId'] = $ExpectedPid
             if (-not [string]::IsNullOrWhiteSpace($ExpectedStartUtc)) {
                 $agentParams['ExpectedProcessStartTimeUtc'] = $ExpectedStartUtc
             }
+        }
+        $clampedBudget = [Math]::Max(1, [Math]::Min(30, $BudgetSeconds))
+        if ($isDefaultAgent -or ($null -ne $cmdInfo -and $cmdInfo.Parameters.ContainsKey('TimeoutTicks'))) {
+            $agentParams['TimeoutTicks'] = if ($clampedBudget -lt 5) {
+                [Math]::Max(20, $clampedBudget * 20)
+            } else {
+                [Math]::Max(200, $clampedBudget * 20)
+            }
+        }
+        if ($isDefaultAgent -or ($null -ne $cmdInfo -and $cmdInfo.Parameters.ContainsKey('WallTimeoutSeconds'))) {
+            $agentParams['WallTimeoutSeconds'] = $clampedBudget
+        }
+        if ($isDefaultAgent -or ($null -ne $cmdInfo -and $cmdInfo.Parameters.ContainsKey('RequestTimeoutSeconds'))) {
+            $agentParams['RequestTimeoutSeconds'] = [Math]::Max(1, [Math]::Min(5, $clampedBudget))
         }
         & $agentScript 'do' @agentParams 2>&1 | Out-Null
         return ''
@@ -428,7 +464,20 @@ function Invoke-QuitOperation {
         $out.clientDisposition = 'closed'
         return $out
     }
-    $err = Send-ClientQuit -Instance $Instance -ExpectedPid $pid_ -ExpectedStartUtc $verifiedStartUtc
+    # Single monotonic wall-clock deadline spanning attempt 1, wait, retry, and fallback window-close wait.
+    $quitStopwatch = [System.Diagnostics.Stopwatch]::StartNew()
+    function Get-QuitRemainingSeconds {
+        return [Math]::Max(0.0, $QuitTimeoutSeconds - $quitStopwatch.Elapsed.TotalSeconds)
+    }
+    function Get-QuitAttemptBudgetSeconds {
+        $rem = Get-QuitRemainingSeconds
+        if ($rem -lt 5.0) {
+            return [Math]::Max(1, [int][Math]::Ceiling($rem * 0.5))
+        }
+        return [Math]::Min([int][Math]::Floor($rem), [Math]::Min(30, [Math]::Max(5, [int][Math]::Ceiling($rem * 0.5))))
+    }
+    $attempt1Budget = Get-QuitAttemptBudgetSeconds
+    $err = Send-ClientQuit -Instance $Instance -ExpectedPid $pid_ -ExpectedStartUtc $verifiedStartUtc -BudgetSeconds $attempt1Budget
     if ($err) {
         $errors += $err
         if (Test-IsIdentityMismatchError $err) {
@@ -440,7 +489,8 @@ function Invoke-QuitOperation {
         # No bridge (client crashed or is stuck on a loading-error screen before the bridge started): close the
         # confirmed game process's main window, exactly like clicking X. Never terminated.
         # A client that quit may drop the connection before answering; give it a moment before closing anything.
-        if (Wait-GameProcessExit -ProcessId $pid_ -StartTicks $startTicks -Seconds 3) {
+        $preCloseWait = [Math]::Max(0.0, [Math]::Min(3.0, (Get-QuitRemainingSeconds)))
+        if (Wait-GameProcessExit -ProcessId $pid_ -StartTicks $startTicks -Seconds $preCloseWait) {
             $out.reason = 'exited'
             $out.quitErrors = @($errors | Select-Object -Unique)
             $out.clientDisposition = 'closed'
@@ -458,18 +508,21 @@ function Invoke-QuitOperation {
         $out.windowClose = [string]$close.reason
         $out.quitErrors = @($errors | Select-Object -Unique)
         if (-not [bool]$close.requested) {
-            $out.exited = [bool](Wait-GameProcessExit -ProcessId $pid_ -StartTicks $startTicks -Seconds 1)
+            $noWinWait = [Math]::Max(0.0, [Math]::Min(1.0, (Get-QuitRemainingSeconds)))
+            $out.exited = [bool](Wait-GameProcessExit -ProcessId $pid_ -StartTicks $startTicks -Seconds $noWinWait)
             $out.reason = if ($out.exited) { 'exited' } else { 'no_bridge_window_close_unavailable' }
             if ($out.exited) { $out.clientDisposition = 'closed' }
             return $out
         }
-        $exited = Wait-GameProcessExit -ProcessId $pid_ -StartTicks $startTicks -Seconds $QuitTimeoutSeconds
+        $remainingCloseWait = [Math]::Max(0.0, (Get-QuitRemainingSeconds))
+        $exited = Wait-GameProcessExit -ProcessId $pid_ -StartTicks $startTicks -Seconds $remainingCloseWait
         $out.exited = [bool]$exited
         $out.reason = if ($exited) { 'window_closed_no_bridge' } else { 'still_running_after_window_close' }
         if ($exited) { $out.clientDisposition = 'closed' }
         return $out
     }
-    $exited = Wait-GameProcessExit -ProcessId $pid_ -StartTicks $startTicks -Seconds $QuitTimeoutSeconds
+    $firstWaitSec = [Math]::Max(0.0, (Get-QuitRemainingSeconds) * 0.5)
+    $exited = Wait-GameProcessExit -ProcessId $pid_ -StartTicks $startTicks -Seconds $firstWaitSec
     if ($exited) {
         $out.reason = 'exited'
     } else {
@@ -492,9 +545,13 @@ function Invoke-QuitOperation {
             $out.reason = 'process_replaced_before_retry'
             if ($errors.Count -gt 0) { $out.quitErrors = @($errors | Select-Object -Unique) }
             return $out
+        } elseif ((Get-QuitRemainingSeconds) -le 0) {
+            $exited = $false
+            $out.reason = 'still_running_timeout'
         } else {
             $out.retried = $true
-            $err = Send-ClientQuit -Instance $freshInstance -ExpectedPid $pid_ -ExpectedStartUtc $verifiedStartUtc
+            $retryBudget = Get-QuitAttemptBudgetSeconds
+            $err = Send-ClientQuit -Instance $freshInstance -ExpectedPid $pid_ -ExpectedStartUtc $verifiedStartUtc -BudgetSeconds $retryBudget
             if ($err) {
                 $errors += $err
                 if (Test-IsIdentityMismatchError $err) {
@@ -504,7 +561,8 @@ function Invoke-QuitOperation {
                     return $out
                 }
             }
-            $exited = Wait-GameProcessExit -ProcessId $pid_ -StartTicks $startTicks -Seconds $QuitTimeoutSeconds
+            $retryWaitSec = [Math]::Max(0.0, (Get-QuitRemainingSeconds))
+            $exited = Wait-GameProcessExit -ProcessId $pid_ -StartTicks $startTicks -Seconds $retryWaitSec
             $out.reason = if ($exited) { 'exited_after_retry' } else { 'still_running_after_retry' }
         }
     }
@@ -633,7 +691,7 @@ function Install-ModIntoInstance {
             }
         }
         $mods = Join-Path ([string]$resolvedInstance.gameRoot) 'mods'
-        $destination = Join-Path $mods $SourceJar.Name
+        $destination = [System.IO.Path]::GetFullPath((Join-Path $mods $SourceJar.Name))
         $all = @(Get-ChildItem -LiteralPath $mods -File -ErrorAction SilentlyContinue |
             Where-Object { $_.Name -match '\.jar(?:\.disabled)?$' })
         $sourcePrefix = Get-JarModPrefix $SourceJar.Name
@@ -680,8 +738,29 @@ function Install-ModIntoInstance {
         }
         $backup = Join-Path (Join-Path $mods '.cma-backups') ([DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ'))
         $sourceHash = (Get-FileHash -LiteralPath $SourceJar.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+        $isExactCurrent = (
+            $existing.Count -eq 1 -and
+            [string]::Equals([System.IO.Path]::GetFullPath($existing[0].FullName), $destination, [System.StringComparison]::OrdinalIgnoreCase) -and
+            (Test-Path -LiteralPath $destination -PathType Leaf) -and
+            ((Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash.ToLowerInvariant() -eq $sourceHash)
+        )
+        if ($isExactCurrent) {
+            $out.ok = $true
+            $out.alreadyInstalled = $true
+            $out.backedUp = $false
+            $out.backup = ''
+            $out.replaced = @()
+            $out.installed = $destination
+            $out.sha256 = $sourceHash
+            if ($DryRun) { $out.dryRun = $true }
+            if ($Force) { $out.forced = $true }
+            Write-Event 'install-mod' "install-mod $($out.instance)" $out
+            return $out
+        }
         if ($DryRun) {
             $out.dryRun = $true
+            $out.alreadyInstalled = $false
+            $out.backedUp = $false
             $out.replaced = @($existing | ForEach-Object { $_.Name })
             $out.installed = $destination
             $out.sha256 = $sourceHash
@@ -715,6 +794,8 @@ function Install-ModIntoInstance {
             createdUtc = [DateTime]::UtcNow.ToString('o'); installed = @($SourceJar.Name); installedSha256 = $destinationHash
             replaced = $replacedRecords
         } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $backup 'restore.json') -Encoding utf8NoBOM
+        $out.alreadyInstalled = $false
+        $out.backedUp = $true
         $out.ok = $true
     } catch {
         $out.error = "failed: $($_.Exception.Message)"

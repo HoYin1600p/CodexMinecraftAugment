@@ -12,6 +12,7 @@ param(
     [ValidateRange(1, 100)][int]$Limit = 50,
     [ValidateRange(1, 1728000)][int]$TimeoutTicks = 1200,
     [ValidateRange(1, 3600)][int]$WallTimeoutSeconds = 180,
+    [ValidateRange(1, 3600)][int]$RequestTimeoutSeconds = 15,
     [switch]$CompactInventory,
     [string]$PrismRoot = '',
     # Optional client-session identity guard: refuse dispatch if the resolved bridge belongs to another process.
@@ -33,7 +34,7 @@ try {
 switch ($Operation) {
     'context' {
         & $cli invoke -BaseUrl $baseUrl -TokenFile $tokenFile -Action 'agent.context' `
-            -ArgumentsJson '{}' -TimeoutTicks 200 -WallTimeoutSeconds 30 -Compact
+            -ArgumentsJson '{}' -TimeoutTicks 200 -WallTimeoutSeconds 30 -RequestTimeoutSeconds $RequestTimeoutSeconds -Compact
     }
     'state' {
         $arguments = [ordered]@{
@@ -42,7 +43,7 @@ switch ($Operation) {
             compact = [bool]$CompactInventory
         } | ConvertTo-Json -Compress
         & $cli invoke -BaseUrl $baseUrl -TokenFile $tokenFile -Action 'state.full' `
-            -ArgumentsJson $arguments -TimeoutTicks 200 -WallTimeoutSeconds 30 -Compact
+            -ArgumentsJson $arguments -TimeoutTicks 200 -WallTimeoutSeconds 30 -RequestTimeoutSeconds $RequestTimeoutSeconds -Compact
     }
     'chat' {
         $arguments = [ordered]@{
@@ -50,11 +51,11 @@ switch ($Operation) {
             limit = $Limit
         } | ConvertTo-Json -Compress
         & $cli invoke -BaseUrl $baseUrl -TokenFile $tokenFile -Action 'state.chat' `
-            -ArgumentsJson $arguments -TimeoutTicks 200 -WallTimeoutSeconds 30 -Compact
+            -ArgumentsJson $arguments -TimeoutTicks 200 -WallTimeoutSeconds 30 -RequestTimeoutSeconds $RequestTimeoutSeconds -Compact
     }
     'players' {
         & $cli invoke -BaseUrl $baseUrl -TokenFile $tokenFile -Action 'state.players' `
-            -ArgumentsJson '{}' -TimeoutTicks 200 -WallTimeoutSeconds 30 -Compact
+            -ArgumentsJson '{}' -TimeoutTicks 200 -WallTimeoutSeconds 30 -RequestTimeoutSeconds $RequestTimeoutSeconds -Compact
     }
     'do' {
         if ([string]::IsNullOrWhiteSpace($Action)) {
@@ -64,10 +65,10 @@ switch ($Operation) {
             -ExpectedProcessStartTimeUtc $ExpectedProcessStartTimeUtc -Context "action '$Action'"
         & $cli invoke -BaseUrl $baseUrl -TokenFile $tokenFile -Action $Action `
             -ArgumentsJson $ArgumentsJson -TimeoutTicks $TimeoutTicks `
-            -WallTimeoutSeconds $WallTimeoutSeconds -Compact
+            -WallTimeoutSeconds $WallTimeoutSeconds -RequestTimeoutSeconds $RequestTimeoutSeconds -Compact
     }
     'guide' {
-        $catalog = (& $cli actions -BaseUrl $baseUrl -TokenFile $tokenFile) | ConvertFrom-Json
+        $catalog = (& $cli actions -BaseUrl $baseUrl -TokenFile $tokenFile -RequestTimeoutSeconds $RequestTimeoutSeconds) | ConvertFrom-Json
         $schemas = @($catalog.schemas)
         if (-not [string]::IsNullOrWhiteSpace($Goal)) {
             $terms = @($Goal.ToLowerInvariant() -split '[^a-z0-9_.]+' | Where-Object { $_.Length -gt 2 })

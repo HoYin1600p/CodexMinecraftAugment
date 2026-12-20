@@ -119,7 +119,7 @@
       "support": {
         "root": true,
         "editions": true,
-        "notes": "Editions add 'edition', 'lifecyclePhase', and 'plans' capabilities, and report controlSession.supported=false."
+        "notes": "Includes 'lifecyclePhase' (starting, title_screen, world_loading, in_world, screen:<SimpleName>, stopped) on both root Forge 1.18.2 and all edition bridges. Editions also add 'edition' and 'plans' capabilities, and report controlSession.supported=false."
       }
     },
     {

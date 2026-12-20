@@ -8,6 +8,7 @@ import hashlib
 import inspect
 import ipaddress
 import json
+import math
 import os
 import re
 import shutil
@@ -1185,21 +1186,24 @@ def _call_bridge_action(
     timeout_ticks: int = 1200,
     wall_timeout: int = 180,
     cancel_event: threading.Event | None = None,
+    max_request_timeout: float | None = None,
 ) -> dict[str, Any]:
     _check_lifecycle_cancelled(cancel_event, f"action:{action}")
     kwargs: dict[str, Any] = {
         "timeout_ticks": timeout_ticks,
         "wall_timeout": wall_timeout,
     }
-    if cancel_event is not None:
-        try:
-            sig = inspect.signature(client.call_action)
-            if "cancel_event" in sig.parameters or any(
-                p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
-            ):
-                kwargs["cancel_event"] = cancel_event
-        except (TypeError, ValueError):
-            kwargs["cancel_event"] = cancel_event
+    try:
+        sig = inspect.signature(client.call_action)
+        has_varkw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
+        params = sig.parameters
+    except (TypeError, ValueError):
+        has_varkw = True
+        params = {}
+    if cancel_event is not None and ("cancel_event" in params or has_varkw):
+        kwargs["cancel_event"] = cancel_event
+    if max_request_timeout is not None and ("max_request_timeout" in params or has_varkw):
+        kwargs["max_request_timeout"] = float(max_request_timeout)
     res = client.call_action(action, arguments, **kwargs)
     return res if isinstance(res, dict) else {}
 
@@ -1531,6 +1535,40 @@ def install_mod_into_instance(
         )
 
     source_hash = _sha256_file(source_jar)
+    is_exact_current = (
+        len(existing) == 1
+        and _is_same_file_path(existing[0], destination)
+        and destination.is_file()
+        and _sha256_file(destination) == source_hash
+    )
+    if is_exact_current:
+        current_result: dict[str, Any] = {
+            "ok": True,
+            "alreadyInstalled": True,
+            "backedUp": False,
+            "instanceId": inst["instanceId"],
+            "instance": inst["name"],
+            "minecraftVersion": inst["minecraftVersion"],
+            "loader": inst["loader"],
+            "sourceJar": str(source_jar),
+            "modId": source_mod_id or None,
+            "jarLoader": ",".join(metadata.get("loaders") or []),
+            "jarMinecraft": metadata.get("minecraftRange") or "",
+            "replaced": [],
+            "installed": str(destination),
+            "sha256": source_hash,
+            "backup": "",
+            "dryRun": dry_run,
+            "warnings": warnings,
+        }
+        if force:
+            current_result["forced"] = True
+        if edition_meta is not None:
+            current_result["edition"] = (
+                f"{edition_meta.get('loader')} {edition_meta.get('minecraftVersion')} ({edition_meta.get('modVersion')})"
+            )
+        return current_result
+
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%f")[:-3] + "Z"
     backup_dir = mods_dir / ".cma-backups" / stamp
 
@@ -1547,6 +1585,8 @@ def install_mod_into_instance(
         "installed": str(destination),
         "sha256": source_hash,
         "backup": str(backup_dir) if not dry_run else None,
+        "alreadyInstalled": False,
+        "backedUp": not dry_run,
         "dryRun": dry_run,
         "warnings": warnings,
     }
@@ -2320,10 +2360,25 @@ def quit_instance(
     if not is_same_process_alive(pid, start_utc):
         return out
 
+    deadline = time.monotonic() + max(1, int(timeout_seconds))
+
+    def _remaining() -> float:
+        return max(0.0, deadline - time.monotonic())
+
     errors: list[str] = []
 
-    def _send_quit(target_id: str) -> tuple[str, bool]:
+    def _compute_attempt_budget() -> float:
+        rem = _remaining()
+        if rem < 5.0:
+            return max(1.0, rem * 0.5)
+        return min(rem, min(30.0, max(5.0, rem * 0.5)))
+
+    def _send_quit(target_id: str, *, budget_seconds: float) -> tuple[str, bool]:
         _check_lifecycle_cancelled(cancel_event, "quit_bridge_action")
+        attempt_wall = max(1.0, min(30.0, float(budget_seconds)))
+        sock_timeout = max(1.0, min(5.0, attempt_wall))
+        wall_timeout = max(1, min(30, int(math.ceil(attempt_wall))))
+        timeout_ticks = max(20, int(wall_timeout * 20)) if wall_timeout < 5 else max(200, int(wall_timeout * 20))
         try:
             _, client = _open_bridge_client(
                 target_id,
@@ -2331,14 +2386,16 @@ def quit_instance(
                 shadow_workspace=shadow_workspace,
                 expected_pid=pid,
                 expected_start_time=start_iso or None,
+                socket_timeout=sock_timeout,
             )
             res = _call_bridge_action(
                 client,
                 "client.quit",
                 {},
-                timeout_ticks=200,
-                wall_timeout=30,
+                timeout_ticks=timeout_ticks,
+                wall_timeout=wall_timeout,
                 cancel_event=cancel_event,
+                max_request_timeout=sock_timeout,
             )
             st, msg, _ = _extract_action_status(res)
             if st and st != "SUCCEEDED":
@@ -2365,7 +2422,7 @@ def quit_instance(
             err_msg = str(exc)
             return err_msg, bool(_IDENTITY_MISMATCH_RE.search(err_msg))
 
-    err, is_mismatch = _send_quit(inst["instanceId"])
+    err, is_mismatch = _send_quit(inst["instanceId"], budget_seconds=_compute_attempt_budget())
     if err:
         errors.append(err)
         if is_mismatch:
@@ -2376,7 +2433,7 @@ def quit_instance(
             return out
 
         # Client may close the HTTP socket mid-shutdown after accepting client.quit.
-        if _wait_process_exit_cancellable(pid, start_utc, timeout_seconds=3.0, cancel_event=cancel_event, step="quit_wait_initial"):
+        if _wait_process_exit_cancellable(pid, start_utc, timeout_seconds=min(3.0, _remaining()), cancel_event=cancel_event, step="quit_wait_initial"):
             out["exited"] = True
             out["reason"] = "exited"
             out["clientDisposition"] = "closed"
@@ -2414,19 +2471,20 @@ def quit_instance(
         )
         out["quitErrors"] = list(dict.fromkeys(errors))
         if not sent:
-            exited = _wait_process_exit_cancellable(pid, start_utc, timeout_seconds=1.0, cancel_event=cancel_event, step="quit_wait_no_window")
+            exited = _wait_process_exit_cancellable(pid, start_utc, timeout_seconds=min(1.0, _remaining()), cancel_event=cancel_event, step="quit_wait_no_window")
             out["exited"] = exited
             out["reason"] = "exited" if exited else "no_bridge_window_close_unavailable"
             out["clientDisposition"] = "closed" if exited else None
             return out
 
-        exited = _wait_process_exit_cancellable(pid, start_utc, timeout_seconds=float(timeout_seconds), cancel_event=cancel_event, step="quit_wait_window_close")
+        exited = _wait_process_exit_cancellable(pid, start_utc, timeout_seconds=_remaining(), cancel_event=cancel_event, step="quit_wait_window_close")
         out["exited"] = exited
         out["reason"] = "window_closed_no_bridge" if exited else "still_running_after_window_close"
         out["clientDisposition"] = "closed" if exited else None
         return out
 
-    exited = _wait_process_exit_cancellable(pid, start_utc, timeout_seconds=float(timeout_seconds), cancel_event=cancel_event, step="quit_wait_exit")
+    first_wait = min(_remaining(), max(0.5, _remaining() * 0.5))
+    exited = _wait_process_exit_cancellable(pid, start_utc, timeout_seconds=first_wait, cancel_event=cancel_event, step="quit_wait_exit")
     if exited:
         out["exited"] = True
         out["reason"] = "exited"
@@ -2464,9 +2522,17 @@ def quit_instance(
         out["clientDisposition"] = None
         return out
 
+    if _remaining() <= 0:
+        out["exited"] = False
+        out["reason"] = "still_running_timeout"
+        out["clientDisposition"] = None
+        if errors:
+            out["quitErrors"] = list(dict.fromkeys(errors))
+        return out
+
     _check_lifecycle_cancelled(cancel_event, "quit_retry_send")
     out["retried"] = True
-    retry_err, retry_mismatch = _send_quit(fresh["instanceId"])
+    retry_err, retry_mismatch = _send_quit(fresh["instanceId"], budget_seconds=_compute_attempt_budget())
     if retry_err:
         errors.append(retry_err)
         if retry_mismatch:
@@ -2476,7 +2542,7 @@ def quit_instance(
             out["quitErrors"] = list(dict.fromkeys(errors))
             return out
 
-    exited = _wait_process_exit_cancellable(pid, start_utc, timeout_seconds=float(timeout_seconds), cancel_event=cancel_event, step="quit_wait_retry_exit")
+    exited = _wait_process_exit_cancellable(pid, start_utc, timeout_seconds=_remaining(), cancel_event=cancel_event, step="quit_wait_retry_exit")
     out["exited"] = exited
     out["reason"] = "exited_after_retry" if exited else "still_running_after_retry"
     out["clientDisposition"] = "closed" if exited else None

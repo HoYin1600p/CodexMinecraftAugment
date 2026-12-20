@@ -110,17 +110,64 @@ final class Describe {
     }
 
     static Map<String, Object> screen(Minecraft minecraft) {
-        Map<String, Object> value = new LinkedHashMap<>();
         Screen screen = ClientCompat.screen(minecraft);
         if (screen == null) {
-            value.put("open", false);
-            return value;
+            return screenMap(false, "", "", 0, 0, false);
         }
-        value.put("open", true);
-        value.put("class", screen.getClass().getName());
-        value.put("title", WidgetLabels.text(screen.getTitle()));
-        value.put("width", screen.width);
-        value.put("height", screen.height);
+        String title = WidgetLabels.text(screen.getTitle());
+        return screenMap(true, screen.getClass().getName(), title == null ? "" : title,
+                screen.width, screen.height, screen.isPauseScreen());
+    }
+
+    public static Map<String, Object> screenMap(
+            boolean open,
+            String className,
+            String title,
+            int width,
+            int height,
+            boolean pauseScreen
+    ) {
+        String safeClass = className == null ? "" : className;
+        String safeTitle = title == null ? "" : title;
+        Map<String, Object> value = new LinkedHashMap<>();
+        value.put("open", open);
+        value.put("class", open ? safeClass : "");
+        value.put("title", open ? safeTitle : "");
+        value.put("width", open ? width : 0);
+        value.put("height", open ? height : 0);
+        value.put("pauseScreen", open && pauseScreen);
+        return value;
+    }
+
+    static Map<String, Object> screenInspectMap(Minecraft minecraft) {
+        Screen screen = ClientCompat.screen(minecraft);
+        if (screen == null) {
+            return screenInspectMap(false, "", "", 0, 0, false);
+        }
+        String title = WidgetLabels.text(screen.getTitle());
+        return screenInspectMap(true, screen.getClass().getName(), title == null ? "" : title,
+                screen.width, screen.height, screen.isPauseScreen());
+    }
+
+    static Map<String, Object> screenInspectMap(
+            boolean open,
+            String className,
+            String title,
+            int width,
+            int height,
+            boolean pauseScreen
+    ) {
+        String safeClass = className == null ? "" : className;
+        String safeTitle = title == null ? "" : title;
+        Map<String, Object> value = screenMap(open, safeClass, safeTitle, width, height, pauseScreen);
+        Map<String, Object> nested = new LinkedHashMap<>();
+        nested.put("open", open);
+        nested.put("className", open ? safeClass : "none");
+        nested.put("title", open ? safeTitle : "");
+        nested.put("width", open ? width : 0);
+        nested.put("height", open ? height : 0);
+        nested.put("pauseScreen", open && pauseScreen);
+        value.put("screen", nested);
         return value;
     }
 

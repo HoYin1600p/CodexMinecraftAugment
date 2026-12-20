@@ -213,13 +213,15 @@ function Invoke-BridgeJson {
     param(
         [string]$Method,
         [string]$Path,
-        $Body = $null
+        $Body = $null,
+        [int]$TimeoutSeconds = 30
     )
 
     $parameters = @{
         Uri = $BaseUrl + $Path
         Method = $Method
         Headers = Get-BridgeHeaders
+        TimeoutSec = [Math]::Max(1, $TimeoutSeconds)
     }
     if ($null -ne $Body) {
         $parameters.ContentType = 'application/json; charset=utf-8'
@@ -572,7 +574,7 @@ function Wait-Action {
         if (-not $IgnoreCancel -and (Test-CancelRequested $RunDirectory)) {
             try {
                 $null = Invoke-BridgeJson -Method POST `
-                    -Path "/v1/requests/$($State.active.requestId)/cancel" -Body ([ordered]@{})
+                    -Path "/v1/requests/$($State.active.requestId)/cancel" -Body ([ordered]@{}) -TimeoutSeconds 3
             } catch {
                 Write-RunLog $RunDirectory 'control.cancel_error' `
                     'Unable to confirm active request cancellation.' @{ error = $_.Exception.Message }
@@ -658,7 +660,7 @@ function Wait-Action {
 
     try {
         $null = Invoke-BridgeJson -Method POST `
-            -Path "/v1/requests/$($State.active.requestId)/cancel" -Body ([ordered]@{})
+            -Path "/v1/requests/$($State.active.requestId)/cancel" -Body ([ordered]@{}) -TimeoutSeconds 3
     } catch {
         Write-RunLog $RunDirectory 'control.timeout_cancel_error' `
             'Unable to confirm cancellation after orchestration timeout.' @{ error = $_.Exception.Message }
@@ -711,7 +713,7 @@ function Invoke-AuxiliaryObservation {
         $imagePath = Join-Path $observationDirectory "$prefix.jpg"
         $temporary = "$imagePath.tmp"
         Invoke-WebRequest -Uri ($BaseUrl + '/v1/observations/latest/image') `
-            -Headers (Get-BridgeHeaders) -OutFile $temporary -UseBasicParsing
+            -Headers (Get-BridgeHeaders) -OutFile $temporary -UseBasicParsing -TimeoutSec 30
         Move-Item -LiteralPath $temporary -Destination $imagePath -Force
         $actualHash = (Get-FileHash -LiteralPath $imagePath -Algorithm SHA256).Hash
         $expectedHash = [string]$metadata.observation.image.sha256
@@ -1123,7 +1125,7 @@ try {
         if ($null -ne $active) {
             try {
                 $null = Invoke-BridgeJson -Method POST `
-                    -Path "/v1/requests/$($active.requestId)/cancel" -Body ([ordered]@{})
+                    -Path "/v1/requests/$($active.requestId)/cancel" -Body ([ordered]@{}) -TimeoutSeconds 3
             } catch {
                 Write-RunLog $runDirectory 'run.recovery_cancel_error' `
                     'Unable to cancel the active request during runner recovery.' @{

@@ -47,6 +47,8 @@ import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 @Mod(CodexMinecraftAugment.MOD_ID)
 public final class CodexMinecraftAugment {
     public static final String MOD_ID = "cma";
+    private static final org.apache.logging.log4j.Logger LOGGER =
+            org.apache.logging.log4j.LogManager.getLogger(MOD_ID);
 
     private static final ControlService CONTROL = new ControlService();
     private static final FrameMonitor FRAME_MONITOR = new FrameMonitor();
@@ -63,6 +65,7 @@ public final class CodexMinecraftAugment {
     private static final ClientStateService CLIENT_STATE = new ClientStateService();
     private static final ControlHud CONTROL_HUD = new ControlHud();
     private static final StalledTickPump REPLAY_TICK_PUMP = new StalledTickPump();
+    private static final java.util.concurrent.atomic.AtomicBoolean STOPPING = new java.util.concurrent.atomic.AtomicBoolean();
     private static long incidentTick;
 
     public CodexMinecraftAugment() {
@@ -152,6 +155,32 @@ public final class CodexMinecraftAugment {
 
     private void onConfigReloading(ModConfigEvent.Reloading event) {
         CmaConfig.bindClientConfig(event.getConfig());
+    }
+
+    public static void onClientStopping(Minecraft minecraft) {
+        if (!STOPPING.compareAndSet(false, true)) {
+            return;
+        }
+        try {
+            CONTROL.emergencyReset();
+        } catch (Exception exception) {
+            LOGGER.warn("CMA emergency reset failed during client stop", exception);
+        }
+        try {
+            BRIDGE.closeForStop();
+        } catch (Exception exception) {
+            LOGGER.warn("CMA bridge shutdown failed during client stop", exception);
+        }
+        try {
+            DIAGNOSTICS.onClientStopping(minecraft);
+        } catch (Exception exception) {
+            LOGGER.warn("CMA diagnostics shutdown failed during client stop", exception);
+        }
+        try {
+            com.hoyin1600p.cma.control.AuditLog.closeAll(200L);
+        } catch (Exception exception) {
+            LOGGER.warn("CMA audit flush failed during client stop", exception);
+        }
     }
 
     private void onClientSetup(FMLClientSetupEvent event) {

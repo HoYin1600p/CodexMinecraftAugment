@@ -957,6 +957,203 @@ class SyntheticPrismInstanceTests(unittest.TestCase):
         self.assertEqual(procs[0].name, "java")
         self.assertIn(long_game_dir, procs[0].command_line)
 
+    def test_quit_instance_respects_single_wall_clock_deadline(self) -> None:
+        base_inst = resolve_instance("test-inst", prism_root=self.prism_root, shadow_workspace=self.shadow_ws)
+        t0 = datetime(2026, 12, 5, 18, 0, 0, tzinfo=timezone.utc)
+        running_inst = InstanceRecord(
+            {
+                **base_inst,
+                "running": True,
+                "pid": 65432,
+                "processId": 65432,
+                "processMatch": "gameDir",
+                "processStartTimeUtc": "2026-12-05T18:00:00Z",
+            }
+        )
+        live = LivePidInfo(pid=65432, name="javaw", start_time_utc=t0)
+        clock = [100.0]
+        waited: list[float] = []
+        socket_timeouts: list[float] = []
+        wall_timeouts: list[int] = []
+
+        def _fake_monotonic() -> float:
+            return clock[0]
+
+        def _fake_wait(_pid: int, _start: object, *, timeout_seconds: float, **_kw: object) -> bool:
+            waited.append(float(timeout_seconds))
+            clock[0] += max(0.0, float(timeout_seconds))
+            return False
+
+        def _fake_open(_target: str, **kwargs: object) -> tuple[object, object]:
+            socket_timeouts.append(float(kwargs.get("socket_timeout") or 0.0))
+            return (mock.MagicMock(), mock.MagicMock())
+
+        def _fake_call(_client: object, _action: str, _args: object, **kwargs: object) -> dict[str, object]:
+            wall_timeouts.append(int(kwargs.get("wall_timeout") or 0))
+            return {"status": "SUCCEEDED"}
+
+        with (
+            mock.patch.object(instance.time, "monotonic", side_effect=_fake_monotonic),
+            mock.patch.object(instance, "get_live_pid_info", return_value=live),
+            mock.patch.object(instance, "is_same_process_alive", return_value=True),
+            mock.patch.object(instance, "resolve_instance", return_value=running_inst),
+            mock.patch.object(instance, "_open_bridge_client", side_effect=_fake_open),
+            mock.patch.object(instance, "_call_bridge_action", side_effect=_fake_call),
+            mock.patch.object(instance, "_wait_process_exit_cancellable", side_effect=_fake_wait),
+            mock.patch.object(instance, "close_main_window") as mock_wm_close,
+        ):
+            res = quit_instance(
+                running_inst,
+                prism_root=self.prism_root,
+                shadow_workspace=self.shadow_ws,
+                timeout_seconds=10,
+            )
+
+        self.assertFalse(res["exited"])
+        self.assertTrue(res["retried"])
+        self.assertEqual(res["reason"], "still_running_after_retry")
+        self.assertAlmostEqual(sum(waited), 10.0, places=3)
+        self.assertEqual(len(socket_timeouts), 2)
+        self.assertTrue(all(t <= 5.0 for t in socket_timeouts))
+        self.assertTrue(all(t <= 8 for t in wall_timeouts))
+        mock_wm_close.assert_not_called()
+
+    def test_install_mod_exact_sha_noop_duplicate_collapse_and_disabled_enablement(self) -> None:
+        inst = resolve_instance("test-inst", prism_root=self.prism_root, shadow_workspace=self.shadow_ws)
+        mods_dir = self.inst_dir / ".minecraft" / "mods"
+        backups_root = mods_dir / ".cma-backups"
+        jar_v1 = _make_synthetic_forge_jar(
+            self.tmp_path / "staging" / "CodexMinecraftAugment-0.18.3-test.jar",
+            version="0.18.3-test",
+            payload=b"idempotent-payload-bytes",
+        )
+        jar_hash = _sha256_file(jar_v1)
+
+        # Initial install creates a backup directory and writes the JAR.
+        first = install_mod_into_instance(inst, jar_path=jar_v1)
+        self.assertEqual(first["sha256"], jar_hash)
+        self.assertFalse(first["alreadyInstalled"])
+        self.assertTrue(first["backedUp"])
+        installed = Path(first["installed"])
+        backups_before = sorted(backups_root.iterdir())
+        mtime_before = installed.stat().st_mtime_ns
+
+        # 1) Exact SHA match at exact enabled destination -> zero backup, zero copy, unchanged mtime.
+        time.sleep(0.02)
+        noop = install_mod_into_instance(inst, jar_path=jar_v1)
+        self.assertTrue(noop["ok"])
+        self.assertTrue(noop["alreadyInstalled"])
+        self.assertFalse(noop["backedUp"])
+        self.assertEqual(noop["backup"], "")
+        self.assertEqual(noop["replaced"], [])
+        self.assertEqual(noop["sha256"], jar_hash)
+        self.assertNotIn("skipped", noop)
+        self.assertEqual(sorted(backups_root.iterdir()), backups_before)
+        self.assertEqual(installed.stat().st_mtime_ns, mtime_before)
+
+        # 2) Duplicate JARs (exact match + stale jar with same modId) -> backs up both & collapses to one.
+        stale = _make_synthetic_forge_jar(
+            mods_dir / "CodexMinecraftAugment-0.18.2-stale.jar",
+            version="0.18.2-stale",
+            payload=b"stale-payload",
+        )
+        dup = install_mod_into_instance(inst, jar_path=jar_v1)
+        self.assertFalse(dup["alreadyInstalled"])
+        self.assertTrue(dup["backedUp"])
+        self.assertEqual(len(dup["replaced"]), 2)
+        self.assertFalse(stale.exists())
+        self.assertTrue(installed.is_file())
+        self.assertEqual(
+            [p.name for p in mods_dir.iterdir() if p.is_file() and ".jar" in p.name],
+            [jar_v1.name],
+        )
+
+        # 3) Same SHA bytes under .jar.disabled -> backs up .disabled and installs enabled .jar.
+        disabled_path = mods_dir / f"{jar_v1.name}.disabled"
+        installed.replace(disabled_path)
+        reenable = install_mod_into_instance(inst, jar_path=jar_v1)
+        self.assertFalse(reenable["alreadyInstalled"])
+        self.assertTrue(reenable["backedUp"])
+        self.assertFalse(disabled_path.exists())
+        self.assertTrue(installed.is_file())
+        self.assertTrue((Path(reenable["backup"]) / disabled_path.name).is_file())
+
+    def test_quit_instance_unresponsive_tcp_socket_returns_within_deadline(self) -> None:
+        import socket
+        import threading
+        from cma_cli import bridge as bridge_mod
+
+        srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        srv.bind(("127.0.0.1", 0))
+        srv.listen(8)
+        port = srv.getsockname()[1]
+        accepted: list[socket.socket] = []
+        stop_evt = threading.Event()
+
+        def _accept_loop() -> None:
+            srv.settimeout(0.2)
+            while not stop_evt.is_set():
+                try:
+                    conn, _ = srv.accept()
+                    accepted.append(conn)
+                except OSError:
+                    continue
+
+        accept_thread = threading.Thread(target=_accept_loop, daemon=True)
+        accept_thread.start()
+
+        base_inst = resolve_instance("test-inst", prism_root=self.prism_root, shadow_workspace=self.shadow_ws)
+        t0 = datetime(2026, 12, 5, 18, 0, 0, tzinfo=timezone.utc)
+        running_inst = InstanceRecord(
+            {
+                **base_inst,
+                "running": True,
+                "pid": 54321,
+                "processId": 54321,
+                "processMatch": "gameDir",
+                "processStartTimeUtc": "2026-12-05T18:00:00Z",
+            }
+        )
+        live = LivePidInfo(pid=54321, name="javaw", start_time_utc=t0)
+        fake_conn = bridge_mod.BridgeConnection(
+            base_url=f"http://127.0.0.1:{port}",
+            token="D" * 43,
+            token_file=self.tmp_path / "tok.txt",
+        )
+        try:
+            start = time.monotonic()
+            with (
+                mock.patch.object(instance, "get_live_pid_info", return_value=live),
+                mock.patch.object(instance, "is_same_process_alive", return_value=True),
+                mock.patch.object(instance, "wait_for_process_exit", return_value=False),
+                mock.patch.object(instance, "close_main_window", return_value=True),
+                mock.patch.object(bridge_mod, "resolve_bridge", return_value=fake_conn),
+            ):
+                res = quit_instance(
+                    running_inst,
+                    prism_root=self.prism_root,
+                    shadow_workspace=self.shadow_ws,
+                    timeout_seconds=3,
+                )
+            elapsed = time.monotonic() - start
+            self.assertLess(elapsed, 8.0, f"quit_instance hung for {elapsed:.2f}s on wedged TCP socket")
+            self.assertFalse(res["exited"])
+            self.assertEqual(res["pid"], 54321)
+            self.assertEqual(res.get("bridge"), "unreachable")
+        finally:
+            stop_evt.set()
+            try:
+                srv.close()
+            except OSError:
+                pass
+            for c in accepted:
+                try:
+                    c.close()
+                except OSError:
+                    pass
+            accept_thread.join(timeout=2.0)
+
 
 if __name__ == "__main__":
     unittest.main()

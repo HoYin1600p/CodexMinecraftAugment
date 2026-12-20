@@ -282,6 +282,58 @@ class LoopbackBridgeTest {
         assertTrue(gateway.submitted.isEmpty());
     }
 
+    @Test
+    void closeInterruptsActiveLongPollAndIdleSocketAndIsIdempotent() throws Exception {
+        restart(new BridgeSettings(0, 65536, 16, 10000, 1000, 64, 30000, 1_048_576, false));
+        int port = bridge.boundPort();
+        java.util.concurrent.CountDownLatch longPollReturned = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicBoolean idleClosed = new java.util.concurrent.atomic.AtomicBoolean();
+
+        // Start a 25s long-poll request
+        Thread pollThread = new Thread(() -> {
+            try {
+                get("/v1/events?after=0&waitMillis=25000", TOKEN);
+            } catch (Exception ignored) {
+            } finally {
+                longPollReturned.countDown();
+            }
+        });
+        pollThread.setDaemon(true);
+        pollThread.start();
+
+        // Open a raw idle socket sending incomplete headers (would otherwise wait 5000ms SO_TIMEOUT)
+        java.net.Socket idleSocket = new java.net.Socket("127.0.0.1", port);
+        idleSocket.setSoTimeout(2000);
+        idleSocket.getOutputStream().write("GET /v1/health HTTP/1.1\r\nHost: 127.0.0.1\r\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        idleSocket.getOutputStream().flush();
+        Thread idleReader = new Thread(() -> {
+            try {
+                int read = idleSocket.getInputStream().read();
+                idleClosed.set(read == -1);
+            } catch (IOException expected) {
+                idleClosed.set(true);
+            }
+        });
+        idleReader.setDaemon(true);
+        idleReader.start();
+
+        // Give the server a brief moment to accept both connections
+        Thread.sleep(150L);
+
+        long startNanos = System.nanoTime();
+        bridge.close();
+        long elapsedMillis = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos);
+        // Second close must be an instant idempotent no-op
+        bridge.close();
+
+        assertTrue(elapsedMillis < 1500L, "close() took too long: " + elapsedMillis + "ms");
+        assertTrue(longPollReturned.await(1500L, java.util.concurrent.TimeUnit.MILLISECONDS),
+                "long-poll request did not terminate promptly on close()");
+        idleReader.join(1500L);
+        assertTrue(idleClosed.get(), "idle socket did not EOF/close on bridge.close()");
+        idleSocket.close();
+    }
+
     private String planSubmission(String id, String step) {
         return "{\"protocolVersion\":1,\"planId\":\"" + id
                 + "\",\"plan\":{\"schemaVersion\":1,\"name\":\"test\",\"steps\":[" + step + "]}}";

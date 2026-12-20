@@ -290,4 +290,44 @@ class BridgeControllerTest {
             controller.stop();
         }
     }
+
+    @Test
+    void statusIncludesLifecyclePhaseWhenStoppedAndRunningAndCloseIsIdempotent(@TempDir Path tempDir) throws Exception {
+        Path gameDir = tempDir.resolve("game");
+        Path runtimeDir = tempDir.resolve("runtime");
+        Files.createDirectories(gameDir);
+        Files.createDirectories(runtimeDir);
+
+        java.util.concurrent.atomic.AtomicReference<String> phase = new java.util.concurrent.atomic.AtomicReference<>("title_screen");
+        BridgeSettings bridgeSettings = new BridgeSettings(0, 65536, 16, 10000, 1000, 64, 1000, 1_048_576, false);
+        EditionSettings settings = new EditionSettings(true, false, bridgeSettings, false, 64, 1000, BaritonePolicy.defaults());
+        EditionRuntimePaths paths = new EditionRuntimePaths(gameDir, runtimeDir, runtimeDir.resolve("audit.jsonl"));
+        ActionQueue queue = new ActionQueue(64, 1000, result -> { });
+        BridgeEventLog events = new BridgeEventLog(64);
+        BridgeController controller = new BridgeController(
+                "test-26.1.2", settings, paths, ActionCatalog.standard(), queue, events, phase::get);
+
+        // Stopped fallback includes lifecyclePhase
+        Map<String, Object> stoppedBefore = controller.status();
+        assertEquals(false, stoppedBefore.get("running"));
+        assertEquals("title_screen", stoppedBefore.get("lifecyclePhase"));
+
+        // Blank supplier falls back to "stopped" when stopped
+        phase.set("");
+        assertEquals("stopped", controller.status().get("lifecyclePhase"));
+
+        // Running status reflects live supplier
+        phase.set("in_world");
+        controller.start(false);
+        try {
+            assertEquals("in_world", controller.status().get("lifecyclePhase"));
+            phase.set("screen:PauseScreen");
+            assertEquals("screen:PauseScreen", controller.status().get("lifecyclePhase"));
+        } finally {
+            controller.close();
+            controller.close();
+        }
+        assertEquals(false, controller.status().get("running"));
+        assertEquals("screen:PauseScreen", controller.status().get("lifecyclePhase"));
+    }
 }

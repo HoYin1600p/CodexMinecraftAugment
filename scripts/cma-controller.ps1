@@ -149,13 +149,15 @@ function Invoke-BridgeJson {
     param(
         [Parameter(Mandatory = $true)][string]$Method,
         [Parameter(Mandatory = $true)][string]$Path,
-        [string]$Body = ''
+        [string]$Body = '',
+        [int]$TimeoutSeconds = 30
     )
 
     $parameters = @{
         Uri = $BaseUrl + $Path
         Method = $Method
         Headers = Get-BridgeHeaders
+        TimeoutSec = [Math]::Max(1, $TimeoutSeconds)
     }
     if ($Method -eq 'POST') {
         $parameters.ContentType = 'application/json; charset=utf-8'
@@ -167,12 +169,13 @@ function Invoke-BridgeJson {
 function Save-BridgeFile {
     param(
         [Parameter(Mandatory = $true)][string]$Path,
-        [Parameter(Mandatory = $true)][string]$Destination
+        [Parameter(Mandatory = $true)][string]$Destination,
+        [int]$TimeoutSeconds = 30
     )
 
     $temporary = "$Destination.tmp"
     Invoke-WebRequest -Uri ($BaseUrl + $Path) -Headers (Get-BridgeHeaders) `
-        -OutFile $temporary -UseBasicParsing
+        -OutFile $temporary -UseBasicParsing -TimeoutSec ([Math]::Max(1, $TimeoutSeconds))
     Move-Item -LiteralPath $temporary -Destination $Destination -Force
 }
 
@@ -443,9 +446,10 @@ try {
         Process-PlanInbox
         Process-Inbox
         try {
+            $eventTimeout = [Math]::Max(15, [int][Math]::Ceiling($EventWaitMillis / 1000.0) + 10)
             $eventResponse = Invoke-BridgeJson -Method GET -Path (
                 "/v1/events?after=$afterSequence&limit=256&waitMillis=$EventWaitMillis"
-            )
+            ) -TimeoutSeconds $eventTimeout
             if ($eventResponse.truncated) {
                 Write-ControllerLog -Type 'events.truncated' `
                     -Message 'The requested event cursor was older than retained bridge history.' `

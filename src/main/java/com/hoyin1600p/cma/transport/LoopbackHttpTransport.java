@@ -47,10 +47,12 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 
 public final class LoopbackHttpTransport implements ControlTransport {
     public static final int PROTOCOL_VERSION = 1;
@@ -84,6 +86,8 @@ public final class LoopbackHttpTransport implements ControlTransport {
     private final BooleanSupplier multiplayerConnected;
     private final Runnable armHandler;
     private final Runnable disarmHandler;
+    private final Supplier<String> lifecyclePhase;
+    private final Set<Socket> activeSockets = ConcurrentHashMap.newKeySet();
     private final Map<UUID, Submission> submissions = new LinkedHashMap<>();
     private final FixedWindowRateLimiter rateLimiter;
 
@@ -182,6 +186,38 @@ public final class LoopbackHttpTransport implements ControlTransport {
             Runnable armHandler,
             Runnable disarmHandler
     ) {
+        this(
+                settings,
+                token,
+                catalog,
+                schemas,
+                events,
+                observations,
+                artifacts,
+                plans,
+                armed,
+                multiplayerConnected,
+                armHandler,
+                disarmHandler,
+                () -> ""
+        );
+    }
+
+    public LoopbackHttpTransport(
+            BridgeSettings settings,
+            String token,
+            ActionCatalog catalog,
+            BridgeActionSchemas schemas,
+            BridgeEventLog events,
+            BridgeObservationAccess observations,
+            BridgeArtifactStore artifacts,
+            PlanService plans,
+            BooleanSupplier armed,
+            BooleanSupplier multiplayerConnected,
+            Runnable armHandler,
+            Runnable disarmHandler,
+            Supplier<String> lifecyclePhase
+    ) {
         this.settings = Objects.requireNonNull(settings, "settings");
         this.token = Objects.requireNonNull(token, "token");
         this.catalog = Objects.requireNonNull(catalog, "catalog");
@@ -194,6 +230,7 @@ public final class LoopbackHttpTransport implements ControlTransport {
         this.multiplayerConnected = Objects.requireNonNull(multiplayerConnected, "multiplayerConnected");
         this.armHandler = armHandler;
         this.disarmHandler = disarmHandler;
+        this.lifecyclePhase = lifecyclePhase == null ? () -> "" : lifecyclePhase;
         this.rateLimiter = new FixedWindowRateLimiter(settings.requestsPerMinute());
     }
 
@@ -266,6 +303,8 @@ public final class LoopbackHttpTransport implements ControlTransport {
         result.put("transport", name());
         result.put("running", running);
         result.put("address", running ? "127.0.0.1:" + boundPort : "");
+        String phase = lifecyclePhase.get();
+        result.put("lifecyclePhase", phase == null || phase.isBlank() ? (running ? "starting" : "stopped") : phase);
         result.put("armed", armed.getAsBoolean());
         result.put("multiplayerConnected", multiplayerConnected.getAsBoolean());
         result.put("allowMultiplayerControl", settings.allowMultiplayerControl());
@@ -331,6 +370,14 @@ public final class LoopbackHttpTransport implements ControlTransport {
                 LOGGER.debug("Unable to close CMA bridge server socket", exception);
             }
         }
+        for (Socket active : activeSockets) {
+            try {
+                active.close();
+            } catch (IOException exception) {
+                LOGGER.debug("Unable to close active CMA bridge client socket", exception);
+            }
+        }
+        activeSockets.clear();
         ExecutorService executor = workers;
         workers = null;
         if (executor != null) {
@@ -352,7 +399,11 @@ public final class LoopbackHttpTransport implements ControlTransport {
     private void acceptLoop() {
         while (running) {
             try {
-                Socket socket = serverSocket.accept();
+                ServerSocket server = serverSocket;
+                if (server == null) {
+                    return;
+                }
+                Socket socket = server.accept();
                 if (!socket.getInetAddress().isLoopbackAddress()) {
                     socket.close();
                     continue;
@@ -364,9 +415,16 @@ public final class LoopbackHttpTransport implements ControlTransport {
                     socket.close();
                     continue;
                 }
+                activeSockets.add(socket);
+                if (!running) {
+                    activeSockets.remove(socket);
+                    socket.close();
+                    return;
+                }
                 try {
                     executor.execute(() -> handle(socket));
                 } catch (RuntimeException exception) {
+                    activeSockets.remove(socket);
                     socket.close();
                     LOGGER.debug("CMA bridge worker queue rejected a connection", exception);
                 }
@@ -404,6 +462,8 @@ public final class LoopbackHttpTransport implements ControlTransport {
             writeResponse(output, response);
         } catch (IOException exception) {
             LOGGER.debug("CMA bridge connection closed with an I/O error", exception);
+        } finally {
+            activeSockets.remove(socket);
         }
     }
 

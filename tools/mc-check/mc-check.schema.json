@@ -57,6 +57,7 @@
         "feedbackTicks": { "type": ["integer", "string"], "minimum": 0, "default": 4 },
         "batchCommands": { "type": "boolean", "default": true, "description": "Send adjacent cmd/tp steps as one native plan." },
         "strictCommands": { "type": "boolean", "default": false, "description": "A failing cmd/tp fails the run instead of warning." },
+        "failFastOnDisconnect": { "type": "boolean", "default": true, "description": "Abort remaining steps immediately on unexpected world unload or client disconnect while expecting to be in a world." },
         "quitTimeoutSec": { "type": ["integer", "string"], "minimum": 0, "default": 120 },
         "chunk": { "type": ["integer", "string"], "minimum": 0, "default": 150 }
       }

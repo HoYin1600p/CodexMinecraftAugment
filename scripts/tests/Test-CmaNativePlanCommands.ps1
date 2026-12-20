@@ -51,7 +51,7 @@ $serverBlock = {
             }
             $State.seenAuth++
             if ($request.HttpMethod -eq 'GET' -and $path -eq '/v1/status') {
-                Send $context 200 @{ running = $true; armed = $true; maxEventWaitMillis = 25000 }; continue
+                Send $context 200 @{ running = $true; armed = $true; maxEventWaitMillis = 25000; multiplayerConnected = $false; queueDepth = 0 }; continue
             }
             if ($request.HttpMethod -eq 'GET' -and $path -eq '/v1/health') {
                 Send $context 200 @{ running = $true; protocolVersion = 1; status = 'ok' }; continue
@@ -243,7 +243,7 @@ try {
         [IO.File]::WriteAllText((Join-Path $gameRoot 'config\cma\bridge-token.txt'), $token, [Text.UTF8Encoding]::new($false))
         $registry = Get-CmaRuntimeRegistryPath -GameRoot $gameRoot
         New-Item -ItemType Directory -Path (Split-Path -Parent $registry) -Force | Out-Null
-        [IO.File]::WriteAllText($registry, (@{ processId = $PID; bridge = @{ address = "127.0.0.1:$($entry[1])" } } | ConvertTo-Json))
+        [IO.File]::WriteAllText($registry, (@{ processId = $PID; processActive = $true; lifecyclePhase = 'title_screen'; screen = 'TitleScreen'; playerPresent = $false; instanceId = $entry[0]; bridge = @{ address = "127.0.0.1:$($entry[1])" } } | ConvertTo-Json))
         $cache[($prismRoot + '|' + $entry[0]).ToLowerInvariant()] = $gameRoot
     }
     $cachePath = Join-Path (Get-CmaOperationalDirectory -Name 'prism-runtime') 'agent-resolve-cache.json'
@@ -297,6 +297,45 @@ param([string]$GameRoot, [string]$InstancePath, [string]$Format)
     Assert-Native ($run.exit -ne 0) 'cma-cli: the instance address is used when no -BaseUrl is given'
     $run = Invoke-Script $cliScript @('health', '-InstanceName', 'Live-Inst', '-PrismRoot', $prismRoot, '-TokenFile', (Join-Path $fixture 'missing-token.txt'))
     Assert-Native ($run.exit -ne 0) 'cma-cli: an explicit -TokenFile still wins (missing file fails)'
+
+    # --- Issue #3: cma-bridge-ready.ps1 falls back to registry lifecyclePhase when /v1/status omits it ---
+    $bridgeReadyScript = Join-Path $repository 'scripts/cma-bridge-ready.ps1'
+    $liveGameRoot = Join-Path $fixture 'prism\instances\Live-Inst\minecraft'
+    $run = Invoke-Script $bridgeReadyScript @('-GameRoot', $liveGameRoot)
+    Assert-Native ($run.exit -eq 0) "cma-bridge-ready.ps1 exit 0 (got $($run.exit)): $($run.err)"
+    $readyInfo = $run.out | ConvertFrom-Json
+    Assert-Native ($readyInfo.lifecyclePhase -eq 'title_screen') "cma-bridge-ready.ps1 falls back to registry lifecyclePhase (got '$($readyInfo.lifecyclePhase)')"
+
+    # --- Issue #1: unresponsive TcpListener honors -RequestTimeoutSeconds without hanging ---
+    $wedgedListener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+    $wedgedListener.Start()
+    $wedgedPort = ([System.Net.IPEndPoint]$wedgedListener.LocalEndpoint).Port
+    $wedgedUrl = "http://127.0.0.1:$wedgedPort"
+    $wedgedSockets = [System.Collections.Generic.List[System.Net.Sockets.Socket]]::new()
+    $wedgedPipeline = [powershell]::Create()
+    $null = $wedgedPipeline.AddScript({
+        param($Listener, $Sockets)
+        while ($true) {
+            try { $Sockets.Add($Listener.AcceptSocket()) } catch { break }
+        }
+    }).AddArgument($wedgedListener).AddArgument($wedgedSockets)
+    $null = $wedgedPipeline.BeginInvoke()
+    try {
+        foreach ($case in @(
+                @{ name = 'cma-cli health'; script = $cliScript; args = @('health', '-BaseUrl', $wedgedUrl, '-TokenFile', $tokenPath, '-RequestTimeoutSeconds', '2') },
+                @{ name = 'cma-native-plan list'; script = $planScript; args = @('list', '-BaseUrl', $wedgedUrl, '-TokenFile', $tokenPath, '-RequestTimeoutSeconds', '2') })) {
+            $sw = [System.Diagnostics.Stopwatch]::StartNew()
+            $run = Invoke-Script $case.script $case.args
+            $sw.Stop()
+            Assert-Native ($run.exit -ne 0) "$($case.name) fails on unresponsive TCP socket"
+            Assert-Native ($sw.Elapsed.TotalSeconds -lt 6.0) "$($case.name) timed out within 6s (elapsed=$([Math]::Round($sw.Elapsed.TotalSeconds, 2))s)"
+        }
+    } finally {
+        try { $wedgedListener.Stop() } catch { }
+        foreach ($s in $wedgedSockets) { try { $s.Close(); $s.Dispose() } catch { } }
+        try { $wedgedPipeline.Stop() } catch { }
+        $wedgedPipeline.Dispose()
+    }
 
     [ordered]@{ valid = $true; checks = $script:checks } | ConvertTo-Json
 } finally {

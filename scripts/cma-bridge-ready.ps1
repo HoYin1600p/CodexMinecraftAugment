@@ -49,6 +49,14 @@ $baseUrl = "http://$address"
 $readyJson = & (Join-Path $PSScriptRoot 'cma-cli.ps1') ready -BaseUrl $baseUrl -TokenFile $tokenPath
 $ready = $readyJson | ConvertFrom-Json
 
+$phase = if (-not [string]::IsNullOrWhiteSpace([string]$ready.lifecyclePhase)) {
+    [string]$ready.lifecyclePhase
+} elseif ($null -ne $registry.PSObject.Properties['lifecyclePhase']) {
+    [string]$registry.lifecyclePhase
+} else {
+    ''
+}
+
 [ordered]@{
     ready = [bool]$ready.ready
     instance = if ($PSCmdlet.ParameterSetName -eq 'Instance') { $InstanceName } else { [string]$registry.instanceId }
@@ -58,7 +66,7 @@ $ready = $readyJson | ConvertFrom-Json
     authenticated = [bool]$ready.authenticated
     running = [bool]$ready.running
     armed = [bool]$ready.armed
-    lifecyclePhase = [string]$ready.lifecyclePhase
+    lifecyclePhase = $phase
     screen = [string]$registry.screen
     playerPresent = [bool]$registry.playerPresent
     guidance = [string]$ready.guidance

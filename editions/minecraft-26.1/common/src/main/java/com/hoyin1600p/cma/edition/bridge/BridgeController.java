@@ -100,6 +100,10 @@ public final class BridgeController {
         events.publish("bridge.stopped", Map.of());
     }
 
+    public synchronized void close() {
+        stop();
+    }
+
     synchronized long currentBridgeEpoch() {
         return bridgeEpoch;
     }
@@ -150,6 +154,8 @@ public final class BridgeController {
             stopped.put("edition", edition);
             stopped.put("running", false);
             stopped.put("armed", false);
+            String phase = lifecyclePhase.get();
+            stopped.put("lifecyclePhase", phase == null || phase.isBlank() ? "stopped" : phase);
             return stopped;
         }
         return bridge.status();

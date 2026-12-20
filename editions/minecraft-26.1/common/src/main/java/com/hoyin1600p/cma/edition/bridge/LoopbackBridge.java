@@ -51,9 +51,11 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
@@ -93,6 +95,8 @@ public final class LoopbackBridge implements AutoCloseable {
     private final Runnable armHandler;
     private final Runnable disarmHandler;
     private final AtomicLong authorizationEpoch = new AtomicLong();
+    private final AtomicBoolean closed = new AtomicBoolean();
+    private final Set<Socket> activeSockets = ConcurrentHashMap.newKeySet();
     private final Map<UUID, Submission> submissions = new LinkedHashMap<>();
     private final FixedWindowRateLimiter rateLimiter;
 
@@ -179,6 +183,7 @@ public final class LoopbackBridge implements AutoCloseable {
         workers = executor;
         serverSocket = server;
         boundPort = server.getLocalPort();
+        closed.set(false);
         running = true;
         Thread thread = new Thread(this::acceptLoop, "cma-bridge-accept");
         thread.setDaemon(true);
@@ -263,6 +268,9 @@ public final class LoopbackBridge implements AutoCloseable {
 
     @Override
     public synchronized void close() {
+        if (!closed.compareAndSet(false, true)) {
+            return;
+        }
         revokeAuthorization(true);
         running = false;
         ServerSocket server = serverSocket;
@@ -274,6 +282,14 @@ public final class LoopbackBridge implements AutoCloseable {
                 LOGGER.debug("Unable to close CMA bridge server socket", exception);
             }
         }
+        for (Socket active : activeSockets) {
+            try {
+                active.close();
+            } catch (IOException exception) {
+                LOGGER.debug("Unable to close active CMA bridge socket", exception);
+            }
+        }
+        activeSockets.clear();
         ExecutorService executor = workers;
         workers = null;
         if (executor != null) {
@@ -295,7 +311,11 @@ public final class LoopbackBridge implements AutoCloseable {
     private void acceptLoop() {
         while (running) {
             try {
-                Socket socket = serverSocket.accept();
+                ServerSocket server = serverSocket;
+                if (server == null) {
+                    return;
+                }
+                Socket socket = server.accept();
                 if (!socket.getInetAddress().isLoopbackAddress()) {
                     socket.close();
                     continue;
@@ -307,9 +327,16 @@ public final class LoopbackBridge implements AutoCloseable {
                     socket.close();
                     continue;
                 }
+                activeSockets.add(socket);
+                if (!running) {
+                    activeSockets.remove(socket);
+                    socket.close();
+                    continue;
+                }
                 try {
                     executor.execute(() -> handle(socket));
                 } catch (RuntimeException exception) {
+                    activeSockets.remove(socket);
                     socket.close();
                     LOGGER.debug("CMA bridge worker queue rejected a connection", exception);
                 }
@@ -352,6 +379,8 @@ public final class LoopbackBridge implements AutoCloseable {
             }
         } catch (IOException exception) {
             LOGGER.debug("CMA bridge connection closed with an I/O error", exception);
+        } finally {
+            activeSockets.remove(socket);
         }
     }
 

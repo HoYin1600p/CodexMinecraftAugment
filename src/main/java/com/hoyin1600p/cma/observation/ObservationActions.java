@@ -166,12 +166,52 @@ public final class ObservationActions {
         java.util.List<ObservationSnapshot.WidgetInfo> widgets = actionableOnly
                 ? inspection.widgets().stream().filter(ObservationSnapshot.WidgetInfo::actionable).toList()
                 : inspection.widgets();
+        return buildScreenInspectData(
+                context.minecraft().screen != null,
+                BackgroundInput.currentScreenEpoch(context.minecraft()),
+                inspection.screen(),
+                inspection.viewport(),
+                inspection.fingerprint(),
+                inspection.widgets().size(),
+                widgets
+        );
+    }
+
+    static Map<String, Object> buildScreenInspectData(
+            boolean isOpen,
+            long screenEpoch,
+            ObservationSnapshot.ScreenInfo screenInfo,
+            ObservationSnapshot.Viewport viewport,
+            String fingerprint,
+            int widgetCount,
+            java.util.List<ObservationSnapshot.WidgetInfo> widgets
+    ) {
+        String className = isOpen ? screenInfo.className() : "";
+        String title = isOpen ? screenInfo.title() : "";
+        int width = isOpen ? screenInfo.width() : 0;
+        int height = isOpen ? screenInfo.height() : 0;
+        boolean pauseScreen = isOpen && screenInfo.pauseScreen();
+
+        Map<String, Object> nestedScreen = new LinkedHashMap<>();
+        nestedScreen.put("open", isOpen);
+        nestedScreen.put("className", isOpen ? className : "none");
+        nestedScreen.put("title", title);
+        nestedScreen.put("width", width);
+        nestedScreen.put("height", height);
+        nestedScreen.put("pauseScreen", pauseScreen);
+
         Map<String, Object> data = new LinkedHashMap<>();
-        data.put("screenEpoch", BackgroundInput.currentScreenEpoch(context.minecraft()));
-        data.put("screen", inspection.screen());
-        data.put("viewport", inspection.viewport());
-        data.put("fingerprint", inspection.fingerprint());
-        data.put("widgetCount", inspection.widgets().size());
+        data.put("screenEpoch", screenEpoch);
+        data.put("open", isOpen);
+        data.put("class", className);
+        data.put("title", title);
+        data.put("width", width);
+        data.put("height", height);
+        data.put("pauseScreen", pauseScreen);
+        data.put("screen", nestedScreen);
+        data.put("viewport", viewport);
+        data.put("fingerprint", fingerprint);
+        data.put("widgetCount", widgetCount);
         data.put("widgets", widgets);
         return data;
     }

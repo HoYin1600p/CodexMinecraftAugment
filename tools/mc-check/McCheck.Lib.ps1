@@ -197,7 +197,7 @@ $script:McStepKinds = [ordered]@{
     captureDiff = @('captureDiff')
     restart     = @('restart')
 }
-$script:McOptionKeys = @('settleMs', 'checkRetries', 'retryDelayMs', 'feedbackTicks', 'batchCommands', 'strictCommands', 'quitTimeoutSec', 'chunk')
+$script:McOptionKeys = @('settleMs', 'checkRetries', 'retryDelayMs', 'feedbackTicks', 'batchCommands', 'strictCommands', 'failFastOnDisconnect', 'quitTimeoutSec', 'chunk')
 $script:McLogKeys = @('path', 'errorPatterns', 'mustMatch', 'ignorePatterns', 'showPatterns', 'maxGroups', 'maxShow', 'failOnErrors',
     'failOnCrash', 'groupBy', 'normalize', 'includeStackFrames')
 $script:McGroupByNames = @('timestamp', 'uuid', 'hex', 'numbers', 'whitespace')
@@ -532,7 +532,7 @@ function Test-McSpec {
         else {
             Test-McKeys -Object $Spec.options -Allowed $script:McOptionKeys -Where 'spec.options' -Errors $errors
             foreach ($key in $Spec.options.Keys) {
-                if ($key -in 'batchCommands', 'strictCommands') { if ($Spec.options[$key] -isnot [bool]) { $errors.Add("spec.options.$key`: must be true or false") } }
+                if ($key -in 'batchCommands', 'strictCommands', 'failFastOnDisconnect') { if ($Spec.options[$key] -isnot [bool]) { $errors.Add("spec.options.$key`: must be true or false") } }
                 elseif ($key -in $script:McOptionKeys -and -not (Test-McIntLike $Spec.options[$key])) { $errors.Add("spec.options.$key`: must be an integer >= 0") }
             }
         }
@@ -612,7 +612,7 @@ function Read-McSpec {
 
 function Get-McDefaultOptions {
     return @{ settleMs = 3000; checkRetries = 1; retryDelayMs = 1000; feedbackTicks = 4; batchCommands = $true
-        strictCommands = $false; quitTimeoutSec = 120; chunk = 150 }
+        strictCommands = $false; failFastOnDisconnect = $true; quitTimeoutSec = 120; chunk = 150 }
 }
 
 function Get-McDefaultLog {
@@ -959,7 +959,7 @@ function New-McContext {
     $vars['jar'] = $jarPath
 
     $options = Get-McDefaultOptions
-    if ($Spec.Contains('options')) { foreach ($key in $Spec.options.Keys) { if ($key -in 'batchCommands', 'strictCommands') { $options[$key] = $Spec.options[$key] } else { $options[$key] = ConvertTo-McInt (Expand-McValue $Spec.options[$key] $vars) $key } } }
+    if ($Spec.Contains('options')) { foreach ($key in $Spec.options.Keys) { if ($key -in 'batchCommands', 'strictCommands', 'failFastOnDisconnect') { $options[$key] = $Spec.options[$key] } else { $options[$key] = ConvertTo-McInt (Expand-McValue $Spec.options[$key] $vars) $key } } }
 
     $log = Get-McDefaultLog
     if ($Spec.Contains('log')) {
@@ -1244,7 +1244,7 @@ function Wait-McPostBudget {
 # One request. Retries an HTTP 429 until the window passes, and a connection failure once after resolving the bridge
 # again (the client may have restarted on another port). A failure throws with Data['status'] set (0 = no HTTP answer).
 function Invoke-McBridgeRequest {
-    param($Ctx, [string]$Method, [string]$Path, [string]$Body = '', [int]$RateLimitWindowSeconds = 75, [string]$ErrorPrefix = 'CMA bridge request failed')
+    param($Ctx, [string]$Method, [string]$Path, [string]$Body = '', [int]$RateLimitWindowSeconds = 75, [string]$ErrorPrefix = 'CMA bridge request failed', [int]$TimeoutSec = 15)
     $refreshed = $false
     $rateLimitDeadline = [DateTimeOffset]::UtcNow.AddSeconds($RateLimitWindowSeconds)
     $counted = $false
@@ -1253,6 +1253,7 @@ function Invoke-McBridgeRequest {
         $parameters = @{
             Uri = $bridge.BaseUrl.TrimEnd('/') + $Path; Method = $Method
             Headers = @{ Authorization = "Bearer $(Read-McBridgeToken $bridge.TokenFile)"; Accept = 'application/json' }
+            TimeoutSec = [Math]::Max(1, $TimeoutSec)
         }
         if ($Method -eq 'POST') {
             $parameters.ContentType = 'application/json; charset=utf-8'
@@ -1273,7 +1274,8 @@ function Invoke-McBridgeRequest {
                 Start-Sleep -Milliseconds ([int]($delay * 1000))
                 continue
             }
-            if ($status -eq 0 -and -not $refreshed -and -not $script:McBridgeOverride) {
+            $isTimeout = ($_.Exception -is [System.Threading.Tasks.TaskCanceledException]) -or ($_.Exception -is [TimeoutException]) -or (($status -eq 0) -and ($_.Exception.Message -match '(?i)(timed?\s*out|HttpClient\.Timeout)'))
+            if ($status -eq 0 -and -not $isTimeout -and -not $refreshed -and -not $script:McBridgeOverride) {
                 $refreshed = $true
                 $script:McBridge = $null
                 try { $null = Resolve-McBridge $Ctx -Refresh; continue } catch { $null = $_ }
@@ -1281,6 +1283,7 @@ function Invoke-McBridgeRequest {
             $detail = if ($_.ErrorDetails -and $_.ErrorDetails.Message) { $_.ErrorDetails.Message } else { $_.Exception.Message }
             $failure = [System.Exception]::new("${ErrorPrefix}: $detail")
             $failure.Data['status'] = $status
+            $failure.Data['timedOut'] = [bool]$isTimeout
             throw $failure
         }
     }
@@ -1303,13 +1306,16 @@ function Invoke-McHttpAction {
         $body = [ordered]@{ protocolVersion = 1; requestId = $requestId; action = $action; arguments = $arguments; timeoutTicks = $script:McActionTimeoutTicks } |
             ConvertTo-Json -Depth 30 -Compress
         $started = [DateTimeOffset]::UtcNow
-        $null = Invoke-McBridgeRequest -Ctx $Ctx -Method POST -Path '/v1/actions' -Body $body
         $wallDeadline = $started.AddSeconds($script:McActionWallSeconds)
-        $callerDeadline = $started.AddSeconds($TimeoutSec)
+        $callerDeadline = $started.AddSeconds([Math]::Max(1, $TimeoutSec))
+        $effectiveDeadline = if ($callerDeadline -lt $wallDeadline) { $callerDeadline } else { $wallDeadline }
+        $submitTimeout = [Math]::Max(1, [Math]::Min(15, [int][Math]::Ceiling(($effectiveDeadline - [DateTimeOffset]::UtcNow).TotalSeconds)))
+        $null = Invoke-McBridgeRequest -Ctx $Ctx -Method POST -Path '/v1/actions' -Body $body -TimeoutSec $submitTimeout
         $final = $null
         $poll = 0
         while ($true) {
-            $response = Invoke-McBridgeRequest -Ctx $Ctx -Method GET -Path "/v1/requests/${requestId}?waitMillis=0"
+            $rem = [Math]::Max(1, [int][Math]::Ceiling(($effectiveDeadline - [DateTimeOffset]::UtcNow).TotalSeconds))
+            $response = Invoke-McBridgeRequest -Ctx $Ctx -Method GET -Path "/v1/requests/${requestId}?waitMillis=0" -TimeoutSec ([Math]::Min(15, $rem))
             $result = $response.PSObject.Properties['result']
             if ($null -ne $result -and $null -ne $result.Value -and [string]$result.Value.status -notin @('QUEUED', 'RUNNING')) { $final = $result.Value; break }
             $now = [DateTimeOffset]::UtcNow
@@ -1318,13 +1324,17 @@ function Invoke-McHttpAction {
             $poll++
         }
         if ($null -eq $final) {
-            try { $null = Invoke-McBridgeRequest -Ctx $Ctx -Method POST -Path "/v1/requests/$requestId/cancel" -Body '{}' } catch { $null = $_ }
+            try { $null = Invoke-McBridgeRequest -Ctx $Ctx -Method POST -Path "/v1/requests/$requestId/cancel" -Body '{}' -TimeoutSec 3 -RateLimitWindowSeconds 3 } catch { $null = $_ }
             if ([DateTimeOffset]::UtcNow -ge $wallDeadline) { throw "CMA action $action exceeded its $($script:McActionWallSeconds) second wall-clock timeout." }
             return (New-McHttpResult -ExitCode -1 -Text "" -TimedOut $true)
         }
         $text = [ordered]@{ requestId = $requestId; action = $action; status = $final.status; message = $final.message; data = $final.data } | ConvertTo-Json -Depth 30
         return (New-McHttpResult 0 $text)
     } catch {
+        $isTimedOut = ($_.Exception.Data -and $_.Exception.Data.Contains('timedOut') -and [bool]$_.Exception.Data['timedOut']) -or ($_.Exception -is [System.Threading.Tasks.TaskCanceledException]) -or ($_.Exception -is [TimeoutException])
+        if ($isTimedOut) {
+            return (New-McHttpResult -ExitCode -1 -Text $_.Exception.Message -TimedOut $true)
+        }
         return (New-McHttpResult 1 $_.Exception.Message)
     }
 }
@@ -1370,13 +1380,13 @@ function New-McPlanChunks {
 }
 
 function Get-McPlanStepOutcome {
-    param($Ctx, [string]$Id)
+    param($Ctx, [string]$Id, [int]$TimeoutSec = 15)
     $failed = [System.Collections.Generic.List[object]]::new()
     $succeeded = 0
     $complete = $true
     $after = 0L
     while ($true) {
-        $batch = Invoke-McBridgeRequest -Ctx $Ctx -Method GET -Path "/v1/plans/$Id/events?after=$after&limit=512&waitMillis=0" -RateLimitWindowSeconds 180 -ErrorPrefix 'CMA native plan request failed'
+        $batch = Invoke-McBridgeRequest -Ctx $Ctx -Method GET -Path "/v1/plans/$Id/events?after=$after&limit=512&waitMillis=0" -RateLimitWindowSeconds 180 -ErrorPrefix 'CMA native plan request failed' -TimeoutSec ([Math]::Max(1, [Math]::Min(15, $TimeoutSec)))
         if ([bool]$batch.truncated) { $complete = $false }
         $events = @($batch.events)
         foreach ($planEvent in $events) {
@@ -1392,7 +1402,7 @@ function Get-McPlanStepOutcome {
 }
 
 function Invoke-McPlanChunk {
-    param($Ctx, $Batch, [int]$Index, [int]$Total, [string]$Name, [int]$WaitMillis)
+    param($Ctx, $Batch, [int]$Index, [int]$Total, [string]$Name, [int]$WaitMillis, [DateTimeOffset]$OverallDeadline = [DateTimeOffset]::UtcNow.AddSeconds($script:McChunkTimeoutSeconds))
     $result = [ordered]@{
         chunk = $Index; of = $Total; firstLine = $Batch.entries[0].line; lastLine = $Batch.entries[$Batch.entries.Count - 1].line
         steps = $Batch.steps.Count; ok = 0; failed = 0; status = 'NOT_RUN'; planId = ''; message = ''; outcomeComplete = $true; failures = @()
@@ -1402,24 +1412,36 @@ function Invoke-McPlanChunk {
     $plan = [ordered]@{ schemaVersion = 1; name = "$Name-$Index"; defaults = [ordered]@{ timeoutTicks = 200; maxAttempts = 1 }; steps = @($Batch.steps) }
     $body = [ordered]@{ protocolVersion = 1; planId = $id; plan = $plan } | ConvertTo-Json -Depth 10 -Compress
     $prefix = 'CMA native plan request failed'
+    $chunkStarted = [DateTimeOffset]::UtcNow
+    $chunkDeadline = $chunkStarted.AddSeconds($script:McChunkTimeoutSeconds)
+    $overallBinds = $OverallDeadline -lt $chunkDeadline
+    $deadline = if ($overallBinds) { $OverallDeadline } else { $chunkDeadline }
+    $bindingLabel = if ($overallBinds) { 'overall batch' } else { 'chunk' }
+    $bindingSec = if ($overallBinds) { [Math]::Max(1, [int][Math]::Ceiling(($OverallDeadline - $chunkStarted).TotalSeconds)) } else { $script:McChunkTimeoutSeconds }
     try {
-        $null = Invoke-McBridgeRequest -Ctx $Ctx -Method POST -Path '/v1/plans' -Body $body -RateLimitWindowSeconds 180 -ErrorPrefix $prefix
-        $deadline = [DateTimeOffset]::UtcNow.AddSeconds($script:McChunkTimeoutSeconds)
+        $submitTimeout = [Math]::Max(1, [Math]::Min(15, [int][Math]::Ceiling(($deadline - [DateTimeOffset]::UtcNow).TotalSeconds)))
+        $null = Invoke-McBridgeRequest -Ctx $Ctx -Method POST -Path '/v1/plans' -Body $body -RateLimitWindowSeconds 180 -ErrorPrefix $prefix -TimeoutSec $submitTimeout
         $snapshot = $null
-        do {
-            $current = Invoke-McBridgeRequest -Ctx $Ctx -Method GET -Path "/v1/plans/${id}?waitMillis=$WaitMillis" -RateLimitWindowSeconds 180 -ErrorPrefix $prefix
+        while ([DateTimeOffset]::UtcNow -lt $deadline) {
+            $remainingMs = ($deadline - [DateTimeOffset]::UtcNow).TotalMilliseconds
+            if ($remainingMs -le 0) { break }
+            $effectiveWait = [Math]::Min($WaitMillis, [Math]::Max(250, [int]($remainingMs - 500)))
+            $remSec = [Math]::Max(1, [int][Math]::Ceiling($remainingMs / 1000.0))
+            $pollTimeout = [Math]::Max(1, [Math]::Min($remSec, [int][Math]::Ceiling($effectiveWait / 1000.0) + 5))
+            $current = Invoke-McBridgeRequest -Ctx $Ctx -Method GET -Path "/v1/plans/${id}?waitMillis=$effectiveWait" -RateLimitWindowSeconds 180 -ErrorPrefix $prefix -TimeoutSec $pollTimeout
             if ([string]$current.plan.status -in @('SUCCEEDED', 'FAILED', 'CANCELLED', 'NEEDS_ATTENTION')) { $snapshot = $current; break }
-        } while ([DateTimeOffset]::UtcNow -lt $deadline)
+        }
         if ($null -eq $snapshot) {
-            try { $null = Invoke-McBridgeRequest -Ctx $Ctx -Method POST -Path "/v1/plans/$id/cancel" -Body '{}' -RateLimitWindowSeconds 180 -ErrorPrefix $prefix } catch { $null = $_ }
+            try { $null = Invoke-McBridgeRequest -Ctx $Ctx -Method POST -Path "/v1/plans/$id/cancel" -Body '{}' -RateLimitWindowSeconds 3 -ErrorPrefix $prefix -TimeoutSec 3 } catch { $null = $_ }
             $result.status = 'TIMED_OUT'
-            $result.message = "Chunk did not finish within $($script:McChunkTimeoutSeconds) s; cancel requested."
+            $result.message = "Chunk did not finish within $bindingSec s ($bindingLabel timeout); cancel requested."
             $result.failed = $Batch.steps.Count
             return $result
         }
         $result.status = [string]$snapshot.plan.status
         $result.message = [string]$snapshot.plan.message
-        $outcome = Get-McPlanStepOutcome -Ctx $Ctx -Id $id
+        $outcomeTimeout = [Math]::Max(1, [Math]::Min(15, [int][Math]::Ceiling(($deadline - [DateTimeOffset]::UtcNow).TotalSeconds)))
+        $outcome = Get-McPlanStepOutcome -Ctx $Ctx -Id $id -TimeoutSec $outcomeTimeout
         $byLine = @{}
         foreach ($entry in $Batch.entries) { $byLine["L$($entry.line)"] = $entry }
         $failures = [System.Collections.Generic.List[object]]::new()
@@ -1436,6 +1458,17 @@ function Invoke-McPlanChunk {
             $result.ok = $outcome.succeeded
         }
     } catch {
+        $isTimedOut = ($_.Exception.Data -and $_.Exception.Data.Contains('timedOut') -and [bool]$_.Exception.Data['timedOut']) -or ($_.Exception -is [System.Threading.Tasks.TaskCanceledException]) -or ($_.Exception -is [TimeoutException])
+        if ($isTimedOut) {
+            if ($id) {
+                try { $null = Invoke-McBridgeRequest -Ctx $Ctx -Method POST -Path "/v1/plans/$id/cancel" -Body '{}' -RateLimitWindowSeconds 3 -ErrorPrefix $prefix -TimeoutSec 3 } catch { $null = $_ }
+            }
+            $result.status = 'TIMED_OUT'
+            $result.message = "Chunk did not finish within $bindingSec s ($bindingLabel timeout); cancel requested."
+            $result.failed = $Batch.steps.Count
+            $result.ok = 0
+            return $result
+        }
         $result.status = 'REQUEST_FAILED'
         $result.message = $_.Exception.Message
         $result.failed = $Batch.steps.Count
@@ -1447,16 +1480,20 @@ function Invoke-McPlanChunk {
 
 # cma-native-plan.ps1 commands -Json: exit 0 all ok, 1 a step failed or a chunk did not run, 2 bad input or no bridge.
 function Invoke-McHttpCommands {
-    param($Ctx, $Call)
+    param($Ctx, $Call, [int]$TimeoutSec = 900)
     $file = Get-McCallArg $Call '-File'
     $chunkSize = [int](Get-McCallArg $Call '-Chunk' '150')
     $ticks = [int](Get-McCallArg $Call '-FeedbackTicks' '3')
     $onFailure = Get-McCallArg $Call '-OnFailure' 'continue'
     $prefix = 'CMA native plan request failed'
+    $startedCommands = [DateTimeOffset]::UtcNow
     try {
         $entries = Read-McPlanCommandFile -Path $file
         $chunks = New-McPlanChunks -Entries $entries -Count $chunkSize -Ticks $ticks -FailureMode $onFailure
-        $bridgeStatus = Invoke-McBridgeRequest -Ctx $Ctx -Method GET -Path '/v1/status' -ErrorPrefix $prefix
+        $scaledTimeoutSec = [Math]::Max($TimeoutSec, $chunks.Count * $script:McChunkTimeoutSeconds)
+        $overallDeadline = $startedCommands.AddSeconds([Math]::Max(1, $scaledTimeoutSec))
+        $statusTimeout = [Math]::Max(1, [Math]::Min(15, [int][Math]::Ceiling(($overallDeadline - [DateTimeOffset]::UtcNow).TotalSeconds)))
+        $bridgeStatus = Invoke-McBridgeRequest -Ctx $Ctx -Method GET -Path '/v1/status' -ErrorPrefix $prefix -TimeoutSec $statusTimeout
         $bridgeWait = 25000
         if ($bridgeStatus.PSObject.Properties['maxEventWaitMillis']) { $bridgeWait = [int]$bridgeStatus.maxEventWaitMillis }
         $waitMillis = [Math]::Min(25000, $bridgeWait)
@@ -1465,6 +1502,7 @@ function Invoke-McHttpCommands {
     }
     $summaries = [System.Collections.Generic.List[object]]::new()
     $halt = $false
+    $haltMessage = 'Skipped after an earlier failure.'
     for ($index = 0; $index -lt $chunks.Count; $index++) {
         $chunkData = $chunks[$index]
         if ($halt) {
@@ -1472,14 +1510,31 @@ function Invoke-McHttpCommands {
                 chunk = $index + 1; of = $chunks.Count
                 firstLine = $chunkData.entries[0].line; lastLine = $chunkData.entries[$chunkData.entries.Count - 1].line
                 steps = $chunkData.steps.Count; ok = 0; failed = 0; status = 'NOT_RUN'; planId = ''
-                message = 'Skipped after an earlier failure.'; outcomeComplete = $true; failures = @()
+                message = $haltMessage; outcomeComplete = $true; failures = @()
             })
             continue
         }
-        $summary = Invoke-McPlanChunk -Ctx $Ctx -Batch $chunkData -Index ($index + 1) -Total $chunks.Count -Name 'cma-commands' -WaitMillis $waitMillis
+        $summary = Invoke-McPlanChunk -Ctx $Ctx -Batch $chunkData -Index ($index + 1) -Total $chunks.Count -Name 'cma-commands' -WaitMillis $waitMillis -OverallDeadline $overallDeadline
         $summaries.Add($summary)
+        $clientLostInChunk = $false
+        if ($Ctx.ExpectInWorld -ne $false -and (-not $Ctx.Options -or $Ctx.Options.failFastOnDisconnect -ne $false)) {
+            foreach ($f in @($summary.failures)) {
+                if (Test-McClientLostText ([string]$f.reason)) { $clientLostInChunk = $true; break }
+            }
+        }
+        $crashFoundInChunk = $false
+        $failOnCrash = (-not $Ctx.Log) -or ($Ctx.Log.failOnCrash -ne $false)
+        if ($failOnCrash -and $Ctx.GameDir -and $null -ne $Ctx.CrashSnapshot) {
+            $newCrashesInChunk = @(Find-McNewCrashReports -GameDir $Ctx.GameDir -Baseline $Ctx.CrashSnapshot)
+            if ($newCrashesInChunk.Count -gt 0) { $crashFoundInChunk = $true }
+        }
         $chunkBroken = $summary.status -in @('REQUEST_FAILED', 'TIMED_OUT', 'CANCELLED', 'NEEDS_ATTENTION')
-        if ($chunkBroken -or ($summary.failed -gt 0 -and $onFailure -eq 'stop')) { $halt = $true }
+        if ($chunkBroken -or $clientLostInChunk -or $crashFoundInChunk -or ($summary.failed -gt 0 -and $onFailure -eq 'stop')) {
+            $halt = $true
+            if ($clientLostInChunk -or $crashFoundInChunk) {
+                $haltMessage = 'Aborted remaining command chunks after client disconnect/crash.'
+            }
+        }
     }
     $okSteps = 0; $failedSteps = 0
     foreach ($entry in $summaries) { $okSteps += [int]$entry.ok; $failedSteps += [int]$entry.failed }
@@ -1498,7 +1553,7 @@ function Invoke-McTransportCall {
     if ($script:McTransport -eq 'http') {
         $kind = Get-McHttpCallKind $Call
         if ($kind -eq 'action') { return Invoke-McHttpAction -Ctx $Ctx -Call $Call -TimeoutSec $TimeoutSec }
-        if ($kind -eq 'commands') { return Invoke-McHttpCommands -Ctx $Ctx -Call $Call }
+        if ($kind -eq 'commands') { return Invoke-McHttpCommands -Ctx $Ctx -Call $Call -TimeoutSec $TimeoutSec }
         # A launch, install or quit changes the client (and its bridge address and token): resolve again afterwards.
         $script:McBridge = $null
     }
@@ -1526,6 +1581,78 @@ function Limit-McText {
     $flat = ($Text -replace '\s+', ' ').Trim()
     if ($flat.Length -le $Length) { return $flat }
     return $flat.Substring(0, $Length) + '...'
+}
+
+# Benign idempotent vanilla command no-op rejections and silent unchanged-state commands.
+# Never returns $true for syntax/argument/chunk/permission/disconnect errors.
+function Test-McBenignCommandNoOp {
+    param([string]$Command, [string]$Reason)
+    if ([string]::IsNullOrWhiteSpace($Reason)) { return $false }
+    $cmd = ([string]$Command).Trim().TrimStart('/').Trim()
+    $reasonText = ([string]$Reason).Trim()
+
+    # Explicit negative guard: real errors are NEVER benign.
+    if ($reasonText -match '(?i)(Unknown or incomplete command|Incorrect argument|<--\[HERE\]|Invalid |Expected |not loaded|outside of the world|out of this world|Too many blocks|permission|No client player is loaded|No client world is loaded|No playable|Player disconnected before paced command could be sent)') {
+        return $false
+    }
+
+    # Normalize vanilla Brigadier prefix and optional status=... routing=... wrapper.
+    $core = $reasonText
+    if ($core -match '(?i)Minecraft rejected the command:\s*(.+)$') {
+        $core = $Matches[1].Trim()
+    }
+    elseif ($core -match '\|') {
+        $parts = $core -split '\|', 2
+        if ($parts.Count -eq 2) { $core = $parts[1].Trim() }
+    }
+
+    # Category A: anchored vanilla idempotent no-op rejections.
+    if ($core -match '(?i)^(No blocks were filled\.?|Could not set the block\.?|No blocks were cloned\.?|Nothing changed\b|The difficulty did not change\b|Target has no effects to remove\.?|Unable to clear effects\b|Target doesn''t have the requested effect\.?|No items were found on player\b|Target either already has the tag or has too many tags\.?|Target does not have this tag\.?|The game mode .* is already\b|Nothing changed, the trigger\b|Chunk .* is not marked for force loading\b|No chunks were marked for force loading\b)') {
+        return $true
+    }
+    if ($core -match '(?i)^(No entity was found\.?|No player was found\.?)$') {
+        return ($cmd -match '(?i)^(kill|clear|effect\s+clear|tag\b.*\bremove|team\s+leave)\b')
+    }
+
+    # Category B: silent unchanged-state / no-feedback commands only.
+    if ($reasonText -match '(?i)(did not acknowledge it|produced no feedback within \d+ ticks)') {
+        return ($cmd -match '(?i)^(gamemode|defaultgamemode|playsound|stopsound|particle|title|tellraw)\b')
+    }
+
+    return $false
+}
+
+function Test-McClientLostText {
+    param([string]$Text)
+    if ([string]::IsNullOrWhiteSpace($Text)) { return $false }
+    return ($Text -match '(?i)(No client player is loaded|No client world is loaded|No playable world is loaded|No playable client world is loaded|Player disconnected before paced command could be sent)')
+}
+
+function Test-McBridgeAlive {
+    param($Ctx, [int]$TimeoutSec = 2)
+    try {
+        $null = Invoke-McBridgeRequest -Ctx $Ctx -Method GET -Path '/v1/health' -TimeoutSec $TimeoutSec -RateLimitWindowSeconds 2
+        return $true
+    } catch {
+        $status = if ($_.Exception.Data -and $_.Exception.Data.Contains('status')) { [int]$_.Exception.Data['status'] } else { 0 }
+        # Any HTTP answer (even 404 on older stubs) confirms the loopback listener is alive.
+        return ($status -gt 0)
+    }
+}
+
+function Test-McBridgeLostResult {
+    param($Ctx, $Result, [int]$ProbeTimeoutSec = 2)
+    if ($null -eq $Result -or $Result.ExitCode -eq 0) { return $false }
+    if ($script:McTransport -eq 'http') {
+        $text = [string]$Result.Text
+        $looksLost = ($Result.TimedOut -eq $true) -or ($text -match '(?i)CMA (?:bridge|native plan) request failed.*(?:refused|reset|actively refused|No connection|timed?\s*out|unable to connect|aborted|closed|socket|canceled|cancelled|timeout|ended prematurely|sending the request|broken pipe|\bEOF\b)')
+        if (-not $looksLost) { return $false }
+        return (-not (Test-McBridgeAlive -Ctx $Ctx -TimeoutSec $ProbeTimeoutSec))
+    }
+    if ($Result.ExitCode -eq 2 -and [string]$Result.Text -match '(?i)(bridge|unreachable|connection refused|no active|not running|no bridge)') {
+        return $true
+    }
+    return $false
 }
 
 # A command check passes when the bridge ran it successfully, did not reject it, and the feedback holds no failure.
@@ -1803,16 +1930,22 @@ function Test-McCaptureReferences {
 function ConvertTo-McScreenInfo {
     param($Data)
     if ($null -eq $Data) { return $null }
-    $class = if ($Data['screen']) { [string]$Data['screen']['className'] } else { [string]$Data['class'] }
-    $title = if ($Data['screen']) { [string]$Data['screen']['title'] } else { [string]$Data['title'] }
+    $rawClass = if ($Data['class']) { [string]$Data['class'] } elseif ($Data['screen']) { [string]$Data['screen']['className'] } else { '' }
+    $explicitClosed = ($Data.Contains('open') -and -not [bool]$Data['open']) -or ($rawClass -in @('', 'none', 'null'))
+    $class = if ($explicitClosed) { '' } else { $rawClass }
+    $title = if ($explicitClosed) { '' } elseif ($null -ne $Data['title'] -and '' -ne [string]$Data['title']) { [string]$Data['title'] } elseif ($Data['screen']) { [string]$Data['screen']['title'] } else { '' }
     $widgets = if ($Data['widgets']) { @($Data['widgets']) } else { @() }
     $text = if ($Data['text']) { @($Data['text']) } else { @() }
-    return @{ Class = $class; Title = $title; Widgets = $widgets; Text = $text; Bridge = $true }
+    return @{ Open = (-not $explicitClosed -and [bool]($class -or $title)); Class = $class; Title = $title; Widgets = $widgets; Text = $text; Bridge = $true }
 }
 
 function Test-McWidgetClickable {
     param($Widget)
-    return [bool]($Widget['actionable'] -or ($Widget['active'] -and $Widget['visible']))
+    if ($null -eq $Widget) { return $false }
+    if ($Widget.Contains('active') -and -not [bool]$Widget['active']) { return $false }
+    if ($Widget.Contains('visible') -and -not [bool]$Widget['visible']) { return $false }
+    if ($Widget.Contains('actionable')) { return [bool]$Widget['actionable'] }
+    return [bool]($Widget['active'] -and $Widget['visible'])
 }
 
 function Get-McSelectorText {
@@ -1993,6 +2126,36 @@ function Read-McLogLines {
     finally { $stream.Dispose() }
 }
 
+function Get-McCrashSnapshot {
+    param([string]$GameDir)
+    $snap = @{}
+    if ([string]::IsNullOrWhiteSpace($GameDir)) { return $snap }
+    $directory = Join-Path $GameDir 'crash-reports'
+    if (-not (Test-Path -LiteralPath $directory -PathType Container)) { return $snap }
+    foreach ($file in @(Get-ChildItem -LiteralPath $directory -File -ErrorAction SilentlyContinue)) {
+        $snap[$file.FullName] = @{
+            Length = [int64]$file.Length
+            LastWriteUtc = [int64]$file.LastWriteTimeUtc.Ticks
+        }
+    }
+    return $snap
+}
+
+function Find-McNewCrashReports {
+    param([string]$GameDir, [hashtable]$Baseline = @{})
+    if ([string]::IsNullOrWhiteSpace($GameDir)) { return @() }
+    $directory = Join-Path $GameDir 'crash-reports'
+    if (-not (Test-Path -LiteralPath $directory -PathType Container)) { return @() }
+    $found = [System.Collections.Generic.List[string]]::new()
+    foreach ($file in @(Get-ChildItem -LiteralPath $directory -File -ErrorAction SilentlyContinue | Sort-Object -Property FullName)) {
+        $prev = if ($null -ne $Baseline -and $Baseline.ContainsKey($file.FullName)) { $Baseline[$file.FullName] } else { $null }
+        if ($null -eq $prev -or [int64]$prev.Length -ne [int64]$file.Length -or [int64]$prev.LastWriteUtc -ne [int64]$file.LastWriteTimeUtc.Ticks) {
+            $found.Add($file.FullName)
+        }
+    }
+    return $found.ToArray()
+}
+
 function Get-McNewCrashReports {
     param([string]$GameDir, [datetime]$Since)
     $directory = Join-Path $GameDir 'crash-reports'
@@ -2081,6 +2244,9 @@ function Format-McReport {
     foreach ($crash in $Report.crashes) { $lines.Add("  $crash") }
     foreach ($item in $Report.collected) { $lines.Add("collected: $($item.to)  $($item.sha256)") }
     $lines.Add("client exited: $($Report.clientExited)")
-    $lines.Add("RESULT: $($Report.counts.pass) passed, $($Report.counts.fail) failed, $($Report.counts.warn) warning(s) -> $(if ($Report.ok) { 'OK' } else { 'FAILED' })")
+    $suppressedText = if ($Report.counts.Contains('suppressedWarnings') -and [int]$Report.counts.suppressedWarnings -gt 0) {
+        ", $($Report.counts.suppressedWarnings) suppressed"
+    } else { '' }
+    $lines.Add("RESULT: $($Report.counts.pass) passed, $($Report.counts.fail) failed, $($Report.counts.warn) warning(s)${suppressedText} -> $(if ($Report.ok) { 'OK' } else { 'FAILED' })")
     return , $lines.ToArray()
 }

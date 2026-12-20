@@ -6,7 +6,11 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.hoyin1600p.cma.edition.control.ActionQueue;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.ConnectScreen;
+import net.minecraft.client.gui.screens.LevelLoadingScreen;
+import net.minecraft.client.gui.screens.ProgressScreen;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.TitleScreen;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -142,13 +146,36 @@ public final class RuntimeRegistry {
         if (currentScreen == null) {
             return "client_initializing";
         }
-        String screen = currentScreen.getClass().getSimpleName();
-        if (screen.contains("ReceivingLevel") || screen.contains("Progress") || screen.contains("Connect")) {
+        return classifyScreenClass(currentScreen.getClass());
+    }
+
+    static String classifyScreenClass(Class<?> screenClass) {
+        if (screenClass == null) {
+            return "in_world";
+        }
+        if (ConnectScreen.class.isAssignableFrom(screenClass)
+                || ProgressScreen.class.isAssignableFrom(screenClass)
+                || LevelLoadingScreen.class.isAssignableFrom(screenClass)
+                || classHierarchyContains(screenClass, "ReceivingLevel", "LevelLoading", "Progress", "Connect")) {
             return "world_loading";
         }
-        if (screen.contains("TitleScreen")) {
+        if (TitleScreen.class.isAssignableFrom(screenClass)
+                || classHierarchyContains(screenClass, "TitleScreen")) {
             return "title_screen";
         }
-        return "screen:" + screen;
+        String simple = screenClass.getSimpleName();
+        return "screen:" + (simple.isEmpty() ? screenClass.getName() : simple);
+    }
+
+    private static boolean classHierarchyContains(Class<?> type, String... tokens) {
+        for (Class<?> current = type; current != null && current != Object.class; current = current.getSuperclass()) {
+            String name = current.getSimpleName();
+            for (String token : tokens) {
+                if (name.contains(token)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 }

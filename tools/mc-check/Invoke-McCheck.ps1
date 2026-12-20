@@ -111,6 +111,16 @@ if (-not $ctx.GameDirExists) { [Console]::Error.WriteLine("mc-check: the game fo
 
 $script:Results = [System.Collections.Generic.List[object]]::new()
 $script:Shots = [System.Collections.Generic.List[object]]::new()
+$script:SuppressedWarnings = 0
+$script:SuppressedList = [System.Collections.Generic.List[object]]::new()
+$script:WarnedCrashPaths = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+$script:LastOpResult = $null
+$script:LastOpFailed = $false
+$script:LastOpDisconnectText = ''
+$ctx.CrashSnapshot = Get-McCrashSnapshot -GameDir $ctx.GameDir
+$ctx.ExpectInWorld = $false
+$ctx.Aborted = $false
+$ctx.AbortReason = ''
 $script:LaunchedByRun = $false
 $script:LaunchedProcess = $null
 $hasExpectedPidParam = $PSBoundParameters.ContainsKey('ExpectedProcessId')
@@ -180,6 +190,75 @@ function Add-McResult {
     param([string]$Kind, [string]$Name, [string]$Status, [string]$Detail = '', [int]$Attempts = 1)
     $script:Results.Add([ordered]@{ kind = $Kind; name = $Name; status = $Status; detail = $Detail; attempts = $Attempts })
     Write-McProgress ("  {0,-5} {1}{2}" -f $Status, $Name, $(if ($Detail -and $Status -ne 'PASS') { "  ($Detail)" } else { '' }))
+}
+
+function Add-McSuppressedWarning {
+    param([string]$Command, [string]$Reason)
+    $script:SuppressedWarnings++
+    if ($script:SuppressedList.Count -lt 200) {
+        $script:SuppressedList.Add([ordered]@{ command = $Command; reason = (Limit-McText $Reason 200) })
+    }
+}
+
+function Set-McFatalAbort {
+    param([string]$Reason, [string]$Tag, [string]$Detail)
+    if ($ctx.Aborted) { return }
+    $ctx.Aborted = $true
+    $ctx.AbortReason = $Reason
+    Add-McResult 'fatal' $Tag 'FAIL' $Detail
+}
+
+function Test-McFatalAbort {
+    param($Op, $LastResult = $null, [bool]$LastFailed = $false, [string]$DisconnectText = '')
+    if ($ctx.Aborted) { return $true }
+
+    # 1. New/modified crash report check (respects log.failOnCrash).
+    $newCrashes = @(Find-McNewCrashReports -GameDir $ctx.GameDir -Baseline $ctx.CrashSnapshot)
+    if ($newCrashes.Count -gt 0) {
+        if ($ctx.Log.failOnCrash -ne $false) {
+            Set-McFatalAbort -Reason 'crash_report' -Tag 'crash-report' -Detail "New crash report detected mid-run: $($newCrashes[0]); aborting remaining steps."
+            return $true
+        }
+        foreach ($cPath in $newCrashes) {
+            if (-not $script:WarnedCrashPaths.Contains($cPath)) {
+                [void]$script:WarnedCrashPaths.Add($cPath)
+                Add-McResult 'crash' 'crash-report' 'WARN' "New crash report detected mid-run (log.failOnCrash=false): $cPath"
+            }
+        }
+    }
+
+    # 2. Dead owned JVM / dead bridge check (when an op failed after ready).
+    if ($LastFailed) {
+        if ($null -ne $script:OwnedProcess -and (Test-McHasCompleteIdentity $script:OwnedProcess)) {
+            $ownedProc = Get-Process -Id ([int]$script:OwnedProcess.processId) -ErrorAction SilentlyContinue
+            if ($null -eq $ownedProc) {
+                Set-McFatalAbort -Reason 'bridge_lost' -Tag 'bridge-lost' -Detail "Owned client process $($script:OwnedProcess.processId) exited unexpectedly; aborting remaining steps."
+                return $true
+            }
+        }
+        if (Test-McBridgeLostResult -Ctx $ctx -Result $LastResult -ProbeTimeoutSec 2) {
+            Set-McFatalAbort -Reason 'bridge_lost' -Tag 'bridge-lost' -Detail "Bridge connection lost during $($Op.kind)$(if ($Op.where) { " ($($Op.where))" }): $(Limit-McText $LastResult.Text 200)"
+            return $true
+        }
+    }
+
+    # 3. Unexpected world-unload / disconnect check (only when ExpectInWorld and failFastOnDisconnect).
+    if ($ctx.ExpectInWorld -and $ctx.Options.failFastOnDisconnect -and $DisconnectText -and (Test-McClientLostText $DisconnectText)) {
+        $screenNote = ''
+        try {
+            $scr = Invoke-McCall (Get-McActionCall $ctx 'screen.inspect' @{} 'screen.inspect') 2
+            if ($scr -and $scr.Json -and $scr.Json['data']) {
+                $info = ConvertTo-McScreenInfo $scr.Json['data']
+                if ($info -and $info.Class) {
+                    $screenNote = " [screen: $($info.Class)$(if ($info.Title) { " '$($info.Title)'" })]"
+                }
+            }
+        } catch { $null = $_ }
+        Set-McFatalAbort -Reason 'client_disconnected' -Tag 'client-disconnected' -Detail "Client disconnected or world unloaded unexpectedly${screenNote}: $(Limit-McText $DisconnectText 200)"
+        return $true
+    }
+
+    return $false
 }
 
 function Invoke-McCall {
@@ -376,7 +455,7 @@ function Get-McScreen {
     $s = Invoke-McCall (Get-McActionCall $ctx 'screen.inspect' @{} 'screen.inspect') 20
     $info = ConvertTo-McScreenInfo $(if ($s.Json) { $s.Json['data'] } else { $null })
     if ($null -eq $info) { return $null }
-    if (-not $info.Class -and -not $info.Title) { return $(if ($Raw) { @{ Class = ''; Title = ''; Widgets = @(); Bridge = $true } } else { $null }) }
+    if (-not $info.Class -and -not $info.Title) { return $(if ($Raw) { @{ Open = $false; Class = ''; Title = ''; Widgets = @(); Text = @(); Bridge = $true } } else { $null }) }
     return $info
 }
 
@@ -403,6 +482,7 @@ function Invoke-McCheckLike {
     param($Op)
     $call = (Get-McOpCalls $ctx $Op)[0]
     $outcome = $null
+    $r = $null
     $attempt = 0
     for ($attempt = 1; $attempt -le 1 + $Op.retries; $attempt++) {
         $r = Invoke-McCall $call 300
@@ -411,7 +491,10 @@ function Invoke-McCheckLike {
         if ($attempt -le $Op.retries) { Start-Sleep -Milliseconds $Op.retryDelayMs }
     }
     $attempt = [Math]::Min($attempt, 1 + $Op.retries)
+    $script:LastOpResult = $r
+    $script:LastOpFailed = (-not $outcome.Ok) -or ($null -ne $r -and $r.ExitCode -ne 0)
     if ($outcome.Ok) { Add-McResult $Op.kind $Op.name 'PASS' $outcome.Detail $attempt; return }
+    $script:LastOpDisconnectText = "$($outcome.Detail) $(if ($r) { $r.Text })"
     $detail = $outcome.Detail
     if (@($Op.onFail).Count -gt 0) { $detail += " | diagnostics: $(Invoke-McOpFailureSteps $Op.onFail)" }
     Add-McResult $Op.kind $Op.name 'FAIL' $detail $attempt
@@ -425,6 +508,7 @@ function Invoke-McClick {
     $inspect = (Get-McOpCalls $ctx $Op)[0]
     $target = $null
     $detail = ''
+    $r = $null
     for ($attempt = 1; $attempt -le 1 + $Op.retries; $attempt++) {
         $r = Invoke-McCall $inspect 60
         if ($null -eq $r.Json -or $r.Json['status'] -ne 'SUCCEEDED') { $detail = "screen.inspect: status=$($r.Json['status']) $($r.Json['message']) $(Limit-McText $r.Text 120)".Trim() }
@@ -437,13 +521,35 @@ function Invoke-McClick {
     }
     $attempt = [Math]::Min($attempt, 1 + $Op.retries)
     $failStatus = if ($Op.name) { 'FAIL' } else { 'WARN' }
-    if (-not $target) { Add-McResult 'click' $label $failStatus $detail $attempt; return }
+    if (-not $target) {
+        $script:LastOpResult = $r
+        $script:LastOpFailed = $true
+        $script:LastOpDisconnectText = "$detail $(if ($r) { $r.Text })"
+        Add-McResult 'click' $label $failStatus $detail $attempt
+        return
+    }
     $click = Invoke-McCall (Get-McActionCall $ctx 'ui.click' $target.Args 'ui.click') 60
+    $script:LastOpResult = $click
     if ($click.Json -and $click.Json['status'] -eq 'SUCCEEDED') {
         if ($Op.name) { Add-McResult 'click' $label 'PASS' $target.Detail $attempt }
         else { Write-McProgress "  click $label -> $($target.Label)" }
+        if ($Op.settleMs -gt 0) { Start-Sleep -Milliseconds $Op.settleMs }
+        try {
+            $postScr = Invoke-McCall (Get-McActionCall $ctx 'screen.inspect' @{} 'screen.inspect') 2
+            if ($postScr -and $postScr.Json -and $postScr.Json['data']) {
+                $postInfo = ConvertTo-McScreenInfo $postScr.Json['data']
+                if ($postInfo -and $postInfo.Open -and $postInfo.Class -match '(?i)(TitleScreen|DisconnectedScreen|MultiplayerScreen)') {
+                    $ctx.ExpectInWorld = $false
+                }
+            }
+        } catch { $null = $_ }
+        return
     }
-    else { Add-McResult 'click' $label $failStatus "ui.click at $($target.Args.x),$($target.Args.y): status=$($click.Json['status']) $(Limit-McText $click.Text 160)" $attempt }
+    else {
+        $script:LastOpFailed = $true
+        $script:LastOpDisconnectText = [string]$click.Text
+        Add-McResult 'click' $label $failStatus "ui.click at $($target.Args.x),$($target.Args.y): status=$($click.Json['status']) $(Limit-McText $click.Text 160)" $attempt
+    }
     if ($Op.settleMs -gt 0) { Start-Sleep -Milliseconds $Op.settleMs }
 }
 
@@ -483,6 +589,7 @@ function Invoke-McRestart {
     foreach ($note in $notes) { Write-McProgress "  restart: $note" }
     $r = Invoke-McReadyStaged (Get-McReadyCall $ctx $Op.world) 2400
     if ($r.ExitCode -ne 0) { throw "restart: ready failed (exit $($r.ExitCode)): $(Limit-McText $r.Text 300)" }
+    $ctx.ExpectInWorld = $true
     $script:RestartedByRun = $true
     if ($null -eq $script:RestartPreviousProcess -and $null -ne $prevOwned) {
         $script:RestartPreviousProcess = $prevOwned
@@ -493,6 +600,9 @@ function Invoke-McRestart {
 
 function Invoke-McOp {
     param($Op)
+    $script:LastOpResult = $null
+    $script:LastOpFailed = $false
+    $script:LastOpDisconnectText = ''
     switch ($Op.kind) {
         'sleep' { Start-Sleep -Milliseconds $Op.ms }
         'check' { Invoke-McCheckLike $Op }
@@ -500,31 +610,59 @@ function Invoke-McOp {
         'command' {
             $r = Invoke-McCall -Call (Get-McFirstCall $Op) -TimeoutSec 300
             $outcome = Test-McCommandResponse -Json $r.Json -Raw $r.Text
+            $script:LastOpResult = $r
+            $script:LastOpFailed = (-not $outcome.Ok) -or ($r.ExitCode -ne 0)
             if (-not $outcome.Ok) {
-                $status = if ($Op.required -or $ctx.Options.strictCommands) { 'FAIL' } else { 'WARN' }
-                Add-McResult 'command' "command: $($Op.command)" $status $outcome.Detail
+                $script:LastOpDisconnectText = "$($outcome.Detail) $($r.Text)"
+                if (-not $Op.required -and -not $ctx.Options.strictCommands -and (Test-McBenignCommandNoOp -Command $Op.command -Reason $outcome.Detail)) {
+                    Add-McSuppressedWarning -Command $Op.command -Reason $outcome.Detail
+                }
+                else {
+                    $status = if ($Op.required -or $ctx.Options.strictCommands) { 'FAIL' } else { 'WARN' }
+                    Add-McResult 'command' "command: $($Op.command)" $status $outcome.Detail
+                }
             }
         }
         'batch' {
             $file = Get-McBatchFile $ctx $Op
             [IO.File]::WriteAllLines($file, [string[]]@($Op.commands | ForEach-Object { $_.command }), [Text.UTF8Encoding]::new($false))
             $r = Invoke-McCall -Call (Get-McFirstCall $Op) -TimeoutSec 900
+            $script:LastOpResult = $r
+            $script:LastOpFailed = ($r.ExitCode -ne 0 -or $null -eq $r.Json)
             $label = "commands $([IO.Path]::GetFileName($file)) ($(@($Op.commands).Count) lines from $($Op.where))"
             if ($r.ExitCode -ne 0 -and $r.ExitCode -ne 1 -or $null -eq $r.Json) {
+                $script:LastOpDisconnectText = [string]$r.Text
                 Add-McResult 'batch' $label 'FAIL' "could not run (exit $($r.ExitCode)): $(Limit-McText $r.Text 200)"
             }
             else {
+                $failReasons = [System.Collections.Generic.List[string]]::new()
                 foreach ($failure in @($r.Json['chunks'] | ForEach-Object { $_['failures'] } | Where-Object { $_ })) {
                     $line = [int]$failure['line']
+                    $cmdText = [string]$failure['command']
+                    $reasonText = [string]$failure['reason']
+                    $failReasons.Add($reasonText)
                     $entry = if ($line -ge 1 -and $line -le @($Op.commands).Count) { $Op.commands[$line - 1] } else { $null }
-                    $status = if (($entry -and $entry.required) -or $ctx.Options.strictCommands) { 'FAIL' } else { 'WARN' }
-                    Add-McResult 'command' "command: $($failure['command'])" $status "$($Op.where) line ${line}: $($failure['reason'])"
+                    $isRequired = [bool]($entry -and $entry.required)
+                    if (-not $isRequired -and -not $ctx.Options.strictCommands -and (Test-McBenignCommandNoOp -Command $cmdText -Reason $reasonText)) {
+                        Add-McSuppressedWarning -Command $cmdText -Reason $reasonText
+                    }
+                    else {
+                        $status = if ($isRequired -or $ctx.Options.strictCommands) { 'FAIL' } else { 'WARN' }
+                        Add-McResult 'command' "command: $cmdText" $status "$($Op.where) line ${line}: $reasonText"
+                    }
+                }
+                if ($failReasons.Count -gt 0) {
+                    $script:LastOpDisconnectText = ($failReasons -join ' | ')
+                }
+                elseif ($r.ExitCode -ne 0) {
+                    $script:LastOpDisconnectText = [string]$r.Text
                 }
                 if ([int]$r.Json['chunksNotRun'] -gt 0) { Add-McResult 'batch' $label 'FAIL' "$($r.Json['chunksNotRun']) chunk(s) not run" }
             }
         }
         'capture' {
             $r = Invoke-McCall -Call (Get-McFirstCall $Op) -TimeoutSec 300
+            $script:LastOpResult = $r
             $path = if ($r.Json -and $r.Json['data']) { [string]$r.Json['data']['imagePath'] } else { '' }
             if ($path -and (Test-Path -LiteralPath $path -PathType Leaf)) {
                 # CMA keeps only a short rolling history of observation images, so keep a copy of each shot at once.
@@ -537,16 +675,22 @@ function Invoke-McOp {
                 $script:Shots.Add([ordered]@{ name = $Op.name; path = $path }); Write-McProgress "  shot  $($Op.name): $path"
             }
             elseif ($path) { $script:Shots.Add([ordered]@{ name = $Op.name; path = $path }); Write-McProgress "  shot  $($Op.name): $path" }
-            else { Add-McResult 'capture' "capture: $($Op.name)" 'WARN' "no imagePath in answer: $(Limit-McText $r.Text 160)" }
+            else {
+                $script:LastOpFailed = $true
+                $script:LastOpDisconnectText = [string]$r.Text
+                Add-McResult 'capture' "capture: $($Op.name)" 'WARN' "no imagePath in answer: $(Limit-McText $r.Text 160)"
+            }
         }
         'clickWidget' { Invoke-McClick $Op }
         'clickText' { Invoke-McClick $Op }
         'captureDiff' { Invoke-McCaptureDiffOp $Op }
         'restart' { Invoke-McRestart $Op }
         'action' {
+            if ($Op.id -in @('client.disconnect', 'vault.exit', 'replay.exit')) { $ctx.ExpectInWorld = $false }
             $call = Get-McFirstCall $Op
             $hasExpect = (@($Op.expect).Count -gt 0) -or [bool]$Op.scriptExpect
             $attempt = 0
+            $r = $null
             for ($attempt = 1; $attempt -le 1 + $Op.retries; $attempt++) {
                 $r = Invoke-McCall -Call $call -TimeoutSec 300
                 $outcome = Test-McActionResponse -Json $r.Json -Op $Op -Raw $r.Text
@@ -555,6 +699,14 @@ function Invoke-McOp {
             }
             $attempt = [Math]::Min($attempt, 1 + $Op.retries)
             $ok = $outcome.Ok
+            $script:LastOpResult = $r
+            $script:LastOpFailed = (-not $ok) -or ($null -ne $r -and $r.ExitCode -ne 0)
+            if (-not $ok) {
+                $script:LastOpDisconnectText = "$($outcome.Detail) $(if ($r) { $r.Text })"
+            }
+            elseif ($Op.id -eq 'wait.world') {
+                $ctx.ExpectInWorld = $true
+            }
             # On Forge 1.21.1/26.x, creating a world with modded worldgen opens an experimental-settings Yes/No dialog,
             # and re-opening one opens the "I know what I'm doing!" warning; both block entry mid-test, so answer them
             # here like the ready stage does at batch start.
@@ -580,13 +732,16 @@ function Invoke-McOp {
         }
         'use' {
             $calls = Get-McOpCalls $ctx $Op
-            $ok = $true; $detail = @()
+            $ok = $true; $detail = @(); $r = $null
             foreach ($call in $calls) {
                 $r = Invoke-McCall $call 300
                 $good = $r.Json -and $r.Json['status'] -eq 'SUCCEEDED'
                 if (-not $good) { $ok = $false; $detail += "$($call.Label): status=$($r.Json['status']) $($r.Json['message'])" }
                 if ($call.Label -eq 'use: aim') { Start-Sleep -Milliseconds 150 }
             }
+            $script:LastOpResult = $r
+            $script:LastOpFailed = (-not $ok) -or ($null -ne $r -and $r.ExitCode -ne 0)
+            if (-not $ok) { $script:LastOpDisconnectText = "$($detail -join '; ') $(if ($r) { $r.Text })" }
             $label = if ($Op.name) { $Op.name } else { "use: $($Op.item) at $($Op.aim -join ' ')" }
             if ($Op.name) { Add-McResult 'use' $label $(if ($ok) { 'PASS' } else { 'FAIL' }) ($detail -join '; ') }
             elseif (-not $ok) { Add-McResult 'use' $label 'WARN' ($detail -join '; ') }
@@ -618,7 +773,9 @@ try {
     if ($NoLaunch) {
         # The client from an earlier run is open: keep it, bring it back to the title screen (the world copy below needs
         # the save folder closed). latest.log continues, so the log scan starts at its current size.
-        $launched = $true
+        # Refresh crash-reports baseline after pre-launch quit / recycle so any prior-session crash is excluded.
+    $ctx.CrashSnapshot = Get-McCrashSnapshot -GameDir $ctx.GameDir
+    $launched = $true
         $logOffset = Get-McLogLength (Resolve-McUnder $ctx.GameDir $ctx.Log.path)
         Invoke-McClientRecycle
     }
@@ -652,23 +809,49 @@ try {
         if (-not (Test-Path -LiteralPath $ctx.Jar -PathType Leaf)) { throw "jar not found: $($ctx.Jar)" }
         $r = Invoke-McCall (Get-McInstallCall $ctx) 300
         if ($r.ExitCode -ne 0) { throw "install-mod failed (exit $($r.ExitCode)): $(Limit-McText $r.Text 300)" }
-        Add-McResult 'install' "installed $([IO.Path]::GetFileName($ctx.Jar))" 'INFO'
+        $alreadyInstalled = $false
+        if ($r.Json) {
+            if ($r.Json['instances'] -and @($r.Json['instances']).Count -gt 0 -and $r.Json['instances'][0]['alreadyInstalled'] -eq $true) {
+                $alreadyInstalled = $true
+            }
+            elseif ($r.Json['alreadyInstalled'] -eq $true) {
+                $alreadyInstalled = $true
+            }
+        }
+        $jarLeaf = [IO.Path]::GetFileName($ctx.Jar)
+        if ($alreadyInstalled) {
+            Add-McResult 'install' $jarLeaf 'INFO' 'already installed (sha256 match)'
+        }
+        else {
+            Add-McResult 'install' "installed $jarLeaf" 'INFO'
+        }
     }
 
+    # Refresh crash-reports baseline after pre-launch quit / recycle so any prior-session crash is excluded.
+    $ctx.CrashSnapshot = Get-McCrashSnapshot -GameDir $ctx.GameDir
     $launched = $true
     $r = Invoke-McReadyStaged (Get-McReadyCall $ctx) 2400 -SkipMenu:$NoLaunch
     if ($r.ExitCode -ne 0) { throw "ready failed (exit $($r.ExitCode)): $(Limit-McText $r.Text 300)" }
+    $ctx.ExpectInWorld = $true
     if ($ctx.Options.settleMs -gt 0) { Start-Sleep -Milliseconds $ctx.Options.settleMs }
 
-    foreach ($op in $ctx.SetupOps) { Invoke-McOp $op }
-    foreach ($op in $ctx.Ops) { Invoke-McOp $op }
+    foreach ($op in $ctx.SetupOps) {
+        Invoke-McOp $op
+        if (Test-McFatalAbort -Op $op -LastResult $script:LastOpResult -LastFailed $script:LastOpFailed -DisconnectText $script:LastOpDisconnectText) { break }
+    }
+    if (-not $ctx.Aborted) {
+        foreach ($op in $ctx.Ops) {
+            Invoke-McOp $op
+            if (Test-McFatalAbort -Op $op -LastResult $script:LastOpResult -LastFailed $script:LastOpFailed -DisconnectText $script:LastOpDisconnectText) { break }
+        }
+    }
 }
 catch {
     Add-McResult 'fatal' 'run aborted' 'FAIL' $_.Exception.Message
 }
 finally {
     # -KeepClient leaves the client open for the next run, unless this run aborted (then its state is unknown: quit it).
-    $aborted = @($script:Results | Where-Object { $_.kind -eq 'fatal' }).Count -gt 0
+    $aborted = $ctx.Aborted -or (@($script:Results | Where-Object { $_.kind -eq 'fatal' }).Count -gt 0)
     if ($KeepClient -and -not $aborted) { Write-McProgress '  client left open (-KeepClient)' }
     elseif ($script:OwnershipGuarded -and -not (Test-McHasCompleteIdentity $script:OwnedProcess)) {
         # Ownership-guarded run without a confirmed owned process identity: never issue an unguarded quit.
@@ -707,7 +890,7 @@ if ($launched) {
 }
 $crashes = @()
 if ($launched) {
-    $crashes = @(Get-McNewCrashReports -GameDir $ctx.GameDir -Since $started.AddSeconds(-2))
+    $crashes = @(Find-McNewCrashReports -GameDir $ctx.GameDir -Baseline $ctx.CrashSnapshot)
     if ($crashes.Count -gt 0) { Add-McResult 'crash' "new crash reports: $($crashes.Count)" $(if ($ctx.Log.failOnCrash) { 'FAIL' } else { 'WARN' }) ($crashes -join '; ') }
     else { Add-McResult 'crash' 'no new crash reports' 'PASS' }
 }
@@ -726,10 +909,12 @@ $counts = [ordered]@{
     pass = @($script:Results | Where-Object { $_.status -eq 'PASS' }).Count
     fail = @($script:Results | Where-Object { $_.status -eq 'FAIL' }).Count
     warn = @($script:Results | Where-Object { $_.status -eq 'WARN' }).Count
+    suppressedWarnings = [int]$script:SuppressedWarnings
 }
 $report = [ordered]@{
     spec = $ctx.SpecName; instance = $ctx.Instance; world = $ctx.World.name; jar = $ctx.Jar; gameDir = $ctx.GameDir
-    startedAt = $started.ToString('o'); ok = ($counts.fail -eq 0); counts = $counts; results = @($script:Results)
+    startedAt = $started.ToString('o'); ok = ($counts.fail -eq 0); aborted = [bool]$ctx.Aborted; abortReason = [string]$ctx.AbortReason
+    counts = $counts; suppressed = @($script:SuppressedList); results = @($script:Results)
     screenshots = @($script:Shots); log = $logReport; crashes = $crashes; collected = $collected; clientExited = $clientExited
     keepClient = [bool]$KeepClient; noLaunch = [bool]$NoLaunch; logOffset = $logOffset
     launched = [bool]$script:LaunchedByRun; launchedProcess = $script:LaunchedProcess

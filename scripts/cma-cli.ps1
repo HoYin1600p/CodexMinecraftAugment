@@ -21,6 +21,7 @@ param(
     [string]$OutputPath = '',
     [ValidateRange(1, 1728000)][int]$TimeoutTicks = 1200,
     [ValidateRange(1, 3600)][int]$WallTimeoutSeconds = 180,
+    [ValidateRange(1, 3600)][int]$RequestTimeoutSeconds = 15,
     [switch]$Compact,
     [ValidateRange(1, 256)][int]$Limit = 64
 )
@@ -61,13 +62,22 @@ function Invoke-CmaBridgeRequest {
     param(
         [Parameter(Mandatory = $true)][string]$Method,
         [Parameter(Mandatory = $true)][string]$Path,
-        [string]$Body = ''
+        [string]$Body = '',
+        [int]$TimeoutSeconds = 0
     )
 
+    $effectiveTimeout = if ($TimeoutSeconds -gt 0) {
+        [Math]::Max(1, $TimeoutSeconds)
+    } elseif ($Path -match '(?:[?&])waitMillis=(\d+)') {
+        [Math]::Max(2, [int][Math]::Ceiling([int]$Matches[1] / 1000.0) + 5)
+    } else {
+        [Math]::Max(1, $RequestTimeoutSeconds)
+    }
     $parameters = @{
         Uri = $BaseUrl + $Path
         Method = $Method
         Headers = $headers
+        TimeoutSec = $effectiveTimeout
     }
     if ($Method -eq 'POST') {
         $parameters.ContentType = 'application/json; charset=utf-8'
@@ -93,16 +103,18 @@ function Invoke-CmaBridgeRequest {
 function Save-CmaBridgeFile {
     param(
         [Parameter(Mandatory = $true)][string]$Path,
-        [Parameter(Mandatory = $true)][string]$Destination
+        [Parameter(Mandatory = $true)][string]$Destination,
+        [int]$TimeoutSeconds = 0
     )
 
+    $effectiveTimeout = if ($TimeoutSeconds -gt 0) { [Math]::Max(1, $TimeoutSeconds) } else { [Math]::Max(1, $RequestTimeoutSeconds) }
     $resolvedDestination = [System.IO.Path]::GetFullPath($Destination)
     $parent = Split-Path -Parent $resolvedDestination
     if (-not [string]::IsNullOrWhiteSpace($parent)) {
         New-Item -ItemType Directory -Path $parent -Force | Out-Null
     }
     try {
-        Invoke-WebRequest -Uri ($BaseUrl + $Path) -Headers $headers -OutFile $resolvedDestination -UseBasicParsing
+        Invoke-WebRequest -Uri ($BaseUrl + $Path) -Headers $headers -OutFile $resolvedDestination -UseBasicParsing -TimeoutSec $effectiveTimeout
     } catch {
         $details = if ($_.ErrorDetails -and $_.ErrorDetails.Message) {
             $_.ErrorDetails.Message
@@ -122,16 +134,40 @@ switch ($Operation) {
     'ready' {
         $health = Invoke-CmaBridgeRequest -Method GET -Path '/v1/health'
         $status = Invoke-CmaBridgeRequest -Method GET -Path '/v1/status'
+        $phase = if ($status.PSObject.Properties.Name -contains 'lifecyclePhase') {
+            [string]$status.lifecyclePhase
+        } else {
+            ''
+        }
+        if ([string]::IsNullOrWhiteSpace($phase)) {
+            $bridgeVar = Get-Variable -Name bridge -ErrorAction SilentlyContinue
+            $fallbackGameRoot = if ($null -ne $bridgeVar -and $null -ne $bridgeVar.Value -and $bridgeVar.Value.PSObject.Properties['GameRoot']) {
+                [string]$bridgeVar.Value.GameRoot
+            } else {
+                $lastRootVar = Get-Variable -Name CmaLastBridgeGameRoot -Scope Script -ErrorAction SilentlyContinue
+                if ($null -ne $lastRootVar) { [string]$lastRootVar.Value } else { '' }
+            }
+            if (-not [string]::IsNullOrWhiteSpace($fallbackGameRoot)) {
+                try {
+                    if (-not (Get-Command -Name Get-CmaRuntimeRegistryPath -ErrorAction SilentlyContinue)) {
+                        . (Join-Path $PSScriptRoot 'cma-runtime-paths.ps1')
+                    }
+                    $regPath = Get-CmaRuntimeRegistryPath -GameRoot $fallbackGameRoot
+                    if (Test-Path -LiteralPath $regPath -PathType Leaf) {
+                        $reg = Get-Content -LiteralPath $regPath -Raw | ConvertFrom-Json
+                        if ($null -ne $reg.PSObject.Properties['lifecyclePhase']) {
+                            $phase = [string]$reg.lifecyclePhase
+                        }
+                    }
+                } catch { }
+            }
+        }
         $result = [ordered]@{
             ready = [bool]$health.running -and [bool]$status.running -and [bool]$status.armed
             authenticated = $true
             protocolVersion = $health.protocolVersion
             endpoint = $BaseUrl
-            lifecyclePhase = if ($status.PSObject.Properties.Name -contains 'lifecyclePhase') {
-                [string]$status.lifecyclePhase
-            } else {
-                ''
-            }
+            lifecyclePhase = $phase
             running = [bool]$status.running
             armed = [bool]$status.armed
             multiplayerConnected = [bool]$status.multiplayerConnected
@@ -210,12 +246,18 @@ switch ($Operation) {
             arguments = $arguments
             timeoutTicks = $TimeoutTicks
         } | ConvertTo-Json -Depth 30 -Compress
-        $null = Invoke-CmaBridgeRequest -Method POST -Path '/v1/actions' -Body $body
+        $submitTimeout = [Math]::Max(1, [Math]::Min($RequestTimeoutSeconds, $WallTimeoutSeconds))
+        $null = Invoke-CmaBridgeRequest -Method POST -Path '/v1/actions' -Body $body -TimeoutSeconds $submitTimeout
 
         $deadline = [DateTimeOffset]::UtcNow.AddSeconds($WallTimeoutSeconds)
         $result = $null
         do {
-            $response = Invoke-CmaBridgeRequest -Method GET -Path "/v1/requests/${requestUuid}?waitMillis=10000"
+            $remainingMs = ($deadline - [DateTimeOffset]::UtcNow).TotalMilliseconds
+            if ($remainingMs -le 0) { break }
+            $pollMillis = [Math]::Min(10000, [Math]::Max(250, [int]($remainingMs - 500)))
+            $remainingWallSeconds = [Math]::Max(1, [int][Math]::Ceiling($remainingMs / 1000.0))
+            $pollTimeout = [Math]::Max(2, [Math]::Min($remainingWallSeconds, [int][Math]::Ceiling($pollMillis / 1000.0) + 5))
+            $response = Invoke-CmaBridgeRequest -Method GET -Path "/v1/requests/${requestUuid}?waitMillis=$pollMillis" -TimeoutSeconds $pollTimeout
             if ($null -ne $response.result -and $response.result.status -notin @('QUEUED', 'RUNNING')) {
                 $result = if ($Compact) {
                     $compactResult = [ordered]@{
@@ -238,7 +280,8 @@ switch ($Operation) {
         } while ([DateTimeOffset]::UtcNow -lt $deadline)
 
         if ($null -eq $result) {
-            try { $null = Invoke-CmaBridgeRequest -Method POST -Path "/v1/requests/$requestUuid/cancel" -Body '{}' } catch {}
+            $cancelTimeout = [Math]::Max(1, [Math]::Min(3, $RequestTimeoutSeconds))
+            try { $null = Invoke-CmaBridgeRequest -Method POST -Path "/v1/requests/$requestUuid/cancel" -Body '{}' -TimeoutSeconds $cancelTimeout } catch {}
             throw "CMA action $Action exceeded its $WallTimeoutSeconds second wall-clock timeout."
         }
     }
@@ -272,9 +315,14 @@ switch ($Operation) {
         if ($AfterSequence -lt 0) {
             throw '-AfterSequence must not be negative.'
         }
+        $eventsTimeout = if ($WaitMillis -gt 0) {
+            [Math]::Max(2, [int][Math]::Ceiling($WaitMillis / 1000.0) + 5)
+        } else {
+            [Math]::Max(1, $RequestTimeoutSeconds)
+        }
         $result = Invoke-CmaBridgeRequest -Method GET -Path (
             "/v1/events?after=$AfterSequence&limit=$Limit&waitMillis=$WaitMillis"
-        )
+        ) -TimeoutSeconds $eventsTimeout
     }
     'observation' {
         $result = Invoke-CmaBridgeRequest -Method GET -Path '/v1/observations/latest'

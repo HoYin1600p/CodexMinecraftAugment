@@ -315,7 +315,7 @@ final class ScreenActions {
     }
 
     private static Map<String, Object> inspect(Minecraft minecraft) {
-        Map<String, Object> data = new LinkedHashMap<>(Describe.screen(minecraft));
+        Map<String, Object> data = new LinkedHashMap<>(Describe.screenInspectMap(minecraft));
         data.put("screenEpoch", ScreenEpochs.current(minecraft));
         com.mojang.blaze3d.platform.Window window = minecraft.getWindow();
         Map<String, Object> viewport = new LinkedHashMap<>();
@@ -327,6 +327,7 @@ final class ScreenActions {
         data.put("viewport", viewport);
         Screen screen = ClientCompat.screen(minecraft);
         if (screen == null) {
+            putClosedWidgets(data);
             return data;
         }
         List<Map<String, Object>> widgets = new ArrayList<>();
@@ -337,23 +338,55 @@ final class ScreenActions {
         return data;
     }
 
+    public static void putClosedWidgets(Map<String, Object> data) {
+        data.put("widgetCount", 0);
+        data.put("widgets", List.of());
+        data.put("truncated", false);
+    }
+
+    public static Map<String, Object> widgetEntry(
+            int id,
+            String className,
+            String text,
+            int x,
+            int y,
+            int width,
+            int height,
+            boolean active,
+            boolean visible
+    ) {
+        String safeClass = className == null ? "" : className;
+        Map<String, Object> entry = new LinkedHashMap<>();
+        entry.put("id", id);
+        entry.put("class", safeClass);
+        entry.put("className", safeClass);
+        entry.put("text", text == null ? "" : text);
+        entry.put("x", x);
+        entry.put("y", y);
+        entry.put("width", width);
+        entry.put("height", height);
+        entry.put("active", active);
+        entry.put("visible", visible);
+        entry.put("actionable", width > 0 && height > 0 && active && visible);
+        return entry;
+    }
+
     private static void collectWidgets(ContainerEventHandler container, List<Map<String, Object>> widgets) {
         for (GuiEventListener child : container.children()) {
             if (widgets.size() >= MAX_LISTED_WIDGETS) {
                 return;
             }
             if (child instanceof AbstractWidget widget) {
-                Map<String, Object> entry = new LinkedHashMap<>();
-                entry.put("id", widgets.size());
-                entry.put("class", widget.getClass().getName());
-                entry.put("text", WidgetLabels.text(widget.getMessage()));
-                entry.put("x", widget.getX());
-                entry.put("y", widget.getY());
-                entry.put("width", widget.getWidth());
-                entry.put("height", widget.getHeight());
-                entry.put("active", widget.isActive());
-                entry.put("visible", widget.visible);
-                widgets.add(entry);
+                widgets.add(widgetEntry(
+                        widgets.size(),
+                        widget.getClass().getName(),
+                        WidgetLabels.text(widget.getMessage()),
+                        widget.getX(),
+                        widget.getY(),
+                        widget.getWidth(),
+                        widget.getHeight(),
+                        widget.isActive(),
+                        widget.visible));
             }
             if (child instanceof ContainerEventHandler nested) {
                 collectWidgets(nested, widgets);

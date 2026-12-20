@@ -695,7 +695,7 @@ Case 'runner failures: failing check with diagnostics, crash, log errors, ready 
 '@
     $specPath = Join-Path $testRoot 'fail/f.spec.json'; Write-Text $specPath $spec
     $logPath = Join-Path $testRoot 'fail/stub.log'
-    $r = Invoke-Runner @('-Spec', $specPath, '-CmaRepo', $repo, '-GameDir', $game, '-WorkDir', $work, '-Json') @{ MCCHECK_STUB_LOG = $logPath; MCCHECK_STUB_GAMEDIR = $game; MCCHECK_STUB_CRASH = '1' }
+    $r = Invoke-Runner @('-Spec', $specPath, '-CmaRepo', $repo, '-GameDir', $game, '-WorkDir', $work, '-Json') @{ MCCHECK_STUB_LOG = $logPath; MCCHECK_STUB_GAMEDIR = $game }
     AssertEqual $r.Code 1 'exit code 1'
     $report = ConvertFrom-TestJson $r.Out
     $byName = @{}; foreach ($row in $report.results) { $byName[$row.name] = $row }
@@ -705,13 +705,22 @@ Case 'runner failures: failing check with diagnostics, crash, log errors, ready 
     AssertEqual $byName['data mismatch'].status 'FAIL' 'checkData mismatch'; Assert ($byName['data mismatch'].detail -match "missing 'diamond'") 'mismatch reason'
     AssertEqual $byName['regex ok'].status 'PASS' 'expectMatches'
     AssertEqual $byName['command: always-fail required'].status 'FAIL' 'required command fails the run'
-    Assert (@($report.crashes).Count -eq 1) 'crash detected'
-    AssertEqual $byName['new crash reports: 1'].status 'FAIL' 'crash fails'
     $logRow = $report.results | Where-Object { $_.kind -eq 'log' }
     Assert ($logRow.name -match '^log errors: 2 line') 'log errors counted'
     AssertEqual $logRow.status 'FAIL' 'log errors fail by default'
     Assert (-not $report.ok) 'overall not ok'
     Assert ((Get-StubLog $logPath)[-1] -like "instance`tquit*") 'the client is quit at the end'
+
+    # crash report created during ready aborts steps and is reported at the end.
+    $logCrashRun = Join-Path $testRoot 'fail/crash.log'
+    $rc = Invoke-Runner @('-Spec', $specPath, '-CmaRepo', $repo, '-GameDir', $game, '-WorkDir', $work, '-Json') @{ MCCHECK_STUB_LOG = $logCrashRun; MCCHECK_STUB_GAMEDIR = $game; MCCHECK_STUB_CRASH = '1' }
+    AssertEqual $rc.Code 1 'crash exit code 1'
+    $crashReport = ConvertFrom-TestJson $rc.Out
+    $crashByName = @{}; foreach ($row in $crashReport.results) { $crashByName[$row.name] = $row }
+    Assert (@($crashReport.crashes).Count -eq 1) 'crash detected'
+    AssertEqual $crashByName['new crash reports: 1'].status 'FAIL' 'crash fails'
+    AssertEqual $crashReport.aborted $true 'crash aborts remaining steps'
+    AssertEqual $crashReport.abortReason 'crash_report' 'crash abortReason'
 
     # ready failure aborts the steps but still quits.
     $logReady = Join-Path $testRoot 'fail/ready.log'
@@ -1885,6 +1894,540 @@ Case 'shipped example alias-removal.spec.json plans cleanly under -WhatIf' {
     AssertEqual $plan.spec 'alias-removal' 'spec name'
     Assert ($plan.jar -match 'examplemod-neoforge\.jar$') "modJar expanded: $($plan.jar)"
     Assert ($plan.calls.Count -gt 5) "expected planned calls (got $($plan.calls.Count))"
+}
+
+Case 'http: unresponsive TCP socket honors caller timeout instead of hanging indefinitely' {
+    $blackhole = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+    $blackhole.Start()
+    $bhPort = $blackhole.LocalEndpoint.Port
+    # Accept sockets into the backlog/list and intentionally never read or reply.
+    $accepted = [System.Collections.Generic.List[System.Net.Sockets.TcpClient]]::new()
+    try {
+        Set-McTransport http @{ BaseUrl = "http://127.0.0.1:$bhPort"; TokenFile = $stubTokenFile }
+        $watch = [Diagnostics.Stopwatch]::StartNew()
+        $r = Invoke-McTransportCall -Ctx $httpCtx -Call (Get-McCommandCall $httpCtx 'say hi' 3) -TimeoutSec 2
+        $watch.Stop()
+        Assert ($r.TimedOut -or $r.ExitCode -ne 0) "expected timeout or error exit, got ExitCode=$($r.ExitCode) TimedOut=$($r.TimedOut)"
+        Assert ($r.TimedOut) "expected TimedOut=true on unresponsive socket, got ExitCode=$($r.ExitCode) Text=$($r.Text)"
+        Assert ($watch.Elapsed.TotalSeconds -lt 6) "expected return in < 6s, took $([Math]::Round($watch.Elapsed.TotalSeconds, 2))s"
+    } finally {
+        foreach ($c in $accepted) { try { $c.Dispose() } catch { $null = $_ } }
+        $blackhole.Stop()
+        Set-McTransport process
+    }
+}
+
+Case 'screen: ConvertTo-McScreenInfo handles Root closed "none", dual schema, and Test-McWidgetClickable guards disabled widgets' {
+    $rootClosed = ConvertTo-McScreenInfo @{ screen = @{ className = 'none'; title = '' }; widgets = @() }
+    AssertEqual $rootClosed.Open $false 'root closed Open'
+    AssertEqual $rootClosed.Class '' 'root closed Class'
+    AssertEqual $rootClosed.Title '' 'root closed Title'
+
+    $explicitClosed = ConvertTo-McScreenInfo @{ open = $false; class = 'TitleScreen'; title = 'Main'; screen = @{ className = 'TitleScreen'; title = 'Main' } }
+    AssertEqual $explicitClosed.Open $false 'explicit open=false wins'
+    AssertEqual $explicitClosed.Class '' 'explicit closed Class'
+
+    $rootOpen = ConvertTo-McScreenInfo @{ screen = @{ className = 'net.minecraft.client.gui.screens.PauseScreen'; title = 'Game Menu' }; widgets = @() }
+    $edOpen = ConvertTo-McScreenInfo @{ open = $true; class = 'net.minecraft.client.gui.screens.PauseScreen'; title = 'Game Menu'; widgets = @() }
+    $uniOpen = ConvertTo-McScreenInfo @{ open = $true; class = 'net.minecraft.client.gui.screens.PauseScreen'; title = 'Game Menu'; screen = @{ open = $true; className = 'net.minecraft.client.gui.screens.PauseScreen'; title = 'Game Menu' }; widgets = @() }
+    foreach ($pair in @(@('rootOpen', $rootOpen), @('edOpen', $edOpen), @('uniOpen', $uniOpen))) {
+        AssertEqual $pair[1].Open $true "$($pair[0]) Open"
+        AssertEqual $pair[1].Class 'net.minecraft.client.gui.screens.PauseScreen' "$($pair[0]) Class"
+        AssertEqual $pair[1].Title 'Game Menu' "$($pair[0]) Title"
+    }
+
+    AssertEqual (Test-McWidgetClickable @{ actionable = $true; active = $false; visible = $true }) $false 'disabled widget with actionable=true must NOT be clickable'
+    AssertEqual (Test-McWidgetClickable @{ actionable = $true; active = $true; visible = $false }) $false 'hidden widget with actionable=true must NOT be clickable'
+    AssertEqual (Test-McWidgetClickable @{ actionable = $true; active = $true; visible = $true }) $true 'active+visible+actionable widget is clickable'
+    AssertEqual (Test-McWidgetClickable @{ actionable = $false; active = $true; visible = $true }) $false 'actionable=false stays non-clickable'
+    AssertEqual (Test-McWidgetClickable @{ active = $true; visible = $true }) $true 'edition active+visible widget is clickable'
+    AssertEqual (Test-McWidgetClickable @{ active = $false; visible = $true }) $false 'edition inactive widget is not clickable'
+}
+
+function New-FixTestRepo([string]$Name) {
+    $fixRepo = Join-Path $testRoot $Name
+    New-Item -ItemType Directory -Path (Join-Path $fixRepo 'scripts') -Force | Out-Null
+    Copy-Item -LiteralPath (Join-Path $repo 'scripts/cma-fast-session.ps1') -Destination (Join-Path $fixRepo 'scripts/cma-fast-session.ps1')
+    Copy-Item -LiteralPath (Join-Path $repo 'scripts/cma-native-plan.ps1') -Destination (Join-Path $fixRepo 'scripts/cma-native-plan.ps1')
+    Write-Text (Join-Path $fixRepo 'scripts/cma-instance.ps1') @'
+param([Parameter(Position = 0)][string]$Operation, [string]$Instance, [string]$TimeoutSec, [string]$Jar, [string]$Match)
+Add-Content -LiteralPath $env:MCCHECK_STUB_LOG -Value "instance`t$Operation`t$Instance`t$Jar`t$Match" -Encoding utf8
+    if ($Operation -eq 'quit') {
+        if ($env:MCCHECK_STUB_PREQUIT_CRASH) {
+            $dir = Join-Path $env:MCCHECK_STUB_GAMEDIR 'crash-reports'
+            New-Item -ItemType Directory -Force -Path $dir | Out-Null
+            $cp = Join-Path $dir 'crash-prequit.txt'
+            if (-not (Test-Path -LiteralPath $cp)) { Set-Content -LiteralPath $cp -Value 'old session' }
+        }
+        Write-Output '{"instance":"stub","exited":true}'; exit 0
+    }
+    if ($Operation -eq 'install-mod' -and $env:MCCHECK_STUB_ALREADY_INSTALLED) {
+    Write-Output '{"ok":true,"instances":[{"ok":true,"alreadyInstalled":true,"backedUp":false,"replaced":[],"backup":""}]}'
+    exit 0
+}
+Write-Output '{"ok":true}'
+'@
+    Write-Text (Join-Path $fixRepo 'scripts/cma-agent.ps1') @'
+param([Parameter(Position = 0)][string]$Operation, [string]$InstanceName, [string]$Action, [string]$ArgumentsJson)
+Add-Content -LiteralPath $env:MCCHECK_STUB_LOG -Value "agent`t$Action`t$ArgumentsJson" -Encoding utf8
+$a = if ($ArgumentsJson) { $ArgumentsJson | ConvertFrom-Json } else { $null }
+$status = 'SUCCEEDED'; $feedback = @('ok'); $data = @{ routing = 'local' }
+if ($Action -eq 'command') {
+    $c = [string]$a.command
+    if ($c -eq 'trigger-crash') {
+        $dir = Join-Path $env:MCCHECK_STUB_GAMEDIR 'crash-reports'
+        New-Item -ItemType Directory -Force -Path $dir | Out-Null
+        Set-Content -LiteralPath (Join-Path $dir 'crash-2026-test.txt') -Value 'boom'
+        $status = 'FAILED'; $feedback = @('Server crashed')
+    }
+    elseif ($c -eq 'disconnect-error') {
+        $status = 'FAILED'; $feedback = @('No client player is loaded')
+    }
+    elseif ($c -eq 'no-world-error') {
+        $status = 'FAILED'; $feedback = @('No client world is loaded')
+    }
+    elseif ($c -match 'noop-fill') { $status = 'FAILED'; $data.routing = 'rejected'; $feedback = @('Minecraft rejected the command: No blocks were filled') }
+    elseif ($c -match 'noop-setblock') { $status = 'FAILED'; $data.routing = 'rejected'; $feedback = @('Minecraft rejected the command: Could not set the block') }
+    elseif ($c -match '^kill ') { $status = 'FAILED'; $data.routing = 'rejected'; $feedback = @('Minecraft rejected the command: No entity was found') }
+    elseif ($c -match '^summon ') { $status = 'FAILED'; $data.routing = 'rejected'; $feedback = @('Minecraft rejected the command: No entity was found') }
+    elseif ($c -match '^execute ') { $status = 'FAILED'; $data.routing = 'rejected'; $feedback = @('Minecraft rejected the command: No entity was found') }
+    elseif ($c -match 'noop-nothing') { $status = 'FAILED'; $data.routing = 'rejected'; $feedback = @('Nothing changed. The specified properties already have these values') }
+    elseif ($c -match '^difficulty ') { $status = 'FAILED'; $data.routing = 'rejected'; $feedback = @('The difficulty did not change') }
+    elseif ($c -match '^effect clear') { $status = 'FAILED'; $data.routing = 'rejected'; $feedback = @('Target has no effects to remove') }
+    elseif ($c -match '^clear ') { $status = 'FAILED'; $data.routing = 'rejected'; $feedback = @('No items were found on player Dev') }
+    elseif ($c -match '^gamemode ') { $status = 'FAILED'; $data.routing = 'no_feedback'; $feedback = @('Command produced no feedback within 4 ticks; pass allowUnverified for silent commands') }
+    elseif ($c -match 'bad-syntax') { $status = 'FAILED'; $data.routing = 'rejected'; $feedback = @('Unknown or incomplete command') }
+    elseif ($c -match 'unloaded-pos') { $status = 'FAILED'; $data.routing = 'rejected'; $feedback = @('That position is not loaded') }
+    elseif ($c -match 'outside-world') { $status = 'FAILED'; $data.routing = 'rejected'; $feedback = @('Cannot place blocks outside of the world') }
+    elseif ($c -match '^data get') { $status = 'FAILED'; $data.routing = 'rejected'; $feedback = @('Nothing changed') }
+}
+if ($Action -eq 'screen.inspect' -and $env:MCCHECK_STUB_MENU_FAIL_NO_PLAYER) {
+    $status = 'FAILED'; $feedback = @('No client player is loaded')
+}
+elseif ($Action -eq 'screen.inspect') {
+    $data.screen = @{ className = 'none'; title = '' }; $data.widgets = @()
+}
+$data.feedback = $feedback
+[pscustomobject]@{ status = $status; message = ''; data = $data } | ConvertTo-Json -Depth 5
+'@
+    return $fixRepo
+}
+
+Case 'fail-fast: newly created crash report mid-spec aborts remaining steps immediately and still runs -QuitAfter' {
+    $fixRepo = New-FixTestRepo 'ff-crash'
+    $game = New-TestGame 'ff-crash'
+    $work = Join-Path $testRoot 'ff-crash/work'
+    $logPath = Join-Path $testRoot 'ff-crash/stub.log'
+    $specPath = Join-Path $testRoot 'ff-crash/crash.spec.json'
+    Write-Text $specPath (@{
+        instance = 'Stub Inst'
+        world = @{ name = 'Run World' }
+        options = @{ settleMs = 0; batchCommands = $false }
+        steps = @(
+            @{ cmd = 'say step1' },
+            @{ cmd = 'trigger-crash' },
+            @{ cmd = 'say step3' },
+            @{ cmd = 'say step4' },
+            @{ cmd = 'say step5' },
+            @{ cmd = 'say step6' },
+            @{ cmd = 'say step7' },
+            @{ cmd = 'say step8' },
+            @{ cmd = 'say step9' },
+            @{ cmd = 'say step10' }
+        )
+        log = @{ failOnErrors = $false }
+    } | ConvertTo-Json -Depth 6)
+    $r = Invoke-Runner @('-Spec', $specPath, '-CmaRepo', $fixRepo, '-GameDir', $game, '-WorkDir', $work, '-Json', '-Transport', 'process') @{ MCCHECK_STUB_LOG = $logPath; MCCHECK_STUB_GAMEDIR = $game }
+    AssertEqual $r.Code 1 'exit code'
+    $report = ConvertFrom-TestJson $r.Out
+    AssertEqual $report.ok $false 'ok'
+    AssertEqual $report.aborted $true 'aborted'
+    AssertEqual $report.abortReason 'crash_report' 'abortReason'
+    $fatal = @($report.results | Where-Object { $_.kind -eq 'fatal' -and $_.name -eq 'crash-report' })
+    AssertEqual $fatal.Count 1 'fatal crash-report row'
+    Assert ($fatal[0].detail -match 'crash-2026-test\.txt') "expected crash filename in detail: $($fatal[0].detail)"
+    $lines = Get-StubLog $logPath
+    AssertEqual (@($lines | Where-Object { $_ -match 'say step[3-9]|say step10' }).Count) 0 'steps 3-10 must never execute'
+    AssertEqual (@($lines | Where-Object { $_ -like 'instance*quit*' }).Count) 2 'pre-quit and post-abort quit both ran'
+}
+
+Case 'fail-fast: pre-existing crash report in crash-reports baseline does NOT abort unrelated run' {
+    $fixRepo = New-FixTestRepo 'ff-baseline'
+    $game = New-TestGame 'ff-baseline'
+    Write-Text (Join-Path $game 'crash-reports/crash-old.txt') 'old crash'
+    $work = Join-Path $testRoot 'ff-baseline/work'
+    $logPath = Join-Path $testRoot 'ff-baseline/stub.log'
+    $specPath = Join-Path $testRoot 'ff-baseline/base.spec.json'
+    Write-Text $specPath (@{
+        instance = 'Stub Inst'
+        world = @{ name = 'Run World' }
+        options = @{ settleMs = 0; batchCommands = $false }
+        steps = @(@{ cmd = 'say one' }, @{ cmd = 'say two' }, @{ cmd = 'say three' })
+        log = @{ failOnErrors = $false }
+    } | ConvertTo-Json -Depth 6)
+    $r = Invoke-Runner @('-Spec', $specPath, '-CmaRepo', $fixRepo, '-GameDir', $game, '-WorkDir', $work, '-Json', '-Transport', 'process') @{ MCCHECK_STUB_LOG = $logPath; MCCHECK_STUB_GAMEDIR = $game }
+    AssertEqual $r.Code 0 "exit code (stderr: $($r.Err))"
+    $report = ConvertFrom-TestJson $r.Out
+    AssertEqual $report.ok $true 'ok'
+    AssertEqual $report.aborted $false 'aborted'
+    AssertEqual $report.abortReason '' 'abortReason'
+    AssertEqual (@(Get-StubLog $logPath | Where-Object { $_ -match 'say (one|two|three)' }).Count) 3 'all steps ran'
+}
+
+Case 'fail-fast: mid-spec disconnect (No client player is loaded) aborts remaining batch chunks and remaining steps' {
+    $discPort = (New-Object Net.Sockets.TcpListener ([Net.IPAddress]::Loopback, 0))
+    $discPort.Start(); $dp = $discPort.LocalEndpoint.Port; $discPort.Stop()
+    $discState = [hashtable]::Synchronized(@{ Prefix = "http://127.0.0.1:$dp/"; Token = $stubToken; Ready = $false; Stop = $false; PlanPosts = 0; StepRanAfter = $false; Log = [System.Collections.ArrayList]::new() })
+    $discServer = {
+        param($State)
+        $listener = [Net.HttpListener]::new(); $listener.Prefixes.Add($State.Prefix); $listener.Start(); $State.Ready = $true
+        $plans = @{}; $reqs = @{}
+        $send = {
+            param($Ctx, [int]$Code, $Obj)
+            $bytes = [Text.Encoding]::UTF8.GetBytes(($Obj | ConvertTo-Json -Depth 10 -Compress))
+            $Ctx.Response.StatusCode = $Code; $Ctx.Response.ContentType = 'application/json'; $Ctx.Response.ContentLength64 = $bytes.Length
+            $Ctx.Response.OutputStream.Write($bytes, 0, $bytes.Length); $Ctx.Response.OutputStream.Close()
+        }
+        while (-not $State.Stop) {
+            $t = $listener.GetContextAsync(); while (-not $t.Wait(100)) { if ($State.Stop) { break } }
+            if ($State.Stop) { break }
+            $ctx = $t.Result; $m = $ctx.Request.HttpMethod; $p = $ctx.Request.Url.AbsolutePath
+            $b = if ($m -eq 'POST') { [IO.StreamReader]::new($ctx.Request.InputStream, [Text.Encoding]::UTF8).ReadToEnd() } else { '' }
+            $State.Log.Add("$m $p") | Out-Null
+            if ($m -eq 'GET' -and $p -eq '/v1/health') { & $send $ctx 200 @{ ok = $true }; continue }
+            if ($m -eq 'GET' -and $p -eq '/v1/status') { & $send $ctx 200 @{ running = $true; armed = $true; maxEventWaitMillis = 1000 }; continue }
+            if ($m -eq 'POST' -and $p -eq '/v1/plans') {
+                $State.PlanPosts++
+                $req = ConvertFrom-Json -InputObject $b -AsHashtable
+                $plans[$req.planId] = @($req.plan.steps)
+                & $send $ctx 202 @{ planId = $req.planId }; continue
+            }
+            if ($m -eq 'GET' -and $p -match '^/v1/plans/([0-9a-f-]{36})$') {
+                & $send $ctx 200 @{ plan = @{ status = 'SUCCEEDED'; message = '' } }; continue
+            }
+            if ($m -eq 'GET' -and $p -match '^/v1/plans/([0-9a-f-]{36})/events$') {
+                $steps = $plans[$Matches[1]]; $ev = @(); $seq = 0
+                foreach ($s in $steps) {
+                    $seq++
+                    if ($seq -eq 2) { $ev += @{ sequence = $seq; type = 'step.failed'; data = @{ stepId = $s.id; reason = 'No client player is loaded' } } }
+                    else { $ev += @{ sequence = $seq; type = 'step.succeeded'; data = @{ stepId = $s.id } } }
+                }
+                & $send $ctx 200 @{ events = $ev; latestSequence = $seq; truncated = $false }; continue
+            }
+            if ($m -eq 'POST' -and $p -eq '/v1/actions') {
+                $req = ConvertFrom-Json -InputObject $b -AsHashtable
+                if ($req.action -eq 'screen.inspect') {
+                    $res = @{ status = 'SUCCEEDED'; message = ''; data = @{ open = $true; class = 'net.minecraft.client.gui.screens.TitleScreen'; title = 'Main Menu'; widgets = @() } }
+                } else {
+                    if ($req.action -eq 'command' -and $req.arguments.command -eq 'after-batch') { $State.StepRanAfter = $true }
+                    $res = @{ status = 'SUCCEEDED'; message = ''; data = @{ routing = 'local'; feedback = @('ok') } }
+                }
+                $reqs[$req.requestId] = $res
+                & $send $ctx 202 @{ requestId = $req.requestId }; continue
+            }
+            if ($m -eq 'GET' -and $p -match '^/v1/requests/([0-9a-f-]{36})$') {
+                & $send $ctx 200 @{ result = $reqs[$Matches[1]] }; continue
+            }
+            & $send $ctx 404 @{ error = "no route $m $p" }
+        }
+        $listener.Stop()
+    }
+    $discPs = [powershell]::Create(); $null = $discPs.AddScript($discServer.ToString()).AddArgument($discState); $discH = $discPs.BeginInvoke()
+    $dl = [DateTime]::UtcNow.AddSeconds(10); while (-not $discState.Ready -and [DateTime]::UtcNow -lt $dl) { Start-Sleep -Milliseconds 50 }
+    try {
+        $fixRepo = New-FixTestRepo 'ff-disc'
+        Write-Text (Join-Path $fixRepo 'scripts/cma-instance-bridge.ps1') @'
+function Resolve-CmaInstanceBridge {
+    param([string]$InstanceName, [string]$PrismRoot = '')
+    [pscustomobject]@{ GameRoot = ''; TokenFile = $env:MCCHECK_STUB_TOKENFILE; BaseUrl = $env:MCCHECK_STUB_BASEURL }
+}
+'@
+        $game = New-TestGame 'ff-disc'; $work = Join-Path $testRoot 'ff-disc/work'; $logPath = Join-Path $testRoot 'ff-disc/stub.log'
+        $specPath = Join-Path $testRoot 'ff-disc/disc.spec.json'
+        Write-Text $specPath (@{
+            instance = 'Stub Inst'
+            world = @{ name = 'Run World' }
+            options = @{ settleMs = 0; chunk = 2 }
+            steps = @(
+                @{ cmd = 'say one' },
+                @{ cmd = 'say two' },
+                @{ cmd = 'say three' },
+                @{ cmd = 'say four' },
+                @{ action = @{ id = 'command'; args = @{ command = 'after-batch' }; name = 'should not run' } }
+            )
+            log = @{ failOnErrors = $false }
+        } | ConvertTo-Json -Depth 6)
+        $r = Invoke-Runner @('-Spec', $specPath, '-CmaRepo', $fixRepo, '-GameDir', $game, '-WorkDir', $work, '-Json', '-Transport', 'http') @{ MCCHECK_STUB_LOG = $logPath; MCCHECK_STUB_GAMEDIR = $game; MCCHECK_STUB_TOKENFILE = $stubTokenFile; MCCHECK_STUB_BASEURL = "http://127.0.0.1:$dp" }
+        AssertEqual $r.Code 1 'exit code'
+        $report = ConvertFrom-TestJson $r.Out
+        AssertEqual $report.ok $false 'ok'
+        AssertEqual $report.aborted $true 'aborted'
+        AssertEqual $report.abortReason 'client_disconnected' 'abortReason'
+        AssertEqual $discState.PlanPosts 1 'only chunk 1 posted'
+        AssertEqual $discState.StepRanAfter $false 'step after disconnected batch must not run'
+        $fatal = @($report.results | Where-Object { $_.kind -eq 'fatal' -and $_.name -eq 'client-disconnected' })
+        AssertEqual $fatal.Count 1 'fatal client-disconnected row'
+        Assert ($fatal[0].detail -match 'TitleScreen') "screen enriched in detail: $($fatal[0].detail)"
+    } finally {
+        $discState.Stop = $true; try { $null = $discPs.EndInvoke($discH) } catch { $null = $_ }; $discPs.Dispose()
+    }
+}
+
+Case 'fail-fast: intentional client.disconnect followed by menu inspection and screen.enter_world does NOT trigger false disconnect abort' {
+    $fixRepo = New-FixTestRepo 'ff-intentional'
+    $game = New-TestGame 'ff-intentional'
+    $work = Join-Path $testRoot 'ff-intentional/work'
+    $logPath = Join-Path $testRoot 'ff-intentional/stub.log'
+    $specPath = Join-Path $testRoot 'ff-intentional/intent.spec.json'
+    Write-Text $specPath (@{
+        instance = 'Stub Inst'
+        world = @{ name = 'Run World' }
+        options = @{ settleMs = 0; batchCommands = $false }
+        steps = @(
+            @{ action = @{ id = 'client.disconnect' } },
+            @{ action = @{ id = 'screen.inspect' } },
+            @{ action = @{ id = 'screen.enter_world'; args = @{ name = 'Run World' } } },
+            @{ cmd = 'no-world-error' },
+            @{ action = @{ id = 'wait.world'; args = @{ timeoutTicks = 40 } } },
+            @{ cmd = 'say back' }
+        )
+        log = @{ failOnErrors = $false }
+    } | ConvertTo-Json -Depth 6)
+    $r = Invoke-Runner @('-Spec', $specPath, '-CmaRepo', $fixRepo, '-GameDir', $game, '-WorkDir', $work, '-Json', '-Transport', 'process') @{ MCCHECK_STUB_LOG = $logPath; MCCHECK_STUB_GAMEDIR = $game; MCCHECK_STUB_MENU_FAIL_NO_PLAYER = '1' }
+    AssertEqual $r.Code 0 "exit code (stderr: $($r.Err))"
+    $report = ConvertFrom-TestJson $r.Out
+    AssertEqual $report.ok $true 'ok'
+    AssertEqual $report.aborted $false 'aborted'
+    AssertEqual (@(Get-StubLog $logPath | Where-Object { $_ -match 'say back' }).Count) 1 'step after re-entry ran'
+}
+
+Case 'fail-fast: log.failOnCrash=false warns without aborting, and pre-quit crash is excluded by refreshed baseline' {
+    $fixRepo = New-FixTestRepo 'ff-failoncrash'
+    $game = New-TestGame 'ff-failoncrash'
+    $work = Join-Path $testRoot 'ff-failoncrash/work'
+    $logPath = Join-Path $testRoot 'ff-failoncrash/stub.log'
+    $specPath = Join-Path $testRoot 'ff-failoncrash/noabort.spec.json'
+    Write-Text $specPath (@{
+        instance = 'Stub Inst'
+        world = @{ name = 'Run World' }
+        options = @{ settleMs = 0; batchCommands = $false }
+        steps = @(@{ cmd = 'trigger-crash' }, @{ cmd = 'say continued' })
+        log = @{ mustMatch = @('__none__'); failOnErrors = $false; failOnCrash = $false }
+    } | ConvertTo-Json -Depth 6)
+    $r = Invoke-Runner @('-Spec', $specPath, '-CmaRepo', $fixRepo, '-GameDir', $game, '-WorkDir', $work, '-Json', '-Transport', 'process') @{ MCCHECK_STUB_LOG = $logPath; MCCHECK_STUB_GAMEDIR = $game }
+    AssertEqual $r.Code 0 "failOnCrash=false should not fail (stderr: $($r.Err))"
+    $rep = ConvertFrom-TestJson $r.Out
+    AssertEqual $rep.aborted $false 'must not abort when failOnCrash=false'
+    AssertEqual (@(Get-StubLog $logPath | Where-Object { $_ -match 'say continued' }).Count) 1 'continued after crash'
+    Assert ((@($rep.results | Where-Object { $_.kind -eq 'crash' -and $_.status -eq 'WARN' }).Count) -ge 1) 'crash logged as WARN'
+
+    # Crash report written during pre-quit must be ignored after baseline refresh before ready.
+    $game2 = New-TestGame 'ff-prequit-crash'
+    $log2 = Join-Path $testRoot 'ff-prequit-crash/stub.log'
+    $spec2 = Join-Path $testRoot 'ff-prequit-crash/prequit.spec.json'
+    Write-Text $spec2 (@{
+        instance = 'Stub Inst'
+        world = @{ name = 'Run World' }
+        options = @{ settleMs = 0; batchCommands = $false }
+        steps = @(@{ cmd = 'say ok' })
+        log = @{ mustMatch = @('__none__'); failOnErrors = $false }
+    } | ConvertTo-Json -Depth 6)
+    $r2 = Invoke-Runner @('-Spec', $spec2, '-CmaRepo', $fixRepo, '-GameDir', $game2, '-WorkDir', $work, '-Json', '-Transport', 'process') @{ MCCHECK_STUB_LOG = $log2; MCCHECK_STUB_GAMEDIR = $game2; MCCHECK_STUB_PREQUIT_CRASH = '1' }
+    AssertEqual $r2.Code 0 "pre-quit crash should be excluded by refreshed baseline (stderr: $($r2.Err))"
+    $rep2 = ConvertFrom-TestJson $r2.Out
+    AssertEqual $rep2.aborted $false 'not aborted'
+    AssertEqual (@($rep2.crashes).Count) 0 'pre-quit crash excluded from crashes'
+}
+
+Case 'http: plan poll clamps waitMillis, cancels on timeout, and detects mid-response socket drop' {
+    Use-StubHttp; $stub.PlanHang = $true; $script:McChunkTimeoutSeconds = 1
+    try {
+        $file = Join-Path $testRoot 'http/hang-clamp.txt'; Write-Text $file "say a`n"
+        $r = Invoke-McTransportCall -Ctx $httpCtx -Call (Get-McBatchCall $httpCtx $file) -TimeoutSec 60
+    } finally { $script:McChunkTimeoutSeconds = 600 }
+    AssertEqual $r.ExitCode 1 'exit 1'
+    AssertEqual $r.Json.chunks[0].status 'TIMED_OUT' 'chunk status TIMED_OUT (not REQUEST_FAILED)'
+    AssertEqual (Get-StubRequests '/plans/.*/cancel').Count 1 'plan cancel POSTed on timeout'
+    Assert ($r.Json.chunks[0].message -match 'chunk timeout') "binding timeout labeled: $($r.Json.chunks[0].message)"
+
+    # Mid-response socket drop triggers bridge-lost check (confirmed dead on dead port; immune on live 200 stub).
+    $dead = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0); $dead.Start(); $dp = $dead.LocalEndpoint.Port; $dead.Stop()
+    Set-McTransport http @{ BaseUrl = "http://127.0.0.1:$dp"; TokenFile = $stubTokenFile }
+    Assert (Test-McBridgeLostResult -Ctx $httpCtx -Result @{ ExitCode = 1; TimedOut = $false; Text = 'CMA bridge request failed: The response ended prematurely.' } -ProbeTimeoutSec 1) 'ended prematurely detected'
+    Assert (Test-McBridgeLostResult -Ctx $httpCtx -Result @{ ExitCode = 1; TimedOut = $false; Text = 'CMA bridge request failed: An error occurred while sending the request.' } -ProbeTimeoutSec 1) 'sending the request detected'
+    Use-StubHttp
+    Assert (-not (Test-McBridgeLostResult -Ctx $httpCtx -Result @{ ExitCode = 1; TimedOut = $false; Text = 'CMA bridge request failed: The response ended prematurely.' } -ProbeTimeoutSec 1)) 'live bridge probe keeps transient error non-fatal'
+    Assert (-not (Test-McBridgeLostResult -Ctx $httpCtx -Result @{ ExitCode = 1; TimedOut = $false; Text = 'CMA bridge request failed: HTTP 400 unknown argument' } -ProbeTimeoutSec 1)) 'HTTP 400 never triggers bridge-lost'
+}
+
+Case 'fail-fast: options.failFastOnDisconnect=false opts out of disconnect abort while still aborting on new crash reports' {
+    $fixRepo = New-FixTestRepo 'ff-optout'
+    $game = New-TestGame 'ff-optout'
+    $work = Join-Path $testRoot 'ff-optout/work'
+    $logPath = Join-Path $testRoot 'ff-optout/stub.log'
+    $specPath = Join-Path $testRoot 'ff-optout/optout.spec.json'
+    Write-Text $specPath (@{
+        instance = 'Stub Inst'
+        world = @{ name = 'Run World' }
+        options = @{ settleMs = 0; batchCommands = $false; failFastOnDisconnect = $false }
+        steps = @(
+            @{ cmd = 'disconnect-error' },
+            @{ cmd = 'say continued' }
+        )
+        log = @{ failOnErrors = $false }
+    } | ConvertTo-Json -Depth 6)
+    $r = Invoke-Runner @('-Spec', $specPath, '-CmaRepo', $fixRepo, '-GameDir', $game, '-WorkDir', $work, '-Json', '-Transport', 'process') @{ MCCHECK_STUB_LOG = $logPath; MCCHECK_STUB_GAMEDIR = $game }
+    AssertEqual $r.Code 0 'opt-out run does not abort or fail on disconnect warning'
+    $report = ConvertFrom-TestJson $r.Out
+    AssertEqual $report.aborted $false 'aborted'
+    AssertEqual (@(Get-StubLog $logPath | Where-Object { $_ -match 'say continued' }).Count) 1 'continued past disconnect error'
+
+    # Still aborts on a new crash report even when failFastOnDisconnect=false.
+    $specCrash = Join-Path $testRoot 'ff-optout/optout-crash.spec.json'
+    Write-Text $specCrash (@{
+        instance = 'Stub Inst'
+        world = @{ name = 'Run World' }
+        options = @{ settleMs = 0; batchCommands = $false; failFastOnDisconnect = $false }
+        steps = @(
+            @{ cmd = 'trigger-crash' },
+            @{ cmd = 'say after-crash' }
+        )
+        log = @{ failOnErrors = $false }
+    } | ConvertTo-Json -Depth 6)
+    $logCrash = Join-Path $testRoot 'ff-optout/crash.log'
+    $r2 = Invoke-Runner @('-Spec', $specCrash, '-CmaRepo', $fixRepo, '-GameDir', $game, '-WorkDir', $work, '-Json', '-Transport', 'process') @{ MCCHECK_STUB_LOG = $logCrash; MCCHECK_STUB_GAMEDIR = $game }
+    AssertEqual $r2.Code 1 'crash report still aborts'
+    $rep2 = ConvertFrom-TestJson $r2.Out
+    AssertEqual $rep2.aborted $true 'aborted on crash'
+    AssertEqual $rep2.abortReason 'crash_report' 'abortReason'
+    AssertEqual (@(Get-StubLog $logCrash | Where-Object { $_ -match 'say after-crash' }).Count) 0 'did not run after crash'
+}
+
+Case 'warnings: benign vanilla setup/reset no-op rejections are counted in suppressedWarnings without inflating warn count' {
+    Assert (Test-McBenignCommandNoOp 'fill 0 0 0 1 1 1 air' 'Minecraft rejected the command: No blocks were filled') 'fill no-op'
+    Assert (Test-McBenignCommandNoOp 'setblock 0 0 0 stone' 'Minecraft rejected the command: Could not set the block') 'setblock no-op'
+    Assert (Test-McBenignCommandNoOp 'kill @e[type=item]' 'Minecraft rejected the command: No entity was found') 'kill no-op'
+    Assert (Test-McBenignCommandNoOp 'data merge entity @s {}' 'Nothing changed. The specified properties already have these values') 'nothing changed'
+    Assert (Test-McBenignCommandNoOp 'difficulty peaceful' 'The difficulty did not change') 'difficulty no-op'
+    Assert (Test-McBenignCommandNoOp 'effect clear @s' 'Target has no effects to remove') 'effect no-op'
+    Assert (Test-McBenignCommandNoOp 'clear @s' 'No items were found on player Dev') 'clear no-op'
+    Assert (Test-McBenignCommandNoOp 'gamemode creative' 'Command produced no feedback within 4 ticks; pass allowUnverified for silent commands') 'silent gamemode'
+
+    $fixRepo = New-FixTestRepo 'warn-benign'
+    $game = New-TestGame 'warn-benign'
+    $work = Join-Path $testRoot 'warn-benign/work'
+    $logPath = Join-Path $testRoot 'warn-benign/stub.log'
+    $specPath = Join-Path $testRoot 'warn-benign/benign.spec.json'
+    Write-Text $specPath (@{
+        instance = 'Stub Inst'
+        world = @{ name = 'Run World' }
+        options = @{ settleMs = 0; batchCommands = $false }
+        setup = @(
+            'noop-fill',
+            'noop-setblock',
+            'kill @e[type=item]',
+            'noop-nothing',
+            'difficulty peaceful',
+            'effect clear @s',
+            'clear @s',
+            'gamemode creative'
+        )
+        steps = @(@{ cmd = 'say done' })
+        log = @{ mustMatch = @('__none__'); failOnErrors = $false }
+    } | ConvertTo-Json -Depth 6)
+    $r = Invoke-Runner @('-Spec', $specPath, '-CmaRepo', $fixRepo, '-GameDir', $game, '-WorkDir', $work, '-Json', '-Transport', 'process') @{ MCCHECK_STUB_LOG = $logPath; MCCHECK_STUB_GAMEDIR = $game }
+    AssertEqual $r.Code 0 "exit code (stderr: $($r.Err))"
+    $report = ConvertFrom-TestJson $r.Out
+    AssertEqual $report.counts.warn 0 'warn count'
+    AssertEqual $report.counts.fail 0 'fail count'
+    AssertEqual $report.counts.suppressedWarnings 8 'suppressedWarnings count'
+    AssertEqual @($report.suppressed).Count 8 'suppressed audit list recorded'
+    $formatted = (Format-McReport $report) -join "`n"
+    Assert ($formatted -match '8 suppressed') "footer shows suppressed count: $formatted"
+}
+
+Case 'warnings: real command errors, required commands, strictCommands, and check/checkData expectations are NEVER suppressed' {
+    Assert (-not (Test-McBenignCommandNoOp 'fill 0 0 0 1 1 1 air' 'Unknown or incomplete command')) 'syntax error'
+    Assert (-not (Test-McBenignCommandNoOp 'fill 0 0 0 1 1 1 air' 'Incorrect argument for command')) 'incorrect arg'
+    Assert (-not (Test-McBenignCommandNoOp 'setblock 9999 64 9999 stone' 'That position is not loaded')) 'unloaded chunk'
+    Assert (-not (Test-McBenignCommandNoOp 'setblock 0 500 0 stone' 'Cannot place blocks outside of the world')) 'outside world'
+    Assert (-not (Test-McBenignCommandNoOp 'summon minecraft:pig' 'No entity was found')) 'summon verb rejected'
+    Assert (-not (Test-McBenignCommandNoOp 'execute as @e[tag=x] run say hi' 'No entity was found')) 'execute verb rejected'
+    Assert (-not (Test-McBenignCommandNoOp 'kill @e[type=item]' 'No client player is loaded')) 'disconnect never benign'
+    Assert (-not (Test-McBenignCommandNoOp 'kill @e[type=item]' 'Player disconnected before paced command could be sent')) 'paced disconnect never benign'
+    Assert (-not (Test-McBenignCommandNoOp 'tp @e[tag=foo] 0 64 0' 'No entity was found')) 'tp verb rejected'
+    Assert (-not (Test-McBenignCommandNoOp 'data merge entity @e[tag=foo,limit=1] {}' 'No entity was found')) 'data merge verb rejected'
+    Assert (-not (Test-McBenignCommandNoOp 'setblock 0 500 0 stone' 'Cannot place blocks out of this world')) 'out of this world never benign'
+    Assert (-not (Test-McBenignCommandNoOp 'advancement grant @s only minecraft:story/root' 'Command produced no feedback within 4 ticks')) 'advancement not in silent allowlist'
+    Assert (-not (Test-McBenignCommandNoOp 'recipe give @s *' 'Command produced no feedback within 4 ticks')) 'recipe not in silent allowlist'
+    Assert (-not (Test-McBenignCommandNoOp 'function mypack:setup' 'Command produced no feedback within 4 ticks')) 'function not in silent allowlist'
+    Assert (-not (Test-McBenignCommandNoOp 'unknowncmd' 'Command produced no feedback within 4 ticks')) 'unknown silent command never benign'
+
+    $fixRepo = New-FixTestRepo 'warn-real'
+    $game = New-TestGame 'warn-real'
+    $work = Join-Path $testRoot 'warn-real/work'
+    $logPath = Join-Path $testRoot 'warn-real/stub.log'
+
+    $specWarn = Join-Path $testRoot 'warn-real/warn.spec.json'
+    Write-Text $specWarn (@{
+        instance = 'Stub Inst'
+        world = @{ name = 'Run World' }
+        options = @{ settleMs = 0; batchCommands = $false; checkRetries = 0 }
+        steps = @(
+            @{ cmd = 'bad-syntax' },
+            @{ cmd = 'unloaded-pos' },
+            @{ cmd = 'outside-world' },
+            @{ cmd = 'summon minecraft:pig' },
+            @{ cmd = 'execute as @e[tag=missing] run say hi' },
+            @{ cmd = 'noop-fill'; required = $true },
+            @{ check = @{ name = 'chk'; execute = 'if block 0 0 0 stone' } },
+            @{ checkData = @{ name = 'chkData'; command = 'data get entity @s Pos'; expectContains = '0' } }
+        )
+        log = @{ mustMatch = @('__none__'); failOnErrors = $false }
+    } | ConvertTo-Json -Depth 6)
+    $r = Invoke-Runner @('-Spec', $specWarn, '-CmaRepo', $fixRepo, '-GameDir', $game, '-WorkDir', $work, '-Json', '-Transport', 'process') @{ MCCHECK_STUB_LOG = $logPath; MCCHECK_STUB_GAMEDIR = $game }
+    AssertEqual $r.Code 1 'exit code'
+    $rep = ConvertFrom-TestJson $r.Out
+    AssertEqual $rep.counts.warn 5 '5 real warnings unsuppressed'
+    AssertEqual $rep.counts.fail 3 'required noop-fill + check + checkData all FAIL'
+    AssertEqual $rep.counts.suppressedWarnings 0 'nothing suppressed'
+
+    $specStrict = Join-Path $testRoot 'warn-real/strict.spec.json'
+    Write-Text $specStrict (@{
+        instance = 'Stub Inst'
+        world = @{ name = 'Run World' }
+        options = @{ settleMs = 0; batchCommands = $false; strictCommands = $true }
+        steps = @(@{ cmd = 'noop-fill' })
+        log = @{ failOnErrors = $false }
+    } | ConvertTo-Json -Depth 6)
+    $r2 = Invoke-Runner @('-Spec', $specStrict, '-CmaRepo', $fixRepo, '-GameDir', $game, '-WorkDir', $work, '-Json', '-Transport', 'process') @{ MCCHECK_STUB_LOG = $logPath; MCCHECK_STUB_GAMEDIR = $game }
+    AssertEqual $r2.Code 1 'strictCommands fails on noop-fill'
+    $rep2 = ConvertFrom-TestJson $r2.Out
+    AssertEqual $rep2.counts.fail 1 'strictCommands fail count'
+    AssertEqual $rep2.counts.suppressedWarnings 0 'strictCommands suppresses nothing'
+}
+
+Case 'install-mod: alreadyInstalled reports already installed (sha256 match)' {
+    $fixRepo = New-FixTestRepo 'inst-already'
+    $game = New-TestGame 'inst-already'
+    $work = Join-Path $testRoot 'inst-already/work'
+    $logPath = Join-Path $testRoot 'inst-already/stub.log'
+    $jar = Join-Path $testRoot 'inst-already/mymod-1.0.jar'; Write-Text $jar 'jar'
+    $specPath = Join-Path $testRoot 'inst-already/inst.spec.json'
+    Write-Text $specPath (@{
+        instance = 'Stub Inst'
+        world = @{ name = 'Run World' }
+        options = @{ settleMs = 0 }
+        steps = @(@{ cmd = 'say hi' })
+        log = @{ failOnErrors = $false }
+    } | ConvertTo-Json -Depth 6)
+    $r = Invoke-Runner @('-Spec', $specPath, '-CmaRepo', $fixRepo, '-GameDir', $game, '-WorkDir', $work, '-Jar', $jar, '-Json', '-Transport', 'process') @{ MCCHECK_STUB_LOG = $logPath; MCCHECK_STUB_GAMEDIR = $game; MCCHECK_STUB_ALREADY_INSTALLED = '1' }
+    AssertEqual $r.Code 0 "exit code (stderr: $($r.Err))"
+    $rep = ConvertFrom-TestJson $r.Out
+    $inst = @($rep.results | Where-Object { $_.kind -eq 'install' })
+    AssertEqual $inst.Count 1 'install row'
+    AssertEqual $inst[0].status 'INFO' 'install status'
+    AssertEqual $inst[0].detail 'already installed (sha256 match)' 'install detail'
 }
 
 $stub.Stop = $true

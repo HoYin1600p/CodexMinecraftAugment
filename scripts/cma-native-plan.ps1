@@ -21,6 +21,7 @@ param(
     [ValidateSet('continue', 'stop')][string]$OnFailure = 'continue',
     [switch]$Json,
     [ValidateRange(30, 7200)][int]$ChunkTimeoutSeconds = 600,
+    [ValidateRange(1, 600)][int]$RequestTimeoutSeconds = 30,
     # Wait between retries of an HTTP 429 when the bridge sends no Retry-After header.
     [ValidateRange(0.01, 60)][double]$RateLimitDelaySeconds = 5
 )
@@ -80,8 +81,13 @@ function Wait-PostBudget {
 }
 
 function Invoke-PlanRequest {
-    param([string]$Method, [string]$Path, [string]$Body = '')
-    $parameters = @{ Uri = $BaseUrl + $Path; Method = $Method; Headers = $headers }
+    param([string]$Method, [string]$Path, [string]$Body = '', [int]$TimeoutSeconds = 0)
+    $effectiveTimeout = if ($TimeoutSeconds -gt 0) {
+        [Math]::Max(1, $TimeoutSeconds)
+    } else {
+        [Math]::Max(1, $RequestTimeoutSeconds)
+    }
+    $parameters = @{ Uri = $BaseUrl + $Path; Method = $Method; Headers = $headers; TimeoutSec = $effectiveTimeout }
     if ($Method -eq 'POST') {
         $parameters.ContentType = 'application/json; charset=utf-8'
         $parameters.Body = $Body
@@ -143,7 +149,16 @@ $script:terminalStatuses = @('SUCCEEDED', 'FAILED', 'CANCELLED', 'NEEDS_ATTENTIO
 function Wait-PlanTerminal {
     param([string]$Id = $PlanId, [DateTimeOffset]$Deadline = [DateTimeOffset]::MaxValue)
     do {
-        $snapshot = Invoke-PlanRequest GET "/v1/plans/$Id`?waitMillis=$(Get-EffectiveWaitMillis)"
+        $effectiveWait = Get-EffectiveWaitMillis
+        $pollTimeout = [Math]::Max(5, [int][Math]::Ceiling($effectiveWait / 1000.0) + 10)
+        if ($Deadline -lt [DateTimeOffset]::MaxValue) {
+            $remainingMs = ($Deadline - [DateTimeOffset]::UtcNow).TotalMilliseconds
+            if ($remainingMs -le 0) { return $null }
+            $effectiveWait = [Math]::Min($effectiveWait, [Math]::Max(250, [int]($remainingMs - 500)))
+            $remainingSeconds = [Math]::Max(1, [int][Math]::Ceiling($remainingMs / 1000.0))
+            $pollTimeout = [Math]::Max(1, [Math]::Min($remainingSeconds, [int][Math]::Ceiling($effectiveWait / 1000.0) + 10))
+        }
+        $snapshot = Invoke-PlanRequest GET "/v1/plans/$Id`?waitMillis=$effectiveWait" -TimeoutSeconds $pollTimeout
         $status = [string]$snapshot.plan.status
         if ($status -in $script:terminalStatuses) { break }
         if ([DateTimeOffset]::UtcNow -ge $Deadline) { return $null }
@@ -254,7 +269,7 @@ function Invoke-CommandChunk {
         $null = Invoke-PlanRequest POST '/v1/plans' $body
         $snapshot = Wait-PlanTerminal -Id $id -Deadline ([DateTimeOffset]::UtcNow.AddSeconds($ChunkTimeoutSeconds))
         if ($null -eq $snapshot) {
-            try { $null = Invoke-PlanRequest POST "/v1/plans/$id/cancel" '{}' } catch { }
+            try { $null = Invoke-PlanRequest POST "/v1/plans/$id/cancel" '{}' -TimeoutSeconds ([Math]::Max(1, [Math]::Min(3, $RequestTimeoutSeconds))) } catch { }
             $result.status = 'TIMED_OUT'
             $result.message = "Chunk did not finish within $ChunkTimeoutSeconds s; cancel requested."
             $result.failed = $Batch.steps.Count
@@ -386,11 +401,13 @@ switch ($Operation) {
     }
     'events' {
         Assert-PlanId
-        $result = Invoke-PlanRequest GET "/v1/plans/$PlanId/events?after=$AfterSequence&limit=$Limit&waitMillis=$(Get-EffectiveWaitMillis)"
+        $eventsWait = Get-EffectiveWaitMillis
+        $eventsTimeout = [Math]::Max(5, [int][Math]::Ceiling($eventsWait / 1000.0) + 10)
+        $result = Invoke-PlanRequest GET "/v1/plans/$PlanId/events?after=$AfterSequence&limit=$Limit&waitMillis=$eventsWait" -TimeoutSeconds $eventsTimeout
     }
     'cancel' {
         Assert-PlanId
-        $result = Invoke-PlanRequest POST "/v1/plans/$PlanId/cancel" '{}'
+        $result = Invoke-PlanRequest POST "/v1/plans/$PlanId/cancel" '{}' -TimeoutSeconds ([Math]::Max(1, [Math]::Min(3, $RequestTimeoutSeconds)))
     }
     'list' {
         $result = Invoke-PlanRequest GET "/v1/plans?limit=$Limit"
