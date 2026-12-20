@@ -1,0 +1,22 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "refmap": "cma.refmap.json",
+  "package": "com.hoyin1600p.cma.edition.mixin.benchmark",
+  "client": [
+    "MinecraftBenchmarkMixin",
+    "ConnectionBenchmarkMixin",
+    "ClientPacketListenerBenchmarkMixin",
+    "GameRendererBenchmarkMixin",
+    "LevelRendererBenchmarkMixin",
+    "SectionRenderDispatcherBenchmarkMixin",
+    "EntityRenderDispatcherBenchmarkMixin",
+    "BlockEntityRenderDispatcherBenchmarkMixin",
+    "ParticleEngineBenchmarkMixin",
+    "BaritoneIdleBenchmarkMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  },
+  "compatibilityLevel": "JAVA_21"
+}

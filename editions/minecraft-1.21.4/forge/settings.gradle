@@ -1,0 +1,12 @@
+pluginManagement {
+    repositories {
+        gradlePluginPortal()
+        maven { url = 'https://maven.minecraftforge.net/' }
+    }
+    def defaults = new Properties()
+    file('../gradle.properties').withInputStream { defaults.load(it) }
+    plugins {
+        id 'net.minecraftforge.gradle' version providers.gradleProperty('forgegradle_version').getOrElse(defaults.getProperty('forgegradle_version'))
+    }
+}
+rootProject.name = 'CodexMinecraftAugment-forge-1.21.4'
