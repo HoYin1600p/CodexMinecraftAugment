@@ -14,6 +14,7 @@ import java.nio.file.Path;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -76,6 +77,7 @@ class RuntimeRegistryPhaseTest {
 
         Path registryFile = tempDir.resolve("runtime").resolve("bridge-instance.json");
         assertTrue(Files.exists(registryFile));
+        byte[] stoppedBytes = Files.readAllBytes(registryFile);
         String written = Files.readString(registryFile);
         assertTrue(written.contains("\"lifecyclePhase\": \"stopped\""));
         assertTrue(written.contains("\"processActive\": false"));
@@ -89,5 +91,6 @@ class RuntimeRegistryPhaseTest {
         assertDoesNotThrow(() -> registry.close(null, null, Map.of()));
         assertDoesNotThrow(() -> registry.tick(null, null, Map::of));
         assertDoesNotThrow(() -> registry.submitWrite("{}"));
+        assertArrayEquals(stoppedBytes, Files.readAllBytes(registryFile));
     }
 }

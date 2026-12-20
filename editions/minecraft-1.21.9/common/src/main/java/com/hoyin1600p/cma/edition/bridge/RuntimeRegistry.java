@@ -90,14 +90,26 @@ public final class RuntimeRegistry {
             return;
         }
         lastPhase = "stopped";
-        String json = GSON.toJson(snapshotSupplier.get());
+        String json = null;
         try {
-            writer.submit(() -> write(json)).get(2, TimeUnit.SECONDS);
-        } catch (ExecutionException | TimeoutException | RejectedExecutionException exception) {
-            write(json);
+            json = GSON.toJson(snapshotSupplier.get());
+            String finalJson = json;
+            writer.submit(() -> write(finalJson)).get(2, TimeUnit.SECONDS);
+        } catch (TimeoutException timeout) {
+            writer.shutdownNow();
+            if (json != null) {
+                write(json);
+            }
+        } catch (ExecutionException | RejectedExecutionException exception) {
+            if (json != null) {
+                write(json);
+            }
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
-            write(json);
+            writer.shutdownNow();
+            if (json != null) {
+                write(json);
+            }
         } finally {
             writer.shutdown();
         }
@@ -112,7 +124,11 @@ public final class RuntimeRegistry {
             return;
         }
         try {
-            writer.execute(() -> write(json));
+            writer.execute(() -> {
+                if (!closed.get()) {
+                    write(json);
+                }
+            });
         } catch (RejectedExecutionException ignored) {
             /* client stopping raced with final tick */
         }

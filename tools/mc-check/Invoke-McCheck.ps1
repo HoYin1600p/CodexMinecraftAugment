@@ -537,22 +537,40 @@ function Invoke-McClick {
         if ($script:McTransport -eq 'http') {
             try {
                 $postLeftWorld = $false
+                $postPhase = ''
+                $statusOk = $false
                 try {
                     $postStatus = Invoke-McBridgeRequest -Ctx $ctx -Method GET -Path '/v1/status' -TimeoutSec 2 -RateLimitWindowSeconds 2
-                    if ($postStatus -and ([string]$postStatus.lifecyclePhase) -eq 'title_screen') {
-                        $postLeftWorld = $true
+                    if ($postStatus) {
+                        $phaseProp = $postStatus.PSObject.Properties['lifecyclePhase']
+                        if ($phaseProp -and $null -ne $phaseProp.Value) { $postPhase = ([string]$phaseProp.Value).Trim() }
+                        $statusOk = $true
                     }
                 } catch { $null = $_ }
-                if (-not $postLeftWorld) {
+                if ($postPhase -in @('title_screen', 'world_loading') -or $postPhase -like 'screen:*') {
+                    $postLeftWorld = $true
+                }
+                elseif (-not $statusOk -or [string]::IsNullOrWhiteSpace($postPhase)) {
                     $postScr = Invoke-McCall (Get-McActionCall $ctx 'screen.inspect' @{} 'screen.inspect') 2
                     if ($postScr -and $postScr.Json -and $postScr.Json['data']) {
                         $postInfo = ConvertTo-McScreenInfo $postScr.Json['data']
-                        if ($postInfo -and $postInfo.Open -and $postInfo.Class -match '(?i)(TitleScreen|DisconnectedScreen|MultiplayerScreen|SelectWorldScreen)') {
+                        if ($postInfo -and $postInfo.Open -and $postInfo.Class -match '(?i)(TitleScreen|DisconnectedScreen|MultiplayerScreen|SelectWorldScreen|ProgressScreen|GenericMessageScreen)') {
                             $postLeftWorld = $true
                         }
                     }
                 }
                 if ($postLeftWorld) { $ctx.ExpectInWorld = $false }
+            } catch { $null = $_ }
+        }
+        elseif ($target.Label -match '(?i)\b(quit|disconnect|title|leave|exit)\b' -or $label -match '(?i)\b(quit|disconnect|title|leave|exit)\b') {
+            try {
+                $postScr = Invoke-McCall (Get-McActionCall $ctx 'screen.inspect' @{} 'screen.inspect') 10
+                if ($postScr -and $postScr.Json -and $postScr.Json['data']) {
+                    $postInfo = ConvertTo-McScreenInfo $postScr.Json['data']
+                    if ($postInfo -and $postInfo.Open -and $postInfo.Class -match '(?i)(TitleScreen|DisconnectedScreen|MultiplayerScreen|SelectWorldScreen|ProgressScreen|GenericMessageScreen)') {
+                        $ctx.ExpectInWorld = $false
+                    }
+                }
             } catch { $null = $_ }
         }
         return
@@ -910,6 +928,9 @@ if ($launched) {
             if ($unwarnedCrashes.Count -gt 0) {
                 foreach ($cPath in $unwarnedCrashes) { [void]$script:WarnedCrashPaths.Add($cPath) }
                 Add-McResult 'crash' "new crash reports: $($unwarnedCrashes.Count)" 'WARN' ($unwarnedCrashes -join '; ')
+            }
+            else {
+                Add-McResult 'crash' 'crashes' 'INFO' "new crash reports: $($crashes.Count) (already warned mid-run)"
             }
         }
     }

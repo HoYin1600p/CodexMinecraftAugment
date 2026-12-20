@@ -1953,11 +1953,19 @@ function New-FixTestRepo([string]$Name) {
 param([Parameter(Position = 0)][string]$Operation, [string]$Instance, [string]$TimeoutSec, [string]$Jar, [string]$Match)
 Add-Content -LiteralPath $env:MCCHECK_STUB_LOG -Value "instance`t$Operation`t$Instance`t$Jar`t$Match" -Encoding utf8
     if ($Operation -eq 'quit') {
+        $qCountFile = Join-Path (Split-Path -Parent $env:MCCHECK_STUB_LOG) 'quit.count'
+        $qn = if (Test-Path -LiteralPath $qCountFile) { [int](Get-Content -LiteralPath $qCountFile) } else { 0 }
+        $qn++; Set-Content -LiteralPath $qCountFile -Value $qn
         if ($env:MCCHECK_STUB_PREQUIT_CRASH) {
             $dir = Join-Path $env:MCCHECK_STUB_GAMEDIR 'crash-reports'
             New-Item -ItemType Directory -Force -Path $dir | Out-Null
             $cp = Join-Path $dir 'crash-prequit.txt'
             if (-not (Test-Path -LiteralPath $cp)) { Set-Content -LiteralPath $cp -Value 'old session' }
+        }
+        if ($env:MCCHECK_STUB_POSTQUIT_CRASH -and $qn -ge 2) {
+            $dir = Join-Path $env:MCCHECK_STUB_GAMEDIR 'crash-reports'
+            New-Item -ItemType Directory -Force -Path $dir | Out-Null
+            Set-Content -LiteralPath (Join-Path $dir 'crash-postquit.txt') -Value 'shutdown crash'
         }
         Write-Output '{"instance":"stub","exited":true}'; exit 0
     }
@@ -2001,11 +2009,27 @@ if ($Action -eq 'command') {
     elseif ($c -match 'outside-world') { $status = 'FAILED'; $data.routing = 'rejected'; $feedback = @('Cannot place blocks outside of the world') }
     elseif ($c -match '^data get') { $status = 'FAILED'; $data.routing = 'rejected'; $feedback = @('Nothing changed') }
 }
-if ($Action -eq 'screen.inspect' -and $env:MCCHECK_STUB_MENU_FAIL_NO_PLAYER) {
+if ($Action -eq 'screen.inspect' -and $env:MCCHECK_STUB_CLICK_QUIT) {
+    $marker = Join-Path (Split-Path -Parent $env:MCCHECK_STUB_LOG) 'click-quit.clicked'
+    if (-not (Test-Path -LiteralPath $marker)) {
+        $data.open = $true; $data.class = 'net.minecraft.client.gui.screens.PauseScreen'; $data.title = 'Game Menu'
+        $data.widgets = @(@{ text = 'Save and Quit to Title'; x = 100; y = 100; width = 120; height = 20; active = $true; visible = $true })
+    } else {
+        $data.open = $true; $data.class = 'net.minecraft.client.gui.screens.TitleScreen'; $data.title = 'Main Menu'; $data.widgets = @()
+    }
+}
+elseif ($Action -eq 'screen.inspect' -and $env:MCCHECK_STUB_CLICK_DONE) {
+    $data.open = $true; $data.class = 'net.minecraft.client.gui.screens.PauseScreen'; $data.title = 'Game Menu'
+    $data.widgets = @(@{ text = 'Done'; x = 100; y = 100; width = 80; height = 20; active = $true; visible = $true })
+}
+elseif ($Action -eq 'screen.inspect' -and $env:MCCHECK_STUB_MENU_FAIL_NO_PLAYER) {
     $status = 'FAILED'; $feedback = @('No client player is loaded')
 }
 elseif ($Action -eq 'screen.inspect') {
     $data.screen = @{ className = 'none'; title = '' }; $data.widgets = @()
+}
+if ($Action -eq 'ui.click' -and $env:MCCHECK_STUB_CLICK_QUIT) {
+    Set-Content -LiteralPath (Join-Path (Split-Path -Parent $env:MCCHECK_STUB_LOG) 'click-quit.clicked') -Value $ArgumentsJson
 }
 $data.feedback = $feedback
 [pscustomobject]@{ status = $status; message = ''; data = $data } | ConvertTo-Json -Depth 5
@@ -2134,6 +2158,7 @@ Case 'fail-fast: mid-spec disconnect (No client player is loaded) aborts remaini
     }
     $discPs = [powershell]::Create(); $null = $discPs.AddScript($discServer.ToString()).AddArgument($discState); $discH = $discPs.BeginInvoke()
     $dl = [DateTime]::UtcNow.AddSeconds(10); while (-not $discState.Ready -and [DateTime]::UtcNow -lt $dl) { Start-Sleep -Milliseconds 50 }
+    Assert $discState.Ready 'disconnect stub listener failed to start'
     try {
         $fixRepo = New-FixTestRepo 'ff-disc'
         Write-Text (Join-Path $fixRepo 'scripts/cma-instance-bridge.ps1') @'
@@ -2220,6 +2245,25 @@ Case 'fail-fast: log.failOnCrash=false warns without aborting, and pre-quit cras
     AssertEqual $rep.aborted $false 'must not abort when failOnCrash=false'
     AssertEqual (@(Get-StubLog $logPath | Where-Object { $_ -match 'say continued' }).Count) 1 'continued after crash'
     AssertEqual (@($rep.results | Where-Object { $_.kind -eq 'crash' -and $_.status -eq 'WARN' }).Count) 1 'exactly 1 crash WARN row (not 2)'
+    AssertEqual (@($rep.results | Where-Object { $_.kind -eq 'crash' -and $_.status -eq 'INFO' }).Count) 1 'exactly 1 end-of-run INFO crash summary row'
+
+    # Post-quit crash when failOnCrash=false emits exactly 1 WARN row (and 0 INFO crash rows).
+    $gamePq = New-TestGame 'ff-postquit-crash'
+    $logPq = Join-Path $testRoot 'ff-postquit-crash/stub.log'
+    $specPq = Join-Path $testRoot 'ff-postquit-crash/postquit.spec.json'
+    Write-Text $specPq (@{
+        instance = 'Stub Inst'
+        world = @{ name = 'Run World' }
+        options = @{ settleMs = 0; batchCommands = $false }
+        steps = @(@{ cmd = 'say ok' })
+        log = @{ mustMatch = @('__none__'); failOnErrors = $false; failOnCrash = $false }
+    } | ConvertTo-Json -Depth 6)
+    $rPq = Invoke-Runner @('-Spec', $specPq, '-CmaRepo', $fixRepo, '-GameDir', $gamePq, '-WorkDir', $work, '-Json', '-Transport', 'process') @{ MCCHECK_STUB_LOG = $logPq; MCCHECK_STUB_GAMEDIR = $gamePq; MCCHECK_STUB_POSTQUIT_CRASH = '1' }
+    AssertEqual $rPq.Code 0 "post-quit crash with failOnCrash=false should not fail (stderr: $($rPq.Err))"
+    $repPq = ConvertFrom-TestJson $rPq.Out
+    AssertEqual $repPq.aborted $false 'post-quit crash must not abort when failOnCrash=false'
+    AssertEqual (@($repPq.results | Where-Object { $_.kind -eq 'crash' -and $_.status -eq 'WARN' }).Count) 1 'post-quit crash emits exactly 1 WARN row'
+    AssertEqual (@($repPq.results | Where-Object { $_.kind -eq 'crash' -and $_.status -eq 'INFO' }).Count) 0 'post-quit crash emits no already-warned INFO row'
 
     # Crash report written during pre-quit must be ignored after baseline refresh before ready.
     $game2 = New-TestGame 'ff-prequit-crash'
@@ -2319,6 +2363,8 @@ Case 'warnings: benign vanilla setup/reset no-op rejections are counted in suppr
     Assert (Test-McBenignCommandNoOp 'effect clear @s' 'Command rejected: Unable to clear effects') 'Edition unable to clear effects no-op'
     Assert (Test-McBenignCommandNoOp 'clear @s' 'status=FAILED routing=rejected | Command rejected: No items were found on player Dev') 'Edition wrapped Command rejected no-op'
     Assert (Test-McBenignCommandNoOp 'tag @s remove foo' 'Command rejected: No entity was found') 'tag remove no-op'
+    Assert (Test-McBenignCommandNoOp 'tag @e[type=item, tag=x] remove foo' 'No entity was found') 'tag remove with spaced selector'
+    Assert (Test-McBenignCommandNoOp 'tag @e[type=item, tag=x] remove foo' 'Command rejected: No entity was found') 'Edition tag remove with spaced selector'
 
     $fixRepo = New-FixTestRepo 'warn-benign'
     $game = New-TestGame 'warn-benign'
@@ -2373,6 +2419,8 @@ Case 'warnings: real command errors, required commands, strictCommands, and chec
     Assert (-not (Test-McBenignCommandNoOp 'tp @e[tag=foo] 0 64 0' 'Command rejected: No entity was found')) 'Edition tp verb rejected never benign'
     Assert (-not (Test-McBenignCommandNoOp 'tag @e[tag=remove_me] add x' 'No entity was found')) 'tag add with remove_me selector never benign'
     Assert (-not (Test-McBenignCommandNoOp 'tag @e[tag=remove_me] add x' 'Command rejected: No entity was found')) 'Edition tag add with remove_me selector never benign'
+    Assert (-not (Test-McBenignCommandNoOp 'clear @s' 'Command rejected: bad | No entity was found.')) 'pipe without status= wrapper must not be split or suppressed'
+    Assert (-not (Test-McBenignCommandNoOp 'fill 0 0 0 1 1 1 air' 'Command rejected: bad | No blocks were filled.')) 'pipe without status= wrapper (fill) must not be split or suppressed'
 
     $fixRepo = New-FixTestRepo 'warn-real'
     $game = New-TestGame 'warn-real'
@@ -2494,6 +2542,7 @@ Case 'click-to-title: Fabric obfuscated class_442 clears ExpectInWorld via /v1/s
     }
     $tPs = [powershell]::Create(); $null = $tPs.AddScript($tServer.ToString()).AddArgument($tState); $tH = $tPs.BeginInvoke()
     $tl = [DateTime]::UtcNow.AddSeconds(10); while (-not $tState.Ready -and [DateTime]::UtcNow -lt $tl) { Start-Sleep -Milliseconds 50 }
+    Assert $tState.Ready 'click-to-title stub listener failed to start'
     try {
         $fixRepo = New-FixTestRepo 'click-title-442'
         Write-Text (Join-Path $fixRepo 'scripts/cma-instance-bridge.ps1') @'
@@ -2522,6 +2571,210 @@ function Resolve-CmaInstanceBridge {
         Assert ($tState.StatusCallsAfterClick -ge 1) 'expected /v1/status probe after clickWidget'
     } finally {
         $tState.Stop = $true; try { $null = $tPs.EndInvoke($tH) } catch { $null = $_ }; $tPs.Dispose()
+    }
+}
+
+Case 'click-to-title: Fabric Intermediary screen:class_419, /v1/status fallback, and playable skip-inspect' {
+    $tPort = (New-Object Net.Sockets.TcpListener ([Net.IPAddress]::Loopback, 0))
+    $tPort.Start(); $tp = $tPort.LocalEndpoint.Port; $tPort.Stop()
+    $tState = [hashtable]::Synchronized(@{
+        Prefix = "http://127.0.0.1:$tp/"; Token = $stubToken; Ready = $false; Stop = $false
+        StatusMode = 'phase'; Phase = 'playable'; PostPhase = 'screen:class_419'; PostClass = 'net.minecraft.client.gui.screens.DisconnectedScreen'
+        Clicked = $false; InspectAfterClick = 0; StatusAfterClick = 0; ButtonText = 'Save and Quit to Title'; CommandFailsNoPlayer = $true
+    })
+    $tServer = {
+        param($State)
+        $listener = [Net.HttpListener]::new(); $listener.Prefixes.Add($State.Prefix); $listener.Start(); $State.Ready = $true
+        $reqs = @{}
+        $send = {
+            param($Ctx, [int]$Code, $Obj)
+            $bytes = [Text.Encoding]::UTF8.GetBytes(($Obj | ConvertTo-Json -Depth 10 -Compress))
+            $Ctx.Response.StatusCode = $Code; $Ctx.Response.ContentType = 'application/json'; $Ctx.Response.ContentLength64 = $bytes.Length
+            $Ctx.Response.OutputStream.Write($bytes, 0, $bytes.Length); $Ctx.Response.OutputStream.Close()
+        }
+        while (-not $State.Stop) {
+            $t = $listener.GetContextAsync(); while (-not $t.Wait(100)) { if ($State.Stop) { break } }
+            if ($State.Stop) { break }
+            $ctx = $t.Result; $m = $ctx.Request.HttpMethod; $p = $ctx.Request.Url.AbsolutePath
+            $b = if ($m -eq 'POST') { [IO.StreamReader]::new($ctx.Request.InputStream, [Text.Encoding]::UTF8).ReadToEnd() } else { '' }
+            if ($m -eq 'GET' -and $p -eq '/v1/health') { & $send $ctx 200 @{ ok = $true }; continue }
+            if ($m -eq 'GET' -and $p -eq '/v1/status') {
+                if ($State.Clicked) { $State.StatusAfterClick++ }
+                if ($State.StatusMode -eq 'fail') { & $send $ctx 500 @{ error = 'status unavailable' }; continue }
+                if ($State.StatusMode -eq 'blank') { & $send $ctx 200 @{ running = $true; armed = $true; maxEventWaitMillis = 1000 }; continue }
+                & $send $ctx 200 @{ running = $true; armed = $true; maxEventWaitMillis = 1000; lifecyclePhase = $State.Phase }; continue
+            }
+            if ($m -eq 'POST' -and $p -eq '/v1/actions') {
+                $req = ConvertFrom-Json -InputObject $b -AsHashtable
+                if ($req.action -eq 'screen.inspect') {
+                    if (-not $State.Clicked) {
+                        $res = @{ status = 'SUCCEEDED'; message = ''; data = @{ open = $true; class = 'net.minecraft.class_433'; title = 'Game Menu'; widgets = @(@{ text = $State.ButtonText; x = 100; y = 100; width = 120; height = 20; active = $true; visible = $true }) } }
+                    } else {
+                        $State.InspectAfterClick++
+                        $res = @{ status = 'SUCCEEDED'; message = ''; data = @{ open = $true; class = $State.PostClass; title = 'Post'; widgets = @() } }
+                    }
+                } elseif ($req.action -eq 'ui.click') {
+                    $State.Clicked = $true
+                    $State.Phase = $State.PostPhase
+                    $res = @{ status = 'SUCCEEDED'; message = ''; data = @{ clicked = $true } }
+                } elseif ($req.action -eq 'command' -and $State.CommandFailsNoPlayer) {
+                    $res = @{ status = 'FAILED'; message = 'No client player is loaded'; data = @{ routing = 'rejected'; feedback = @('No client player is loaded') } }
+                } else {
+                    $res = @{ status = 'SUCCEEDED'; message = ''; data = @{ routing = 'local'; feedback = @('ok') } }
+                }
+                $reqs[$req.requestId] = $res
+                & $send $ctx 202 @{ requestId = $req.requestId }; continue
+            }
+            if ($m -eq 'GET' -and $p -match '^/v1/requests/([0-9a-f-]{36})$') {
+                & $send $ctx 200 @{ result = $reqs[$Matches[1]] }; continue
+            }
+            & $send $ctx 404 @{ error = "no route $m $p" }
+        }
+        $listener.Stop()
+    }
+    $tPs = [powershell]::Create(); $null = $tPs.AddScript($tServer.ToString()).AddArgument($tState); $tH = $tPs.BeginInvoke()
+    $tl = [DateTime]::UtcNow.AddSeconds(10); while (-not $tState.Ready -and [DateTime]::UtcNow -lt $tl) { Start-Sleep -Milliseconds 50 }
+    Assert $tState.Ready 'fabric phase/fallback stub listener failed to start'
+    try {
+        $fixRepo = New-FixTestRepo 'click-http-cases'
+        Write-Text (Join-Path $fixRepo 'scripts/cma-instance-bridge.ps1') @'
+function Resolve-CmaInstanceBridge {
+    param([string]$InstanceName, [string]$PrismRoot = '')
+    [pscustomobject]@{ GameRoot = ''; TokenFile = $env:MCCHECK_STUB_TOKENFILE; BaseUrl = $env:MCCHECK_STUB_BASEURL }
+}
+'@
+        $scenarios = @(
+            @{ Name = 'screen-class-419'; Mode = 'phase'; PostPhase = 'screen:class_419'; Button = 'Save and Quit to Title'; CmdFails = $true; ExpectInspect = 0; ExpectAbort = $false }
+            @{ Name = 'status-fail-fallback'; Mode = 'fail'; PostPhase = 'playable'; Button = 'Save and Quit to Title'; CmdFails = $true; ExpectInspect = 1; ExpectAbort = $false }
+            @{ Name = 'status-blank-fallback'; Mode = 'blank'; PostPhase = 'playable'; Button = 'Save and Quit to Title'; CmdFails = $true; ExpectInspect = 1; ExpectAbort = $false }
+            @{ Name = 'playable-skip-inspect'; Mode = 'phase'; PostPhase = 'playable'; Button = 'Done'; CmdFails = $false; ExpectInspect = 0; ExpectAbort = $false }
+        )
+        foreach ($sc in $scenarios) {
+            $tState.StatusMode = $sc.Mode; $tState.Phase = 'playable'; $tState.PostPhase = $sc.PostPhase
+            $tState.Clicked = $false; $tState.InspectAfterClick = 0; $tState.StatusAfterClick = 0
+            $tState.ButtonText = $sc.Button; $tState.CommandFailsNoPlayer = $sc.CmdFails
+            $game = New-TestGame "click-$($sc.Name)"; $work = Join-Path $testRoot "click-$($sc.Name)/work"; $logPath = Join-Path $testRoot "click-$($sc.Name)/stub.log"
+            $specPath = Join-Path $testRoot "click-$($sc.Name)/s.spec.json"
+            Write-Text $specPath (@{
+                instance = 'Stub Inst'
+                world = @{ name = 'Run World' }
+                options = @{ settleMs = 0; batchCommands = $false }
+                steps = @(
+                    @{ clickWidget = @{ text = $sc.Button; name = 'click_btn'; retries = 0; settleMs = 0 } },
+                    @{ cmd = 'say after-click' }
+                )
+                log = @{ mustMatch = @('__none__'); failOnErrors = $false }
+            } | ConvertTo-Json -Depth 6)
+            $r = Invoke-Runner @('-Spec', $specPath, '-CmaRepo', $fixRepo, '-GameDir', $game, '-WorkDir', $work, '-Json', '-Transport', 'http') @{ MCCHECK_STUB_LOG = $logPath; MCCHECK_STUB_GAMEDIR = $game; MCCHECK_STUB_TOKENFILE = $stubTokenFile; MCCHECK_STUB_BASEURL = "http://127.0.0.1:$tp" }
+            AssertEqual $r.Code 0 "$($sc.Name): exit code (stderr: $($r.Err))"
+            $rep = ConvertFrom-TestJson $r.Out
+            AssertEqual $rep.aborted $sc.ExpectAbort "$($sc.Name): aborted"
+            Assert ($tState.StatusAfterClick -ge 1) "$($sc.Name): expected /v1/status call after click"
+            AssertEqual $tState.InspectAfterClick $sc.ExpectInspect "$($sc.Name): post-click screen.inspect count"
+        }
+    } finally {
+        $tState.Stop = $true; try { $null = $tPs.EndInvoke($tH) } catch { $null = $_ }; $tPs.Dispose()
+    }
+}
+
+Case 'click-to-title: -Transport process clears ExpectInWorld on quit click and skips probe on Done click' {
+    $fixRepo = New-FixTestRepo 'click-process-cases'
+    $gameQuit = New-TestGame 'click-proc-quit'; $workQuit = Join-Path $testRoot 'click-proc-quit/work'; $logQuit = Join-Path $testRoot 'click-proc-quit/stub.log'
+    $specQuit = Join-Path $testRoot 'click-proc-quit/q.spec.json'
+    Write-Text $specQuit (@{
+        instance = 'Stub Inst'
+        world = @{ name = 'Run World' }
+        options = @{ settleMs = 0; batchCommands = $false }
+        steps = @(
+            @{ clickWidget = @{ text = 'Save and Quit to Title'; name = 'click_quit'; retries = 0; settleMs = 0 } },
+            @{ cmd = 'disconnect-error' }
+        )
+        log = @{ mustMatch = @('__none__'); failOnErrors = $false }
+    } | ConvertTo-Json -Depth 6)
+    $rQuit = Invoke-Runner @('-Spec', $specQuit, '-CmaRepo', $fixRepo, '-GameDir', $gameQuit, '-WorkDir', $workQuit, '-Json', '-Transport', 'process') @{ MCCHECK_STUB_LOG = $logQuit; MCCHECK_STUB_GAMEDIR = $gameQuit; MCCHECK_STUB_CLICK_QUIT = '1' }
+    AssertEqual $rQuit.Code 0 "process click-quit exit code (stderr: $($rQuit.Err))"
+    $repQuit = ConvertFrom-TestJson $rQuit.Out
+    AssertEqual $repQuit.aborted $false 'process click-quit must not falsely abort'
+    AssertEqual (@(Get-StubLog $logQuit | Where-Object { $_ -like "agent`tscreen.inspect*" }).Count) 2 'quit click runs exactly 1 pre-click + 1 post-click screen.inspect'
+
+    $gameDone = New-TestGame 'click-proc-done'; $workDone = Join-Path $testRoot 'click-proc-done/work'; $logDone = Join-Path $testRoot 'click-proc-done/stub.log'
+    $specDone = Join-Path $testRoot 'click-proc-done/d.spec.json'
+    Write-Text $specDone (@{
+        instance = 'Stub Inst'
+        world = @{ name = 'Run World' }
+        options = @{ settleMs = 0; batchCommands = $false }
+        steps = @(
+            @{ clickWidget = @{ text = 'Done'; name = 'click_done'; retries = 0; settleMs = 0 } }
+        )
+        log = @{ mustMatch = @('__none__'); failOnErrors = $false }
+    } | ConvertTo-Json -Depth 6)
+    $rDone = Invoke-Runner @('-Spec', $specDone, '-CmaRepo', $fixRepo, '-GameDir', $gameDone, '-WorkDir', $workDone, '-Json', '-Transport', 'process') @{ MCCHECK_STUB_LOG = $logDone; MCCHECK_STUB_GAMEDIR = $gameDone; MCCHECK_STUB_CLICK_DONE = '1' }
+    AssertEqual $rDone.Code 0 "process click-done exit code (stderr: $($rDone.Err))"
+    AssertEqual (@(Get-StubLog $logDone | Where-Object { $_ -like "agent`tscreen.inspect*" }).Count) 1 'Done click skips post-click screen.inspect'
+}
+
+Case 'http: Invoke-McPlanChunk real HTTP request timeout shortens waitMillis, cancels plan, and returns TIMED_OUT' {
+    $pPort = (New-Object Net.Sockets.TcpListener ([Net.IPAddress]::Loopback, 0))
+    $pPort.Start(); $pp = $pPort.LocalEndpoint.Port; $pPort.Stop()
+    $pState = [hashtable]::Synchronized(@{
+        Prefix = "http://127.0.0.1:$pp/"; Token = $stubToken; Ready = $false; Stop = $false
+        PollUrls = [System.Collections.ArrayList]::new(); CancelPaths = [System.Collections.ArrayList]::new()
+    })
+    $pServer = {
+        param($State)
+        $listener = [Net.HttpListener]::new(); $listener.Prefixes.Add($State.Prefix); $listener.Start(); $State.Ready = $true
+        $send = {
+            param($Ctx, [int]$Code, $Obj)
+            $bytes = [Text.Encoding]::UTF8.GetBytes(($Obj | ConvertTo-Json -Depth 10 -Compress))
+            $Ctx.Response.StatusCode = $Code; $Ctx.Response.ContentType = 'application/json'; $Ctx.Response.ContentLength64 = $bytes.Length
+            $Ctx.Response.OutputStream.Write($bytes, 0, $bytes.Length); $Ctx.Response.OutputStream.Close()
+        }
+        while (-not $State.Stop) {
+            $t = $listener.GetContextAsync(); while (-not $t.Wait(100)) { if ($State.Stop) { break } }
+            if ($State.Stop) { break }
+            $ctx = $t.Result; $m = $ctx.Request.HttpMethod; $p = $ctx.Request.Url.AbsolutePath; $pq = $ctx.Request.Url.PathAndQuery
+            $b = if ($m -eq 'POST') { [IO.StreamReader]::new($ctx.Request.InputStream, [Text.Encoding]::UTF8).ReadToEnd() } else { '' }
+            if ($m -eq 'POST' -and $p -eq '/v1/plans') {
+                $req = ConvertFrom-Json -InputObject $b -AsHashtable
+                & $send $ctx 202 @{ planId = $req.planId }; continue
+            }
+            if ($m -eq 'GET' -and $p -match '^/v1/plans/([0-9a-f-]{36})$') {
+                $State.PollUrls.Add($pq) | Out-Null
+                $sw = [Diagnostics.Stopwatch]::StartNew()
+                while ($sw.ElapsedMilliseconds -lt 2600 -and -not $State.Stop) { Start-Sleep -Milliseconds 100 }
+                try { & $send $ctx 200 @{ plan = @{ status = 'RUNNING'; message = '' } } } catch { $null = $_ }
+                continue
+            }
+            if ($m -eq 'POST' -and $p -match '^/v1/plans/([0-9a-f-]{36})/cancel$') {
+                $State.CancelPaths.Add($p) | Out-Null
+                & $send $ctx 200 @{ cancelled = $true }; continue
+            }
+            & $send $ctx 404 @{ error = "no route $m $p" }
+        }
+        $listener.Stop()
+    }
+    $pPs = [powershell]::Create(); $null = $pPs.AddScript($pServer.ToString()).AddArgument($pState); $pH = $pPs.BeginInvoke()
+    $pl = [DateTime]::UtcNow.AddSeconds(10); while (-not $pState.Ready -and [DateTime]::UtcNow -lt $pl) { Start-Sleep -Milliseconds 50 }
+    Assert $pState.Ready 'plan-timeout stub listener failed to start'
+    try {
+        Set-McTransport http @{ BaseUrl = "http://127.0.0.1:$pp"; TokenFile = $stubTokenFile }
+        $batch = [pscustomobject]@{
+            steps = @([ordered]@{ id = 'L1'; action = 'command'; arguments = [ordered]@{ command = 'say slow'; feedbackTicks = 4 }; onFailure = 'continue' })
+            entries = @([pscustomobject]@{ line = 1; command = 'say slow' })
+        }
+        $res = Invoke-McPlanChunk -Ctx $httpCtx -Batch $batch -Index 1 -Total 1 -Name 'timeout-test' -WaitMillis 25000 -OverallDeadline ([DateTimeOffset]::UtcNow.AddMilliseconds(1500))
+        AssertEqual $res.status 'TIMED_OUT' 'chunk status'
+        AssertEqual $res.failed 1 'failed count'
+        AssertEqual $res.ok 0 'ok count'
+        Assert ($pState.PollUrls.Count -ge 1) 'expected poll GET request'
+        Assert ($pState.PollUrls[0] -match '\?waitMillis=(\d+)') "expected ?waitMillis= in URL: $($pState.PollUrls[0])"
+        $sentWait = [int]$Matches[1]
+        Assert ($sentWait -ge 250 -and $sentWait -lt 25000) "expected shortened waitMillis in [250, 24999], got $sentWait"
+        AssertEqual $pState.CancelPaths.Count 1 'expected exactly 1 cancel POST'
+        AssertEqual $pState.CancelPaths[0] "/v1/plans/$($res.planId)/cancel" 'cancel path matches planId'
+    } finally {
+        $pState.Stop = $true; try { $null = $pPs.EndInvoke($pH) } catch { $null = $_ }; $pPs.Dispose()
+        Set-McTransport process
     }
 }
 
