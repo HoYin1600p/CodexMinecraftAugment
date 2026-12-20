@@ -14,7 +14,7 @@ public final class WindowInputActions {
     }
 
     public static ControlAction pointer(double x, double y) {
-        return immediate("window_pointer", "Move the window pointer to " + x + "," + y, context -> {
+        return immediate("window.pointer", "Move the window pointer to " + x + "," + y, context -> {
             WindowInput.moveTo(context.minecraft(), x, y);
             return ActionOutcome.success("Moved the window pointer", WindowInput.describe());
         });
@@ -26,7 +26,7 @@ public final class WindowInputActions {
             case "release" -> false;
             default -> throw new IllegalArgumentException("Button action must be press or release");
         };
-        return immediate("window_button", action + " window mouse button " + button, context -> {
+        return immediate("window.button", action + " window mouse button " + button, context -> {
             WindowInput.button(context.minecraft(), button, press, modifiers);
             return ActionOutcome.success("Dispatched window mouse button " + action, WindowInput.describe());
         });
@@ -34,7 +34,7 @@ public final class WindowInputActions {
 
     public static ControlAction click(double x, double y, int button, int modifiers, int holdTicks) {
         int ticks = requireHoldTicks(holdTicks);
-        return new DescribedAction("window_click", "Click window mouse button " + button + " at " + x + "," + y) {
+        return new DescribedAction("window.click", "Click window mouse button " + button + " at " + x + "," + y) {
             @Override
             public ActionExecution start(ControlContext context) {
                 return new ActionExecution() {
@@ -66,7 +66,7 @@ public final class WindowInputActions {
     }
 
     public static ControlAction scroll(double x, double y, double horizontal, double vertical) {
-        return immediate("window_scroll", "Scroll the game window at " + x + "," + y, context -> {
+        return immediate("window.scroll", "Scroll the game window at " + x + "," + y, context -> {
             WindowInput.moveTo(context.minecraft(), x, y);
             WindowInput.scroll(context.minecraft(), horizontal, vertical);
             Map<String, Object> data = new LinkedHashMap<>(WindowInput.describe());
@@ -80,15 +80,15 @@ public final class WindowInputActions {
         int ticks = requireHoldTicks(holdTicks);
         int resolvedScanCode = scanCode != 0 ? scanCode : GLFW.glfwGetKeyScancode(keyCode);
         return switch (action) {
-            case "press" -> immediate("window_key", "Press window key " + keyCode, context -> {
+            case "press" -> immediate("window.key", "Press window key " + keyCode, context -> {
                 WindowInput.key(context.minecraft(), keyCode, resolvedScanCode, true, modifiers);
                 return ActionOutcome.success("Pressed window key", WindowInput.describe());
             });
-            case "release" -> immediate("window_key", "Release window key " + keyCode, context -> {
+            case "release" -> immediate("window.key", "Release window key " + keyCode, context -> {
                 WindowInput.key(context.minecraft(), keyCode, resolvedScanCode, false, modifiers);
                 return ActionOutcome.success("Released window key", WindowInput.describe());
             });
-            case "tap" -> new DescribedAction("window_key", "Tap window key " + keyCode) {
+            case "tap" -> new DescribedAction("window.key", "Tap window key " + keyCode) {
                 @Override
                 public ActionExecution start(ControlContext context) {
                     return new ActionExecution() {
@@ -124,7 +124,7 @@ public final class WindowInputActions {
         if (text.length() > 4096) {
             throw new IllegalArgumentException("Text exceeds 4096 characters");
         }
-        return immediate("window_type", "Type text through the game window", context -> {
+        return immediate("window.type", "Type text through the game window", context -> {
             int typed = 0;
             for (int offset = 0; offset < text.length(); ) {
                 int codePoint = text.codePointAt(offset);
@@ -139,7 +139,7 @@ public final class WindowInputActions {
     }
 
     public static ControlAction release() {
-        return immediate("window_release", "Release window input", context ->
+        return immediate("window.release", "Release window input", context ->
                 ActionOutcome.success("Released window input", WindowInput.release(context.minecraft())));
     }
 

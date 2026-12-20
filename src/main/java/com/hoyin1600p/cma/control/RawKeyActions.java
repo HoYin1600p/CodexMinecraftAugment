@@ -46,7 +46,7 @@ public final class RawKeyActions {
         int duration = Math.max(1, Math.min(holdTicks, MAX_HOLD_TICKS));
         String label = (holdName.isEmpty() ? "" : holdName + "+") + keyName;
         return new ControlAction() {
-            public String type() { return "raw_key"; }
+            public String type() { return "key.raw"; }
             public String describe() { return "Raw press " + label + " for " + duration + " tick(s)"; }
             public ActionExecution start(ControlContext context) {
                 if (BackgroundInput.isolated() && duration > 40) throw new IllegalArgumentException("Background key hold exceeds 40 ticks");

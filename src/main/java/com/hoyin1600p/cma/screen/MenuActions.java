@@ -30,7 +30,7 @@ public final class MenuActions {
 
     static ControlAction action(String modId, Function<ControlContext, Backend> backendFactory) {
         return new ControlAction() {
-            public String type() { return modId == null ? "screen_open_pause_menu" : "screen_open_mod_config"; }
+            public String type() { return modId == null ? "screen.open_pause_menu" : "screen.open_mod_config"; }
             public String describe() { return modId == null ? "Open and verify the vanilla pause menu" : "Open and verify registered Forge configuration for " + modId; }
             public ActionExecution start(ControlContext context) {
                 return new Transition(backendFactory.apply(context), modId);

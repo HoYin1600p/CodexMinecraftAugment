@@ -117,7 +117,7 @@ public final class VaultSummaryActions {
         return new ControlAction() {
             @Override
             public String type() {
-                return "vault_claim_summaries";
+                return "vault.claim_summaries";
             }
 
             @Override

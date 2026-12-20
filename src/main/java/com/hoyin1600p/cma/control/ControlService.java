@@ -37,7 +37,7 @@ public final class ControlService implements ControlGateway {
         return PROCESS_STARTED_AT;
     }
 
-    private static final java.util.Set<String> CONCURRENT_WITH_BENCHMARK = java.util.Set.of("benchmark_status", "benchmark_abort");
+    private static final java.util.Set<String> CONCURRENT_WITH_BENCHMARK = java.util.Set.of("benchmark.status", "benchmark.abort");
 
     private final ConcurrentLinkedQueue<ControlRequest> queue = new ConcurrentLinkedQueue<>();
     private final Map<UUID, MutableResult> results = new LinkedHashMap<>();
@@ -60,8 +60,8 @@ public final class ControlService implements ControlGateway {
 
     public void requireStandaloneClientLifecycle() {
         ControlRequest request = startingRequest != null ? startingRequest : active == null ? null : active.request;
-        if (request == null || !(request.action().type().equals("client_disconnect")
-                || request.action().type().equals("client_quit"))) {
+        if (request == null || !(request.action().type().equals("client.disconnect")
+                || request.action().type().equals("client.quit"))) {
             throw new IllegalStateException("Client disconnect/quit must be a standalone action, not a nested plan or scenario step");
         }
     }
@@ -245,7 +245,7 @@ public final class ControlService implements ControlGateway {
      * the caller cannot observe or stop a stuck run.
      */
     private void runConcurrentRequests(ControlContext context) {
-        if (!"benchmark_run".equals(active.request.action().type())) return;
+        if (!"benchmark.run".equals(active.request.action().type())) return;
         for (ControlRequest request : queue) {
             if (!CONCURRENT_WITH_BENCHMARK.contains(request.action().type()) || !queue.remove(request)) continue;
             synchronized (this) {

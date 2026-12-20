@@ -2369,7 +2369,8 @@ class CmaMcpServer:
         ref = args["instance"].strip()
         if not ref:
             raise UsageError("instance must not be blank.", code="invalid_arguments")
-        prism_root, shadow_ws = self._resolve_prism_and_shadow()
+        dry_run = bool(args.get("dry_run", False))
+        prism_root, shadow_ws = self._resolve_prism_and_shadow(ensure_shadow=not dry_run)
         inst = resolve_instance(ref, prism_root, shadow_ws)
         all_keys = self._record_entry_target_keys([inst.get("instanceId")])
         self._check_cancelled("instance_launch", target_keys=all_keys)
@@ -2377,10 +2378,11 @@ class CmaMcpServer:
             inst,
             prism_root=prism_root,
             shadow_workspace=shadow_ws,
+            repo_root=self.repo,
             offline_name=(args.get("offline_name") or "").strip(),
             server=(args.get("server") or "").strip(),
             wait_seconds=int(args.get("wait_seconds", 0)),
-            dry_run=bool(args.get("dry_run", False)),
+            dry_run=dry_run,
             cancel_event=self._current_cancel_event(),
         )
         return self._text_tool_result(res)
@@ -2392,7 +2394,7 @@ class CmaMcpServer:
         ref = args["instance"].strip()
         if not ref:
             raise UsageError("instance must not be blank.", code="invalid_arguments")
-        prism_root, shadow_ws = self._resolve_prism_and_shadow()
+        prism_root, shadow_ws = self._resolve_prism_and_shadow(ensure_shadow=True)
         inst = resolve_instance(ref, prism_root, shadow_ws)
         all_keys = self._record_entry_target_keys([inst.get("instanceId")])
         self._check_cancelled("instance_ready", target_keys=all_keys)
@@ -2400,6 +2402,7 @@ class CmaMcpServer:
             inst,
             prism_root=prism_root,
             shadow_workspace=shadow_ws,
+            repo_root=self.repo,
             menu_only=bool(args.get("menu_only", False)),
             world_name=(args.get("world_name") or "").strip(),
             world_folder_id=(args.get("world_folder_id") or "").strip(),

@@ -1267,5 +1267,485 @@ class SyntheticPrismInstanceTests(unittest.TestCase):
             accept_thread.join(timeout=2.0)
 
 
+class ShadowInitAndReadyObserveTests(unittest.TestCase):
+    """Regression tests for Issue #4 (shadow_collision self-poisoning) and Issue #5 CLI."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp_path = Path(self._tmp.name)
+        self.prism_root = self.tmp_path / "prism"
+        self.inst_dir = self.prism_root / "instances" / "TestInst"
+        self.game_root = self.inst_dir / ".minecraft"
+        (self.game_root / "mods").mkdir(parents=True, exist_ok=True)
+        (self.prism_root / "prismlauncher.cfg").write_text("[General]\n", encoding="utf-8")
+        (self.inst_dir / "instance.cfg").write_text(
+            "InstanceType=OneSix\nname=Test Instance\n",
+            encoding="utf-8",
+        )
+        (self.inst_dir / "mmc-pack.json").write_text(
+            json.dumps(
+                {
+                    "components": [
+                        {"uid": "net.minecraft", "version": "26.1.2"},
+                        {"uid": "net.fabricmc.fabric-loader", "version": "0.16.0"},
+                    ]
+                }
+            ),
+            encoding="utf-8",
+        )
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def _run_main(self, argv: list[str]) -> tuple[int, str, str]:
+        out = io.StringIO()
+        err = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = cli.main(argv)
+        return rc, out.getvalue(), err.getvalue()
+
+    def _fake_spawn(self, argv: list[str], *, log_dir: Path | None = None, log_name: str = "x", cwd: Path | None = None):
+        log_path = None
+        if log_dir is not None:
+            log_dir.mkdir(parents=True, exist_ok=True)
+            log_path = log_dir / f"{log_name}.log"
+            log_path.write_text("mock launch\n", encoding="utf-8")
+        return 4242, log_path
+
+    def _make_fake_repo(self, name: str) -> Path:
+        repo = self.tmp_path / name
+        (repo / ".git").mkdir(parents=True, exist_ok=True)
+        (repo / "updates").mkdir(parents=True, exist_ok=True)
+        (repo / "updates" / "manifest.json").write_text("{}", encoding="utf-8")
+        (repo / "cma_cli").mkdir(parents=True, exist_ok=True)
+        (repo / "cma_cli" / "cli.py").write_text("", encoding="utf-8")
+        return repo
+
+    def test_fresh_shadow_launch_and_list_succeed_in_repo_mode(self) -> None:
+        fresh_shadow = self.tmp_path / "fresh-shadow-repo"
+        fake_repo = self._make_fake_repo("fake-repo")
+
+        with (
+            mock.patch.object(instance, "list_candidate_processes", return_value=[]),
+            mock.patch.object(instance, "resolve_prism_launch_command", return_value=["prism-mock"]),
+            mock.patch.object(instance, "spawn_detached", side_effect=self._fake_spawn),
+        ):
+            rc, out, err = self._run_main(
+                [
+                    "instance",
+                    "launch",
+                    "--id",
+                    "TestInst",
+                    "--repo",
+                    str(fake_repo),
+                    "--prism",
+                    str(self.prism_root),
+                    "--shadow",
+                    str(fresh_shadow),
+                    "--json",
+                ]
+            )
+        self.assertEqual(rc, EXIT_OK, err or out)
+        ws = fresh_shadow / "fake-repo"
+        self.assertTrue((ws / "workspace-identity.json").is_file())
+        self.assertTrue((ws / "logs" / "prism-runtime").is_dir())
+
+        with mock.patch.object(instance, "list_candidate_processes", return_value=[]):
+            rc2, out2, err2 = self._run_main(
+                [
+                    "instance",
+                    "list",
+                    "--repo",
+                    str(fake_repo),
+                    "--prism",
+                    str(self.prism_root),
+                    "--shadow",
+                    str(fresh_shadow),
+                    "--json",
+                ]
+            )
+        self.assertEqual(rc2, EXIT_OK, err2 or out2)
+        payload = json.loads(out2)
+        self.assertEqual(payload["data"]["count"], 1)
+
+    def test_fresh_shadow_launch_standalone_no_repo_creates_no_markerless_dir(self) -> None:
+        fresh_shadow = self.tmp_path / "fresh-shadow-standalone"
+        no_repo_cwd = self.tmp_path / "no-repo-cwd"
+        no_repo_cwd.mkdir(parents=True, exist_ok=True)
+
+        seen_log_dirs: list[Path | None] = []
+
+        def _capture_spawn(argv: list[str], *, log_dir: Path | None = None, log_name: str = "x", cwd: Path | None = None):
+            seen_log_dirs.append(log_dir)
+            return self._fake_spawn(argv, log_dir=log_dir, log_name=log_name, cwd=cwd)
+
+        prev_cwd = os.getcwd()
+        try:
+            os.chdir(no_repo_cwd)
+            with (
+                mock.patch.dict(os.environ, {"CMA_REPO_ROOT": ""}, clear=False),
+                mock.patch.object(instance, "list_candidate_processes", return_value=[]),
+                mock.patch.object(instance, "resolve_prism_launch_command", return_value=["prism-mock"]),
+                mock.patch.object(instance, "spawn_detached", side_effect=_capture_spawn),
+                mock.patch("cma_cli.config.resolve_repo_root", side_effect=UsageError("no repo", code="repo_not_found")),
+            ):
+                rc, out, err = self._run_main(
+                    [
+                        "instance",
+                        "launch",
+                        "--id",
+                        "TestInst",
+                        "--prism",
+                        str(self.prism_root),
+                        "--shadow",
+                        str(fresh_shadow),
+                        "--json",
+                    ]
+                )
+            self.assertEqual(rc, EXIT_OK, err or out)
+            self.assertEqual(seen_log_dirs, [None])
+            self.assertFalse((fresh_shadow / "CodexMinecraftAugment").exists())
+
+            with (
+                mock.patch.dict(os.environ, {"CMA_REPO_ROOT": ""}, clear=False),
+                mock.patch.object(instance, "list_candidate_processes", return_value=[]),
+                mock.patch("cma_cli.config.resolve_repo_root", side_effect=UsageError("no repo", code="repo_not_found")),
+            ):
+                rc2, out2, err2 = self._run_main(
+                    [
+                        "instance",
+                        "list",
+                        "--prism",
+                        str(self.prism_root),
+                        "--shadow",
+                        str(fresh_shadow),
+                        "--json",
+                    ]
+                )
+            self.assertEqual(rc2, EXIT_OK, err2 or out2)
+        finally:
+            os.chdir(prev_cwd)
+
+    def test_fresh_shadow_ready_writes_marker_and_list_succeeds(self) -> None:
+        fresh_shadow = self.tmp_path / "fresh-shadow-ready"
+        fake_repo = self._make_fake_repo("fake-repo-ready")
+
+        fake_client = mock.MagicMock()
+        fake_client.status.return_value = {"armed": True}
+        fake_client.call_action.return_value = {"result": {"status": "SUCCEEDED", "message": "ok", "data": {}}}
+        fake_client.latest_observation.return_value = {
+            "observation": {
+                "player": {"present": True, "dimension": "minecraft:overworld"},
+                "screen": {"className": ""},
+            }
+        }
+
+        with (
+            mock.patch.object(instance, "list_candidate_processes", return_value=[]),
+            mock.patch.object(instance, "resolve_prism_launch_command", return_value=["prism-mock"]),
+            mock.patch.object(instance, "spawn_detached", side_effect=self._fake_spawn),
+            mock.patch.object(
+                instance,
+                "_probe_instance_bridge",
+                side_effect=[None, (object(), fake_client, {"armed": True})],
+            ),
+            mock.patch.object(instance, "_sleep_lifecycle", return_value=None),
+        ):
+            rc, out, err = self._run_main(
+                [
+                    "instance",
+                    "ready",
+                    "--id",
+                    "TestInst",
+                    "--menu-only",
+                    "--repo",
+                    str(fake_repo),
+                    "--prism",
+                    str(self.prism_root),
+                    "--shadow",
+                    str(fresh_shadow),
+                    "--json",
+                ]
+            )
+        self.assertEqual(rc, EXIT_OK, err or out)
+        ws = fresh_shadow / "fake-repo-ready"
+        self.assertTrue((ws / "workspace-identity.json").is_file())
+        self.assertTrue((ws / "logs" / "prism-runtime").is_dir())
+
+        with mock.patch.object(instance, "list_candidate_processes", return_value=[]):
+            rc2, out2, err2 = self._run_main(
+                [
+                    "instance",
+                    "list",
+                    "--repo",
+                    str(fake_repo),
+                    "--prism",
+                    str(self.prism_root),
+                    "--shadow",
+                    str(fresh_shadow),
+                    "--json",
+                ]
+            )
+        self.assertEqual(rc2, EXIT_OK, err2 or out2)
+
+    def test_existing_markerless_shadow_still_fails_closed_with_shadow_collision(self) -> None:
+        from cma_cli.config import ensure_shadow_workspace_for_write
+
+        poisoned_root = self.tmp_path / "poisoned"
+        poisoned_ws = poisoned_root / "CodexMinecraftAugment"
+        (poisoned_ws / "logs" / "prism-runtime").mkdir(parents=True, exist_ok=True)
+
+        with self.assertRaises(SafetyError) as ctx:
+            ensure_shadow_workspace_for_write(poisoned_ws, repo_root=None)
+        self.assertEqual(ctx.exception.error_code, "shadow_collision")
+
+        fake_inst = InstanceRecord(
+            {
+                "instanceId": "TestInst",
+                "name": "Test Instance",
+                "running": False,
+                "pid": 0,
+                "gameRoot": str(self.game_root),
+                "instancePath": str(self.inst_dir),
+            }
+        )
+        with (
+            mock.patch.object(instance, "resolve_prism_launch_command", return_value=["prism-mock"]),
+            mock.patch.object(instance, "spawn_detached", side_effect=self._fake_spawn),
+        ):
+            with self.assertRaises(SafetyError) as ctx2:
+                launch_instance(fake_inst, prism_root=self.prism_root, shadow_workspace=poisoned_ws)
+        self.assertEqual(ctx2.exception.error_code, "shadow_collision")
+
+    def test_ensure_shadow_workspace_for_write_rejects_inside_git_repo(self) -> None:
+        from cma_cli.config import ensure_shadow_workspace_for_write
+
+        repo_dir = self.tmp_path / "git-repo"
+        (repo_dir / ".git").mkdir(parents=True, exist_ok=True)
+        with self.assertRaises(SafetyError) as ctx:
+            ensure_shadow_workspace_for_write(repo_dir / "nested-shadow", repo_root=None)
+        self.assertEqual(ctx.exception.error_code, "shadow_inside_repo")
+
+    def test_devrun_launch_initializes_shadow_marker_before_logs(self) -> None:
+        fresh_shadow = self.tmp_path / "fresh-shadow-devrun"
+        fake_repo = self._make_fake_repo("fake-devrun-repo")
+        wrapper = fake_repo / ("gradlew.bat" if os.name == "nt" else "gradlew")
+        wrapper.write_text("", encoding="utf-8")
+        (fake_repo / "run").mkdir(parents=True, exist_ok=True)
+
+        with (
+            mock.patch.object(instance, "_find_devrun_processes", return_value=[]),
+            mock.patch.object(instance, "spawn_detached", side_effect=self._fake_spawn),
+            mock.patch.object(instance, "get_live_pid_info", return_value=None),
+        ):
+            rc, out, err = self._run_main(
+                [
+                    "instance",
+                    "devrun",
+                    "launch",
+                    "--project",
+                    str(fake_repo),
+                    "--repo",
+                    str(fake_repo),
+                    "--shadow",
+                    str(fresh_shadow),
+                    "--json",
+                ]
+            )
+        self.assertEqual(rc, EXIT_OK, err or out)
+        ws = fresh_shadow / "fake-devrun-repo"
+        self.assertTrue((ws / "workspace-identity.json").is_file())
+        self.assertTrue((ws / "logs" / "devrun").is_dir())
+
+    def test_extract_observation_passes_timeout_retries_and_falls_back_for_old_bridge(self) -> None:
+        calls: list[tuple[str, dict[str, object], int, int]] = []
+
+        class _RetryClient:
+            def __init__(self) -> None:
+                self.n = 0
+
+            def call_action(self, action: str, args: dict[str, object], *, timeout_ticks: int = 0, wall_timeout: int = 0):
+                calls.append((action, dict(args), timeout_ticks, wall_timeout))
+                self.n += 1
+                if self.n == 1:
+                    return {
+                        "result": {
+                            "status": "FAILED",
+                            "message": "Observation readback did not complete within 10 seconds",
+                            "data": {},
+                        }
+                    }
+                return {"result": {"status": "SUCCEEDED", "message": "ok", "data": {}}}
+
+            def latest_observation(self) -> dict[str, object]:
+                return {"observation": {"player": {"present": True}, "screen": {"className": ""}}}
+
+        with mock.patch.object(instance, "_sleep_lifecycle", return_value=None):
+            obs = instance._extract_observation(_RetryClient(), "test-reason")
+        self.assertEqual(obs["player"]["present"], True)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[0][1]["timeoutTicks"], 600)
+        self.assertGreaterEqual(calls[0][3], 45)
+
+        old_calls: list[dict[str, object]] = []
+
+        class _OldBridgeClient:
+            def call_action(self, action: str, args: dict[str, object], **_kw: object):
+                old_calls.append(dict(args))
+                if "timeoutTicks" in args:
+                    raise BridgeError("HTTP 400: Unknown argument timeoutTicks", status_code=400, code="http_400")
+                return {"result": {"status": "SUCCEEDED", "message": "ok", "data": {}}}
+
+            def latest_observation(self) -> dict[str, object]:
+                return {"observation": {"player": {"present": False}, "screen": {"className": "TitleScreen"}}}
+
+        obs_old = instance._extract_observation(_OldBridgeClient(), "compat-reason")
+        self.assertEqual(obs_old["screen"]["className"], "TitleScreen")
+        self.assertEqual(old_calls, [{"reason": "compat-reason", "timeoutTicks": 600}, {"reason": "compat-reason"}])
+
+    def test_ready_instance_no_observe_and_timeout_fallback(self) -> None:
+        fake_inst = InstanceRecord(
+            {
+                "instanceId": "TestInst",
+                "name": "Test Instance",
+                "running": True,
+                "pid": 123,
+                "gameRoot": str(self.game_root),
+                "instancePath": str(self.inst_dir),
+                "processStartTimeUtc": "",
+            }
+        )
+
+        # 1. skip_observe=True skips observe.capture and uses semantic screen.inspect + state.full
+        seen_actions: list[str] = []
+
+        class _SemanticClient:
+            def status(self) -> dict[str, object]:
+                return {"armed": True}
+
+            def call_action(self, action: str, args: dict[str, object], **_kw: object):
+                seen_actions.append(action)
+                if action == "observe.capture":
+                    raise AssertionError("observe.capture must not be called when skip_observe=True")
+                if action == "screen.inspect":
+                    return {
+                        "result": {
+                            "status": "SUCCEEDED",
+                            "data": {"screen": {"open": True, "className": "net.minecraft.client.gui.screens.TitleScreen"}},
+                        }
+                    }
+                if action == "state.player":
+                    raise BridgeError("unsupported", status_code=400, code="unsupported_action")
+                if action == "state.full":
+                    return {
+                        "result": {
+                            "status": "SUCCEEDED",
+                            "data": {"player": {"present": True, "dimension": "minecraft:overworld"}},
+                        }
+                    }
+                return {"result": {"status": "SUCCEEDED", "data": {}}}
+
+        with mock.patch.object(
+            instance, "_probe_instance_bridge", return_value=(object(), _SemanticClient(), {"armed": True})
+        ):
+            res_skip = instance._ready_instance(
+                fake_inst, prism_root=self.prism_root, menu_only=True, skip_observe=True
+            )
+        self.assertFalse(res_skip["observationCaptured"])
+        self.assertNotIn("observationWarning", res_skip)
+        self.assertTrue(res_skip["ready"]["playerPresent"])
+        self.assertEqual(res_skip["ready"]["dimension"], "minecraft:overworld")
+        self.assertIn("TitleScreen", res_skip["ready"]["screen"])
+        self.assertNotIn("observe.capture", seen_actions)
+
+        # 2. observe.capture readback timeout + healthy bridge falls back instead of raising observe_failed
+        class _TimeoutHealthyClient(_SemanticClient):
+            def call_action(self, action: str, args: dict[str, object], **_kw: object):
+                if action == "observe.capture":
+                    return {
+                        "result": {
+                            "status": "FAILED",
+                            "message": "Readback timed out within 30 seconds",
+                            "data": {},
+                        }
+                    }
+                return super().call_action(action, args, **_kw)
+
+        with (
+            mock.patch.object(
+                instance, "_probe_instance_bridge", return_value=(object(), _TimeoutHealthyClient(), {"armed": True})
+            ),
+            mock.patch.object(instance, "_sleep_lifecycle", return_value=None),
+        ):
+            res_fb = instance._ready_instance(fake_inst, prism_root=self.prism_root, menu_only=True)
+        self.assertFalse(res_fb["observationCaptured"])
+        self.assertIn("observationWarning", res_fb)
+        self.assertIn("readback", res_fb["observationWarning"].lower())
+        self.assertTrue(res_fb["ready"]["playerPresent"])
+
+        # 3. observe.capture readback timeout + unhealthy bridge still raises observe_failed
+        class _TimeoutUnhealthyClient(_TimeoutHealthyClient):
+            def status(self) -> dict[str, object]:
+                raise BridgeError("connection refused", code="bridge_unreachable")
+
+        with (
+            mock.patch.object(
+                instance, "_probe_instance_bridge", return_value=(object(), _TimeoutUnhealthyClient(), {"armed": True})
+            ),
+            mock.patch.object(instance, "_sleep_lifecycle", return_value=None),
+        ):
+            with self.assertRaises(BridgeError) as ctx:
+                instance._ready_instance(fake_inst, prism_root=self.prism_root, menu_only=True)
+        self.assertEqual(ctx.exception.error_code, "observe_failed")
+
+    def test_ready_instance_enter_world_passes_overlay_wait_and_falls_back(self) -> None:
+        fake_inst = InstanceRecord(
+            {
+                "instanceId": "TestInst",
+                "name": "Test Instance",
+                "running": True,
+                "pid": 123,
+                "gameRoot": str(self.game_root),
+                "instancePath": str(self.inst_dir),
+                "processStartTimeUtc": "",
+            }
+        )
+        enter_calls: list[tuple[dict[str, object], int, int]] = []
+
+        class _EnterWorldClient:
+            def call_action(
+                self, action: str, args: dict[str, object], *, timeout_ticks: int = 0, wall_timeout: int = 0
+            ):
+                if action == "screen.enter_world":
+                    enter_calls.append((dict(args), timeout_ticks, wall_timeout))
+                    if "overlayWaitTicks" in args:
+                        raise BridgeError("HTTP 400: Unknown argument overlayWaitTicks", status_code=400, code="http_400")
+                return {"result": {"status": "SUCCEEDED", "message": "ok", "data": {}}}
+
+            def latest_observation(self) -> dict[str, object]:
+                return {
+                    "observation": {
+                        "player": {"present": len(enter_calls) >= 2, "dimension": "minecraft:overworld"},
+                        "screen": {"className": ""},
+                    }
+                }
+
+        with (
+            mock.patch.object(
+                instance, "_probe_instance_bridge", return_value=(object(), _EnterWorldClient(), {"armed": True})
+            ),
+            mock.patch.object(instance, "_sleep_lifecycle", return_value=None),
+        ):
+            res = instance._ready_instance(
+                fake_inst, prism_root=self.prism_root, world_name="TestWorld", timeout_seconds=120
+            )
+        self.assertTrue(res["ready"]["playerPresent"])
+        self.assertEqual(len(enter_calls), 2)
+        self.assertEqual(enter_calls[0][0]["overlayWaitTicks"], 1200)
+        self.assertEqual(enter_calls[0][1], 2400)
+        self.assertEqual(enter_calls[0][2], 120)
+        self.assertEqual(enter_calls[1][0], {"name": "TestWorld"})
+
+
 if __name__ == "__main__":
     unittest.main()

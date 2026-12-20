@@ -54,7 +54,9 @@ final class ScreenActions {
                 optional("folderId", "string", null, "Exact save folder ID; use alone."),
                 optional("name", "string", "", "Exact world display name."),
                 optional("index", "integer", null, "Current list index.").atLeast(0),
-                optional("confirmExperimental", "boolean", true, "Press I know what I'm doing! on the experimental-settings load warning that mod worldgen can raise; result reports experimentalConfirmed."));
+                optional("confirmExperimental", "boolean", true, "Press I know what I'm doing! on the experimental-settings load warning that mod worldgen can raise; result reports experimentalConfirmed."),
+                optional("overlayWaitTicks", "integer", WorldScreenActions.IDLE_MENU_WAIT_TICKS,
+                        "Ticks to wait for startup resource-loading/splash overlays to clear before failing.").range(20, 6000));
         builder.add("screen.close", "screen", false, "Close the current screen and verify world control returns.",
                 arguments -> new SimpleAction("screen.close", "Close screen", ScreenActions::close));
         builder.add("screen.inspect", "observation", true,

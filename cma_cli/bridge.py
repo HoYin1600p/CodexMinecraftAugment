@@ -1933,33 +1933,95 @@ class BridgeClient:
 
         server_msg = ""
         server_err = ""
+        server_code = ""
         if parsed is not None:
             server_msg = str(parsed.get("message") or "").strip()
             server_err = str(parsed.get("error") or "").strip()
+            server_code = str(parsed.get("errorCode") or "").strip()
         elif text_body:
             server_msg = text_body
 
         detail = server_msg or server_err or f"HTTP {status}"
         detail = redact_text(detail, extra_tokens=[self.conn.token])
 
-        code = f"http_{status}"
-        if status == 401:
-            code = "unauthorized"
-            detail = f"Unauthorized (401): {detail}"
-        elif status == 403:
-            code = "forbidden"
-        elif status == 409:
-            code = "conflict"
-        elif status == 423:
-            code = "bridge_disarmed"
-        elif status == 429:
-            code = "rate_limited"
-        elif status == 503:
-            code = "service_unavailable"
+        code = server_code or f"http_{status}"
+        if not server_code:
+            if status == 401:
+                code = "unauthorized"
+                detail = f"Unauthorized (401): {detail}"
+            elif status == 403:
+                code = "forbidden"
+            elif status == 409:
+                code = "conflict"
+            elif status == 423:
+                code = "bridge_disarmed"
+            elif status == 429:
+                code = "rate_limited"
+            elif status == 503:
+                code = "service_unavailable"
+            elif status == 400 and detail.startswith("Unknown action:"):
+                code = "unsupported_action"
+            elif status == 404 and path.startswith("/v1/actions/") and "Unknown action schema" in detail:
+                code = "unsupported_action"
 
-        redacted_details = (
+        redacted_details: Any = (
             redact_obj(parsed, extra_tokens=[self.conn.token]) if parsed is not None else None
         )
+        if code == "unsupported_action":
+            action_name = ""
+            edition_name = ""
+            if isinstance(parsed, dict):
+                action_name = str(parsed.get("action") or "").strip()
+                edition_name = str(parsed.get("edition") or "").strip()
+            if not action_name and detail.startswith("Unknown action:"):
+                action_name = detail.split(":", 1)[1].strip().strip("'\"")
+            if not action_name and "Unknown action schema" in detail:
+                m_schema = re.search(r"Unknown action schema\s*:\s*['\"]?([A-Za-z0-9._-]+)", detail)
+                if m_schema:
+                    action_name = m_schema.group(1)
+            if not action_name and path.startswith("/v1/actions/"):
+                split_path = urllib.parse.urlsplit(path)
+                tail = urllib.parse.unquote(split_path.path[len("/v1/actions/"):]).strip("/")
+                if tail and tail != "schema":
+                    action_name = tail
+                elif split_path.query:
+                    qs = urllib.parse.parse_qs(split_path.query)
+                    action_name = (qs.get("name") or [""])[0].strip()
+            if not action_name:
+                m_act = re.search(r"Action '([^']+)'", detail)
+                if m_act:
+                    action_name = m_act.group(1).strip()
+            if not edition_name:
+                m_ed = re.search(r"edition '([^']+)'", detail)
+                if m_ed:
+                    edition_name = m_ed.group(1).strip()
+            if action_name:
+                try:
+                    from .actions import action_edition_matrix
+
+                    _, matrix = action_edition_matrix()
+                    supported = matrix.get(action_name.lower(), [])
+                except Exception:
+                    supported = []
+                if supported:
+                    supported_str = ", ".join(supported)
+                    if "supported in:" not in detail.lower():
+                        if edition_name:
+                            detail = (
+                                f"Action '{action_name}' is not supported by edition '{edition_name}' "
+                                f"(supported in: {supported_str})."
+                            )
+                        else:
+                            detail = f"{detail} (supported in: {supported_str})."
+                    if isinstance(redacted_details, dict):
+                        redacted_details = dict(redacted_details)
+                    else:
+                        redacted_details = {}
+                    redacted_details.setdefault("action", action_name)
+                    if edition_name:
+                        redacted_details.setdefault("edition", edition_name)
+                    redacted_details["supportedEditions"] = list(supported)
+
         return BridgeError(
             f"{method} {path} returned HTTP {status}: {detail}",
             status_code=status,

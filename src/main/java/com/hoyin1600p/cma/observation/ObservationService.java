@@ -299,8 +299,9 @@ public final class ObservationService {
             return;
         }
         String type = result.actionType();
-        if (type.equals("observe_capture") || type.equals("observe_status") || type.equals("debug_snapshot")
-                || type.equals("profile_report") || type.equals("wait")) {
+        if (type.startsWith("observe.") || type.startsWith("wait.") || type.startsWith("assert.")
+                || type.startsWith("state.") || type.equals("wait") || type.equals("screenshot")
+                || type.endsWith(".inspect") || type.equals("debug.snapshot") || type.equals("profile.report")) {
             return;
         }
         scheduleCapture(

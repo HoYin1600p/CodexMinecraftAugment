@@ -43,10 +43,17 @@ class ObservationActionSchemaTest {
         Arguments capture = Arguments.validate(catalog.schema("observe.capture"), new JsonObject());
         assertEquals("scenario", capture.string("reason"));
         assertEquals("world", capture.string("source"));
+        assertEquals(600, capture.integer("timeoutTicks"));
         assertFalse(Arguments.validate(catalog.schema("observe.heartbeat"), new JsonObject()).has("intervalTicks"));
         JsonObject invalid = new JsonObject();
         invalid.addProperty("source", "game");
         assertThrows(IllegalArgumentException.class, () -> Arguments.validate(catalog.schema("observe.capture"), invalid));
+        JsonObject tooShort = new JsonObject();
+        tooShort.addProperty("timeoutTicks", 10);
+        assertThrows(IllegalArgumentException.class, () -> Arguments.validate(catalog.schema("observe.capture"), tooShort));
+        JsonObject tooLong = new JsonObject();
+        tooLong.addProperty("timeoutTicks", 7201);
+        assertThrows(IllegalArgumentException.class, () -> Arguments.validate(catalog.schema("observe.capture"), tooLong));
     }
 
     @Test

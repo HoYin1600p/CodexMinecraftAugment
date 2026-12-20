@@ -28,6 +28,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Client-thread scheduling with a single image worker and bounded, coalesced capture requests. */
 public final class ObservationService {
+    public static final int DEFAULT_READBACK_TIMEOUT_TICKS = 600;
+    private static final long MIN_READBACK_DEADLINE_NANOS = 30_000_000_000L;
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().serializeNulls().create();
     private static volatile ObservationService instance;
     private final ExecutorService writer = Executors.newSingleThreadExecutor(task -> {
@@ -44,6 +46,7 @@ public final class ObservationService {
     private volatile Completed latest;
     private long awaitingReadbackFrame;
     private long readbackDeadline;
+    private long readbackTimeoutNanos = MIN_READBACK_DEADLINE_NANOS;
     private List<CaptureRequest> readbackRequests = List.of();
     private long nextFrame;
     private long ticks;
@@ -122,9 +125,13 @@ public final class ObservationService {
         HoverCapture.renderStart();
     }
 
+    public static boolean isIconified(Minecraft minecraft) {
+        return GLFW.glfwGetWindowAttrib(minecraft.getWindow().getWindow(), GLFW.GLFW_ICONIFIED) != 0;
+    }
+
     public static void renderEnd(Minecraft minecraft) {
         ObservationService service = get(minecraft);
-        if (GLFW.glfwGetWindowAttrib(minecraft.getWindow().getWindow(), GLFW.GLFW_ICONIFIED) == 0) {
+        if (!isIconified(minecraft)) {
             service.health.frameCompleted(System.nanoTime());
             HoverCapture.renderEnd();
             service.capturePending(minecraft, CaptureSource.WORLD);
@@ -169,12 +176,17 @@ public final class ObservationService {
     }
 
     public CaptureRequest request(Minecraft minecraft, String reason, CaptureSource source) {
+        return request(minecraft, reason, source, DEFAULT_READBACK_TIMEOUT_TICKS);
+    }
+
+    public CaptureRequest request(Minecraft minecraft, String reason, CaptureSource source, int timeoutTicks) {
         requireClientThread(minecraft);
         if (source == CaptureSource.WINDOW && GLFW.glfwGetCurrentContext() == 0) {
             throw new IllegalStateException("source=window requires an OpenGL default framebuffer; Vulkan is unsupported");
         }
         if (pending.size() >= 64) throw new IllegalStateException("Too many pending observation requests");
-        CaptureRequest request = new CaptureRequest(normalizeReason(reason), source);
+        long deadlineNanos = Math.max(MIN_READBACK_DEADLINE_NANOS, timeoutTicks * 50_000_000L);
+        CaptureRequest request = new CaptureRequest(normalizeReason(reason), source, deadlineNanos);
         if (inFlight.get() || !pending.isEmpty()) {
             synchronized (this) { coalescedRequests++; }
         }
@@ -203,9 +215,14 @@ public final class ObservationService {
         try {
             WidgetInspector.Inspection inspection = inspect(minecraft);
             long frame = ++nextFrame;
+            long timeoutNanos = requests.stream()
+                    .mapToLong(request -> request.deadlineNanos)
+                    .max()
+                    .orElse(MIN_READBACK_DEADLINE_NANOS);
             synchronized (this) {
                 awaitingReadbackFrame = frame;
-                readbackDeadline = System.nanoTime() + 10_000_000_000L;
+                readbackTimeoutNanos = timeoutNanos;
+                readbackDeadline = System.nanoTime() + timeoutNanos;
                 readbackRequests = requests;
             }
             Instant capturedAt = Instant.now();
@@ -318,7 +335,8 @@ public final class ObservationService {
 
     private synchronized void expireReadback() {
         if (awaitingReadbackFrame != 0 && System.nanoTime() >= readbackDeadline) {
-            failRequests(readbackRequests, "Observation readback exceeded its 10 second deadline");
+            long seconds = Math.max(1L, readbackTimeoutNanos / 1_000_000_000L);
+            failRequests(readbackRequests, "Observation readback exceeded its " + seconds + " second deadline");
             inFlight.set(false);
         }
     }
@@ -410,8 +428,13 @@ public final class ObservationService {
     public static final class CaptureRequest {
         private final String reason;
         private final CaptureSource source;
+        private final long deadlineNanos;
         private final CompletableFuture<Map<String, Object>> result = new CompletableFuture<>();
-        private CaptureRequest(String reason, CaptureSource source) { this.reason = reason; this.source = source; }
+        private CaptureRequest(String reason, CaptureSource source, long deadlineNanos) {
+            this.reason = reason;
+            this.source = source;
+            this.deadlineNanos = deadlineNanos;
+        }
         public CompletableFuture<Map<String, Object>> result() { return result; }
     }
 

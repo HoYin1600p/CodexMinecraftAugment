@@ -21,7 +21,7 @@ final class AuthorizedControlAction implements ControlAction {
             public ActionOutcome tick(ControlContext ctx) throws Exception {
                 // A standalone lifecycle action already admitted at start may finish saving after
                 // its own logout revokes the bridge epoch. Explicit cancellation still applies.
-                boolean savingLifecycle = delegate.type().equals("client_quit") || delegate.type().equals("client_disconnect");
+                boolean savingLifecycle = delegate.type().equals("client.quit") || delegate.type().equals("client.disconnect");
                 if (!savingLifecycle && !authorized.getAsBoolean()) throw new IllegalStateException("Bridge authorization was revoked");
                 return execution.tick(ctx);
             }

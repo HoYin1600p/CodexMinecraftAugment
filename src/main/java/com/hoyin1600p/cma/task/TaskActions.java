@@ -11,24 +11,24 @@ public final class TaskActions {
     }
 
     public static ControlAction begin(TaskContract contract) {
-        return immediate("task_begin", "Begin guarded task " + contract.name(), context ->
+        return immediate("task.begin", "Begin guarded task " + contract.name(), context ->
                 ActionOutcome.success("Task preflight passed", CodexMinecraftAugment.tasks().begin(
                         context.minecraft(), contract)));
     }
 
     public static ControlAction status() {
-        return immediate("task_status", "Inspect active task contract", context ->
+        return immediate("task.status", "Inspect active task contract", context ->
                 ActionOutcome.success("Inspected task status", CodexMinecraftAugment.tasks().status(context.minecraft())));
     }
 
     public static ControlAction complete() {
-        return immediate("task_complete", "Verify and complete active task", context ->
+        return immediate("task.complete", "Verify and complete active task", context ->
                 ActionOutcome.success("Task completion contract passed", CodexMinecraftAugment.tasks().complete(
                         context.minecraft())));
     }
 
     public static ControlAction abort(String reason) {
-        return immediate("task_abort", "Abort active task", context ->
+        return immediate("task.abort", "Abort active task", context ->
                 ActionOutcome.success("Aborted active task", CodexMinecraftAugment.tasks().abort(
                         context.minecraft(), reason)));
     }

@@ -32,7 +32,7 @@ class HoverCaptureActionsTest {
 
     @Test void catalogDefaultsAndSchemaRequireMutationAuthorization() {
         ActionCatalog catalog = new ActionCatalog();
-        assertEquals("observe_hover_capture", catalog.create("observe.hover_capture",
+        assertEquals("observe.hover_capture", catalog.create("observe.hover_capture",
                 JsonParser.parseString("{\"menuId\":0,\"slotIndex\":9}").getAsJsonObject()).type());
         assertThrows(IllegalArgumentException.class, () -> catalog.create("observe.hover_capture", null));
         BridgeActionSchemas schemas = new BridgeActionSchemas(catalog);

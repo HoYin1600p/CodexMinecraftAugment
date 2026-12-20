@@ -42,7 +42,7 @@ public final class HoverCaptureActions {
                                         int settleFrames, boolean includeText) {
         validate(menuId, slotIndex, x, y, modifiers, settleFrames);
         return new ControlAction() {
-            public String type() { return "observe_hover_capture"; }
+            public String type() { return "observe.hover_capture"; }
             public String describe() { return "Capture a rendered tooltip with bounded hover and modifiers"; }
             public ActionExecution start(ControlContext context) {
                 if (active != null) throw new IllegalStateException("Hover capture is already active");

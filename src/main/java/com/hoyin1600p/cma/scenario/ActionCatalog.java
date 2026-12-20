@@ -159,7 +159,8 @@ public final class ActionCatalog {
             case "ui.type" -> MinecraftActions.typeScreenText(string(values, "text"));
             case "observe.capture" -> ObservationActions.capture(
                     optionalString(values, "reason", "scenario"),
-                    com.hoyin1600p.cma.observation.ObservationService.CaptureSource.parse(optionalString(values, "source", "world")));
+                    com.hoyin1600p.cma.observation.ObservationService.CaptureSource.parse(optionalString(values, "source", "world")),
+                    integer(values, "timeoutTicks", ObservationActions.DEFAULT_CAPTURE_TIMEOUT_TICKS));
             case "observe.hover_capture" -> com.hoyin1600p.cma.observation.HoverCaptureActions.capture(
                     optionalInteger(values, "menuId"), optionalInteger(values, "slotIndex"),
                     values.has("x") ? decimal(values, "x") : null, values.has("y") ? decimal(values, "y") : null,
@@ -227,20 +228,23 @@ public final class ActionCatalog {
             case "screen.worlds" -> ScreenActions.worlds();
             case "screen.open_world" -> ScreenActions.openWorld(
                     optionalString(values, "name", ""), optionalInteger(values, "index"),optionalString(values,"folderId",null),
-                    !Boolean.FALSE.equals(optionalBoolean(values, "confirmExperimental")));
+                    !Boolean.FALSE.equals(optionalBoolean(values, "confirmExperimental")),
+                    integer(values, "overlayWaitTicks", ScreenActions.DEFAULT_OVERLAY_WAIT_TICKS));
             case "screen.enter_world" -> ScreenActions.enterWorld(
                     optionalString(values, "name", ""), optionalInteger(values, "index"),optionalString(values,"folderId",null),
-                    !Boolean.FALSE.equals(optionalBoolean(values, "confirmExperimental")));
+                    !Boolean.FALSE.equals(optionalBoolean(values, "confirmExperimental")),
+                    integer(values, "overlayWaitTicks", ScreenActions.DEFAULT_OVERLAY_WAIT_TICKS));
             case "screen.create_world" -> ScreenActions.createWorld(com.hoyin1600p.cma.screen.WorldCreationOptions.parse(
                     string(values, "name"), optionalString(values, "gameMode", null),
                     optionalBoolean(values, "cheats"), optionalString(values, "worldType", null),
-                    optionalString(values, "seed", null), optionalBoolean(values, "generateStructures")));
+                    optionalString(values, "seed", null), optionalBoolean(values, "generateStructures")),
+                    integer(values, "overlayWaitTicks", ScreenActions.DEFAULT_OVERLAY_WAIT_TICKS));
             case "screen.servers" -> ScreenActions.servers();
             case "screen.join_server" -> ScreenActions.joinServer(
                     optionalString(values, "name", ""), optionalString(values, "address", ""),
                     optionalInteger(values, "index"));
             case "screen.connect" -> bool(values, "waitForWorld", false)
-                    ? new SequentialAction("screen_connect", "Connect directly and wait for the world", List.of(
+                    ? new SequentialAction("screen.connect", "Connect directly and wait for the world", List.of(
                             ScreenActions.connect(string(values, "address")),
                             ScenarioActions.waitForWorld(integer(values, "timeoutTicks", 1200))))
                     : ScreenActions.connect(string(values, "address"));

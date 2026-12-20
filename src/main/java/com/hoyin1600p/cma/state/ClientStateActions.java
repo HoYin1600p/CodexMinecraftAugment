@@ -17,7 +17,7 @@ public final class ClientStateActions {
     }
 
     public static ControlAction chat(long afterSequence, int limit) {
-        return readOnly("state_chat", "Read bounded incoming chat history", context -> {
+        return readOnly("state.chat", "Read bounded incoming chat history", context -> {
             ClientStateService.ChatBatch batch = CodexMinecraftAugment.clientState()
                     .chatAfter(Math.max(0L, afterSequence), limit);
             return ActionOutcome.success("Read incoming chat history", Map.of("chat", batch));
@@ -25,7 +25,7 @@ public final class ClientStateActions {
     }
 
     public static ControlAction players() {
-        return readOnly("state_players", "Read the online player list", context -> ActionOutcome.success(
+        return readOnly("state.players", "Read the online player list", context -> ActionOutcome.success(
                 "Read online player list",
                 Map.of("players", CodexMinecraftAugment.clientState().onlinePlayers(context.minecraft()))
         ));
@@ -36,7 +36,7 @@ public final class ClientStateActions {
     }
 
     public static ControlAction full(long afterSequence, int chatLimit, boolean compact) {
-        return readOnly("state_full", "Read combined client state without framebuffer capture", context -> {
+        return readOnly("state.full", "Read combined client state without framebuffer capture", context -> {
             Map<String, Object> data = new LinkedHashMap<>(AgentActions.snapshotData(context.minecraft()));
             var inventory = InventoryService.inspect(context.minecraft());
             data.put("inventory", compact ? InventoryService.compact(inventory) : inventory);

@@ -200,6 +200,26 @@ class LoopbackBridgeTest {
     }
 
     @Test
+    void unsupportedActionReturnsStructuredErrorCodeAndEditionMetadata() throws Exception {
+        HttpResponse<String> submitResponse = post("/v1/actions",
+                submission(UUID.randomUUID().toString(), "benchmark.run", "{}"));
+        assertEquals(400, submitResponse.statusCode());
+        JsonObject submitError = json(submitResponse);
+        assertEquals("unsupported_action", submitError.get("errorCode").getAsString());
+        assertEquals("benchmark.run", submitError.get("action").getAsString());
+        assertEquals("test-26.1.2", submitError.get("edition").getAsString());
+        assertTrue(submitError.get("message").getAsString().contains("benchmark.run"));
+        assertTrue(submitError.get("message").getAsString().contains("test-26.1.2"));
+
+        HttpResponse<String> schemaResponse = get("/v1/actions/benchmark.run", TOKEN);
+        assertEquals(404, schemaResponse.statusCode());
+        JsonObject schemaError = json(schemaResponse);
+        assertEquals("unsupported_action", schemaError.get("errorCode").getAsString());
+        assertEquals("benchmark.run", schemaError.get("action").getAsString());
+        assertEquals("test-26.1.2", schemaError.get("edition").getAsString());
+    }
+
+    @Test
     void statusCarriesThePlayerSnapshotAndRecentIncidentsWithoutQueueing() throws Exception {
         var status = json(get("/v1/status", TOKEN));
         assertTrue(status.getAsJsonObject("player").has("worldReady"));

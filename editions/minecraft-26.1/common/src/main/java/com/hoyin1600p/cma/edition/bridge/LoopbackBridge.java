@@ -367,7 +367,7 @@ public final class LoopbackBridge implements AutoCloseable {
                 }
                 response = route(request);
             } catch (HttpFailure failure) {
-                response = error(failure.status(), failure.getMessage());
+                response = error(failure.status(), failure.getMessage(), failure.errorCode(), failure.extraFields());
                 unreadBodyBytes = failure.unreadBodyBytes();
             } catch (RuntimeException exception) {
                 LOGGER.warn("CMA bridge request failed", exception);
@@ -433,9 +433,13 @@ public final class LoopbackBridge implements AutoCloseable {
             return actions(request.query());
         }
         if (method.equals("GET") && path.startsWith("/v1/actions/")) {
-            ActionSchema schema = catalog.schema(path.substring("/v1/actions/".length()).toLowerCase(Locale.ROOT));
+            String actionName = path.substring("/v1/actions/".length()).toLowerCase(Locale.ROOT);
+            ActionSchema schema = catalog.schema(actionName);
             if (schema == null) {
-                throw new HttpFailure(404, "Unknown action schema");
+                throw new HttpFailure(404,
+                        "Action '" + actionName + "' is not supported by edition '" + edition + "'",
+                        "unsupported_action",
+                        Map.of("action", actionName, "edition", edition));
             }
             return json(200, Map.of("protocolVersion", PROTOCOL_VERSION, "schema", schema));
         }
@@ -568,7 +572,10 @@ public final class LoopbackBridge implements AutoCloseable {
         }
 
         if (catalog.schema(actionName) == null) {
-            throw new HttpFailure(400, "Unknown action: " + actionName);
+            throw new HttpFailure(400,
+                    "Action '" + actionName + "' is not supported by edition '" + edition + "'",
+                    "unsupported_action",
+                    Map.of("action", actionName, "edition", edition));
         }
         boolean readOnly = catalog.isReadOnly(actionName);
         if (!readOnly && current.resetPending()) {
@@ -970,11 +977,21 @@ public final class LoopbackBridge implements AutoCloseable {
     }
 
     static HttpResponse error(int status, String message) {
+        return error(status, message, null, Map.of());
+    }
+
+    static HttpResponse error(int status, String message, String errorCode, Map<String, Object> extraFields) {
         Map<String, Object> value = new LinkedHashMap<>();
         value.put("protocolVersion", PROTOCOL_VERSION);
         value.put("error", reason(status));
         value.put("message", message == null ? "" : message);
         value.put("status", status);
+        if (errorCode != null && !errorCode.isBlank()) {
+            value.put("errorCode", errorCode);
+        }
+        if (extraFields != null && !extraFields.isEmpty()) {
+            value.putAll(extraFields);
+        }
         return json(status, value);
     }
 
@@ -1171,15 +1188,29 @@ public final class LoopbackBridge implements AutoCloseable {
         private final int status;
         /** Declared request-body bytes left unread when the request was rejected; drained after the response. */
         private final long unreadBodyBytes;
+        private final String errorCode;
+        private final transient Map<String, Object> extraFields;
 
         HttpFailure(int status, String message) {
-            this(status, message, 0L);
+            this(status, message, 0L, null, Map.of());
         }
 
         HttpFailure(int status, String message, long unreadBodyBytes) {
+            this(status, message, unreadBodyBytes, null, Map.of());
+        }
+
+        HttpFailure(int status, String message, String errorCode, Map<String, Object> extraFields) {
+            this(status, message, 0L, errorCode, extraFields);
+        }
+
+        private HttpFailure(int status, String message, long unreadBodyBytes, String errorCode,
+                            Map<String, Object> extraFields) {
             super(message);
             this.status = status;
             this.unreadBodyBytes = Math.max(0L, unreadBodyBytes);
+            this.errorCode = errorCode;
+            this.extraFields = extraFields == null || extraFields.isEmpty()
+                    ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(extraFields));
         }
 
         int status() {
@@ -1188,6 +1219,14 @@ public final class LoopbackBridge implements AutoCloseable {
 
         long unreadBodyBytes() {
             return unreadBodyBytes;
+        }
+
+        String errorCode() {
+            return errorCode;
+        }
+
+        Map<String, Object> extraFields() {
+            return extraFields == null ? Map.of() : extraFields;
         }
     }
 

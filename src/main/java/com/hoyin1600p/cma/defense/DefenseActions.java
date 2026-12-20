@@ -11,25 +11,25 @@ public final class DefenseActions {
     }
 
     public static ControlAction start(DefenseService.Config config) {
-        return immediate("defense_start", "Arm bounded survival defense", context ->
+        return immediate("defense.start", "Arm bounded survival defense", context ->
                 ActionOutcome.success("Armed bounded survival defense", CodexMinecraftAugment.defense().start(
                         context.minecraft(), context.inputs(), config)));
     }
 
     public static ControlAction status() {
-        return immediate("defense_status", "Inspect survival defense", context ->
+        return immediate("defense.status", "Inspect survival defense", context ->
                 ActionOutcome.success("Inspected survival defense", CodexMinecraftAugment.defense().status(
                         context.minecraft())));
     }
 
     public static ControlAction panic() {
-        return immediate("defense_panic", "Trigger configured emergency defense", context ->
+        return immediate("defense.panic", "Trigger configured emergency defense", context ->
                 ActionOutcome.success("Triggered emergency defense", CodexMinecraftAugment.defense().panic(
                         context.minecraft(), context.inputs())));
     }
 
     public static ControlAction stop(String reason) {
-        return immediate("defense_stop", "Disarm survival defense", context ->
+        return immediate("defense.stop", "Disarm survival defense", context ->
                 ActionOutcome.success("Disarmed survival defense", CodexMinecraftAugment.defense().stop(
                         context.minecraft(), context.inputs(), reason)));
     }

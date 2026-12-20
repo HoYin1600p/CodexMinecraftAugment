@@ -19,7 +19,7 @@ class AuditLogTest {
         Instant now = Instant.now();
         try (log) {
             for (int index = 0; index < 100; index++) {
-                log.append(new ControlResult(UUID.randomUUID(), "test", "client_quit", "Quit",
+                log.append(new ControlResult(UUID.randomUUID(), "test", "client.quit", "Quit",
                         ActionStatus.SUCCEEDED, now, now, now, "acknowledged", Map.of("index", index)));
             }
         }

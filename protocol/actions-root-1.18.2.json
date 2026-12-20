@@ -2686,6 +2686,16 @@
             "window"
           ],
           "description": "world: Minecraft's main render target. window: the composited window back buffer before the swap, including overlays drawn outside the main target (for example Dear ImGui editors); needs a visible, unobscured window."
+        },
+        {
+          "name": "timeoutTicks",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 600,
+          "minimum": 20.0,
+          "maximum": 7200.0,
+          "enumValues": [],
+          "description": "Maximum client ticks to wait for observation readback completion."
         }
       ],
       "additionalArgumentsIgnored": false,
@@ -3578,6 +3588,16 @@
           "required": false,
           "enumValues": [],
           "description": "Generate structures; default false for flat and debug worlds, true otherwise."
+        },
+        {
+          "name": "overlayWaitTicks",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 600,
+          "minimum": 20.0,
+          "maximum": 6000.0,
+          "enumValues": [],
+          "description": "Maximum client ticks to wait for resource-loading/splash overlay to clear."
         }
       ],
       "additionalArgumentsIgnored": false,
@@ -3646,6 +3666,16 @@
           "defaultValue": true,
           "enumValues": [],
           "description": "Press I know what I'm doing! on the experimental-settings load warning that mod worldgen can raise; result reports experimentalConfirmed."
+        },
+        {
+          "name": "overlayWaitTicks",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 600,
+          "minimum": 20.0,
+          "maximum": 6000.0,
+          "enumValues": [],
+          "description": "Maximum client ticks to wait for resource-loading/splash overlay to clear."
         }
       ],
       "additionalArgumentsIgnored": false,
@@ -3791,6 +3821,16 @@
           "defaultValue": true,
           "enumValues": [],
           "description": "Press I know what I'm doing! on the experimental-settings load warning that mod worldgen can raise; result reports experimentalConfirmed."
+        },
+        {
+          "name": "overlayWaitTicks",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 600,
+          "minimum": 20.0,
+          "maximum": 6000.0,
+          "enumValues": [],
+          "description": "Maximum client ticks to wait for resource-loading/splash overlay to clear."
         }
       ],
       "additionalArgumentsIgnored": false,

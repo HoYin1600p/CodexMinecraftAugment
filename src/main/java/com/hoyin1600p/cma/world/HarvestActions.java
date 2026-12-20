@@ -37,7 +37,7 @@ public final class HarvestActions {
     }
 
     public static ControlAction findNearest(String selector, int radius) {
-        return immediate("world_find_nearest", "Find nearest loaded block matching " + selector, context -> {
+        return immediate("world.find.nearest", "Find nearest loaded block matching " + selector, context -> {
             Minecraft minecraft = context.minecraft();
             BlockPos pos = WorldInspector.nearestBlock(minecraft, selector, radius)
                     .orElseThrow(() -> new IllegalStateException("No loaded block matched " + selector
@@ -61,7 +61,7 @@ public final class HarvestActions {
             int maximumBlocks,
             int maximumDistance
     ) {
-        return immediate("world_find_connected", "Find connected blocks matching " + selector, context -> {
+        return immediate("world.find.connected", "Find connected blocks matching " + selector, context -> {
             Minecraft minecraft = context.minecraft();
             requireWorld(minecraft);
             List<BlockPos> positions = WorldInspector.connectedBlocks(
@@ -93,7 +93,7 @@ public final class HarvestActions {
         return new ControlAction() {
             @Override
             public String type() {
-                return "world_harvest_tree";
+                return "world.harvest.tree";
             }
 
             @Override

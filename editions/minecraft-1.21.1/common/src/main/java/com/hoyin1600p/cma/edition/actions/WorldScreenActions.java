@@ -70,18 +70,22 @@ public final class WorldScreenActions {
                 optional("folderId", "string", null, "Exact save folder ID; use alone."),
                 optional("name", "string", "", "Exact world display name."),
                 optional("index", "integer", null, "Current list index.").atLeast(0),
-                optional("confirmExperimental", "boolean", true, "Press I know what I'm doing! on the experimental-settings load warning that mod worldgen can raise; result reports experimentalConfirmed."));
+                optional("confirmExperimental", "boolean", true, "Press I know what I'm doing! on the experimental-settings load warning that mod worldgen can raise; result reports experimentalConfirmed."),
+                optional("overlayWaitTicks", "integer", IDLE_MENU_WAIT_TICKS,
+                        "Ticks to wait for startup resource-loading/splash overlays to clear before failing.").range(20, 6000));
         builder.add("screen.create_world", "screen", false, "Request creation of a singleplayer world; follow with wait.world.",
                 args -> createWorld(WorldCreationOptions.parse(args.string("name"), args.string("gameMode"), args.bool("cheats"),
                         args.string("worldType"), args.string("seed"), args.has("generateStructures") ? args.bool("generateStructures") : null),
-                        args.bool("confirmExperimental")),
+                        args.bool("confirmExperimental"), args.integer("overlayWaitTicks")),
                 required("name", "string", "World display name; save folder is made unique."),
                 optional("gameMode", "string", "creative", "Game mode.").oneOf("survival", "creative", "hardcore"),
                 optional("cheats", "boolean", true, "Allow commands."),
                 optional("worldType", "string", "flat", "World type.").oneOf("default", "flat", "large_biomes", "amplified", "debug"),
                 optional("seed", "string", "", "Numeric or text seed; empty is random."),
                 optional("generateStructures", "boolean", null, "Defaults off for flat/debug, on otherwise."),
-                optional("confirmExperimental", "boolean", true, "Press Yes on the experimental-settings warning that mod worldgen can raise; result reports experimentalConfirmed."));
+                optional("confirmExperimental", "boolean", true, "Press Yes on the experimental-settings warning that mod worldgen can raise; result reports experimentalConfirmed."),
+                optional("overlayWaitTicks", "integer", IDLE_MENU_WAIT_TICKS,
+                        "Ticks to wait for startup resource-loading/splash overlays to clear before failing.").range(20, 6000));
         builder.add("screen.servers", "screen", true, "List visible multiplayer server entries.",
                 args -> SimpleAction.immediate("screen.servers", "Inspect servers", context -> {
                     ServerSelectionList list = child(require(context.minecraft(), JoinMultiplayerScreen.class), ServerSelectionList.class);
@@ -131,7 +135,8 @@ public final class WorldScreenActions {
             throw new IllegalArgumentException("Specify folderId alone, not a display name or index");
         }
         String type = enter ? "screen.enter_world" : "screen.open_world";
-        SimpleAction operation = onWorldList(type, screen -> {
+        int overlayWaitTicks = arguments.integer("overlayWaitTicks");
+        SimpleAction operation = onWorldList(type, overlayWaitTicks, screen -> {
             var entries = worlds(child(screen, WorldSelectionList.class));
             var selected = ExactSelection.select(entries, index,
                     entry -> folder != null ? ((com.hoyin1600p.cma.edition.mixin.screens.WorldListEntryAccessor) (Object) entry).cma$summary().getLevelId().equals(folder) : entry.getLevelName().equalsIgnoreCase(name),
@@ -225,26 +230,38 @@ public final class WorldScreenActions {
         };
     }
 
-    private static SimpleAction onWorldList(String type,Function<SelectWorldScreen, ActionOutcome> operation) {
+    private static String overlayName(Object overlay) {
+        if (overlay == null) return "none";
+        String simple = overlay.getClass().getSimpleName();
+        return simple.isEmpty() ? overlay.getClass().getName() : simple;
+    }
+
+    private static SimpleAction onWorldList(String type, Function<SelectWorldScreen, ActionOutcome> operation) {
+        return onWorldList(type, IDLE_MENU_WAIT_TICKS, operation);
+    }
+
+    private static SimpleAction onWorldList(String type, int overlayWaitTicks, Function<SelectWorldScreen, ActionOutcome> operation) {
         return new SimpleAction(type, "Use the vanilla world list", context -> new ActionRun() {
-            private int ticks;
+            private int overlayTicks;
+            private int listLoadTicks;
             private boolean opened;
             @Override public ActionOutcome tick(ActionContext current) {
                 Minecraft minecraft = current.minecraft();
-                ticks++;
                 if (minecraft.level != null || minecraft.player != null || minecraft.hasSingleplayerServer()) {
-                    return ActionOutcome.failure("World list actions require an idle menu with no world loaded or covering overlay");
+                    return ActionOutcome.failure("World list actions require an idle menu; a world or singleplayer server is already loaded");
                 }
-                if (ClientCompat.overlay(minecraft) != null) {
+                Object overlay = ClientCompat.overlay(minecraft);
+                if (overlay != null) {
                     // The resource-loading overlay still covers the menu right after launch; wait for it (bounded).
-                    return ticks < IDLE_MENU_WAIT_TICKS ? null
-                            : ActionOutcome.failure("World list actions require an idle menu with no world loaded or covering overlay");
+                    return ++overlayTicks < overlayWaitTicks ? null
+                            : ActionOutcome.failure("Timed out waiting for resource-loading/splash overlay to clear after "
+                                    + overlayWaitTicks + " ticks (" + overlayName(overlay) + ")");
                 }
                 Screen screen = leaveDisconnected(minecraft);
                 if (screen instanceof SelectWorldScreen select) {
                     WorldSelectionList list = child(select, WorldSelectionList.class);
                     if (list.children().stream().anyMatch(WorldSelectionList.LoadingHeader.class::isInstance)) {
-                        return ticks < 200 ? null : ActionOutcome.failure("Timed out loading the world list");
+                        return ++listLoadTicks < 200 ? null : ActionOutcome.failure("Timed out loading the world list");
                     }
                     return operation.apply(select);
                 }
@@ -267,8 +284,8 @@ public final class WorldScreenActions {
                 && !(screen instanceof CreateWorldScreen);
     }
 
-    /** How long screen.create_world waits for the title menu to settle (loading overlay gone) before refusing. */
-    private static final int IDLE_MENU_WAIT_TICKS = 200;
+    /** How long world list/creation actions wait by default for the title menu to settle (loading overlay gone) before refusing. */
+    static final int IDLE_MENU_WAIT_TICKS = 600;
 
     /** Ticks screen.create_world watches for the experimental-settings warning after requesting creation. */
     private static final int EXPERIMENTAL_DIALOG_WAIT_TICKS = 40;
@@ -282,7 +299,7 @@ public final class WorldScreenActions {
                 && contents.getKey().equals(EXPERIMENTAL_TITLE_KEY);
     }
 
-    private static SimpleAction createWorld(WorldCreationOptions options, boolean confirmExperimental) {
+    private static SimpleAction createWorld(WorldCreationOptions options, boolean confirmExperimental, int overlayWaitTicks) {
         return new SimpleAction("screen.create_world", "Create world " + options.name(), context -> {
             Minecraft minecraft = context.minecraft();
             if (minecraft.level != null || minecraft.player != null || minecraft.hasSingleplayerServer()) {
@@ -290,6 +307,7 @@ public final class WorldScreenActions {
             }
             return new ActionRun() {
                 private int ticks;
+                private int overlayTicks;
                 private int idleWaitTicks;
                 private boolean dispatched;
                 private Screen preparing;
@@ -301,8 +319,14 @@ public final class WorldScreenActions {
                     if (preparing == null) {
                         // Right after launch the title screen can still be covered by the resource-loading overlay.
                         Screen parent = leaveDisconnected(minecraft);
-                        if (minecraft.level != null || minecraft.player != null) {
-                            return ActionOutcome.failure("World creation requires an idle menu with no world loaded");
+                        if (minecraft.level != null || minecraft.player != null || minecraft.hasSingleplayerServer()) {
+                            return ActionOutcome.failure("World creation requires an idle menu; a world or singleplayer server is already loaded");
+                        }
+                        Object overlay = ClientCompat.overlay(minecraft);
+                        if (overlay != null) {
+                            return ++overlayTicks < overlayWaitTicks ? null
+                                    : ActionOutcome.failure("Timed out waiting for resource-loading/splash overlay to clear after "
+                                            + overlayWaitTicks + " ticks (" + overlayName(overlay) + ")");
                         }
                         if (!canOpenWorldList(minecraft, parent)) {
                             return ++idleWaitTicks < IDLE_MENU_WAIT_TICKS ? null

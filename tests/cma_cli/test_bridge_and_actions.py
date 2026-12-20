@@ -1147,6 +1147,110 @@ class TestOfflineActionsCatalog(unittest.TestCase):
         self.assertGreaterEqual(counts_by_edition["26.1"], 111)
         self.assertEqual(counts_by_edition["26.1"], counts_by_edition["1.20.1"] + 1)
 
+    def test_offline_edition_gating_and_unsupported_action_errors(self) -> None:
+        # 1. Default offline list emits explicit default header & [root-1.18.2 only] tag in text mode.
+        rc_txt, out_txt, err_txt = _run_cli(
+            ["actions", "list", "--offline"],
+            env_overrides=self.env,
+        )
+        self.assertEqual(rc_txt, EXIT_OK, err_txt)
+        self.assertIn("root-1.18.2 (default", out_txt)
+        self.assertIn("[root-1.18.2 only]", out_txt)
+
+        # 2. Offline list JSON exposes availableEditions, supportedEditions, editionRestricted.
+        rc_j, out_j, err_j = _run_cli(
+            ["actions", "list", "--offline", "--json"],
+            env_overrides=self.env,
+        )
+        self.assertEqual(rc_j, EXIT_OK, err_j)
+        data = json.loads(out_j)["data"]
+        self.assertIn("availableEditions", data)
+        self.assertEqual(len(data["availableEditions"]), 7)
+        by_name = {row["name"]: row for row in data["actions"]}
+        self.assertEqual(by_name["benchmark.run"]["supportedEditions"], ["root-1.18.2"])
+        self.assertTrue(by_name["benchmark.run"]["editionRestricted"])
+        self.assertFalse(by_name["teleport.safe"]["editionRestricted"])
+        self.assertEqual(len(by_name["teleport.safe"]["supportedEditions"]), 7)
+
+        # 3. Offline search JSON exposes availableEditions & per-match edition metadata.
+        rc_s, out_s, err_s = _run_cli(
+            ["actions", "search", "benchmark", "--offline", "--json"],
+            env_overrides=self.env,
+        )
+        self.assertEqual(rc_s, EXIT_OK, err_s)
+        s_data = json.loads(out_s)["data"]
+        self.assertEqual(len(s_data["availableEditions"]), 7)
+        bm_matches = {m["name"]: m for m in s_data["matches"]}
+        self.assertIn("benchmark.run", bm_matches)
+        self.assertTrue(bm_matches["benchmark.run"]["editionRestricted"])
+        self.assertEqual(bm_matches["benchmark.run"]["supportedEditions"], ["root-1.18.2"])
+
+        # 4. Offline schema text shows `editions: ... (not in: ...)`.
+        rc_sc, out_sc, err_sc = _run_cli(
+            ["actions", "schema", "benchmark.run", "--offline", "--edition", "root-1.18.2"],
+            env_overrides=self.env,
+        )
+        self.assertEqual(rc_sc, EXIT_OK, err_sc)
+        self.assertIn("editions: root-1.18.2 (not in:", out_sc)
+        self.assertIn("26.1", out_sc)
+
+        # 5. Offline schema for root-only action on 26.1 raises structured `unsupported_action`.
+        rc_u, out_u, err_u = _run_cli(
+            ["actions", "schema", "benchmark.run", "--offline", "--edition", "26.1", "--json"],
+            env_overrides=self.env,
+        )
+        self.assertEqual(rc_u, 2)
+        err_payload = json.loads(out_u if out_u.strip() else err_u)
+        self.assertEqual(err_payload["error"]["code"], "unsupported_action")
+        self.assertIn("root-1.18.2", err_payload["error"]["message"])
+
+        # 6. Completely unknown action still returns `unknown_action`.
+        rc_unk, out_unk, err_unk = _run_cli(
+            ["actions", "schema", "totally.fake.action", "--offline", "--edition", "26.1", "--json"],
+            env_overrides=self.env,
+        )
+        self.assertEqual(rc_unk, 2)
+        unk_payload = json.loads(out_unk if out_unk.strip() else err_unk)
+        self.assertEqual(unk_payload["error"]["code"], "unknown_action")
+
+    def test_bridge_build_http_error_maps_unsupported_action_and_enriches_editions(self) -> None:
+        conn = BridgeConnection(base_url="http://127.0.0.1:47653", token="A" * 43)
+        client = BridgeClient(conn)
+
+        # Structured errorCode from new JARs.
+        body_struct = json.dumps(
+            {
+                "error": "Bad Request",
+                "message": "Action 'benchmark.run' is not supported by edition '26.1'",
+                "errorCode": "unsupported_action",
+                "action": "benchmark.run",
+                "edition": "26.1",
+            }
+        ).encode("utf-8")
+        err_struct = client._build_http_error("POST", "/v1/actions", 400, body_struct)
+        self.assertEqual(err_struct.error_code, "unsupported_action")
+        self.assertIn("root-1.18.2", str(err_struct))
+        self.assertEqual(err_struct.details["supportedEditions"], ["root-1.18.2"])
+
+        # Legacy HTTP 400 "Unknown action: benchmark.run"
+        body_legacy_400 = json.dumps({"message": "Unknown action: benchmark.run"}).encode("utf-8")
+        err_400 = client._build_http_error("POST", "/v1/actions", 400, body_legacy_400)
+        self.assertEqual(err_400.error_code, "unsupported_action")
+        self.assertIn("root-1.18.2", str(err_400))
+        self.assertEqual(err_400.details["supportedEditions"], ["root-1.18.2"])
+
+        # Legacy HTTP 404 on /v1/actions/{name} with "Unknown action schema"
+        body_legacy_404 = json.dumps({"message": "Unknown action schema"}).encode("utf-8")
+        err_404_path = client._build_http_error("GET", "/v1/actions/benchmark.run", 404, body_legacy_404)
+        self.assertEqual(err_404_path.error_code, "unsupported_action")
+        self.assertIn("root-1.18.2", str(err_404_path))
+        self.assertEqual(err_404_path.details["supportedEditions"], ["root-1.18.2"])
+
+        # Legacy HTTP 404 on /v1/actions/schema?name=benchmark.run with "Unknown action schema"
+        err_404_qs = client._build_http_error("GET", "/v1/actions/schema?name=benchmark.run", 404, body_legacy_404)
+        self.assertEqual(err_404_qs.error_code, "unsupported_action")
+        self.assertEqual(err_404_qs.details["supportedEditions"], ["root-1.18.2"])
+
 
 if __name__ == "__main__":
     unittest.main()

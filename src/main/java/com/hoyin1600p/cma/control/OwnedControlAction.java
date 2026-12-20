@@ -19,7 +19,7 @@ final class OwnedControlAction implements ControlAction {
         ActionExecution execution=delegate.start(context);
         return new ActionExecution() {
             public ActionOutcome tick(ControlContext ctx) throws Exception {
-                if (!type().equals("client_quit") && !type().equals("client_disconnect")) ownership.require(token,readOnly);
+                if (!type().equals("client.quit") && !type().equals("client.disconnect")) ownership.require(token,readOnly);
                 return execution.tick(ctx);
             }
             public void cancel(ControlContext ctx) { execution.cancel(ctx); }

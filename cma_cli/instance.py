@@ -28,6 +28,7 @@ from .config import (
     assert_no_reparse_components,
     assert_path_within,
     atomic_write_text,
+    ensure_shadow_workspace_for_write,
     is_windows,
     read_bridge_toml,
     resolve_instance_runtime_root,
@@ -1216,22 +1217,211 @@ def _extract_action_status(result: dict[str, Any]) -> tuple[str, str, dict[str, 
     return status, message, data
 
 
+_OBSERVE_TIMEOUT_MARKERS = ("readback", "within", "deadline", "timed out", "timeout")
+
+
+def _is_observe_readback_timeout(exc_or_msg: BaseException | str) -> bool:
+    msg = str(exc_or_msg).lower()
+    return any(marker in msg for marker in _OBSERVE_TIMEOUT_MARKERS)
+
+
+def _is_unsupported_arg_text(msg: str, arg_name: str) -> bool:
+    low = (msg or "").lower()
+    if not low:
+        return False
+    return (
+        arg_name.lower() in low
+        or "unknown argument" in low
+        or "unknown field" in low
+        or "unknown parameter" in low
+        or "unexpected" in low
+    )
+
+
+def _is_unsupported_arg_error(exc: BaseException, arg_name: str) -> bool:
+    if isinstance(exc, BridgeError) and exc.status_code not in (None, 400):
+        return False
+    return _is_unsupported_arg_text(str(exc), arg_name)
+
+
+def _inspect_ready_state(
+    client: Any,
+    *,
+    cancel_event: threading.Event | None = None,
+) -> dict[str, Any]:
+    """Read-only semantic fallback when GPU framebuffer readback is unavailable or skipped."""
+    screen_class = ""
+    player_present = False
+    player_dimension = ""
+
+    try:
+        _check_lifecycle_cancelled(cancel_event, "inspect_screen")
+        scr_res = _call_bridge_action(
+            client,
+            "screen.inspect",
+            {},
+            timeout_ticks=200,
+            wall_timeout=30,
+            cancel_event=cancel_event,
+        )
+        scr_status, _, scr_data = _extract_action_status(scr_res)
+        if scr_status == "SUCCEEDED" and isinstance(scr_data, dict):
+            nested = scr_data.get("screen") if isinstance(scr_data.get("screen"), dict) else {}
+            raw_cls = (
+                nested.get("className")
+                or nested.get("class")
+                or scr_data.get("className")
+                or scr_data.get("class")
+                or ""
+            )
+            if isinstance(raw_cls, str) and raw_cls and raw_cls != "none":
+                screen_class = raw_cls
+    except BridgeError as exc:
+        if exc.error_code == "cancelled":
+            raise
+
+    state_data: dict[str, Any] = {}
+    for action_name, action_args in (("state.player", {}), ("state.full", {"compact": True})):
+        try:
+            _check_lifecycle_cancelled(cancel_event, f"inspect_{action_name}")
+            st_res = _call_bridge_action(
+                client,
+                action_name,
+                action_args,
+                timeout_ticks=200,
+                wall_timeout=30,
+                cancel_event=cancel_event,
+            )
+            st_status, _, data = _extract_action_status(st_res)
+            if st_status == "SUCCEEDED" and isinstance(data, dict):
+                state_data = data
+                break
+        except BridgeError as exc:
+            if exc.error_code == "cancelled":
+                raise
+            continue
+
+    if state_data:
+        player_obj = state_data.get("player") if isinstance(state_data.get("player"), dict) else state_data
+        if "present" in player_obj:
+            player_present = bool(player_obj.get("present"))
+        if player_obj.get("dimension"):
+            player_dimension = str(player_obj.get("dimension"))
+        if not screen_class:
+            st_screen = state_data.get("screen") if isinstance(state_data.get("screen"), dict) else {}
+            raw_cls = st_screen.get("className") or st_screen.get("class") or ""
+            if isinstance(raw_cls, str) and raw_cls and raw_cls != "none":
+                screen_class = raw_cls
+
+    return {
+        "player": {
+            "present": player_present,
+            "dimension": player_dimension,
+        },
+        "screen": {
+            "className": screen_class,
+        },
+    }
+
+
 def _extract_observation(
     client: Any,
     reason: str,
     *,
+    timeout_ticks: int = 600,
+    retries: int = 1,
     cancel_event: threading.Event | None = None,
 ) -> dict[str, Any]:
-    _check_lifecycle_cancelled(cancel_event, f"observe:{reason}")
-    cap = _call_bridge_action(client, "observe.capture", {"reason": reason}, cancel_event=cancel_event)
-    status, message, _ = _extract_action_status(cap)
-    if status != "SUCCEEDED":
-        raise BridgeError(f"Observation capture failed: {message}", code="observe_failed")
-    _check_lifecycle_cancelled(cancel_event, f"observe_latest:{reason}")
-    latest = client.latest_observation()
-    if isinstance(latest, dict) and isinstance(latest.get("observation"), dict):
-        return latest["observation"]
-    return latest if isinstance(latest, dict) else {}
+    wall_timeout = int(math.ceil(max(45.0, timeout_ticks / 20.0 + 15.0)))
+    use_timeout_arg = True
+    last_message = ""
+    attempts = max(1, retries + 1)
+
+    for attempt in range(attempts):
+        _check_lifecycle_cancelled(cancel_event, f"observe:{reason}")
+        req_args: dict[str, Any] = {"reason": reason}
+        if use_timeout_arg:
+            req_args["timeoutTicks"] = timeout_ticks
+        try:
+            cap = _call_bridge_action(
+                client,
+                "observe.capture",
+                req_args,
+                timeout_ticks=timeout_ticks,
+                wall_timeout=wall_timeout,
+                cancel_event=cancel_event,
+            )
+        except BridgeError as exc:
+            if exc.error_code == "cancelled":
+                raise
+            if use_timeout_arg and _is_unsupported_arg_error(exc, "timeoutTicks"):
+                use_timeout_arg = False
+                cap = _call_bridge_action(
+                    client,
+                    "observe.capture",
+                    {"reason": reason},
+                    timeout_ticks=timeout_ticks,
+                    wall_timeout=wall_timeout,
+                    cancel_event=cancel_event,
+                )
+            elif attempt + 1 < attempts and _is_observe_readback_timeout(exc):
+                last_message = str(exc)
+                _sleep_lifecycle(1.0, cancel_event, f"observe_retry:{reason}")
+                continue
+            else:
+                raise
+        status, message, _ = _extract_action_status(cap)
+        if status != "SUCCEEDED" and use_timeout_arg and _is_unsupported_arg_text(message, "timeoutTicks"):
+            use_timeout_arg = False
+            cap = _call_bridge_action(
+                client,
+                "observe.capture",
+                {"reason": reason},
+                timeout_ticks=timeout_ticks,
+                wall_timeout=wall_timeout,
+                cancel_event=cancel_event,
+            )
+            status, message, _ = _extract_action_status(cap)
+        if status == "SUCCEEDED":
+            _check_lifecycle_cancelled(cancel_event, f"observe_latest:{reason}")
+            latest = client.latest_observation()
+            if isinstance(latest, dict) and isinstance(latest.get("observation"), dict):
+                return latest["observation"]
+            return latest if isinstance(latest, dict) else {}
+        last_message = message or status
+        if attempt + 1 < attempts and _is_observe_readback_timeout(last_message):
+            _sleep_lifecycle(1.0, cancel_event, f"observe_retry:{reason}")
+            continue
+        raise BridgeError(f"Observation capture failed: {last_message}", code="observe_failed")
+
+    raise BridgeError(f"Observation capture failed: {last_message}", code="observe_failed")
+
+
+def _try_observe_ready(
+    client: Any,
+    reason: str,
+    *,
+    skip_observe: bool = False,
+    cancel_event: threading.Event | None = None,
+) -> tuple[dict[str, Any], str | None, bool]:
+    """Capture an observation, or fall back to semantic state inspection on readback timeout or --no-observe."""
+    if skip_observe:
+        return _inspect_ready_state(client, cancel_event=cancel_event), None, False
+    try:
+        obs = _extract_observation(client, reason, cancel_event=cancel_event)
+        return obs, None, True
+    except BridgeError as exc:
+        if exc.error_code == "cancelled" or not _is_observe_readback_timeout(exc):
+            raise
+        healthy = False
+        try:
+            st = client.status()
+            healthy = isinstance(st, dict)
+        except Exception:
+            healthy = False
+        if not healthy:
+            raise
+        return _inspect_ready_state(client, cancel_event=cancel_event), str(exc), False
 
 
 def _wait_world_after_entry(
@@ -1263,13 +1453,16 @@ def _wait_world_after_entry(
 
 
 def _resolve_cli_roots(
-    args: argparse.Namespace, *, require_repo: bool = False
+    args: argparse.Namespace,
+    *,
+    require_repo: bool = False,
+    ensure_shadow: bool = False,
 ) -> tuple[Path | None, Path, Path | None]:
     repo_arg = getattr(args, "repo", None)
     prism_arg = getattr(args, "prism", None)
     shadow_arg = getattr(args, "shadow", None)
     try:
-        paths = resolve_paths(repo=repo_arg, prism=prism_arg, shadow=shadow_arg, ensure_shadow=False)
+        paths = resolve_paths(repo=repo_arg, prism=prism_arg, shadow=shadow_arg, ensure_shadow=ensure_shadow)
         return paths.repo_root, paths.prism_root, paths.shadow_workspace
     except UsageError:
         if require_repo:
@@ -1277,6 +1470,8 @@ def _resolve_cli_roots(
         prism_root = resolve_prism_root(prism_arg)
         shadow_ws = resolve_shadow_root(shadow_arg) / "CodexMinecraftAugment"
         assert_no_reparse_components(shadow_ws)
+        if ensure_shadow:
+            ensure_shadow_workspace_for_write(shadow_ws, repo_root=None)
         return None, prism_root, shadow_ws
 
 
@@ -1803,6 +1998,7 @@ def launch_instance(
     *,
     prism_root: Path,
     shadow_workspace: Path | None = None,
+    repo_root: Path | None = None,
     prism_launcher: str | Path | None = None,
     offline_name: str = "",
     server: str = "",
@@ -1837,9 +2033,14 @@ def launch_instance(
 
     if not already_running and not dry_run:
         _check_lifecycle_cancelled(cancel_event, "launch_spawn")
-        log_dir = (
-            (shadow_workspace / "logs" / "prism-runtime")
+        safe_ws = (
+            ensure_shadow_workspace_for_write(shadow_workspace, repo_root=repo_root)
             if shadow_workspace is not None
+            else None
+        )
+        log_dir = (
+            (safe_ws / "logs" / "prism-runtime")
+            if safe_ws is not None
             else None
         )
         request_pid, launch_log_path = spawn_detached(argv, log_dir=log_dir, log_name="prism-launch")
@@ -1983,6 +2184,7 @@ def _ready_instance(
     *,
     prism_root: Path,
     shadow_workspace: Path | None = None,
+    repo_root: Path | None = None,
     prism_launcher: str | Path | None = None,
     menu_only: bool = False,
     world_name: str = "",
@@ -1991,6 +2193,7 @@ def _ready_instance(
     create_world_name: str = "",
     create_world_options: dict[str, Any] | None = None,
     timeout_seconds: int = 300,
+    skip_observe: bool = False,
     cancel_event: threading.Event | None = None,
 ) -> dict[str, Any]:
     """Ensure instance is running with a live bridge, optionally entering or creating a world."""
@@ -2031,6 +2234,7 @@ def _ready_instance(
                 inst,
                 prism_root=prism_root,
                 shadow_workspace=shadow_workspace,
+                repo_root=repo_root,
                 prism_launcher=prism_launcher,
                 wait_seconds=0,
                 cancel_event=cancel_event,
@@ -2162,12 +2366,18 @@ def _ready_instance(
                 }
 
     created_world_data: dict[str, Any] | None = None
+    observation_warning: str | None = None
+    observation_captured = not skip_observe
     if menu_only:
-        observation = _extract_observation(client, "cma-cli-ready-menu", cancel_event=cancel_event)
+        observation, observation_warning, observation_captured = _try_observe_ready(
+            client, "cma-cli-ready-menu", skip_observe=skip_observe, cancel_event=cancel_event
+        )
     elif create_world_name:
         if any(ord(ch) < 32 for ch in create_world_name):
             raise UsageError("--create-world must not contain control characters.")
-        observation = _extract_observation(client, "cma-cli-create-world-check", cancel_event=cancel_event)
+        observation, observation_warning, observation_captured = _try_observe_ready(
+            client, "cma-cli-create-world-check", skip_observe=skip_observe, cancel_event=cancel_event
+        )
         player = observation.get("player") if isinstance(observation.get("player"), dict) else {}
         if player.get("present"):
             raise SafetyError(
@@ -2195,9 +2405,16 @@ def _ready_instance(
         w_status, w_msg, _ = _extract_action_status(world_res)
         if w_status != "SUCCEEDED":
             raise BridgeError(f"World load failed after creating '{create_world_name}': {w_msg}", code="world_load_failed")
-        observation = _extract_observation(client, "cma-cli-world-ready", cancel_event=cancel_event)
+        observation, post_warn, post_cap = _try_observe_ready(
+            client, "cma-cli-world-ready", skip_observe=skip_observe, cancel_event=cancel_event
+        )
+        observation_captured = post_cap
+        if post_warn is not None:
+            observation_warning = post_warn
     else:
-        observation = _extract_observation(client, "cma-cli-ready-check", cancel_event=cancel_event)
+        observation, observation_warning, observation_captured = _try_observe_ready(
+            client, "cma-cli-ready-check", skip_observe=skip_observe, cancel_event=cancel_event
+        )
         player = observation.get("player") if isinstance(observation.get("player"), dict) else {}
         if not player.get("present"):
             selector: dict[str, Any] = {}
@@ -2207,9 +2424,44 @@ def _ready_instance(
                 selector["name"] = world_name
             elif world_index is not None:
                 selector["index"] = world_index
+            enter_timeout_ticks = min(144000, max(600, timeout_seconds * 20))
+            enter_wall_timeout = max(90, timeout_seconds)
+            overlay_wait_ticks = min(2400, max(600, timeout_seconds * 10))
+            enter_args = dict(selector)
+            enter_args["overlayWaitTicks"] = overlay_wait_ticks
             _check_lifecycle_cancelled(cancel_event, "ready_enter_world")
-            enter_res = _call_bridge_action(client, "screen.enter_world", selector, cancel_event=cancel_event)
+            try:
+                enter_res = _call_bridge_action(
+                    client,
+                    "screen.enter_world",
+                    enter_args,
+                    timeout_ticks=enter_timeout_ticks,
+                    wall_timeout=enter_wall_timeout,
+                    cancel_event=cancel_event,
+                )
+            except BridgeError as exc:
+                if exc.error_code != "cancelled" and _is_unsupported_arg_error(exc, "overlayWaitTicks"):
+                    enter_res = _call_bridge_action(
+                        client,
+                        "screen.enter_world",
+                        selector,
+                        timeout_ticks=enter_timeout_ticks,
+                        wall_timeout=enter_wall_timeout,
+                        cancel_event=cancel_event,
+                    )
+                else:
+                    raise
             e_status, e_msg, _ = _extract_action_status(enter_res)
+            if e_status != "SUCCEEDED" and _is_unsupported_arg_text(e_msg, "overlayWaitTicks"):
+                enter_res = _call_bridge_action(
+                    client,
+                    "screen.enter_world",
+                    selector,
+                    timeout_ticks=enter_timeout_ticks,
+                    wall_timeout=enter_wall_timeout,
+                    cancel_event=cancel_event,
+                )
+                e_status, e_msg, _ = _extract_action_status(enter_res)
             if e_status != "SUCCEEDED":
                 label = "selected world" if selector else "sole world"
                 raise BridgeError(f"Unable to open {label}: {e_msg}", code="enter_world_failed")
@@ -2217,7 +2469,12 @@ def _ready_instance(
             w_status, w_msg, _ = _extract_action_status(world_res)
             if w_status != "SUCCEEDED":
                 raise BridgeError(f"World load failed: {w_msg}", code="world_load_failed")
-            observation = _extract_observation(client, "cma-cli-world-ready", cancel_event=cancel_event)
+            observation, post_warn, post_cap = _try_observe_ready(
+                client, "cma-cli-world-ready", skip_observe=skip_observe, cancel_event=cancel_event
+            )
+            observation_captured = post_cap
+            if post_warn is not None:
+                observation_warning = post_warn
 
     # Re-verify launched PID and start-time after ready completes; clear if exited or replaced.
     if launched_process is not None:
@@ -2233,7 +2490,7 @@ def _ready_instance(
 
     player = observation.get("player") if isinstance(observation.get("player"), dict) else {}
     screen = observation.get("screen") if isinstance(observation.get("screen"), dict) else {}
-    return {
+    payload: dict[str, Any] = {
         "instanceId": inst["instanceId"],
         "instance": inst["name"],
         "gameRoot": inst["gameRoot"],
@@ -2242,12 +2499,16 @@ def _ready_instance(
         "menuOnly": menu_only,
         "createdWorld": created_world_data,
         "bridge": bridge_status,
+        "observationCaptured": observation_captured,
         "ready": {
             "playerPresent": bool(player.get("present", False)),
             "dimension": str(player.get("dimension") or ""),
             "screen": str(screen.get("className") or ""),
         },
     }
+    if observation_warning is not None:
+        payload["observationWarning"] = observation_warning
+    return payload
 
 
 def _matches_expected_identity(
@@ -2710,12 +2971,15 @@ def _handle_restore(args: argparse.Namespace) -> int:
 
 def _handle_launch(args: argparse.Namespace) -> int:
     as_json = bool(getattr(args, "json", False))
-    _, prism_root, shadow_ws = _resolve_cli_roots(args, require_repo=False)
+    repo_root, prism_root, shadow_ws = _resolve_cli_roots(
+        args, require_repo=False, ensure_shadow=not bool(args.dry_run)
+    )
     inst = resolve_instance(args.id, prism_root=prism_root, shadow_workspace=shadow_ws)
     result = launch_instance(
         inst,
         prism_root=prism_root,
         shadow_workspace=shadow_ws,
+        repo_root=repo_root,
         prism_launcher=args.prism_launcher,
         offline_name=args.offline_name or "",
         server=args.server or "",
@@ -2738,7 +3002,7 @@ def _handle_launch(args: argparse.Namespace) -> int:
 
 def _handle_ready(args: argparse.Namespace) -> int:
     as_json = bool(getattr(args, "json", False))
-    _, prism_root, shadow_ws = _resolve_cli_roots(args, require_repo=False)
+    repo_root, prism_root, shadow_ws = _resolve_cli_roots(args, require_repo=False, ensure_shadow=True)
     inst = resolve_instance(args.id, prism_root=prism_root, shadow_workspace=shadow_ws)
 
     create_opts: dict[str, Any] | None = None
@@ -2757,6 +3021,7 @@ def _handle_ready(args: argparse.Namespace) -> int:
         inst,
         prism_root=prism_root,
         shadow_workspace=shadow_ws,
+        repo_root=repo_root,
         prism_launcher=args.prism_launcher,
         menu_only=bool(args.menu_only),
         world_name=args.world or "",
@@ -2765,6 +3030,7 @@ def _handle_ready(args: argparse.Namespace) -> int:
         create_world_name=args.create_world or "",
         create_world_options=create_opts,
         timeout_seconds=int(args.timeout),
+        skip_observe=bool(getattr(args, "no_observe", False)),
     )
     if as_json:
         return emit_success("instance ready", result, as_json=True)
@@ -2774,6 +3040,8 @@ def _handle_ready(args: argparse.Namespace) -> int:
         f"(launched={result['launched']}, playerPresent={r['playerPresent']}, "
         f"dimension={r['dimension'] or '-'}, screen={r['screen'] or '-'})"
     )
+    if result.get("observationWarning"):
+        text += f" [observe warning: {result['observationWarning']}]"
     return emit_success("instance ready", result, text=text)
 
 
@@ -2819,13 +3087,14 @@ def _handle_new_world(args: argparse.Namespace) -> int:
     timeout_val = int(args.timeout)
     if timeout_val < 10 or timeout_val > 7200:
         raise UsageError("--timeout must be between 10 and 7200 seconds.")
-    _, prism_root, shadow_ws = _resolve_cli_roots(args, require_repo=False)
+    repo_root, prism_root, shadow_ws = _resolve_cli_roots(args, require_repo=False, ensure_shadow=True)
     inst = resolve_instance(instance_ref, prism_root=prism_root, shadow_workspace=shadow_ws)
 
     ready_res = _ready_instance(
         inst,
         prism_root=prism_root,
         shadow_workspace=shadow_ws,
+        repo_root=repo_root,
         create_world_name=world_name,
         create_world_options={"worldType": "flat", "gameMode": "creative", "cheats": True},
         timeout_seconds=timeout_val,
@@ -3048,8 +3317,10 @@ def _is_loopback_port_listening(port: int, timeout: float = 0.5) -> bool:
 
 def _resolve_devrun_context(
     args: argparse.Namespace,
+    *,
+    ensure_shadow: bool = False,
 ) -> tuple[Path, Path, str, str, Path | None, Path | None]:
-    repo_root, _, shadow_ws = _resolve_cli_roots(args, require_repo=False)
+    repo_root, _, shadow_ws = _resolve_cli_roots(args, require_repo=False, ensure_shadow=ensure_shadow)
     project_arg = (getattr(args, "project", None) or "").strip()
     edition_arg = (getattr(args, "edition", None) or "").strip()
     loader_arg = (getattr(args, "loader", None) or "").strip().lower()
@@ -3231,7 +3502,9 @@ def _handle_devrun_launch(args: argparse.Namespace) -> int:
         raise UsageError("--wait-seconds must be between 0 and 1800.")
     dry_run = bool(getattr(args, "dry_run", False))
 
-    project_root, run_dir, gradle_task, loader, repo_root, shadow_ws = _resolve_devrun_context(args)
+    project_root, run_dir, gradle_task, loader, repo_root, shadow_ws = _resolve_devrun_context(
+        args, ensure_shadow=not dry_run
+    )
     procs = _find_devrun_processes(run_dir, shadow_workspace=shadow_ws, strict=False)
     if procs:
         pids_str = ", ".join(str(p["pid"]) for p in procs)
@@ -3263,9 +3536,14 @@ def _handle_devrun_launch(args: argparse.Namespace) -> int:
             text=f"[dry-run] Would launch dev client via {' '.join(argv)}",
         )
 
-    log_dir = (
-        (shadow_ws / "logs" / "devrun")
+    safe_shadow_ws = (
+        ensure_shadow_workspace_for_write(shadow_ws, repo_root=repo_root)
         if shadow_ws is not None
+        else None
+    )
+    log_dir = (
+        (safe_shadow_ws / "logs" / "devrun")
+        if safe_shadow_ws is not None
         else (project_root / "build" / "cma-devrun")
     )
     assert_no_reparse_components(log_dir)
@@ -3598,6 +3876,11 @@ def register_instance(subparsers: argparse._SubParsersAction) -> None:
         help="Optional JSON object (gameMode, worldType, cheats, generateStructures, seed) for screen.create_world.",
     )
     p_ready.add_argument("--timeout", type=int, default=300, help="Timeout in seconds for bridge/world readiness (default: 300, max: 7200).")
+    p_ready.add_argument(
+        "--no-observe",
+        action="store_true",
+        help="Skip GPU framebuffer observation capture and inspect semantic screen/player state instead.",
+    )
     p_ready.add_argument("--prism-launcher", default="", help="Optional explicit path to Prism Launcher executable.")
     _add_common_flags(p_ready)
     p_ready.set_defaults(handler=_handle_ready, command="instance ready")

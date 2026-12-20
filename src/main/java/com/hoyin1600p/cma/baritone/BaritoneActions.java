@@ -37,7 +37,7 @@ public final class BaritoneActions {
             throw new IllegalArgumentException("maximumFallbackRadius must be between radius and 128");
         }
         return new DescribedAction(
-                "baritone.navigate",
+                "baritone.goto",
                 "Navigate to " + target.toShortString() + " within " + radius + " block(s)",
                 context -> {
                     Minecraft minecraft = context.minecraft();

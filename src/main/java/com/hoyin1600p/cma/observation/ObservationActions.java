@@ -11,16 +11,28 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 public final class ObservationActions {
+    public static final int DEFAULT_CAPTURE_TIMEOUT_TICKS = 600;
+    private static final int MIN_CAPTURE_TIMEOUT_TICKS = 20;
+    private static final int MAX_CAPTURE_TIMEOUT_TICKS = 7200;
+
     private ObservationActions() {
     }
 
     public static ControlAction capture(String reason) {
-        return capture(reason, ObservationService.CaptureSource.WORLD);
+        return capture(reason, ObservationService.CaptureSource.WORLD, DEFAULT_CAPTURE_TIMEOUT_TICKS);
     }
 
     public static ControlAction capture(String reason, ObservationService.CaptureSource source) {
+        return capture(reason, source, DEFAULT_CAPTURE_TIMEOUT_TICKS);
+    }
+
+    public static ControlAction capture(String reason, ObservationService.CaptureSource source, int timeoutTicks) {
+        if (timeoutTicks < MIN_CAPTURE_TIMEOUT_TICKS || timeoutTicks > MAX_CAPTURE_TIMEOUT_TICKS) {
+            throw new IllegalArgumentException(
+                    "timeoutTicks must be between " + MIN_CAPTURE_TIMEOUT_TICKS + " and " + MAX_CAPTURE_TIMEOUT_TICKS);
+        }
         String captureReason = reason == null || reason.isBlank() ? "explicit_request" : reason;
-        return new DescribedAction("observe_capture", "Capture an observation: " + captureReason) {
+        return new DescribedAction("observe.capture", "Capture an observation: " + captureReason) {
             @Override
             public ActionExecution start(ControlContext context) {
                 ObservationService service = CodexMinecraftAugment.observations();
@@ -30,15 +42,25 @@ public final class ObservationActions {
                 if (!service.requestCapture(captureReason, source)) {
                     return tickContext -> ActionOutcome.failure("Observations are disabled in the CMA client config");
                 }
-                return tickContext -> {
-                    var completed = service.completedCaptureAfter(previousFrame, source, normalizedReason);
-                    if (completed.isPresent()) {
-                        return ActionOutcome.success("Captured observation frame " + completed.get().frameId(), capturedFrameData(service, completed.get()));
+                return new ActionExecution() {
+                    private int elapsed;
+
+                    @Override
+                    public ActionOutcome tick(ControlContext tickContext) {
+                        var completed = service.completedCaptureAfter(previousFrame, source, normalizedReason);
+                        if (completed.isPresent()) {
+                            return ActionOutcome.success("Captured observation frame " + completed.get().frameId(),
+                                    capturedFrameData(service, completed.get()));
+                        }
+                        if (service.status().failedCaptures() > previousFailures && !service.isPending(source, normalizedReason)) {
+                            return ActionOutcome.failure(service.status().latestError());
+                        }
+                        if (++elapsed >= timeoutTicks) {
+                            return ActionOutcome.failure(
+                                    "Observation readback did not complete within " + timeoutTicks + " ticks");
+                        }
+                        return null;
                     }
-                    if (service.status().failedCaptures() > previousFailures && !service.isPending(source, normalizedReason)) {
-                        return ActionOutcome.failure(service.status().latestError());
-                    }
-                    return null;
                 };
             }
         };
@@ -50,7 +72,7 @@ public final class ObservationActions {
 
     public static ControlAction clickElement(long frameId, String elementId, int button, int modifiers) {
         return immediate(
-                "click_element",
+                "observe.click",
                 "Click element " + elementId + " from frame " + frameId,
                 context -> ActionOutcome.success(
                         "Clicked observed element",
@@ -65,7 +87,7 @@ public final class ObservationActions {
 
     public static ControlAction clickText(String text, int button) {
         return immediate(
-                "click_text",
+                "observe.click_text",
                 "Click the widget labelled " + text,
                 context -> ActionOutcome.success(
                         "Clicked the widget labelled " + text,
@@ -78,7 +100,7 @@ public final class ObservationActions {
 
     public static ControlAction clickCurrentElement(String elementId, int button, int modifiers) {
         return immediate(
-                "click_current_element",
+                "observe.click_current",
                 "Click current element " + elementId,
                 context -> ActionOutcome.success(
                         "Clicked current semantic element",
@@ -95,7 +117,7 @@ public final class ObservationActions {
         if (intervalTicks != null && (intervalTicks < 0 || intervalTicks > 72000)) {
             throw new IllegalArgumentException("intervalTicks must be between 0 and 72000");
         }
-        return immediate("observe_heartbeat", intervalTicks == null
+        return immediate("observe.heartbeat", intervalTicks == null
                 ? "Return observation heartbeat to its configured behaviour"
                 : "Set observation heartbeat to " + intervalTicks + " tick(s)", context -> {
             ObservationService service = CodexMinecraftAugment.observations();
@@ -122,7 +144,7 @@ public final class ObservationActions {
      */
     public static ControlAction screenInspect(boolean actionableOnly, boolean includeText, int frames,
                                              boolean overlays) {
-        return new DescribedAction("screen_inspect", "Inspect the current screen's widgets"
+        return new DescribedAction("screen.inspect", "Inspect the current screen's widgets"
                 + (includeText ? " and rendered text" : "")) {
             @Override
             public ActionExecution start(ControlContext context) {
@@ -217,7 +239,7 @@ public final class ObservationActions {
     }
 
     public static ControlAction status() {
-        return immediate("observe_status", "Read observation service status", context -> {
+        return immediate("observe.status", "Read observation service status", context -> {
             Map<String, Object> data = statusData(CodexMinecraftAugment.observations().status());
             data.put("screenEpoch", BackgroundInput.currentScreenEpoch(context.minecraft()));
             return ActionOutcome.success("Read observation service status", data);
@@ -260,7 +282,7 @@ public final class ObservationActions {
         if (!mode.equals("start") && !mode.equals("read") && !mode.equals("stop")) {
             throw new IllegalArgumentException("mode must be start, read or stop");
         }
-        return immediate("observe_sounds", "Sound recorder " + mode, context -> {
+        return immediate("observe.sounds", "Sound recorder " + mode, context -> {
             SoundRecorder recorder = SoundRecorder.get();
             return switch (mode) {
                 case "start" -> ActionOutcome.success("Sound recording started", recorder.start());
@@ -277,7 +299,7 @@ public final class ObservationActions {
     public static ControlAction particles(String type, Double centerX, Double centerY, Double centerZ, Double radius,
                                           Integer limit) {
         ParticleCensus.Query query = ParticleCensus.query(type, centerX, centerY, centerZ, radius, limit);
-        return immediate("observe_particles", "Census of live particles", context -> {
+        return immediate("observe.particles", "Census of live particles", context -> {
             net.minecraft.client.Minecraft minecraft = context.minecraft();
             if (minecraft.level == null || minecraft.player == null) {
                 return ActionOutcome.failure("No playable client world is loaded");

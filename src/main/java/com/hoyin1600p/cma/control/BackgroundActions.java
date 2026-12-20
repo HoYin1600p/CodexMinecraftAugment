@@ -17,7 +17,7 @@ public final class BackgroundActions {
         for (var key : arguments.getAsJsonArray("keys")) keys.add(key.getAsString());
         if (keys.isEmpty() || keys.size() > 16) throw new IllegalArgumentException("Pulse requires 1..16 logical keys");
         return new ControlAction() {
-            public String type() { return "input_pulse"; }
+            public String type() { return "input.pulse"; }
             public String describe() { return "Bounded logical input pulse"; }
             public ActionExecution start(ControlContext context) {
                 List<KeyMapping> mappings=keys.stream().map(k -> context.inputs().find(k).orElseThrow(() -> new IllegalArgumentException("Unknown logical key: "+k))).toList();
@@ -40,7 +40,7 @@ public final class BackgroundActions {
         if (text.length()>4096) throw new IllegalArgumentException("Text exceeds 4096 characters");
         if ((x==null) != (y==null)) throw new IllegalArgumentException("Specify both x and y to focus an EditBox, or neither");
         return new ControlAction() {
-            public String type() { return "ui_replace_text"; }
+            public String type() { return "ui.replace_text"; }
             public String describe() { return x==null ? "Replace the focused EditBox without clipboard access" : "Focus the EditBox at a GUI point and replace its text"; }
             public ActionExecution start(ControlContext ctx) {
                 ScreenEpochTracker.requireCurrent(epoch,BackgroundInput.currentScreenEpoch(ctx.minecraft()));
@@ -63,7 +63,7 @@ public final class BackgroundActions {
     }
     public static ControlAction gesture(GuiGesture spec) {
         return new ControlAction() {
-            public String type() { return "ui_gesture"; }
+            public String type() { return "ui.gesture"; }
             public String describe() { return "Bounded "+spec.kind()+" GUI gesture"; }
             public ActionExecution start(ControlContext ctx) {
                 ScreenEpochTracker.requireCurrent(spec.screenEpoch(),BackgroundInput.currentScreenEpoch(ctx.minecraft()));

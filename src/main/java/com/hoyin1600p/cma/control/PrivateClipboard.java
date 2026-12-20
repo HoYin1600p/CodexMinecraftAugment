@@ -18,7 +18,7 @@ public final class PrivateClipboard {
     public static ControlAction set(String value) {
         if (value.length() > MAXIMUM_LENGTH) throw new IllegalArgumentException("Clipboard text exceeds " + MAXIMUM_LENGTH + " characters");
         return new ControlAction() {
-            public String type() { return "clipboard_set"; }
+            public String type() { return "clipboard.set"; }
             public String describe() { return "Put text on the private in-game clipboard (host clipboard untouched)"; }
             public ActionExecution start(ControlContext context) {
                 text = value;
@@ -31,7 +31,7 @@ public final class PrivateClipboard {
 
     public static ControlAction get() {
         return new ControlAction() {
-            public String type() { return "clipboard_get"; }
+            public String type() { return "clipboard.get"; }
             public String describe() { return "Read the private in-game clipboard (what the game copied while CMA owned input)"; }
             public ActionExecution start(ControlContext context) {
                 String current = text;

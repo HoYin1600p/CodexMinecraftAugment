@@ -29,7 +29,7 @@ public final class JeiActions {
             throw new IllegalArgumentException("JEI role must be input, output, or catalyst");
         }
         return new ControlAction() {
-            public String type() { return "jei_" + operation; }
+            public String type() { return "jei." + operation; }
             public String describe() { return "JEI runtime " + operation; }
             public ActionExecution start(ControlContext context) {
                 return current -> {

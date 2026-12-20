@@ -26,7 +26,7 @@ public final class AgentActions {
         return new ControlAction() {
             @Override
             public String type() {
-                return "agent_context";
+                return "agent.context";
             }
 
             @Override

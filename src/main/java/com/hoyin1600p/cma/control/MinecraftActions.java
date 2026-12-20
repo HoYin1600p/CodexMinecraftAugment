@@ -38,7 +38,7 @@ public final class MinecraftActions {
     }
 
     public static ControlAction displayMessage(String message) {
-        return immediate("display_message", "Display a client-side message", context -> {
+        return immediate("message", "Display a client-side message", context -> {
             LocalPlayer player = requirePlayer(context.minecraft());
             player.displayClientMessage(new TextComponent(message), false);
             return ActionOutcome.success("Displayed client message");
@@ -46,7 +46,7 @@ public final class MinecraftActions {
     }
 
     public static ControlAction sendChat(String message) {
-        return immediate("send_chat", "Send chat: " + message, context -> {
+        return immediate("chat", "Send chat: " + message, context -> {
             LocalPlayer player = requirePlayer(context.minecraft());
             if (message == null || message.isBlank()) {
                 return ActionOutcome.failure("Chat message cannot be blank");
@@ -63,7 +63,7 @@ public final class MinecraftActions {
     public static ControlAction runCommand(String command, int feedbackTicks, boolean allowUnverified) {
         String normalized = normalizeCommand(command);
         int boundedFeedbackTicks = Math.max(1, Math.min(100, feedbackTicks));
-        return new DescribedAction("run_command", "Run command with acknowledgement: " + normalized) {
+        return new DescribedAction("command", "Run command with acknowledgement: " + normalized) {
             @Override
             public ActionExecution start(ControlContext context) {
                 requirePlayer(context.minecraft());
@@ -137,7 +137,7 @@ public final class MinecraftActions {
 
     public static ControlAction setView(float yaw, float pitch) {
         float boundedPitch = Math.max(-90.0F, Math.min(90.0F, pitch));
-        return immediate("set_view", String.format(Locale.ROOT, "Set view to %.3f %.3f", yaw, boundedPitch), context -> {
+        return immediate("look", String.format(Locale.ROOT, "Set view to %.3f %.3f", yaw, boundedPitch), context -> {
             LocalPlayer player = requirePlayer(context.minecraft());
             setPose(player, player.getX(), player.getY(), player.getZ(), yaw, boundedPitch);
             return ActionOutcome.success("Updated player view", Map.of("yaw", yaw, "pitch", boundedPitch));
@@ -146,11 +146,27 @@ public final class MinecraftActions {
 
     public static ControlAction teleport(double x, double y, double z, float yaw, float pitch) {
         String command = String.format(Locale.ROOT, "/tp @s %.6f %.6f %.6f %.3f %.3f", x, y, z, yaw, pitch);
-        return runCommand(command);
+        ControlAction delegate = runCommand(command);
+        return new ControlAction() {
+            @Override
+            public String type() {
+                return "teleport";
+            }
+
+            @Override
+            public String describe() {
+                return delegate.describe();
+            }
+
+            @Override
+            public ActionExecution start(ControlContext context) throws Exception {
+                return delegate.start(context);
+            }
+        };
     }
 
     public static ControlAction setKey(String translationKey, boolean down) {
-        return immediate("set_key", (down ? "Press " : "Release ") + translationKey, context -> {
+        return immediate(down ? "key.press" : "key.release", (down ? "Press " : "Release ") + translationKey, context -> {
             KeyMapping mapping = requireKey(context.inputs(), translationKey);
             String blocked = down ? GameplayKeyGuard.blockedReason(context.minecraft()) : "";
             if (!blocked.isEmpty()) {
@@ -171,7 +187,7 @@ public final class MinecraftActions {
 
     public static ControlAction tapKey(String translationKey, int holdTicks) {
         int duration = Math.max(1, holdTicks);
-        return new DescribedAction("tap_key", "Tap " + translationKey + " for " + duration + " tick(s)") {
+        return new DescribedAction("key.tap", "Tap " + translationKey + " for " + duration + " tick(s)") {
             @Override
             public ActionExecution start(ControlContext context) {
                 if (BackgroundInput.isolated() && duration > 40) throw new IllegalArgumentException("Background key hold exceeds 40 ticks");
@@ -221,7 +237,7 @@ public final class MinecraftActions {
     }
 
     public static ControlAction releaseInputs() {
-        return immediate("release_inputs", "Release every CMA-controlled input", context -> {
+        return immediate("key.release_all", "Release every CMA-controlled input", context -> {
             int released = context.inputs().releaseAll();
             return ActionOutcome.success("Released CMA-controlled inputs", Map.of("released", released));
         });
@@ -235,7 +251,7 @@ public final class MinecraftActions {
             boolean releaseUnspecified
     ) {
         Map<String, Boolean> requestedKeys = Collections.unmodifiableMap(new LinkedHashMap<>(keyStates));
-        return immediate("apply_input", "Atomically apply input, view, and hotbar state", context -> {
+        return immediate("input.apply", "Atomically apply input, view, and hotbar state", context -> {
             List<Map.Entry<KeyMapping, Boolean>> resolvedKeys = requestedKeys.entrySet().stream()
                     .map(entry -> Map.entry(requireKey(context.inputs(), entry.getKey()), entry.getValue()))
                     .toList();
@@ -277,7 +293,7 @@ public final class MinecraftActions {
     }
 
     public static ControlAction clickScreen(double guiX, double guiY, int button, int modifiers) {
-        return immediate("screen_click", String.format(Locale.ROOT, "Click screen at %.2f %.2f with button %d", guiX, guiY, button), context -> {
+        return immediate("ui.click", String.format(Locale.ROOT, "Click screen at %.2f %.2f with button %d", guiX, guiY, button), context -> {
             Screen screen = requireScreen(context.minecraft());
             boolean[] handled = SyntheticScreenModifiers.withModifiers(modifiers, () -> {
                 boolean pressed = ScreenInputDispatcher.click(screen, guiX, guiY, button, true);
@@ -302,7 +318,7 @@ public final class MinecraftActions {
     }
 
     public static ControlAction scrollScreen(double guiX, double guiY, double amount, int modifiers) {
-        return immediate("screen_scroll", String.format(Locale.ROOT, "Scroll screen at %.2f %.2f by %.2f", guiX, guiY, amount), context -> {
+        return immediate("ui.scroll", String.format(Locale.ROOT, "Scroll screen at %.2f %.2f by %.2f", guiX, guiY, amount), context -> {
             Screen screen = requireScreen(context.minecraft());
             boolean handled = SyntheticScreenModifiers.withModifiers(modifiers,
                     () -> ScreenInputDispatcher.scroll(screen, guiX, guiY, amount));
@@ -318,7 +334,7 @@ public final class MinecraftActions {
     }
 
     public static ControlAction scrollMouse(double vertical, double horizontal) {
-        return immediate("mouse_scroll", String.format(
+        return immediate("mouse.scroll", String.format(
                 Locale.ROOT,
                 "Dispatch mouse wheel vertical %.3f horizontal %.3f",
                 vertical,
@@ -346,7 +362,7 @@ public final class MinecraftActions {
     }
 
     public static ControlAction pressScreenKey(int keyCode, int scanCode, int modifiers) {
-        return immediate("screen_key", "Dispatch screen key " + keyCode, context -> {
+        return immediate("ui.key", "Dispatch screen key " + keyCode, context -> {
             if (BackgroundInput.isolated() && (modifiers & 2)!=0 && (keyCode==67 || keyCode==86 || keyCode==88)) throw new IllegalArgumentException("Clipboard shortcuts are unavailable in background mode; use ui.replace_text, or clipboard.set before a paste button");
             Screen screen = requireScreen(context.minecraft());
             boolean handled = SyntheticScreenModifiers.withModifiers(modifiers, () -> {
@@ -366,7 +382,7 @@ public final class MinecraftActions {
     }
 
     public static ControlAction typeScreenText(String text) {
-        return immediate("screen_type", "Type text into the current screen", context -> {
+        return immediate("ui.type", "Type text into the current screen", context -> {
             if (text.length()>4096) throw new IllegalArgumentException("Text exceeds 4096 characters");
             Screen screen = requireScreen(context.minecraft());
             int handled = 0;
@@ -407,7 +423,7 @@ public final class MinecraftActions {
     public static ControlAction moveTo(double x, double y, double z, float yaw, float pitch, double blocksPerSecond) {
         double speed = Math.max(0.1D, blocksPerSecond);
         return new DescribedAction(
-                "move_to",
+                "move",
                 String.format(Locale.ROOT, "Move to %.3f %.3f %.3f at %.3f blocks/s", x, y, z, speed)
         ) {
             @Override
@@ -488,7 +504,7 @@ public final class MinecraftActions {
     }
 
     public static ControlAction setFullscreen(boolean enabled) {
-        return immediate("set_fullscreen", "Set fullscreen enabled=" + enabled, context -> {
+        return immediate("client.fullscreen", "Set fullscreen enabled=" + enabled, context -> {
             boolean before = context.minecraft().getWindow().isFullscreen();
             if (before != enabled) {
                 context.minecraft().getWindow().toggleFullScreen();
@@ -503,7 +519,7 @@ public final class MinecraftActions {
     public static ControlAction resizeWindow(int width, int height) {
         int boundedWidth = Math.max(320, Math.min(width, 16384));
         int boundedHeight = Math.max(240, Math.min(height, 16384));
-        return immediate("resize_window", "Resize window to " + boundedWidth + "x" + boundedHeight, context -> {
+        return immediate("client.resize", "Resize window to " + boundedWidth + "x" + boundedHeight, context -> {
             if (context.minecraft().getWindow().isFullscreen()) {
                 return ActionOutcome.failure("Window resize requires windowed mode");
             }
@@ -516,7 +532,7 @@ public final class MinecraftActions {
     }
 
     public static ControlAction setHudHidden(boolean hidden) {
-        return immediate("set_hud_hidden", "Set HUD hidden=" + hidden, context -> {
+        return immediate("client.hud", "Set HUD hidden=" + hidden, context -> {
             boolean before = context.minecraft().options.hideGui;
             context.minecraft().options.hideGui = hidden;
             return ActionOutcome.success("Updated HUD visibility", Map.of("before", before, "hidden", hidden));
@@ -525,7 +541,7 @@ public final class MinecraftActions {
 
     public static ControlAction setRenderDistance(int chunks) {
         int bounded = Math.max(2, Math.min(chunks, 64));
-        return immediate("set_render_distance", "Set vanilla render distance to " + bounded, context -> {
+        return immediate("client.render_distance", "Set vanilla render distance to " + bounded, context -> {
             int before = context.minecraft().options.renderDistance;
             context.minecraft().options.renderDistance = bounded;
             context.minecraft().options.save();
@@ -538,7 +554,7 @@ public final class MinecraftActions {
     }
 
     public static ControlAction setGuiScale(int scale) {
-        return immediate("set_gui_scale", "Set GUI scale to " + (scale == GuiScaleRules.AUTO ? "Auto" : scale), context -> {
+        return immediate("client.gui_scale", "Set GUI scale to " + (scale == GuiScaleRules.AUTO ? "Auto" : scale), context -> {
             Minecraft minecraft = context.minecraft();
             Window window = minecraft.getWindow();
             int maximumScale = window.calculateScale(GuiScaleRules.AUTO, minecraft.isEnforceUnicode());
@@ -567,7 +583,7 @@ public final class MinecraftActions {
 
     public static ControlAction setVideoSettings(boolean vsync, int frameLimit) {
         int boundedLimit = Math.max(10, Math.min(frameLimit, 260));
-        return immediate("set_video_settings", "Set deterministic video limits", context -> {
+        return immediate("client.video_settings", "Set deterministic video limits", context -> {
             Minecraft minecraft = context.minecraft();
             boolean beforeVsync = minecraft.options.enableVsync;
             int beforeLimit = minecraft.options.framerateLimit;
@@ -585,7 +601,7 @@ public final class MinecraftActions {
     }
 
     public static ControlAction reloadResources() {
-        return new DescribedAction("reload_resources", "Reload resource packs") {
+        return new DescribedAction("client.reload_resources", "Reload resource packs") {
             @Override
             public ActionExecution start(ControlContext context) {
                 CompletableFuture<Void> reload = context.minecraft().reloadResourcePacks();
@@ -603,7 +619,7 @@ public final class MinecraftActions {
     }
 
     public static ControlAction disconnect() {
-        return new DescribedAction("client_disconnect", "Gracefully leave the current world") {
+        return new DescribedAction("client.disconnect", "Gracefully leave the current world") {
             @Override
             public ActionExecution start(ControlContext context) {
                 CodexMinecraftAugment.control().requireStandaloneClientLifecycle();
@@ -646,7 +662,7 @@ public final class MinecraftActions {
     }
 
     public static ControlAction quit() {
-        return new DescribedAction("client_quit", "Save and disconnect, then request normal client shutdown") {
+        return new DescribedAction("client.quit", "Save and disconnect, then request normal client shutdown") {
             @Override
             public ActionExecution start(ControlContext context) throws Exception {
                 ActionExecution leaving = disconnect().start(context);
@@ -674,14 +690,14 @@ public final class MinecraftActions {
     }
 
     public static ControlAction profileStart() {
-        return immediate("profile_start", "Start Spark client profile", context -> {
+        return immediate("profile.start", "Start Spark client profile", context -> {
             CodexMinecraftAugment.sparkMonitor().begin("manual");
             return executeCommand(context, normalizeCommand(CmaConfig.SPARK_START_COMMAND.get()));
         });
     }
 
     public static ControlAction profileStop() {
-        return immediate("profile_stop", "Stop Spark client profile", context -> {
+        return immediate("profile.stop", "Stop Spark client profile", context -> {
             ActionOutcome outcome = executeCommand(context, normalizeCommand(CmaConfig.SPARK_STOP_COMMAND.get()));
             CodexMinecraftAugment.sparkMonitor().stopped();
             return outcome;
@@ -694,7 +710,7 @@ public final class MinecraftActions {
             throw new IllegalArgumentException("Spark session name must use 1-80 letters, numbers, dots, dashes, or underscores");
         }
         int duration = Math.max(20, Math.min(durationTicks, 144000));
-        return new DescribedAction("profile_timed", "Run Spark profile " + name + " for " + duration + " ticks") {
+        return new DescribedAction("profile.timed", "Run Spark profile " + name + " for " + duration + " ticks") {
             @Override
             public ActionExecution start(ControlContext context) {
                 return new ActionExecution() {
@@ -752,7 +768,7 @@ public final class MinecraftActions {
     }
 
     public static ControlAction profileReport() {
-        return immediate("profile_report", "Read the last captured Spark report", context ->
+        return immediate("profile.report", "Read the last captured Spark report", context ->
                 CodexMinecraftAugment.sparkMonitor().lastReport()
                         .map(report -> ActionOutcome.success("Captured Spark report", Map.of(
                                 "viewerUrl", report.viewerUrl(),
@@ -764,7 +780,7 @@ public final class MinecraftActions {
     }
 
     public static ControlAction debugSnapshot() {
-        return immediate("debug_snapshot", "Capture client debug state", context -> {
+        return immediate("debug.snapshot", "Capture client debug state", context -> {
             Minecraft minecraft = context.minecraft();
             Runtime runtime = Runtime.getRuntime();
             Map<String, Object> data = new LinkedHashMap<>();

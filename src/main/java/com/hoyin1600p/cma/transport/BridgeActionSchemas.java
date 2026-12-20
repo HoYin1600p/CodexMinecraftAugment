@@ -220,7 +220,9 @@ public final class BridgeActionSchemas {
                 enumeration(opt("source", "string", "world",
                         "world: Minecraft's main render target. window: the composited window back buffer before the swap, "
                                 + "including overlays drawn outside the main target (for example Dear ImGui editors); "
-                                + "needs a visible, unobscured window."), "world", "window"));
+                                + "needs a visible, unobscured window."), "world", "window"),
+                range(opt("timeoutTicks", "integer", 600,
+                        "Maximum client ticks to wait for observation readback completion."), 20, 7200));
         add(values, "observe.hover_capture", "observation", false,
                 "Hold a virtual GUI hover and Screen modifiers through rendered frames, then capture a private PNG. Use menuId + slotIndex OR x + y. Ten second deadline; inspect pixels before claiming tooltip content.",
                 min(opt("menuId", "integer", null, "Expected synchronized menu ID; required with slotIndex."), 0),
@@ -358,13 +360,15 @@ public final class BridgeActionSchemas {
                 opt("folderId", "string", null, "Exact unique save folder ID; use alone, not name or index."),
                 opt("name", "string", "", "Exact world display name."),
                 min(opt("index", "integer", null, "Optional current list index."), 0),
-                opt("confirmExperimental", "boolean", true, "Press I know what I'm doing! on the experimental-settings load warning that mod worldgen can raise; result reports experimentalConfirmed."));
+                opt("confirmExperimental", "boolean", true, "Press I know what I'm doing! on the experimental-settings load warning that mod worldgen can raise; result reports experimentalConfirmed."),
+                range(opt("overlayWaitTicks", "integer", 600, "Maximum client ticks to wait for resource-loading/splash overlay to clear."), 20, 6000));
         add(values, "screen.enter_world", "screen", false,
                 "From the title menu, world list or disconnected screen, open one exact world; without a selector, require exactly one world.",
                 opt("folderId", "string", null, "Exact unique save folder ID; use alone, not name or index."),
                 opt("name", "string", "", "Exact world display name."),
                 min(opt("index", "integer", null, "Optional current list index."), 0),
-                opt("confirmExperimental", "boolean", true, "Press I know what I'm doing! on the experimental-settings load warning that mod worldgen can raise; result reports experimentalConfirmed."));
+                opt("confirmExperimental", "boolean", true, "Press I know what I'm doing! on the experimental-settings load warning that mod worldgen can raise; result reports experimentalConfirmed."),
+                range(opt("overlayWaitTicks", "integer", 600, "Maximum client ticks to wait for resource-loading/splash overlay to clear."), 20, 6000));
         add(values, "screen.create_world", "screen", false,
                 "Singleplayer only, and only while no world is loaded (title or world-list screens, including modded title screens): "
                         + "create a new world through the vanilla creation path and complete once the player is inside.",
@@ -376,7 +380,8 @@ public final class BridgeActionSchemas {
                         "default", "flat", "large_biomes", "amplified", "debug"),
                 opt("seed", "string", "", "Optional seed text (numbers are used as-is, other text is hashed, empty is random)."),
                 opt("generateStructures", "boolean", null,
-                        "Generate structures; default false for flat and debug worlds, true otherwise."));
+                        "Generate structures; default false for flat and debug worlds, true otherwise."),
+                range(opt("overlayWaitTicks", "integer", 600, "Maximum client ticks to wait for resource-loading/splash overlay to clear."), 20, 6000));
         add(values, "screen.servers", "screen", true, "List visible multiplayer server entries semantically.");
         add(values, "screen.close", "screen", false, "Close the current screen and verify world control returns.");
         add(values, "screen.creative_tab", "screen", false,

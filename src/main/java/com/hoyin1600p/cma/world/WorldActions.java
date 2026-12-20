@@ -133,7 +133,7 @@ public final class WorldActions {
 
     public static ControlAction turnRelative(float yawDelta, float pitchDelta) {
         return immediate(
-                "world.turn_relative",
+                "world.turn",
                 String.format(Locale.ROOT, "Turn by yaw %.3f pitch %.3f", yawDelta, pitchDelta),
                 context -> {
                     LocalPlayer player = requirePlayer(context.minecraft());
@@ -148,7 +148,7 @@ public final class WorldActions {
     public static ControlAction lookAt(double x, double y, double z) {
         Vec3 target = new Vec3(x, y, z);
         return immediate(
-                "world.look_at",
+                "world.look",
                 String.format(Locale.ROOT, "Look at %.3f %.3f %.3f", x, y, z),
                 context -> aimAt(context.minecraft(), target, "Aimed at world position")
         );
@@ -160,7 +160,7 @@ public final class WorldActions {
      */
     public static ControlAction aimAtPoint(double x, double y, double z) {
         Vec3 target = new Vec3(x, y, z);
-        return new DescribedAction("world.aim_point",
+        return new DescribedAction("world.aim.point",
                 String.format(Locale.ROOT, "Aim at %.3f %.3f %.3f and report the crosshair hit", x, y, z), context -> {
             requireLevel(context.minecraft());
             aimAt(context.minecraft(), target, "Aimed at world position");
@@ -190,7 +190,7 @@ public final class WorldActions {
     }
 
     public static ControlAction aimAtBlock(BlockPos pos) {
-        return new DescribedAction("world.aim_block", "Aim and verify block " + pos.toShortString(), context -> {
+        return new DescribedAction("world.aim.block", "Aim and verify block " + pos.toShortString(), context -> {
             Minecraft minecraft = context.minecraft();
             ClientLevel level = requireLevel(minecraft);
             if (!level.getChunkSource().hasChunk(pos.getX() >> 4, pos.getZ() >> 4)) {
@@ -232,7 +232,7 @@ public final class WorldActions {
             throw new IllegalArgumentException("maximumTicks must be between 1 and 1200");
         }
         String selector = expectedSelector == null || expectedSelector.isBlank() ? "*" : expectedSelector;
-        return new DescribedAction("world.mine_block", "Mine verified block " + pos.toShortString(), context -> {
+        return new DescribedAction("world.mine.block", "Mine verified block " + pos.toShortString(), context -> {
             Minecraft minecraft = context.minecraft();
             LocalPlayer player = requirePlayer(minecraft);
             ClientLevel level = requireLevel(minecraft);
@@ -370,7 +370,7 @@ public final class WorldActions {
     }
 
     public static ControlAction aimAtEntity(UUID uuid) {
-        return immediate("world.aim_entity", "Aim at entity " + uuid, context -> {
+        return immediate("world.aim.entity", "Aim at entity " + uuid, context -> {
             Minecraft minecraft = context.minecraft();
             Entity entity = WorldInspector.findEntity(requireLevel(minecraft), uuid)
                     .orElseThrow(() -> new IllegalArgumentException("Loaded entity not found: " + uuid));
@@ -401,7 +401,7 @@ public final class WorldActions {
         }
         String directionName = cardinal == null ? "forward" : cardinal.name().toLowerCase(Locale.ROOT);
         return new DescribedAction(
-                "world.walk",
+                cardinal == null ? "world.walk.forward" : "world.walk.cardinal",
                 String.format(Locale.ROOT, "Walk %s %.3f block(s)", directionName, requestedDistance),
                 context -> {
                     Minecraft minecraft = context.minecraft();
@@ -862,7 +862,7 @@ public final class WorldActions {
     public static ControlAction verifiedUseBlock(String expectedId, BlockPos expectedPos) {
         ResourceLocation expected = ResourceLocation.parse(expectedId);
         return verifiedInteraction(
-                "world.interact.use_block",
+                "world.use.block",
                 "Use expected block " + expected,
                 expected.toString(),
                 expectedPos,
@@ -874,7 +874,7 @@ public final class WorldActions {
     public static ControlAction verifiedUseEntity(String expectedId, UUID expectedUuid) {
         ResourceLocation expected = ResourceLocation.parse(expectedId);
         return verifiedInteraction(
-                "world.interact.use_entity",
+                "world.use.entity",
                 "Use expected entity " + expected,
                 expected.toString(),
                 null,
@@ -886,7 +886,7 @@ public final class WorldActions {
     public static ControlAction verifiedAttackEntity(String expectedId, UUID expectedUuid) {
         ResourceLocation expected = ResourceLocation.parse(expectedId);
         return verifiedInteraction(
-                "world.interact.attack_entity",
+                "world.attack.entity",
                 "Attack expected entity " + expected,
                 expected.toString(),
                 null,

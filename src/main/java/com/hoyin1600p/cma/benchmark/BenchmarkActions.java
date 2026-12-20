@@ -22,25 +22,25 @@ public final class BenchmarkActions {
     }
 
     public static ControlAction status() {
-        return immediate("benchmark_status", "Read native CMA benchmark status", context ->
+        return immediate("benchmark.status", "Read native CMA benchmark status", context ->
                 ActionOutcome.success("Native CMA benchmark status captured", service().status()));
     }
 
     public static ControlAction configure(Map<String, Object> settings) {
         Map<String, Object> requested = settings == null ? Map.of() : new LinkedHashMap<>(settings);
-        return immediate("benchmark_configure", "Configure native CMA benchmark session", context ->
+        return immediate("benchmark.configure", "Configure native CMA benchmark session", context ->
                 ActionOutcome.success("Native CMA benchmark session configured", service().configure(requested)));
     }
 
     public static ControlAction abort() {
-        return immediate("benchmark_abort", "Abort the active native CMA benchmark run", context -> {
+        return immediate("benchmark.abort", "Abort the active native CMA benchmark run", context -> {
             String message = service().abort("Aborted by benchmark.abort");
             return ActionOutcome.success(message, service().status());
         });
     }
 
     public static ControlAction preflight(BenchmarkGuard.Requirements requirements) {
-        return immediate("benchmark_preflight", "Validate deterministic benchmark conditions", context -> {
+        return immediate("benchmark.preflight", "Validate deterministic benchmark conditions", context -> {
             BenchmarkGuard.Report report = BenchmarkGuard.inspect(context.minecraft(), requirements);
             return new ActionOutcome(report.valid(), report.valid()
                     ? "Benchmark preflight passed"
@@ -78,7 +78,7 @@ public final class BenchmarkActions {
             throw new IllegalArgumentException("routeFile is required for route benchmark mode");
         }
 
-        return new BasicAction("benchmark_run", "Run native CMA benchmark " + mode + " profile " + profile) {
+        return new BasicAction("benchmark.run", "Run native CMA benchmark " + mode + " profile " + profile) {
             @Override
             public ActionExecution start(ControlContext context) {
                 Map<String, Object> before = service().status();

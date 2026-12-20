@@ -1346,6 +1346,16 @@
             "window"
           ],
           "description": "world: main render target. window: composited OpenGL back buffer including overlays; requires a visible, unobscured window."
+        },
+        {
+          "name": "timeoutTicks",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 600,
+          "minimum": 20.0,
+          "maximum": 7200.0,
+          "enumValues": [],
+          "description": "Maximum ticks to wait for framebuffer readback before failing."
         }
       ],
       "additionalArgumentsIgnored": false,
@@ -1947,6 +1957,16 @@
           "maximum": null,
           "enumValues": [],
           "description": "Press Yes on the experimental-settings warning that mod worldgen can raise; result reports experimentalConfirmed."
+        },
+        {
+          "name": "overlayWaitTicks",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 600,
+          "minimum": 20.0,
+          "maximum": 6000.0,
+          "enumValues": [],
+          "description": "Ticks to wait for startup resource-loading/splash overlays to clear before failing."
         }
       ],
       "additionalArgumentsIgnored": false,
@@ -2027,6 +2047,16 @@
           "maximum": null,
           "enumValues": [],
           "description": "Press I know what I'm doing! on the experimental-settings load warning that mod worldgen can raise; result reports experimentalConfirmed."
+        },
+        {
+          "name": "overlayWaitTicks",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 600,
+          "minimum": 20.0,
+          "maximum": 6000.0,
+          "enumValues": [],
+          "description": "Ticks to wait for startup resource-loading/splash overlays to clear before failing."
         }
       ],
       "additionalArgumentsIgnored": false,
@@ -2196,6 +2226,16 @@
           "maximum": null,
           "enumValues": [],
           "description": "Press I know what I'm doing! on the experimental-settings load warning that mod worldgen can raise; result reports experimentalConfirmed."
+        },
+        {
+          "name": "overlayWaitTicks",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 600,
+          "minimum": 20.0,
+          "maximum": 6000.0,
+          "enumValues": [],
+          "description": "Ticks to wait for startup resource-loading/splash overlays to clear before failing."
         }
       ],
       "additionalArgumentsIgnored": false,

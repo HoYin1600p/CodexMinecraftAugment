@@ -33,7 +33,7 @@ public final class InventoryActions {
     }
 
     public static ControlAction inspect(boolean compact) {
-        return immediate("inventory_inspect", "Inspect synchronized inventory and container slots", context -> {
+        return immediate("inventory.inspect", "Inspect synchronized inventory and container slots", context -> {
             InventorySnapshot snapshot = InventoryService.inspect(context.minecraft());
             return ActionOutcome.success("Inspected inventory and container slots", Map.of(
                     "inventory", compact ? InventoryService.compact(snapshot) : snapshot));
@@ -46,7 +46,7 @@ public final class InventoryActions {
         GuiProbe.TooltipRequest request = GuiProbe.tooltipRequest(slot, menuSlot, held, item, advanced);
         int modifiers = GuiProbe.tooltipModifiers(modifiersArgument);
         ItemStack parsed = request.source() == GuiProbe.Source.ITEM ? parseStack(request.item()) : null;
-        return immediate("inventory_tooltip", "Read tooltip of " + request.describe(), context -> {
+        return immediate("inventory.tooltip", "Read tooltip of " + request.describe(), context -> {
             Minecraft minecraft = context.minecraft();
             LocalPlayer player = minecraft.player;
             if (player == null) {
@@ -103,7 +103,7 @@ public final class InventoryActions {
             throw new IllegalArgumentException("preferredHotbarSlot must be between 0 and 8");
         }
         ResourceLocation requested = ResourceLocation.parse(itemId);
-        return immediate("inventory_select", "Select " + itemId + " in the hotbar", context -> {
+        return immediate("inventory.select", "Select " + itemId + " in the hotbar", context -> {
             Minecraft minecraft = context.minecraft();
             LocalPlayer player = minecraft.player;
             if (player == null || minecraft.gameMode == null) {
@@ -162,7 +162,7 @@ public final class InventoryActions {
             Integer expectedCount,
             String expectedCarriedItem
     ) {
-        return immediate("inventory_click", "Click synchronized menu slot " + slotIndex, context -> {
+        return immediate("inventory.click", "Click synchronized menu slot " + slotIndex, context -> {
             Minecraft minecraft = context.minecraft();
             LocalPlayer player = minecraft.player;
             if (player == null || minecraft.gameMode == null) {

@@ -39,7 +39,7 @@ public final class SafeTeleport {
         return new ControlAction() {
             @Override
             public String type() {
-                return "teleport_safe";
+                return "teleport.safe";
             }
 
             @Override

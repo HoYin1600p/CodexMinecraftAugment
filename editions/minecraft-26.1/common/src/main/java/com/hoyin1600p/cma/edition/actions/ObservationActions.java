@@ -26,10 +26,13 @@ public final class ObservationActions {
 
     public static void register(ActionCatalog.Builder builder) {
         builder.add("observe.capture", "observation", true, "Capture semantic state and a JPEG framebuffer.",
-                arguments -> capture(arguments.string("reason"), ObservationService.CaptureSource.parse(arguments.string("source"))),
+                arguments -> capture(arguments.string("reason"), ObservationService.CaptureSource.parse(arguments.string("source")),
+                        arguments.integer("timeoutTicks")),
                 optional("reason", "string", "scenario", "Capture reason."),
                 optional("source", "string", "world", "world: main render target. window: composited OpenGL back buffer including overlays; requires a visible, unobscured window.")
-                        .oneOf("world", "window"));
+                        .oneOf("world", "window"),
+                optional("timeoutTicks", "integer", ObservationService.DEFAULT_READBACK_TIMEOUT_TICKS,
+                        "Maximum ticks to wait for framebuffer readback before failing.").range(20, 7200));
         builder.add("observe.status", "observation", true, "Read observation service status.",
                 arguments -> SimpleAction.immediate("observe.status", "Read observation service status", context -> {
                     ObservationService service = ObservationService.get(context.minecraft());
@@ -145,11 +148,11 @@ public final class ObservationActions {
                 }));
     }
 
-    private static SimpleAction capture(String reason, ObservationService.CaptureSource source) {
+    private static SimpleAction capture(String reason, ObservationService.CaptureSource source, int timeoutTicks) {
         String captureReason = reason == null || reason.isBlank() ? "explicit_request" : reason;
         return new SimpleAction("observe.capture", "Capture an observation: " + captureReason, context -> {
             ObservationService service = ObservationService.get(context.minecraft());
-            ObservationService.CaptureRequest request = service.request(context.minecraft(), captureReason, source);
+            ObservationService.CaptureRequest request = service.request(context.minecraft(), captureReason, source, timeoutTicks);
             return new ActionRun() {
                 private int elapsed;
                 @Override
@@ -162,9 +165,11 @@ public final class ObservationActions {
                             return ActionOutcome.failure(exception.getCause().getMessage());
                         }
                     }
-                    if (++elapsed >= 200) {
+                    if (++elapsed >= timeoutTicks) {
                         service.cancel(request);
-                        return ActionOutcome.failure("Observation readback did not complete within 200 ticks");
+                        String suffix = ObservationService.isIconified(tickContext.minecraft())
+                                ? " (window is minimized/iconified)" : "";
+                        return ActionOutcome.failure("Observation readback did not complete within " + timeoutTicks + " ticks" + suffix);
                     }
                     return null;
                 }

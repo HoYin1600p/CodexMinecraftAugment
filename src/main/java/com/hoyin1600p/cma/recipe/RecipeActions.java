@@ -21,7 +21,7 @@ public final class RecipeActions {
     }
 
     public static ControlAction search(String query, int limit) {
-        return immediate("recipe_search", "Search loaded recipes for " + query, context -> {
+        return immediate("recipe.search", "Search loaded recipes for " + query, context -> {
             var recipes = RecipeService.search(context.minecraft(), query, limit);
             return ActionOutcome.success("Searched loaded recipes", Map.of(
                     "query", query,
@@ -34,7 +34,7 @@ public final class RecipeActions {
     }
 
     public static ControlAction plan(String itemId, int count, String recipeId) {
-        return immediate("recipe_plan", "Plan crafting " + count + " " + itemId, context ->
+        return immediate("recipe.plan", "Plan crafting " + count + " " + itemId, context ->
                 ActionOutcome.success("Planned crafting recipe", RecipeService.plan(
                         context.minecraft(), itemId, count, recipeId)));
     }
@@ -46,7 +46,7 @@ public final class RecipeActions {
         return new ControlAction() {
             @Override
             public String type() {
-                return "recipe_craft";
+                return "recipe.craft";
             }
 
             @Override

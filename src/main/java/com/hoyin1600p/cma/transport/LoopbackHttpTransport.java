@@ -454,7 +454,7 @@ public final class LoopbackHttpTransport implements ControlTransport {
                 }
                 response = route(request);
             } catch (HttpFailure failure) {
-                response = error(failure.status(), failure.getMessage());
+                response = error(failure.status(), failure.getMessage(), failure.errorCode(), failure.extraFields());
             } catch (RuntimeException exception) {
                 LOGGER.warn("CMA bridge request failed", exception);
                 response = error(500, "Internal bridge error");
@@ -513,7 +513,12 @@ public final class LoopbackHttpTransport implements ControlTransport {
             String actionName = path.substring("/v1/actions/".length()).toLowerCase(Locale.ROOT);
             BridgeActionSchemas.ActionSchema schema = schemas.get(actionName);
             if (schema == null) {
-                throw new HttpFailure(404, "Unknown action schema");
+                throw new HttpFailure(
+                        404,
+                        "Action '" + actionName + "' is not supported by edition 'root-1.18.2'",
+                        "unsupported_action",
+                        Map.of("action", actionName, "edition", "root-1.18.2")
+                );
             }
             return json(200, Map.of("protocolVersion", PROTOCOL_VERSION, "schema", schema));
         }
@@ -862,6 +867,14 @@ public final class LoopbackHttpTransport implements ControlTransport {
         }
         UUID requestId = requiredUuid(request, "requestId");
         String actionName = requiredString(request, "action").toLowerCase(Locale.ROOT);
+        if (schemas.get(actionName) == null) {
+            throw new HttpFailure(
+                    400,
+                    "Action '" + actionName + "' is not supported by edition 'root-1.18.2'",
+                    "unsupported_action",
+                    Map.of("action", actionName, "edition", "root-1.18.2")
+            );
+        }
         JsonObject arguments = request.has("arguments")
                 ? requireObject(request.get("arguments"), "arguments")
                 : new JsonObject();
@@ -1235,11 +1248,21 @@ public final class LoopbackHttpTransport implements ControlTransport {
     }
 
     private static HttpResponse error(int status, String message) {
+        return error(status, message, null, Map.of());
+    }
+
+    private static HttpResponse error(int status, String message, String errorCode, Map<String, Object> extraFields) {
         Map<String, Object> value = new LinkedHashMap<>();
         value.put("protocolVersion", PROTOCOL_VERSION);
         value.put("error", reason(status));
+        if (errorCode != null && !errorCode.isBlank()) {
+            value.put("errorCode", errorCode);
+        }
         value.put("message", message == null ? "" : message);
         value.put("status", status);
+        if (extraFields != null) {
+            extraFields.forEach(value::putIfAbsent);
+        }
         return json(status, value);
     }
 
@@ -1463,14 +1486,30 @@ public final class LoopbackHttpTransport implements ControlTransport {
 
     private static final class HttpFailure extends Exception {
         private final int status;
+        private final String errorCode;
+        private final Map<String, Object> extraFields;
 
         private HttpFailure(int status, String message) {
+            this(status, message, null, Map.of());
+        }
+
+        private HttpFailure(int status, String message, String errorCode, Map<String, Object> extraFields) {
             super(message);
             this.status = status;
+            this.errorCode = errorCode;
+            this.extraFields = extraFields == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(extraFields));
         }
 
         private int status() {
             return status;
+        }
+
+        private String errorCode() {
+            return errorCode;
+        }
+
+        private Map<String, Object> extraFields() {
+            return extraFields;
         }
     }
 

@@ -16,7 +16,7 @@ public final class DiagnosticActions {
     }
 
     public static ControlAction snapshot() {
-        return afterOpenGlCapture("diagnostics_snapshot", "Capture comprehensive client diagnostics", context ->
+        return afterOpenGlCapture("diagnostics.snapshot", "Capture comprehensive client diagnostics", context ->
                 ActionOutcome.success("Captured client diagnostics",
                         CodexMinecraftAugment.diagnostics().snapshot(context.minecraft())));
     }
@@ -25,7 +25,7 @@ public final class DiagnosticActions {
         return new ControlAction() {
             @Override
             public String type() {
-                return "diagnostics_bundle";
+                return "diagnostics.bundle";
             }
 
             @Override
@@ -72,75 +72,75 @@ public final class DiagnosticActions {
     }
 
     public static ControlAction marker(String message) {
-        return immediate("diagnostics_marker", "Write diagnostic marker", context -> {
+        return immediate("diagnostics.marker", "Write diagnostic marker", context -> {
             CodexMinecraftAugment.diagnostics().marker(message);
             return ActionOutcome.success("Wrote diagnostic marker", Map.of("message", message));
         });
     }
 
     public static ControlAction threadDump() {
-        return immediate("diagnostics_threads", "Capture JVM thread dump", context ->
+        return immediate("diagnostics.threads", "Capture JVM thread dump", context ->
                 ActionOutcome.success("Captured JVM thread dump",
                         Map.of("threads", CodexMinecraftAugment.diagnostics().threadDump())));
     }
 
     public static ControlAction renderStatus() {
-        return immediate("render_status", "Inspect Oculus and Distant Horizons", context ->
+        return immediate("render.status", "Inspect Oculus and Distant Horizons", context ->
                 ActionOutcome.success("Captured render-stack status",
                         CodexMinecraftAugment.diagnostics().renderStack().status()));
     }
 
     public static ControlAction setShaders(boolean enabled) {
-        return immediate("shader_set", "Set shaders enabled=" + enabled, context ->
+        return immediate("shader.set", "Set shaders enabled=" + enabled, context ->
                 ActionOutcome.success("Updated shader state",
                         CodexMinecraftAugment.diagnostics().renderStack().setShadersEnabled(enabled)));
     }
 
     public static ControlAction reloadShaders() {
-        return immediate("shader_reload", "Reload the active shader pack", context ->
+        return immediate("shader.reload", "Reload the active shader pack", context ->
                 ActionOutcome.success("Reloaded shaders",
                         CodexMinecraftAugment.diagnostics().renderStack().reloadShaders()));
     }
 
     public static ControlAction selectShaderPack(String pack) {
-        return immediate("shader_select", "Select shader pack " + pack, context ->
+        return immediate("shader.select", "Select shader pack " + pack, context ->
                 ActionOutcome.success("Selected shader pack",
                         CodexMinecraftAugment.diagnostics().renderStack().selectShaderPack(pack)));
     }
 
     public static ControlAction setShaderOption(String option, String value) {
-        return immediate("shader_option", "Set shader option " + option, context ->
+        return immediate("shader.option", "Set shader option " + option, context ->
                 ActionOutcome.success("Updated shader option",
                         CodexMinecraftAugment.diagnostics().renderStack().setShaderOption(option, value)));
     }
 
     public static ControlAction setDistantHorizons(boolean enabled) {
-        return immediate("dh_set", "Set Distant Horizons enabled=" + enabled, context ->
+        return immediate("dh.set", "Set Distant Horizons enabled=" + enabled, context ->
                 ActionOutcome.success("Updated Distant Horizons state",
                         CodexMinecraftAugment.diagnostics().renderStack().setDistantHorizonsEnabled(enabled)));
     }
 
     public static ControlAction rebuildDistantHorizons(int radius) {
-        return immediate("dh_rebuild", "Rebuild Distant Horizons within " + radius + " chunks", context ->
+        return immediate("dh.rebuild", "Rebuild Distant Horizons within " + radius + " chunks", context ->
                 ActionOutcome.success("Queued Distant Horizons rebuild",
                         CodexMinecraftAugment.diagnostics().renderStack().rebuildDistantHorizons(radius)));
     }
 
     public static ControlAction setInputTrace(boolean enabled) {
-        return immediate("input_trace", "Set input tracing enabled=" + enabled, context -> {
+        return immediate("input.trace", "Set input tracing enabled=" + enabled, context -> {
             CodexMinecraftAugment.diagnostics().inputTrace().setEnabled(enabled);
             return ActionOutcome.success("Updated input tracing", Map.of("enabled", enabled));
         });
     }
 
     public static ControlAction inputBindings(int key, int scanCode) {
-        return immediate("input_bindings", "Inspect bindings for key " + key, context ->
+        return immediate("input.bindings", "Inspect bindings for key " + key, context ->
                 ActionOutcome.success("Captured matching key bindings",
                         CodexMinecraftAugment.diagnostics().inputTrace().bindingReport(key, scanCode)));
     }
 
     public static ControlAction inputRecent(int limit) {
-        return immediate("input_recent", "Read recent input events", context ->
+        return immediate("input.recent", "Read recent input events", context ->
                 ActionOutcome.success("Captured recent input events", Map.of(
                         "enabled", CodexMinecraftAugment.diagnostics().inputTrace().isEnabled(),
                         "events", CodexMinecraftAugment.diagnostics().inputTrace().recent(limit)
@@ -148,14 +148,14 @@ public final class DiagnosticActions {
     }
 
     public static ControlAction inputConflicts() {
-        return immediate("input_conflicts", "Inspect conflicting key bindings", context ->
+        return immediate("input.conflicts", "Inspect conflicting key bindings", context ->
                 ActionOutcome.success("Captured conflicting key bindings", Map.of(
                         "conflicts", CodexMinecraftAugment.diagnostics().inputTrace().conflicts()
                 )));
     }
 
     public static ControlAction inputCatalog() {
-        return immediate("input_catalog", "Inspect every current key mapping", context -> {
+        return immediate("input.catalog", "Inspect every current key mapping", context -> {
             var bindings = CodexMinecraftAugment.diagnostics().inputTrace().catalog();
             return ActionOutcome.success("Captured current key mapping catalog", Map.of(
                     "count", bindings.size(),

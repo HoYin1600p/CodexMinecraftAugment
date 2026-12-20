@@ -587,6 +587,71 @@ def resolve_shadow_workspace(repo_root: Path, *, shadow_root: Path | None = None
     return ws
 
 
+def ensure_shadow_workspace_for_write(
+    shadow_workspace: Path,
+    *,
+    repo_root: Path | None = None,
+    shadow_root: Path | None = None,
+) -> Path | None:
+    """Validate and prepare a shadow workspace before creating subdirectories such as `logs/`.
+
+    - Rejects reparse points and any path inside a `.git` repository.
+    - When `repo_root` is provided, delegates to `resolve_shadow_workspace(..., ensure=True)`
+      so `workspace-identity.json` is atomically written before any subdir is created.
+    - In standalone mode (`repo_root is None`), verifies an existing directory's
+      `workspace-identity.json` (failing closed with `shadow_collision` on unrecognized
+      directories) and returns `None` when the workspace does not yet exist so callers
+      omit `log_dir` instead of creating a markerless directory.
+    """
+    ws = _abs_path_no_follow(shadow_workspace)
+    assert_no_reparse_components(ws)
+    cur = ws
+    while True:
+        if (cur / ".git").exists():
+            raise SafetyError(
+                f"Shadow workspace must never live inside a Git repository: {ws}",
+                code="shadow_inside_repo",
+            )
+        if cur.parent == cur:
+            break
+        cur = cur.parent
+
+    if repo_root is not None:
+        eff_root = _abs_path_no_follow(shadow_root) if shadow_root is not None else ws.parent
+        return resolve_shadow_workspace(repo_root, shadow_root=eff_root, ensure=True)
+
+    if not ws.exists():
+        return None
+
+    marker_path = ws / "workspace-identity.json"
+    if not ws.is_dir() or not marker_path.is_file():
+        raise SafetyError(
+            f"Existing shadow workspace has no identity marker at {ws}; verify it before use.",
+            code="shadow_collision",
+        )
+    assert_no_reparse_components(marker_path, stop_at=ws)
+    try:
+        marker = json.loads(marker_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise SafetyError(
+            f"Malformed shadow workspace identity marker: {marker_path}",
+            code="shadow_collision",
+        ) from exc
+    if (
+        not isinstance(marker, dict)
+        or not isinstance(marker.get("repositoryName"), str)
+        or not marker["repositoryName"].strip()
+        or marker["repositoryName"] != ws.name
+        or "remoteIdentity" not in marker
+        or "normalizedGitRootSha256" not in marker
+    ):
+        raise SafetyError(
+            f"Malformed shadow workspace identity marker: {marker_path}",
+            code="shadow_collision",
+        )
+    return ws
+
+
 def resolve_paths(
     *,
     repo: str | Path | None = None,

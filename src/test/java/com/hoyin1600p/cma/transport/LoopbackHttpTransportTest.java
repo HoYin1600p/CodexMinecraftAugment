@@ -119,6 +119,30 @@ class LoopbackHttpTransportTest {
     }
 
     @Test
+    void returnsStructuredUnsupportedActionErrorWhenDisarmed() throws Exception {
+        assertFalse(armed.get());
+        HttpResponse<String> submitResponse = send(
+                "POST",
+                "/v1/actions",
+                actionBody(UUID.randomUUID(), "nonexistent.action", "{}"),
+                true
+        );
+        assertEquals(400, submitResponse.statusCode(), submitResponse.body());
+        JsonObject submitBody = json(submitResponse);
+        assertEquals("unsupported_action", submitBody.get("errorCode").getAsString());
+        assertEquals("nonexistent.action", submitBody.get("action").getAsString());
+        assertEquals("root-1.18.2", submitBody.get("edition").getAsString());
+        assertEquals(0, gateway.submissionCount());
+
+        HttpResponse<String> schemaResponse = send("GET", "/v1/actions/nonexistent.action", null, true);
+        assertEquals(404, schemaResponse.statusCode(), schemaResponse.body());
+        JsonObject schemaBody = json(schemaResponse);
+        assertEquals("unsupported_action", schemaBody.get("errorCode").getAsString());
+        assertEquals("nonexistent.action", schemaBody.get("action").getAsString());
+        assertEquals("root-1.18.2", schemaBody.get("edition").getAsString());
+    }
+
+    @Test
     void invalidBlockGlobIsValidationErrorNotInternalFailure() throws Exception {
         var response = send("POST", "/v1/actions", actionBody(UUID.randomUUID(), "world.inspect.blocks",
                 "{\"selector\":\"ae2:term*\",\"radius\":32,\"limit\":80}"), true);

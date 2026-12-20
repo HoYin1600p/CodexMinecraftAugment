@@ -20,7 +20,7 @@ public final class ScenarioActions {
 
     public static ControlAction waitForWorld(int timeoutTicks) {
         int timeout = boundedTimeout(timeoutTicks);
-        return ticking("wait_world", "Wait for a client world and player", new TickOperation() {
+        return ticking("wait.world", "Wait for a client world and player", new TickOperation() {
             private int elapsed;
 
             @Override
@@ -45,7 +45,7 @@ public final class ScenarioActions {
     public static ControlAction waitForScreen(String contains, int timeoutTicks) {
         int timeout = boundedTimeout(timeoutTicks);
         String expected = contains == null ? "" : contains.toLowerCase(Locale.ROOT);
-        return ticking("wait_screen", "Wait for screen containing " + contains, new TickOperation() {
+        return ticking("wait.screen", "Wait for screen containing " + contains, new TickOperation() {
             private int elapsed;
 
             @Override
@@ -66,7 +66,7 @@ public final class ScenarioActions {
         double maximum = Math.max(1.0D, Math.min(maximumMilliseconds, 1000.0D));
         int required = Math.max(1, Math.min(consecutiveFrames, 1200));
         int timeout = boundedTimeout(timeoutTicks);
-        return ticking("wait_stable_frames", "Wait for " + required + " stable frames", new TickOperation() {
+        return ticking("wait.stable_frames", "Wait for " + required + " stable frames", new TickOperation() {
             private int elapsed;
             private int stable;
 
@@ -90,7 +90,7 @@ public final class ScenarioActions {
     }
 
     public static ControlAction assertModLoaded(String modId, boolean expected) {
-        return immediate("assert_mod", "Assert mod " + modId + " loaded=" + expected, context -> {
+        return immediate("assert.mod", "Assert mod " + modId + " loaded=" + expected, context -> {
             boolean actual = ModList.get().isLoaded(modId);
             return actual == expected
                     ? ActionOutcome.success("Mod assertion passed", Map.of("modId", modId, "loaded", actual))
@@ -99,7 +99,7 @@ public final class ScenarioActions {
     }
 
     public static ControlAction assertShaderEnabled(boolean expected) {
-        return immediate("assert_shader", "Assert shaders enabled=" + expected, context -> {
+        return immediate("assert.shader", "Assert shaders enabled=" + expected, context -> {
             Map<String, Object> status = CodexMinecraftAugment.diagnostics().renderStack().shaderStatus();
             boolean actual = Boolean.TRUE.equals(status.get("enabled"));
             return actual == expected
@@ -109,7 +109,7 @@ public final class ScenarioActions {
     }
 
     public static ControlAction assertDistantHorizonsEnabled(boolean expected) {
-        return immediate("assert_dh", "Assert Distant Horizons enabled=" + expected, context -> {
+        return immediate("assert.dh", "Assert Distant Horizons enabled=" + expected, context -> {
             Map<String, Object> status = CodexMinecraftAugment.diagnostics().renderStack().distantHorizonsStatus();
             boolean actual = Boolean.TRUE.equals(status.get("renderingEnabled"));
             return actual == expected
@@ -119,7 +119,7 @@ public final class ScenarioActions {
     }
 
     public static ControlAction assertDimension(String expected) {
-        return immediate("assert_dimension", "Assert dimension " + expected, context -> {
+        return immediate("assert.dimension", "Assert dimension " + expected, context -> {
             String actual = context.minecraft().level == null
                     ? "none"
                     : context.minecraft().level.dimension().location().toString();
@@ -130,7 +130,7 @@ public final class ScenarioActions {
     }
 
     public static ControlAction assertScreen(String contains) {
-        return immediate("assert_screen", "Assert screen contains " + contains, context -> {
+        return immediate("assert.screen", "Assert screen contains " + contains, context -> {
             String actual = screenDescription(context.minecraft());
             return actual.toLowerCase(Locale.ROOT).contains(contains.toLowerCase(Locale.ROOT))
                     ? ActionOutcome.success("Screen assertion passed", Map.of("screen", actual))
@@ -139,7 +139,7 @@ public final class ScenarioActions {
     }
 
     public static ControlAction assertNoFrozenFrame() {
-        return immediate("assert_not_frozen", "Assert no frozen-frame evidence", context -> {
+        return immediate("assert.not_frozen", "Assert no frozen-frame evidence", context -> {
             Object count = CodexMinecraftAugment.diagnostics().snapshot(context.minecraft())
                     .get("possibleFrozenObservations");
             boolean clear = count instanceof Number number && number.intValue() < 2;

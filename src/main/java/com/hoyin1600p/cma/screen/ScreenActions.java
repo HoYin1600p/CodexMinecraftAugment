@@ -51,6 +51,9 @@ import java.util.List;
 import java.util.Map;
 
 public final class ScreenActions {
+    public static final int DEFAULT_OVERLAY_WAIT_TICKS = 600;
+    private static final int MIN_OVERLAY_WAIT_TICKS = 20;
+    private static final int MAX_OVERLAY_WAIT_TICKS = 6000;
     private static final int MAX_PARENT_SCREENS_CLOSED = 4;
     private static final int RESPAWN_BUTTON_TIMEOUT_TICKS = 60;
     private static final int RESPAWN_TIMEOUT_TICKS = 200;
@@ -58,8 +61,22 @@ public final class ScreenActions {
     private ScreenActions() {
     }
 
+    private static int validateOverlayWaitTicks(int overlayWaitTicks) {
+        if (overlayWaitTicks < MIN_OVERLAY_WAIT_TICKS || overlayWaitTicks > MAX_OVERLAY_WAIT_TICKS) {
+            throw new IllegalArgumentException(
+                    "overlayWaitTicks must be between " + MIN_OVERLAY_WAIT_TICKS + " and " + MAX_OVERLAY_WAIT_TICKS);
+        }
+        return overlayWaitTicks;
+    }
+
+    private static String overlayTimeoutMessage(int overlayWaitTicks, Minecraft minecraft) {
+        String overlayName = minecraft.getOverlay() == null ? "unknown" : minecraft.getOverlay().getClass().getSimpleName();
+        return "Timed out waiting for resource-loading/splash overlay to clear after "
+                + overlayWaitTicks + " ticks (" + overlayName + ")";
+    }
+
     public static ControlAction worlds() {
-        return onWorldList("screen_worlds", "Inspect singleplayer world entries", screen -> {
+        return onWorldList("screen.worlds", "Inspect singleplayer world entries", screen -> {
             WorldSelectionList list = findChild(screen, WorldSelectionList.class);
             List<Map<String, Object>> entries = new ArrayList<>();
             for (int index = 0; index < list.children().size(); index++) {
@@ -85,7 +102,11 @@ public final class ScreenActions {
         return openWorld(name, requestedIndex, folderId, true);
     }
     public static ControlAction openWorld(String name, Integer requestedIndex, String folderId, boolean confirmExperimental) {
-        return withExperimentalLoadWarning(onWorldList("screen_open_world", "Open an exact singleplayer world", screen -> {
+        return openWorld(name, requestedIndex, folderId, confirmExperimental, DEFAULT_OVERLAY_WAIT_TICKS);
+    }
+    public static ControlAction openWorld(String name, Integer requestedIndex, String folderId, boolean confirmExperimental, int overlayWaitTicks) {
+        int maxOverlayWait = validateOverlayWaitTicks(overlayWaitTicks);
+        return withExperimentalLoadWarning(onWorldList("screen.open_world", "Open an exact singleplayer world", maxOverlayWait, screen -> {
             WorldSelectionList list = findChild(screen, WorldSelectionList.class);
             WorldSelectionList.WorldListEntry selected = folderId==null ? selectWorld(list,name,requestedIndex) : selectFolder(list,name,requestedIndex,folderId);
             Map<String, Object> data = new LinkedHashMap<>();
@@ -104,10 +125,14 @@ public final class ScreenActions {
         return enterWorld(name, requestedIndex, folderId, true);
     }
     public static ControlAction enterWorld(String name, Integer requestedIndex, String folderId, boolean confirmExperimental) {
+        return enterWorld(name, requestedIndex, folderId, confirmExperimental, DEFAULT_OVERLAY_WAIT_TICKS);
+    }
+    public static ControlAction enterWorld(String name, Integer requestedIndex, String folderId, boolean confirmExperimental, int overlayWaitTicks) {
+        int maxOverlayWait = validateOverlayWaitTicks(overlayWaitTicks);
         return withExperimentalLoadWarning(new ControlAction() {
             @Override
             public String type() {
-                return "screen_enter_world";
+                return "screen.enter_world";
             }
 
             @Override
@@ -119,17 +144,26 @@ public final class ScreenActions {
             public ActionExecution start(ControlContext context) {
                 return new ActionExecution() {
                     private int elapsedTicks;
+                    private int overlayTicks;
                     private boolean requestedWorldList;
 
                     @Override
                     public ActionOutcome tick(ControlContext tickContext) {
-                        elapsedTicks++;
-                        if (tickContext.minecraft().player != null && tickContext.minecraft().level != null) {
+                        Minecraft minecraft = tickContext.minecraft();
+                        if (minecraft.player != null && minecraft.level != null) {
                             return ActionOutcome.success("A client world is already loaded", Map.of(
                                     "alreadyLoaded", true,
-                                    "elapsedTicks", elapsedTicks
+                                    "elapsedTicks", elapsedTicks + 1
                             ));
                         }
+                        if (!requestedWorldList && minecraft.getOverlay() != null) {
+                            overlayTicks++;
+                            if (overlayTicks >= maxOverlayWait) {
+                                return ActionOutcome.failure(overlayTimeoutMessage(maxOverlayWait, minecraft));
+                            }
+                            return null;
+                        }
+                        elapsedTicks++;
 
                         Screen current = leaveDisconnectedScreen(tickContext);
                         if (current instanceof SelectWorldScreen worldScreen) {
@@ -248,36 +282,69 @@ public final class ScreenActions {
      * that waited across it. Wait for the world afterwards with {@code wait.world}.
      */
     public static ControlAction createWorld(WorldCreationOptions options) {
-        return immediate("screen_create_world", "Create and enter singleplayer world '" + options.name() + "'", context -> {
-            Minecraft minecraft = context.minecraft();
-            if (minecraft.level != null || minecraft.player != null || minecraft.hasSingleplayerServer()) {
-                throw new IllegalStateException("screen.create_world is only available while no world is loaded");
+        return createWorld(options, DEFAULT_OVERLAY_WAIT_TICKS);
+    }
+
+    public static ControlAction createWorld(WorldCreationOptions options, int overlayWaitTicks) {
+        int maxOverlayWait = validateOverlayWaitTicks(overlayWaitTicks);
+        return new ControlAction() {
+            @Override
+            public String type() {
+                return "screen.create_world";
             }
-            String folderId;
-            try {
-                folderId = FileUtil.findAvailableName(minecraft.getLevelSource().getBaseDir(), options.name(), "");
-            } catch (java.io.IOException exception) {
-                throw new IllegalStateException("Could not pick a save folder: " + exception.getMessage(), exception);
+
+            @Override
+            public String describe() {
+                return "Create and enter singleplayer world '" + options.name() + "'";
             }
-            RegistryAccess.Frozen registries = RegistryAccess.BUILTIN.get();
-            long seed = WorldGenSettings.parseSeed(options.seed()).orElseGet(() -> new java.util.Random().nextLong());
-            WorldGenSettings generation = worldGenSettings(registries, options, seed);
-            GameType gameType = GameType.byName(options.gameMode());
-            LevelSettings settings = new LevelSettings(options.name(), gameType, false, Difficulty.NORMAL,
-                    options.cheats(), new GameRules(), DataPackConfig.DEFAULT);
-            // Runs on the client thread after this action has completed, outside the controller tick.
-            minecraft.tell(() -> minecraft.createLevel(folderId, settings, registries, generation));
-            Map<String, Object> data = new LinkedHashMap<>();
-            data.put("name", options.name());
-            data.put("folderId", folderId);
-            data.put("worldType", options.worldType());
-            data.put("gameMode", options.gameMode());
-            data.put("cheats", options.cheats());
-            data.put("generateStructures", options.generateStructures());
-            data.put("seed", seed);
-            data.put("nextStep", "wait.world");
-            return ActionOutcome.success("Requested singleplayer world creation", data);
-        });
+
+            @Override
+            public ActionExecution start(ControlContext context) {
+                return new ActionExecution() {
+                    private int overlayTicks;
+
+                    @Override
+                    public ActionOutcome tick(ControlContext tickContext) {
+                        Minecraft minecraft = tickContext.minecraft();
+                        if (minecraft.getOverlay() != null) {
+                            overlayTicks++;
+                            if (overlayTicks >= maxOverlayWait) {
+                                return ActionOutcome.failure(overlayTimeoutMessage(maxOverlayWait, minecraft));
+                            }
+                            return null;
+                        }
+                        if (minecraft.level != null || minecraft.player != null || minecraft.hasSingleplayerServer()) {
+                            return ActionOutcome.failure(
+                                    "World list actions require an idle menu; a world or singleplayer server is already loaded");
+                        }
+                        String folderId;
+                        try {
+                            folderId = FileUtil.findAvailableName(minecraft.getLevelSource().getBaseDir(), options.name(), "");
+                        } catch (java.io.IOException exception) {
+                            throw new IllegalStateException("Could not pick a save folder: " + exception.getMessage(), exception);
+                        }
+                        RegistryAccess.Frozen registries = RegistryAccess.BUILTIN.get();
+                        long seed = WorldGenSettings.parseSeed(options.seed()).orElseGet(() -> new java.util.Random().nextLong());
+                        WorldGenSettings generation = worldGenSettings(registries, options, seed);
+                        GameType gameType = GameType.byName(options.gameMode());
+                        LevelSettings settings = new LevelSettings(options.name(), gameType, false, Difficulty.NORMAL,
+                                options.cheats(), new GameRules(), DataPackConfig.DEFAULT);
+                        // Runs on the client thread after this action has completed, outside the controller tick.
+                        minecraft.tell(() -> minecraft.createLevel(folderId, settings, registries, generation));
+                        Map<String, Object> data = new LinkedHashMap<>();
+                        data.put("name", options.name());
+                        data.put("folderId", folderId);
+                        data.put("worldType", options.worldType());
+                        data.put("gameMode", options.gameMode());
+                        data.put("cheats", options.cheats());
+                        data.put("generateStructures", options.generateStructures());
+                        data.put("seed", seed);
+                        data.put("nextStep", "wait.world");
+                        return ActionOutcome.success("Requested singleplayer world creation", data);
+                    }
+                };
+            }
+        };
     }
 
     private static WorldGenSettings worldGenSettings(RegistryAccess registries, WorldCreationOptions options, long seed) {
@@ -296,7 +363,7 @@ public final class ScreenActions {
     }
 
     public static ControlAction servers() {
-        return immediate("screen_servers", "Inspect multiplayer server entries", context -> {
+        return immediate("screen.servers", "Inspect multiplayer server entries", context -> {
             JoinMultiplayerScreen screen = requireScreen(context, JoinMultiplayerScreen.class);
             ServerSelectionList list = findChild(screen, ServerSelectionList.class);
             List<Map<String, Object>> entries = new ArrayList<>();
@@ -328,7 +395,7 @@ public final class ScreenActions {
     }
 
     public static ControlAction joinServer(String name, String address, Integer requestedIndex) {
-        return immediate("screen_join_server", "Join an exact multiplayer server", context -> {
+        return immediate("screen.join_server", "Join an exact multiplayer server", context -> {
             boolean openedServerList = !(context.minecraft().screen instanceof JoinMultiplayerScreen);
             JoinMultiplayerScreen screen = openServerList(context);
             ServerSelectionList list = findChild(screen, ServerSelectionList.class);
@@ -343,7 +410,7 @@ public final class ScreenActions {
 
     public static ControlAction connect(String address) {
         PrivateServerAddress target = PrivateServerAddress.parse(address);
-        return immediate("screen_connect", "Connect directly to a localhost or private-network server", context -> {
+        return immediate("screen.connect", "Connect directly to a localhost or private-network server", context -> {
             Minecraft minecraft = context.minecraft();
             if (minecraft.level != null) {
                 throw new IllegalStateException("Leave the current world before connecting to another server");
@@ -374,7 +441,7 @@ public final class ScreenActions {
         return new ControlAction() {
             @Override
             public String type() {
-                return "screen_respawn";
+                return "screen.respawn";
             }
 
             @Override
@@ -488,7 +555,7 @@ public final class ScreenActions {
 
     /** Selects a creative tab by id while the creative inventory is open and lists the items it shows. */
     public static ControlAction creativeTab(String tabId, int limit) {
-        return immediate("screen_creative_tab", "Select creative tab " + tabId, context -> {
+        return immediate("screen.creative_tab", "Select creative tab " + tabId, context -> {
             Screen current = context.minecraft().screen;
             if (!(current instanceof CreativeModeInventoryScreen screen)) {
                 return ActionOutcome.failure("The creative inventory is not open; press the inventory key in creative mode first");
@@ -524,7 +591,7 @@ public final class ScreenActions {
         return new ControlAction() {
             @Override
             public String type() {
-                return "screen_close";
+                return "screen.close";
             }
 
             @Override
@@ -762,6 +829,10 @@ public final class ScreenActions {
      * modded title screen), the vanilla list is opened first and the operation runs once it has been created.
      */
     private static ControlAction onWorldList(String type, String description, WorldListOperation operation) {
+        return onWorldList(type, description, DEFAULT_OVERLAY_WAIT_TICKS, operation);
+    }
+
+    private static ControlAction onWorldList(String type, String description, int overlayWaitTicks, WorldListOperation operation) {
         return new ControlAction() {
             @Override
             public String type() {
@@ -777,10 +848,23 @@ public final class ScreenActions {
             public ActionExecution start(ControlContext context) {
                 return new ActionExecution() {
                     private int elapsedTicks;
+                    private int overlayTicks;
                     private boolean opened;
 
                     @Override
                     public ActionOutcome tick(ControlContext tickContext) {
+                        Minecraft minecraft = tickContext.minecraft();
+                        if (!opened && minecraft.getOverlay() != null) {
+                            overlayTicks++;
+                            if (overlayTicks >= overlayWaitTicks) {
+                                return ActionOutcome.failure(overlayTimeoutMessage(overlayWaitTicks, minecraft));
+                            }
+                            return null;
+                        }
+                        if (!opened && (minecraft.level != null || minecraft.player != null || minecraft.hasSingleplayerServer())) {
+                            return ActionOutcome.failure(
+                                    "World list actions require an idle menu; a world or singleplayer server is already loaded");
+                        }
                         elapsedTicks++;
                         Screen current = leaveDisconnectedScreen(tickContext);
                         if (current instanceof SelectWorldScreen screen) {
@@ -790,8 +874,8 @@ public final class ScreenActions {
                             }
                             return operation.run(screen);
                         }
-                        if (!opened && canOpenWorldList(tickContext.minecraft(), current)) {
-                            tickContext.minecraft().setScreen(new SelectWorldScreen(current));
+                        if (!opened && canOpenWorldList(minecraft, current)) {
+                            minecraft.setScreen(new SelectWorldScreen(current));
                             opened = true;
                             return null;
                         }
