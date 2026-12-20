@@ -1,0 +1,28 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "refmap": "cma.refmap.json",
+  "package": "com.hoyin1600p.cma.edition.mixin.observation",
+  "client": [
+    "EditBoxObservationAccessor",
+    "ScreenObservationAccessor",
+    "ContainerObservationAccessor",
+    "MinecraftObservationMixin",
+    "WindowFramebufferCaptureMixin",
+    "MinecraftObservationInputMixin",
+    "MouseObservationInputMixin",
+    "ActionQueueObservationMixin",
+    "SoundEngineRecordingMixin",
+    "ParticleEngineAccessor",
+    "ParticleAccessor",
+    "ParticleCreationMixin",
+    "FontTextCaptureMixin",
+    "ItemRendererCaptureMixin",
+    "ScreenTooltipCaptureMixin",
+    "ScreenDrawScopeMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  },
+  "compatibilityLevel": "JAVA_17"
+}

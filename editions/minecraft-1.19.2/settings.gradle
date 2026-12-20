@@ -1,0 +1,13 @@
+pluginManagement {
+    repositories {
+        gradlePluginPortal()
+        maven { url = 'https://maven.fabricmc.net/' }
+    }
+}
+
+rootProject.name = 'CodexMinecraftAugment-1.19.2'
+def loaders = providers.gradleProperty('loaders').get().split(',')*.trim()
+if (loaders.any { !(it in ['fabric', 'forge']) }) {
+    throw new GradleException("Unsupported loaders: ${loaders}")
+}
+loaders.findAll { it != 'forge' }.each { include(it) }

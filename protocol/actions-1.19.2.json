@@ -1,0 +1,4896 @@
+{
+  "protocolVersion": 1,
+  "edition": "1.19.2",
+  "actions": [
+    "agent.context",
+    "assert.dimension",
+    "assert.mod",
+    "assert.not_frozen",
+    "assert.screen",
+    "baritone.goto",
+    "baritone.policy",
+    "baritone.status",
+    "baritone.stop",
+    "benchmark.abort",
+    "benchmark.configure",
+    "benchmark.preflight",
+    "benchmark.run",
+    "benchmark.status",
+    "chat",
+    "client.disconnect",
+    "client.fullscreen",
+    "client.gui_scale",
+    "client.hud",
+    "client.quit",
+    "client.reload_resources",
+    "client.render_distance",
+    "client.resize",
+    "client.video_settings",
+    "command",
+    "diagnostics.bundle",
+    "diagnostics.marker",
+    "diagnostics.snapshot",
+    "diagnostics.threads",
+    "input.apply",
+    "input.bindings",
+    "input.catalog",
+    "input.conflicts",
+    "input.pulse",
+    "input.recent",
+    "input.trace",
+    "inventory.click",
+    "inventory.inspect",
+    "inventory.select",
+    "inventory.tooltip",
+    "key.press",
+    "key.raw",
+    "key.release",
+    "key.release_all",
+    "key.tap",
+    "look",
+    "message",
+    "mouse.scroll",
+    "move",
+    "observe.capture",
+    "observe.click",
+    "observe.click_current",
+    "observe.click_text",
+    "observe.heartbeat",
+    "observe.hover_capture",
+    "observe.particles",
+    "observe.sounds",
+    "observe.status",
+    "recipe.craft",
+    "recipe.plan",
+    "recipe.search",
+    "render.status",
+    "screen.close",
+    "screen.connect",
+    "screen.create_world",
+    "screen.creative_tab",
+    "screen.enter_world",
+    "screen.inspect",
+    "screen.join_server",
+    "screen.open_mod_config",
+    "screen.open_pause_menu",
+    "screen.open_world",
+    "screen.respawn",
+    "screen.servers",
+    "screen.worlds",
+    "screenshot",
+    "state.chat",
+    "state.full",
+    "state.players",
+    "task.abort",
+    "task.begin",
+    "task.complete",
+    "task.status",
+    "teleport",
+    "teleport.safe",
+    "ui.click",
+    "ui.gesture",
+    "ui.key",
+    "ui.replace_text",
+    "ui.scroll",
+    "ui.type",
+    "wait",
+    "wait.chunks",
+    "wait.screen",
+    "wait.stable_frames",
+    "wait.world",
+    "window.button",
+    "window.click",
+    "window.key",
+    "window.pointer",
+    "window.release",
+    "window.scroll",
+    "window.type",
+    "world.aim.block",
+    "world.aim.entity",
+    "world.aim.point",
+    "world.attack.entity",
+    "world.checkpoint.clear",
+    "world.checkpoint.delete",
+    "world.checkpoint.list",
+    "world.checkpoint.return",
+    "world.checkpoint.save",
+    "world.find.connected",
+    "world.find.nearest",
+    "world.harvest.tree",
+    "world.inspect.block",
+    "world.inspect.blocks",
+    "world.inspect.crosshair",
+    "world.inspect.entities",
+    "world.inspect.ticks",
+    "world.look",
+    "world.mine.block",
+    "world.pick_block",
+    "world.turn",
+    "world.use.block",
+    "world.use.entity",
+    "world.walk.cardinal",
+    "world.walk.forward"
+  ],
+  "readOnlyActions": [
+    "agent.context",
+    "assert.dimension",
+    "assert.mod",
+    "assert.not_frozen",
+    "assert.screen",
+    "baritone.status",
+    "benchmark.preflight",
+    "benchmark.status",
+    "diagnostics.bundle",
+    "diagnostics.marker",
+    "diagnostics.snapshot",
+    "diagnostics.threads",
+    "input.bindings",
+    "input.catalog",
+    "input.conflicts",
+    "input.recent",
+    "inventory.inspect",
+    "inventory.tooltip",
+    "observe.capture",
+    "observe.heartbeat",
+    "observe.particles",
+    "observe.sounds",
+    "observe.status",
+    "recipe.plan",
+    "recipe.search",
+    "render.status",
+    "screen.inspect",
+    "screen.servers",
+    "screen.worlds",
+    "screenshot",
+    "state.chat",
+    "state.full",
+    "state.players",
+    "task.status",
+    "wait",
+    "wait.chunks",
+    "wait.screen",
+    "wait.stable_frames",
+    "wait.world",
+    "world.checkpoint.list",
+    "world.find.connected",
+    "world.find.nearest",
+    "world.inspect.block",
+    "world.inspect.blocks",
+    "world.inspect.crosshair",
+    "world.inspect.entities",
+    "world.inspect.ticks"
+  ],
+  "schemas": [
+    {
+      "name": "agent.context",
+      "category": "agent",
+      "readOnly": true,
+      "summary": "Return compact player, screen, crosshair and held-input context.",
+      "arguments": [],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "assert.dimension",
+      "category": "assertion",
+      "readOnly": true,
+      "summary": "Assert the current dimension.",
+      "arguments": [
+        {
+          "name": "dimension",
+          "type": "string",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Expected dimension registry ID."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "assert.mod",
+      "category": "assertion",
+      "readOnly": true,
+      "summary": "Assert whether a mod is loaded.",
+      "arguments": [
+        {
+          "name": "modId",
+          "type": "string",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Fabric or NeoForge mod ID."
+        },
+        {
+          "name": "loaded",
+          "type": "boolean",
+          "required": false,
+          "defaultValue": true,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Expected state."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "assert.not_frozen",
+      "category": "assertion",
+      "readOnly": true,
+      "summary": "Assert recent observations do not indicate a frozen scene.",
+      "arguments": [],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "assert.screen",
+      "category": "assertion",
+      "readOnly": true,
+      "summary": "Assert the current screen class or title contains the text.",
+      "arguments": [
+        {
+          "name": "contains",
+          "type": "string",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Screen class/title substring."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "baritone.goto",
+      "category": "navigation",
+      "readOnly": false,
+      "summary": "Navigate with the embedded conservative Baritone.",
+      "arguments": [
+        {
+          "name": "x",
+          "type": "integer",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Block X."
+        },
+        {
+          "name": "y",
+          "type": "integer",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Block Y."
+        },
+        {
+          "name": "z",
+          "type": "integer",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Block Z."
+        },
+        {
+          "name": "radius",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 0,
+          "minimum": 0.0,
+          "maximum": 128.0,
+          "enumValues": [],
+          "description": "Goal radius."
+        },
+        {
+          "name": "maximumFallbackRadius",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 2,
+          "minimum": 0.0,
+          "maximum": 128.0,
+          "enumValues": [],
+          "description": "Maximum near-goal radius if the exact goal is unreachable."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "baritone.policy",
+      "category": "navigation",
+      "readOnly": false,
+      "summary": "Reapply the configured Baritone safety policy.",
+      "arguments": [],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "baritone.status",
+      "category": "navigation",
+      "readOnly": true,
+      "summary": "Read embedded Baritone runtime, pathing and policy state.",
+      "arguments": [],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "baritone.stop",
+      "category": "navigation",
+      "readOnly": false,
+      "summary": "Stop active Baritone navigation.",
+      "arguments": [],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "benchmark.abort",
+      "category": "benchmark",
+      "readOnly": false,
+      "summary": "Abort the active native CMA benchmark run; runs alongside an active benchmark.run.",
+      "arguments": [],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "benchmark.configure",
+      "category": "benchmark",
+      "readOnly": false,
+      "summary": "Configure session-only native benchmark settings.",
+      "arguments": [
+        {
+          "name": "speed",
+          "type": "number",
+          "required": false,
+          "defaultValue": null,
+          "minimum": 0.1,
+          "maximum": 256.0,
+          "enumValues": [],
+          "description": "Flight speed in blocks per second."
+        },
+        {
+          "name": "preloadRuns",
+          "type": "integer",
+          "required": false,
+          "defaultValue": null,
+          "minimum": 0.0,
+          "maximum": 20.0,
+          "enumValues": [],
+          "description": "Unmeasured preload flights."
+        },
+        {
+          "name": "warmupTicks",
+          "type": "integer",
+          "required": false,
+          "defaultValue": null,
+          "minimum": 0.0,
+          "maximum": 72000.0,
+          "enumValues": [],
+          "description": "Warmup ticks before each trial."
+        },
+        {
+          "name": "maxTrialTicks",
+          "type": "integer",
+          "required": false,
+          "defaultValue": null,
+          "minimum": 20.0,
+          "maximum": 72000.0,
+          "enumValues": [],
+          "description": "Per-trial route timeout."
+        },
+        {
+          "name": "compareCycles",
+          "type": "integer",
+          "required": false,
+          "defaultValue": null,
+          "minimum": 1.0,
+          "maximum": 20.0,
+          "enumValues": [],
+          "description": "Default ABBA comparison cycles."
+        },
+        {
+          "name": "frameCsv",
+          "type": "boolean",
+          "required": false,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Write compressed raw frame data."
+        },
+        {
+          "name": "forceSpectator",
+          "type": "boolean",
+          "required": false,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Temporarily request spectator mode."
+        },
+        {
+          "name": "reportScreenshots",
+          "type": "boolean",
+          "required": false,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Capture report screenshots during unmeasured preload and warmup phases."
+        },
+        {
+          "name": "speedLadder",
+          "type": "array",
+          "required": false,
+          "defaultValue": [],
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Optional speed steps in blocks per second."
+        },
+        {
+          "name": "renderDistanceLadder",
+          "type": "array",
+          "required": false,
+          "defaultValue": [],
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Optional vanilla render-distance steps."
+        },
+        {
+          "name": "factoryState",
+          "type": "string",
+          "required": false,
+          "defaultValue": "unspecified",
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [
+            "unspecified",
+            "stopped",
+            "kinetic",
+            "belts",
+            "fluids",
+            "contraptions",
+            "trains",
+            "mixed"
+          ],
+          "description": "Declared Create workload state."
+        },
+        {
+          "name": "worldSnapshotId",
+          "type": "string",
+          "required": false,
+          "defaultValue": "unspecified",
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Stable cloned-world or snapshot identifier."
+        },
+        {
+          "name": "hitchThresholdMs",
+          "type": "number",
+          "required": false,
+          "defaultValue": 33.3,
+          "minimum": 16.0,
+          "maximum": 1000.0,
+          "enumValues": [],
+          "description": "Frame threshold recorded on the hitch map."
+        },
+        {
+          "name": "maxHitches",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 1000,
+          "minimum": 0.0,
+          "maximum": 5000.0,
+          "enumValues": [],
+          "description": "Maximum detailed hitch records per trial."
+        },
+        {
+          "name": "baselineFile",
+          "type": "string",
+          "required": false,
+          "defaultValue": "",
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Exact prior benchmark JSON filename; no directory components."
+        },
+        {
+          "name": "independentVariables",
+          "type": "array",
+          "required": false,
+          "defaultValue": [],
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Exact modJarFingerprints/file, configFingerprints/path, or activeMods/mod-id entries allowed to differ; requires baselineFile."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "benchmark.preflight",
+      "category": "benchmark",
+      "readOnly": true,
+      "summary": "Validate deterministic benchmark conditions without starting a run.",
+      "arguments": [
+        {
+          "name": "expectedDimension",
+          "type": "string",
+          "required": false,
+          "defaultValue": "minecraft:overworld",
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Required dimension registry ID."
+        },
+        {
+          "name": "expectedRenderDistance",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 32,
+          "minimum": 0.0,
+          "maximum": 64.0,
+          "enumValues": [],
+          "description": "Required vanilla render distance."
+        },
+        {
+          "name": "expectedTimeOfDay",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 6000,
+          "minimum": -1.0,
+          "maximum": 23999.0,
+          "enumValues": [],
+          "description": "Required world time; 6000 is noon."
+        },
+        {
+          "name": "timeTolerance",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 20,
+          "minimum": 0.0,
+          "maximum": 1200.0,
+          "enumValues": [],
+          "description": "Allowed circular time drift in ticks."
+        },
+        {
+          "name": "requireDaylightCycleOff",
+          "type": "boolean",
+          "required": false,
+          "defaultValue": true,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Require disabled daylight cycle."
+        },
+        {
+          "name": "requireClearWeather",
+          "type": "boolean",
+          "required": false,
+          "defaultValue": true,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Require fully clear rain and thunder state."
+        },
+        {
+          "name": "requireVsyncOff",
+          "type": "boolean",
+          "required": false,
+          "defaultValue": true,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Require VSync off."
+        },
+        {
+          "name": "minimumFrameLimit",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 260,
+          "minimum": 0.0,
+          "maximum": 1000.0,
+          "enumValues": [],
+          "description": "Minimum FPS limit; 260 is unlimited in 1.18.2."
+        },
+        {
+          "name": "requireFocused",
+          "type": "boolean",
+          "required": false,
+          "defaultValue": true,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Require the Minecraft window to remain focused."
+        },
+        {
+          "name": "requireSpectator",
+          "type": "boolean",
+          "required": false,
+          "defaultValue": true,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Require spectator game mode."
+        },
+        {
+          "name": "requireShadersDisabled",
+          "type": "boolean",
+          "required": false,
+          "defaultValue": true,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Require shaders disabled when Oculus is available."
+        },
+        {
+          "name": "requireDistantHorizonsDisabled",
+          "type": "boolean",
+          "required": false,
+          "defaultValue": true,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Require DH rendering disabled when available."
+        },
+        {
+          "name": "focusGraceTicks",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 40,
+          "minimum": 0.0,
+          "maximum": 200.0,
+          "enumValues": [],
+          "description": "Sustained focus-loss grace period."
+        },
+        {
+          "name": "maximumStallTicks",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 2400,
+          "minimum": 200.0,
+          "maximum": 72000.0,
+          "enumValues": [],
+          "description": "Maximum unchanged benchmark progress."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "benchmark.run",
+      "category": "benchmark",
+      "readOnly": false,
+      "summary": "Run and await an autonomous native CMA benchmark.",
+      "arguments": [
+        {
+          "name": "mode",
+          "type": "string",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [
+            "flight",
+            "compare",
+            "compare-exact",
+            "diagnose",
+            "route",
+            "render-sweep",
+            "warm-streaming",
+            "cold-generation",
+            "boundary-churn",
+            "create-simulation",
+            "mixed-worst-case"
+          ],
+          "description": "Benchmark mode."
+        },
+        {
+          "name": "profile",
+          "type": "string",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Safe result profile name."
+        },
+        {
+          "name": "count",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 1,
+          "minimum": 1.0,
+          "maximum": 100.0,
+          "enumValues": [],
+          "description": "Flight runs, ABBA cycles, or exact trials per condition."
+        },
+        {
+          "name": "routeFile",
+          "type": "string",
+          "required": false,
+          "defaultValue": "",
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Route filename for route mode."
+        },
+        {
+          "name": "timeoutTicks",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 144000,
+          "minimum": 20.0,
+          "maximum": 144000.0,
+          "enumValues": [],
+          "description": "Action-level benchmark timeout."
+        },
+        {
+          "name": "disableAfter",
+          "type": "boolean",
+          "required": false,
+          "defaultValue": true,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Compatibility field; the native sampler is always dormant after completion."
+        },
+        {
+          "name": "expectedDimension",
+          "type": "string",
+          "required": false,
+          "defaultValue": "minecraft:overworld",
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Required dimension registry ID."
+        },
+        {
+          "name": "expectedRenderDistance",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 32,
+          "minimum": 0.0,
+          "maximum": 64.0,
+          "enumValues": [],
+          "description": "Required vanilla render distance."
+        },
+        {
+          "name": "expectedTimeOfDay",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 6000,
+          "minimum": -1.0,
+          "maximum": 23999.0,
+          "enumValues": [],
+          "description": "Required world time; 6000 is noon."
+        },
+        {
+          "name": "timeTolerance",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 20,
+          "minimum": 0.0,
+          "maximum": 1200.0,
+          "enumValues": [],
+          "description": "Allowed circular time drift in ticks."
+        },
+        {
+          "name": "requireDaylightCycleOff",
+          "type": "boolean",
+          "required": false,
+          "defaultValue": true,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Require disabled daylight cycle."
+        },
+        {
+          "name": "requireClearWeather",
+          "type": "boolean",
+          "required": false,
+          "defaultValue": true,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Require fully clear rain and thunder state."
+        },
+        {
+          "name": "requireVsyncOff",
+          "type": "boolean",
+          "required": false,
+          "defaultValue": true,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Require VSync off."
+        },
+        {
+          "name": "minimumFrameLimit",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 260,
+          "minimum": 0.0,
+          "maximum": 1000.0,
+          "enumValues": [],
+          "description": "Minimum FPS limit; 260 is unlimited in 1.18.2."
+        },
+        {
+          "name": "requireFocused",
+          "type": "boolean",
+          "required": false,
+          "defaultValue": true,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Require the Minecraft window to remain focused."
+        },
+        {
+          "name": "requireSpectator",
+          "type": "boolean",
+          "required": false,
+          "defaultValue": true,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Require spectator game mode."
+        },
+        {
+          "name": "requireShadersDisabled",
+          "type": "boolean",
+          "required": false,
+          "defaultValue": true,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Require shaders disabled when Oculus is available."
+        },
+        {
+          "name": "requireDistantHorizonsDisabled",
+          "type": "boolean",
+          "required": false,
+          "defaultValue": true,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Require DH rendering disabled when available."
+        },
+        {
+          "name": "focusGraceTicks",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 40,
+          "minimum": 0.0,
+          "maximum": 200.0,
+          "enumValues": [],
+          "description": "Sustained focus-loss grace period."
+        },
+        {
+          "name": "maximumStallTicks",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 2400,
+          "minimum": 200.0,
+          "maximum": 72000.0,
+          "enumValues": [],
+          "description": "Maximum unchanged benchmark progress."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "benchmark.status",
+      "category": "benchmark",
+      "readOnly": true,
+      "summary": "Read native CMA benchmark status; runs alongside an active benchmark.run.",
+      "arguments": [],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "chat",
+      "category": "communication",
+      "readOnly": false,
+      "summary": "Send ordinary server-visible chat.",
+      "arguments": [
+        {
+          "name": "text",
+          "type": "string",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Chat text."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "client.disconnect",
+      "category": "client",
+      "readOnly": false,
+      "summary": "Save and leave the current world, then wait for the title screen.",
+      "arguments": [],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "client.fullscreen",
+      "category": "client",
+      "readOnly": false,
+      "summary": "Set fullscreen state.",
+      "arguments": [
+        {
+          "name": "enabled",
+          "type": "boolean",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Desired fullscreen state."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "client.gui_scale",
+      "category": "client",
+      "readOnly": false,
+      "summary": "Set and persist the GUI scale and resize the GUI at once, like the vanilla GUI Scale option, also when a mod (Sodium, Embeddium) replaces Video Settings. A scale above the largest one the framebuffer allows is rejected with that maximum. Returns before, scale, maxScale and viewport (the keys screen.inspect returns).",
+      "arguments": [
+        {
+          "name": "scale",
+          "type": "integer",
+          "required": true,
+          "defaultValue": null,
+          "minimum": 0.0,
+          "maximum": null,
+          "enumValues": [],
+          "description": "GUI scale; 0 is Auto."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "client.hud",
+      "category": "client",
+      "readOnly": false,
+      "summary": "Set HUD visibility (F1).",
+      "arguments": [
+        {
+          "name": "hidden",
+          "type": "boolean",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Whether the HUD is hidden."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "client.quit",
+      "category": "client",
+      "readOnly": false,
+      "summary": "Save and leave the world, then schedule normal shutdown after a two-second acknowledgement window. Verify process exit separately.",
+      "arguments": [],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "client.reload_resources",
+      "category": "client",
+      "readOnly": false,
+      "summary": "Reload client resources.",
+      "arguments": [],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "client.render_distance",
+      "category": "client",
+      "readOnly": false,
+      "summary": "Set vanilla render distance.",
+      "arguments": [
+        {
+          "name": "chunks",
+          "type": "integer",
+          "required": true,
+          "defaultValue": null,
+          "minimum": 2.0,
+          "maximum": 64.0,
+          "enumValues": [],
+          "description": "Render-distance chunks."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "client.resize",
+      "category": "client",
+      "readOnly": false,
+      "summary": "Resize the window while windowed and wait until the framebuffer reports the new size.",
+      "arguments": [
+        {
+          "name": "width",
+          "type": "integer",
+          "required": true,
+          "defaultValue": null,
+          "minimum": 320.0,
+          "maximum": 16384.0,
+          "enumValues": [],
+          "description": "Window width."
+        },
+        {
+          "name": "height",
+          "type": "integer",
+          "required": true,
+          "defaultValue": null,
+          "minimum": 240.0,
+          "maximum": 16384.0,
+          "enumValues": [],
+          "description": "Window height."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "client.video_settings",
+      "category": "client",
+      "readOnly": false,
+      "summary": "Set and persist VSync and the frame limiter.",
+      "arguments": [
+        {
+          "name": "vsync",
+          "type": "boolean",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Requested VSync state."
+        },
+        {
+          "name": "frameLimit",
+          "type": "integer",
+          "required": true,
+          "defaultValue": null,
+          "minimum": 10.0,
+          "maximum": 260.0,
+          "enumValues": [],
+          "description": "Requested FPS limit; 260 is unlimited."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "command",
+      "category": "communication",
+      "readOnly": false,
+      "summary": "Send a Minecraft command and wait for acknowledgement or rejection feedback.",
+      "arguments": [
+        {
+          "name": "command",
+          "type": "string",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Command text with or without a leading slash; at most 256 characters."
+        },
+        {
+          "name": "feedbackTicks",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 20,
+          "minimum": 1.0,
+          "maximum": 100.0,
+          "enumValues": [],
+          "description": "Ticks to wait for Minecraft feedback."
+        },
+        {
+          "name": "allowUnverified",
+          "type": "boolean",
+          "required": false,
+          "defaultValue": false,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Treat a dispatch with no acknowledgement as successful but explicitly unverified."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "diagnostics.bundle",
+      "category": "diagnostics",
+      "readOnly": true,
+      "summary": "Write a bounded diagnostic bundle.",
+      "arguments": [
+        {
+          "name": "name",
+          "type": "string",
+          "required": false,
+          "defaultValue": "scenario",
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Safe bundle label."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "diagnostics.marker",
+      "category": "diagnostics",
+      "readOnly": true,
+      "summary": "Write a diagnostic marker to latest.log.",
+      "arguments": [
+        {
+          "name": "message",
+          "type": "string",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Marker text."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "diagnostics.snapshot",
+      "category": "diagnostics",
+      "readOnly": true,
+      "summary": "Capture client diagnostics.",
+      "arguments": [],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "diagnostics.threads",
+      "category": "diagnostics",
+      "readOnly": true,
+      "summary": "Capture a JVM thread dump.",
+      "arguments": [],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "input.apply",
+      "category": "input",
+      "readOnly": false,
+      "summary": "Atomically apply multiple key states, optional absolute view, and optional hotbar selection.",
+      "arguments": [
+        {
+          "name": "keys",
+          "type": "object",
+          "required": false,
+          "defaultValue": {},
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Translation-key names mapped to pressed true or released false."
+        },
+        {
+          "name": "yaw",
+          "type": "number",
+          "required": false,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Optional absolute Minecraft yaw."
+        },
+        {
+          "name": "pitch",
+          "type": "number",
+          "required": false,
+          "defaultValue": null,
+          "minimum": -90.0,
+          "maximum": 90.0,
+          "enumValues": [],
+          "description": "Optional absolute pitch."
+        },
+        {
+          "name": "hotbarSlot",
+          "type": "integer",
+          "required": false,
+          "defaultValue": null,
+          "minimum": 0.0,
+          "maximum": 8.0,
+          "enumValues": [],
+          "description": "Optional zero-based hotbar slot."
+        },
+        {
+          "name": "releaseUnspecified",
+          "type": "boolean",
+          "required": false,
+          "defaultValue": false,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Release every CMA-owned key before applying listed states."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "input.bindings",
+      "category": "diagnostics",
+      "readOnly": true,
+      "summary": "Find bindings for a GLFW key and scan code.",
+      "arguments": [
+        {
+          "name": "key",
+          "type": "integer",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "GLFW key code."
+        },
+        {
+          "name": "scanCode",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 0,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Platform scan code."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "input.catalog",
+      "category": "diagnostics",
+      "readOnly": true,
+      "summary": "Read the current key mapping catalog.",
+      "arguments": [],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "input.conflicts",
+      "category": "diagnostics",
+      "readOnly": true,
+      "summary": "Report conflicting Minecraft key mappings.",
+      "arguments": [],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "input.pulse",
+      "category": "input",
+      "readOnly": false,
+      "summary": "Hold logical bindings for at most 40 ticks or two wall-clock seconds, then release.",
+      "arguments": [
+        {
+          "name": "keys",
+          "type": "array",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "1..16 logical key mapping names."
+        },
+        {
+          "name": "ticks",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 1,
+          "minimum": 1.0,
+          "maximum": 40.0,
+          "enumValues": [],
+          "description": "Hold ticks."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "input.recent",
+      "category": "diagnostics",
+      "readOnly": true,
+      "summary": "Read recent traced keyboard events.",
+      "arguments": [
+        {
+          "name": "limit",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 64,
+          "minimum": 1.0,
+          "maximum": 4096.0,
+          "enumValues": [],
+          "description": "Maximum records."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "input.trace",
+      "category": "diagnostics",
+      "readOnly": false,
+      "summary": "Enable or disable keyboard-handler tracing.",
+      "arguments": [
+        {
+          "name": "enabled",
+          "type": "boolean",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Desired tracing state."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "inventory.click",
+      "category": "inventory",
+      "readOnly": false,
+      "summary": "Dispatch a guarded vanilla menu packet; verify synchronized inventory afterward.",
+      "arguments": [
+        {
+          "name": "menuId",
+          "type": "integer",
+          "required": true,
+          "defaultValue": null,
+          "minimum": 0.0,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Expected synchronized menu ID."
+        },
+        {
+          "name": "slotIndex",
+          "type": "integer",
+          "required": true,
+          "defaultValue": null,
+          "minimum": 0.0,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Current menu slot index."
+        },
+        {
+          "name": "button",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 0,
+          "minimum": 0.0,
+          "maximum": 8.0,
+          "enumValues": [],
+          "description": "Menu click button."
+        },
+        {
+          "name": "clickType",
+          "type": "string",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [
+            "pickup",
+            "quick_move",
+            "swap",
+            "clone",
+            "throw",
+            "quick_craft",
+            "pickup_all"
+          ],
+          "description": "Minecraft menu click type."
+        },
+        {
+          "name": "expectedFingerprint",
+          "type": "string",
+          "required": false,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Optional full inventory fingerprint guard."
+        },
+        {
+          "name": "expectedItem",
+          "type": "string",
+          "required": false,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Optional expected slot item registry ID."
+        },
+        {
+          "name": "expectedCount",
+          "type": "integer",
+          "required": false,
+          "defaultValue": null,
+          "minimum": 0.0,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Optional expected slot stack count."
+        },
+        {
+          "name": "expectedCarriedItem",
+          "type": "string",
+          "required": false,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Optional expected carried item registry ID."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "inventory.inspect",
+      "category": "inventory",
+      "readOnly": true,
+      "summary": "List the player's non-empty inventory slots (0-8 hotbar, 9-35 main) and the selected slot.",
+      "arguments": [],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "inventory.select",
+      "category": "inventory",
+      "readOnly": false,
+      "summary": "Select an item by registry ID: pick it from the hotbar, swap it in from the main inventory, or in creative mode create a stack in the preferred hotbar slot.",
+      "arguments": [
+        {
+          "name": "item",
+          "type": "string",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Item registry ID."
+        },
+        {
+          "name": "preferredHotbarSlot",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 0,
+          "minimum": 0.0,
+          "maximum": 8.0,
+          "enumValues": [],
+          "description": "Hotbar destination when the item is not in the hotbar."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "inventory.tooltip",
+      "category": "inventory",
+      "readOnly": true,
+      "summary": "Read the tooltip lines the game would show for one item, without hovering it. Give exactly one of slot, menuSlot, held=true or item. Returns data.item, data.count, data.lines (plain text) and data.linesRaw (component JSON, one string per line).",
+      "arguments": [
+        {
+          "name": "slot",
+          "type": "integer",
+          "required": false,
+          "defaultValue": null,
+          "minimum": 0.0,
+          "maximum": 40.0,
+          "enumValues": [],
+          "description": "Player inventory slot: 0-8 hotbar, 9-35 main, 36-39 armor, 40 offhand."
+        },
+        {
+          "name": "menuSlot",
+          "type": "integer",
+          "required": false,
+          "defaultValue": null,
+          "minimum": 0.0,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Slot index in the currently open container menu."
+        },
+        {
+          "name": "held",
+          "type": "boolean",
+          "required": false,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "true: the main-hand stack."
+        },
+        {
+          "name": "item",
+          "type": "string",
+          "required": false,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Item id with optional components, for example minecraft:stick or minecraft:diamond_sword[minecraft:lore=['\"Test lore\"']]; built client-side."
+        },
+        {
+          "name": "advanced",
+          "type": "boolean",
+          "required": false,
+          "defaultValue": false,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "true: advanced tooltips (F3+H), which add the registry id and durability."
+        },
+        {
+          "name": "modifiers",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 0,
+          "minimum": 0.0,
+          "maximum": 15.0,
+          "enumValues": [],
+          "description": "GLFW modifier mask the lines are read with: Shift=1, Control=2, Alt=4, Super=8. Shift-gated lines (hold Shift for details) only appear with modifiers=1."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "key.press",
+      "category": "input",
+      "readOnly": false,
+      "summary": "Press and hold a Minecraft key mapping until key.release.",
+      "arguments": [
+        {
+          "name": "key",
+          "type": "string",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Key mapping translation key, for example key.inventory."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "key.raw",
+      "category": "input",
+      "readOnly": false,
+      "summary": "Press and release a raw key or mouse button; refuses F11 and F3+C.",
+      "arguments": [
+        {
+          "name": "key",
+          "type": "string",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Raw keyboard key or mouse button name."
+        },
+        {
+          "name": "holdKey",
+          "type": "string",
+          "required": false,
+          "defaultValue": "",
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Optional raw key held around the press."
+        },
+        {
+          "name": "ticks",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 2,
+          "minimum": 1.0,
+          "maximum": 100.0,
+          "enumValues": [],
+          "description": "Ticks held."
+        },
+        {
+          "name": "modifiers",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 0,
+          "minimum": 0.0,
+          "maximum": 15.0,
+          "enumValues": [],
+          "description": "GLFW modifiers."
+        },
+        {
+          "name": "cursorX",
+          "type": "number",
+          "required": false,
+          "defaultValue": null,
+          "minimum": 0.0,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Optional GUI x (with cursorY) where the render-time cursor stays while the key is held and one tick after the release, for screens that open on a held key and act on release from the cursor position (mod radial menus)."
+        },
+        {
+          "name": "cursorY",
+          "type": "number",
+          "required": false,
+          "defaultValue": null,
+          "minimum": 0.0,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Optional GUI y, given together with cursorX."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "key.release",
+      "category": "input",
+      "readOnly": false,
+      "summary": "Release a Minecraft key mapping.",
+      "arguments": [
+        {
+          "name": "key",
+          "type": "string",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Key mapping translation key."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "key.release_all",
+      "category": "input",
+      "readOnly": false,
+      "summary": "Release all CMA-owned input.",
+      "arguments": [],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "key.tap",
+      "category": "input",
+      "readOnly": false,
+      "summary": "Tap a Minecraft key mapping: one click plus a held state for the given ticks.",
+      "arguments": [
+        {
+          "name": "key",
+          "type": "string",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Key mapping translation key."
+        },
+        {
+          "name": "ticks",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 1,
+          "minimum": 1.0,
+          "maximum": 1200.0,
+          "enumValues": [],
+          "description": "Ticks to hold."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "look",
+      "category": "view",
+      "readOnly": false,
+      "summary": "Set absolute player yaw and pitch.",
+      "arguments": [
+        {
+          "name": "yaw",
+          "type": "number",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Minecraft yaw."
+        },
+        {
+          "name": "pitch",
+          "type": "number",
+          "required": true,
+          "defaultValue": null,
+          "minimum": -90.0,
+          "maximum": 90.0,
+          "enumValues": [],
+          "description": "Pitch."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "message",
+      "category": "communication",
+      "readOnly": false,
+      "summary": "Display a client-only message.",
+      "arguments": [
+        {
+          "name": "text",
+          "type": "string",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Message text."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "mouse.scroll",
+      "category": "input",
+      "readOnly": false,
+      "summary": "Dispatch normal Minecraft mouse-wheel input.",
+      "arguments": [
+        {
+          "name": "vertical",
+          "type": "number",
+          "required": true,
+          "defaultValue": null,
+          "minimum": -100.0,
+          "maximum": 100.0,
+          "enumValues": [],
+          "description": "Raw vertical offset."
+        },
+        {
+          "name": "horizontal",
+          "type": "number",
+          "required": false,
+          "defaultValue": 0.0,
+          "minimum": -100.0,
+          "maximum": 100.0,
+          "enumValues": [],
+          "description": "Raw horizontal offset."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "move",
+      "category": "movement",
+      "readOnly": false,
+      "summary": "Move directly along a deterministic local spectator test track.",
+      "arguments": [
+        {
+          "name": "x",
+          "type": "number",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "X coordinate."
+        },
+        {
+          "name": "y",
+          "type": "number",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Y coordinate."
+        },
+        {
+          "name": "z",
+          "type": "number",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Z coordinate."
+        },
+        {
+          "name": "yaw",
+          "type": "number",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Final yaw."
+        },
+        {
+          "name": "pitch",
+          "type": "number",
+          "required": true,
+          "defaultValue": null,
+          "minimum": -90.0,
+          "maximum": 90.0,
+          "enumValues": [],
+          "description": "Final pitch."
+        },
+        {
+          "name": "blocksPerSecond",
+          "type": "number",
+          "required": true,
+          "defaultValue": null,
+          "minimum": 0.0,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Requested movement speed."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "observe.capture",
+      "category": "observation",
+      "readOnly": true,
+      "summary": "Capture semantic state and a JPEG framebuffer.",
+      "arguments": [
+        {
+          "name": "reason",
+          "type": "string",
+          "required": false,
+          "defaultValue": "scenario",
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Capture reason."
+        },
+        {
+          "name": "source",
+          "type": "string",
+          "required": false,
+          "defaultValue": "world",
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [
+            "world",
+            "window"
+          ],
+          "description": "world: main render target. window: composited OpenGL back buffer including overlays; requires a visible, unobscured window."
+        },
+        {
+          "name": "timeoutTicks",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 600,
+          "minimum": 20.0,
+          "maximum": 7200.0,
+          "enumValues": [],
+          "description": "Maximum ticks to wait for framebuffer readback before failing."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "observe.click",
+      "category": "observation",
+      "readOnly": false,
+      "summary": "Click a current semantic widget safely.",
+      "arguments": [
+        {
+          "name": "frameId",
+          "type": "integer",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Observation frame ID."
+        },
+        {
+          "name": "elementId",
+          "type": "string",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Stable element ID."
+        },
+        {
+          "name": "button",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 0,
+          "minimum": 0.0,
+          "maximum": 8.0,
+          "enumValues": [],
+          "description": "Mouse button."
+        },
+        {
+          "name": "modifiers",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 0,
+          "minimum": 0.0,
+          "maximum": 15.0,
+          "enumValues": [],
+          "description": "Shift=1, Control=2, Alt=4, Super=8."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "observe.click_current",
+      "category": "observation",
+      "readOnly": false,
+      "summary": "Resolve an observed element ID against the live screen and click it.",
+      "arguments": [
+        {
+          "name": "elementId",
+          "type": "string",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Stable element ID."
+        },
+        {
+          "name": "button",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 0,
+          "minimum": 0.0,
+          "maximum": 8.0,
+          "enumValues": [],
+          "description": "Mouse button."
+        },
+        {
+          "name": "modifiers",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 0,
+          "minimum": 0.0,
+          "maximum": 15.0,
+          "enumValues": [],
+          "description": "Shift=1, Control=2, Alt=4, Super=8."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "observe.click_text",
+      "category": "observation",
+      "readOnly": false,
+      "summary": "Click the first visible, active widget whose text matches (case ignored), e.g. a Claim or Done button; no coordinates, so it survives GUI scale changes.",
+      "arguments": [
+        {
+          "name": "text",
+          "type": "string",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Widget text as screen.inspect reports it."
+        },
+        {
+          "name": "button",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 0,
+          "minimum": 0.0,
+          "maximum": 8.0,
+          "enumValues": [],
+          "description": "Mouse button."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "observe.heartbeat",
+      "category": "observation",
+      "readOnly": true,
+      "summary": "Set the periodic observation heartbeat for this session; off by default and cleared on logout.",
+      "arguments": [
+        {
+          "name": "intervalTicks",
+          "type": "integer",
+          "required": false,
+          "defaultValue": null,
+          "minimum": 0.0,
+          "maximum": 72000.0,
+          "enumValues": [],
+          "description": "Capture interval; 0 disables, omit to return to the config."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "observe.hover_capture",
+      "category": "observation",
+      "readOnly": false,
+      "summary": "Hold a virtual GUI hover and modifiers through complete rendered frames, then capture a private PNG; ten second deadline.",
+      "arguments": [
+        {
+          "name": "menuId",
+          "type": "integer",
+          "required": false,
+          "defaultValue": null,
+          "minimum": 0.0,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Expected synchronized menu ID; required with slotIndex."
+        },
+        {
+          "name": "slotIndex",
+          "type": "integer",
+          "required": false,
+          "defaultValue": null,
+          "minimum": 0.0,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Nonempty active menu slot; excludes x/y."
+        },
+        {
+          "name": "x",
+          "type": "number",
+          "required": false,
+          "defaultValue": null,
+          "minimum": 0.0,
+          "maximum": null,
+          "enumValues": [],
+          "description": "GUI coordinate; requires y, excludes slotIndex."
+        },
+        {
+          "name": "y",
+          "type": "number",
+          "required": false,
+          "defaultValue": null,
+          "minimum": 0.0,
+          "maximum": null,
+          "enumValues": [],
+          "description": "GUI coordinate; requires x, excludes slotIndex."
+        },
+        {
+          "name": "modifiers",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 1,
+          "minimum": 0.0,
+          "maximum": 7.0,
+          "enumValues": [],
+          "description": "Shift=1, Control=2, Alt=4; no native OS input."
+        },
+        {
+          "name": "settleFrames",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 2,
+          "minimum": 2.0,
+          "maximum": 60.0,
+          "enumValues": [],
+          "description": "Complete hover-rendered frames before capture."
+        },
+        {
+          "name": "includeText",
+          "type": "boolean",
+          "required": false,
+          "defaultValue": false,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Also return data.text, the text, item icons and tooltip lines drawn while the hover was held (source tooltip, item or font, with GUI x/y and colour), and data.textCapture."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "observe.particles",
+      "category": "observation",
+      "readOnly": true,
+      "summary": "Read-only census of the live client particles. Returns data.count (matches), data.engineTotal (all live particles), data.byType (type id to count), data.bbox (min/max x,y,z or null), data.colors (top 8 r,g,b buckets with counts, 0-255) and data.particles (type, x, y, z, r, g, b, age; capped by limit). Particles added without a type (for example firework sparks) report unknown:<class>. A particle is counted only while it is alive, so read soon after causing it.",
+      "arguments": [
+        {
+          "name": "type",
+          "type": "string",
+          "required": false,
+          "defaultValue": "*",
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Particle type id such as minecraft:flame (namespace optional), or * for all."
+        },
+        {
+          "name": "centerX",
+          "type": "number",
+          "required": false,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Centre of the radius filter; give all three or none (none: the player)."
+        },
+        {
+          "name": "centerY",
+          "type": "number",
+          "required": false,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Centre Y."
+        },
+        {
+          "name": "centerZ",
+          "type": "number",
+          "required": false,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Centre Z."
+        },
+        {
+          "name": "radius",
+          "type": "number",
+          "required": false,
+          "defaultValue": null,
+          "minimum": 0.0,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Only particles within this many blocks of the centre; omit for every particle."
+        },
+        {
+          "name": "limit",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 64,
+          "minimum": 0.0,
+          "maximum": 1000.0,
+          "enumValues": [],
+          "description": "Entries returned in data.particles (counts still cover every match)."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "observe.sounds",
+      "category": "observation",
+      "readOnly": true,
+      "summary": "Record the sounds the client plays (client-side and server-sent, positioned and UI) in a ring buffer of 2000 entries. start clears the buffer and begins recording; read returns data.sounds (id, category, x, y, z, volume, pitch, tick, gameTime), oldest first; stop ends recording but keeps the buffer.",
+      "arguments": [
+        {
+          "name": "mode",
+          "type": "string",
+          "required": false,
+          "defaultValue": "read",
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [
+            "start",
+            "read",
+            "stop"
+          ],
+          "description": "start: clear the buffer and record; read: return the recorded sounds; stop: stop recording."
+        },
+        {
+          "name": "since",
+          "type": "integer",
+          "required": false,
+          "defaultValue": null,
+          "minimum": 0.0,
+          "maximum": null,
+          "enumValues": [],
+          "description": "read only: keep entries whose client tick is at least this value (data.tick is the current tick)."
+        },
+        {
+          "name": "contains",
+          "type": "string",
+          "required": false,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "read only: keep entries whose sound id contains this text, case-insensitive."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "observe.status",
+      "category": "observation",
+      "readOnly": true,
+      "summary": "Read observation service status.",
+      "arguments": [],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "recipe.craft",
+      "category": "recipe",
+      "readOnly": false,
+      "summary": "Craft through the open synchronized crafting menu.",
+      "arguments": [
+        {
+          "name": "item",
+          "type": "string",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Output item registry ID."
+        },
+        {
+          "name": "count",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 1,
+          "minimum": 1.0,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Requested output count."
+        },
+        {
+          "name": "recipeId",
+          "type": "string",
+          "required": false,
+          "defaultValue": "",
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Exact recipe ID when output is ambiguous."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "recipe.plan",
+      "category": "recipe",
+      "readOnly": true,
+      "summary": "Resolve recipe ingredients and inventory availability.",
+      "arguments": [
+        {
+          "name": "item",
+          "type": "string",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Output item registry ID."
+        },
+        {
+          "name": "count",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 1,
+          "minimum": 1.0,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Requested output count."
+        },
+        {
+          "name": "recipeId",
+          "type": "string",
+          "required": false,
+          "defaultValue": "",
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Exact recipe ID when output is ambiguous."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "recipe.search",
+      "category": "recipe",
+      "readOnly": true,
+      "summary": "Search vanilla recipes available to this client.",
+      "arguments": [
+        {
+          "name": "query",
+          "type": "string",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Item ID or name fragment."
+        },
+        {
+          "name": "limit",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 64,
+          "minimum": 1.0,
+          "maximum": 512.0,
+          "enumValues": [],
+          "description": "Maximum recipes."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "render.status",
+      "category": "diagnostics",
+      "readOnly": true,
+      "summary": "Read render-stack and OpenGL status.",
+      "arguments": [],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "screen.close",
+      "category": "screen",
+      "readOnly": false,
+      "summary": "Close the current screen and verify world control returns.",
+      "arguments": [],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "screen.connect",
+      "category": "screen",
+      "readOnly": false,
+      "summary": "Connect to a loopback or private-network literal.",
+      "arguments": [
+        {
+          "name": "address",
+          "type": "string",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "localhost or private IP literal, with optional port."
+        },
+        {
+          "name": "waitForWorld",
+          "type": "boolean",
+          "required": false,
+          "defaultValue": false,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Finish only when the world is loaded; fail at once with the reason when the server disconnects the client."
+        },
+        {
+          "name": "timeoutTicks",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 1200,
+          "minimum": 20.0,
+          "maximum": 72000.0,
+          "enumValues": [],
+          "description": "Ticks allowed to reach the world with waitForWorld."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "screen.create_world",
+      "category": "screen",
+      "readOnly": false,
+      "summary": "Request creation of a singleplayer world; follow with wait.world.",
+      "arguments": [
+        {
+          "name": "name",
+          "type": "string",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "World display name; save folder is made unique."
+        },
+        {
+          "name": "gameMode",
+          "type": "string",
+          "required": false,
+          "defaultValue": "creative",
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [
+            "survival",
+            "creative",
+            "hardcore"
+          ],
+          "description": "Game mode."
+        },
+        {
+          "name": "cheats",
+          "type": "boolean",
+          "required": false,
+          "defaultValue": true,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Allow commands."
+        },
+        {
+          "name": "worldType",
+          "type": "string",
+          "required": false,
+          "defaultValue": "flat",
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [
+            "default",
+            "flat",
+            "large_biomes",
+            "amplified",
+            "debug"
+          ],
+          "description": "World type."
+        },
+        {
+          "name": "seed",
+          "type": "string",
+          "required": false,
+          "defaultValue": "",
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Numeric or text seed; empty is random."
+        },
+        {
+          "name": "generateStructures",
+          "type": "boolean",
+          "required": false,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Defaults off for flat/debug, on otherwise."
+        },
+        {
+          "name": "confirmExperimental",
+          "type": "boolean",
+          "required": false,
+          "defaultValue": true,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Press Yes on the experimental-settings warning that mod worldgen can raise; result reports experimentalConfirmed."
+        },
+        {
+          "name": "overlayWaitTicks",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 600,
+          "minimum": 20.0,
+          "maximum": 6000.0,
+          "enumValues": [],
+          "description": "Ticks to wait for startup resource-loading/splash overlays to clear before failing."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "screen.creative_tab",
+      "category": "screen",
+      "readOnly": false,
+      "summary": "Select a creative inventory tab by registry ID while the creative inventory is open.",
+      "arguments": [
+        {
+          "name": "tab",
+          "type": "string",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Creative tab registry ID, for example minecraft:building_blocks or examplemod:example_tab."
+        },
+        {
+          "name": "limit",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 256,
+          "minimum": 1.0,
+          "maximum": 4096.0,
+          "enumValues": [],
+          "description": "Maximum items returned in data.items (data.itemCount is the full count)."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "screen.enter_world",
+      "category": "screen",
+      "readOnly": false,
+      "summary": "From a menu or disconnected screen, request one exact or sole singleplayer world; follow with wait.world.",
+      "arguments": [
+        {
+          "name": "folderId",
+          "type": "string",
+          "required": false,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Exact save folder ID; use alone."
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "required": false,
+          "defaultValue": "",
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Exact world display name."
+        },
+        {
+          "name": "index",
+          "type": "integer",
+          "required": false,
+          "defaultValue": null,
+          "minimum": 0.0,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Current list index."
+        },
+        {
+          "name": "confirmExperimental",
+          "type": "boolean",
+          "required": false,
+          "defaultValue": true,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Press I know what I'm doing! on the experimental-settings load warning that mod worldgen can raise; result reports experimentalConfirmed."
+        },
+        {
+          "name": "overlayWaitTicks",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 600,
+          "minimum": 20.0,
+          "maximum": 6000.0,
+          "enumValues": [],
+          "description": "Ticks to wait for startup resource-loading/splash overlays to clear before failing."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "screen.inspect",
+      "category": "observation",
+      "readOnly": true,
+      "summary": "Read the open screen's widgets (class, text, bounds, state) without a framebuffer capture. includeText also returns the text, item icons and tooltip lines the screen draws without widgets.",
+      "arguments": [
+        {
+          "name": "actionableOnly",
+          "type": "boolean",
+          "required": false,
+          "defaultValue": false,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Return only widgets with clickable bounds."
+        },
+        {
+          "name": "includeText",
+          "type": "boolean",
+          "required": false,
+          "defaultValue": false,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Also return text, item icons and tooltips drawn by the screen (labels, tabs and panels that mod screens draw without widgets), with GUI positions. Waits for the next rendered frame(s). Appearance still needs observe.capture."
+        },
+        {
+          "name": "frames",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 1,
+          "minimum": 1.0,
+          "maximum": 5.0,
+          "enumValues": [],
+          "description": "Rendered frames to merge when includeText is true."
+        },
+        {
+          "name": "overlays",
+          "type": "boolean",
+          "required": false,
+          "defaultValue": false,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Accepted for the Forge 1.18.2 argument set; with includeText this edition records every frame draw of the open screen, and has no item-list overlay to omit."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "screen.join_server",
+      "category": "screen",
+      "readOnly": false,
+      "summary": "Join one exact saved or LAN server.",
+      "arguments": [
+        {
+          "name": "name",
+          "type": "string",
+          "required": false,
+          "defaultValue": "",
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Exact saved server name."
+        },
+        {
+          "name": "address",
+          "type": "string",
+          "required": false,
+          "defaultValue": "",
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Exact server address."
+        },
+        {
+          "name": "index",
+          "type": "integer",
+          "required": false,
+          "defaultValue": null,
+          "minimum": 0.0,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Current list index."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "screen.open_mod_config",
+      "category": "screen",
+      "readOnly": false,
+      "summary": "Open a registered loader configuration screen.",
+      "arguments": [
+        {
+          "name": "modId",
+          "type": "string",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Exact loaded mod ID."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "screen.open_pause_menu",
+      "category": "screen",
+      "readOnly": false,
+      "summary": "Open and verify the vanilla pause menu.",
+      "arguments": [],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "screen.open_world",
+      "category": "screen",
+      "readOnly": false,
+      "summary": "Open one exact singleplayer world entry.",
+      "arguments": [
+        {
+          "name": "folderId",
+          "type": "string",
+          "required": false,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Exact save folder ID; use alone."
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "required": false,
+          "defaultValue": "",
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Exact world display name."
+        },
+        {
+          "name": "index",
+          "type": "integer",
+          "required": false,
+          "defaultValue": null,
+          "minimum": 0.0,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Current list index."
+        },
+        {
+          "name": "confirmExperimental",
+          "type": "boolean",
+          "required": false,
+          "defaultValue": true,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Press I know what I'm doing! on the experimental-settings load warning that mod worldgen can raise; result reports experimentalConfirmed."
+        },
+        {
+          "name": "overlayWaitTicks",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 600,
+          "minimum": 20.0,
+          "maximum": 6000.0,
+          "enumValues": [],
+          "description": "Ticks to wait for startup resource-loading/splash overlays to clear before failing."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "screen.respawn",
+      "category": "screen",
+      "readOnly": false,
+      "summary": "Press Respawn or Spectate once active and verify the player is alive; a living player is a success with nothing to do (alreadyAlive).",
+      "arguments": [
+        {
+          "name": "waitForDeathTicks",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 0,
+          "minimum": 0.0,
+          "maximum": 1200.0,
+          "enumValues": [],
+          "description": "Ticks to wait for a living player to die first (a kill that is about to land)."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "screen.servers",
+      "category": "screen",
+      "readOnly": true,
+      "summary": "List visible multiplayer server entries.",
+      "arguments": [],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "screen.worlds",
+      "category": "screen",
+      "readOnly": true,
+      "summary": "List visible singleplayer worlds.",
+      "arguments": [],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "screenshot",
+      "category": "observation",
+      "readOnly": true,
+      "summary": "Capture the last rendered frame (world and HUD) as a private PNG under the runtime screenshots artifact category. Download it with the artifacts endpoint.",
+      "arguments": [
+        {
+          "name": "name",
+          "type": "string",
+          "required": false,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Optional safe filename (letters, digits, dot, dash, underscore); .png is appended when missing."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "state.chat",
+      "category": "state",
+      "readOnly": true,
+      "summary": "Read bounded chat, system, action-bar and directly displayed messages after a sequence cursor.",
+      "arguments": [
+        {
+          "name": "afterSequence",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 0,
+          "minimum": 0.0,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Last consumed chat sequence."
+        },
+        {
+          "name": "limit",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 50,
+          "minimum": 1.0,
+          "maximum": 100.0,
+          "enumValues": [],
+          "description": "Maximum messages returned."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "state.full",
+      "category": "state",
+      "readOnly": true,
+      "summary": "Read combined screen, player, crosshair, chat and controlled-input state without a framebuffer capture.",
+      "arguments": [
+        {
+          "name": "afterSequence",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 0,
+          "minimum": 0.0,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Last consumed chat sequence."
+        },
+        {
+          "name": "chatLimit",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 50,
+          "minimum": 1.0,
+          "maximum": 100.0,
+          "enumValues": [],
+          "description": "Maximum messages returned."
+        },
+        {
+          "name": "compact",
+          "type": "boolean",
+          "required": false,
+          "defaultValue": true,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Accepted for Forge-edition compatibility; output is always compact."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "state.players",
+      "category": "state",
+      "readOnly": true,
+      "summary": "Read the online player list.",
+      "arguments": [],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "task.abort",
+      "category": "task",
+      "readOnly": false,
+      "summary": "Abort the active task contract.",
+      "arguments": [
+        {
+          "name": "reason",
+          "type": "string",
+          "required": false,
+          "defaultValue": "requested",
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Abort reason."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "task.begin",
+      "category": "task",
+      "readOnly": false,
+      "summary": "Validate and begin a bounded task contract.",
+      "arguments": [
+        {
+          "name": "name",
+          "type": "string",
+          "required": false,
+          "defaultValue": "unnamed",
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Task name."
+        },
+        {
+          "name": "expectedGameMode",
+          "type": "string",
+          "required": false,
+          "defaultValue": "",
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Required game mode when non-empty."
+        },
+        {
+          "name": "expectedDimension",
+          "type": "string",
+          "required": false,
+          "defaultValue": "",
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Required dimension when non-empty."
+        },
+        {
+          "name": "requireAlive",
+          "type": "boolean",
+          "required": false,
+          "defaultValue": true,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Require a live player."
+        },
+        {
+          "name": "requireNoScreen",
+          "type": "boolean",
+          "required": false,
+          "defaultValue": true,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Require no GUI screen."
+        },
+        {
+          "name": "requireSurvivalDrops",
+          "type": "boolean",
+          "required": false,
+          "defaultValue": false,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Require survival mode for item-producing work."
+        },
+        {
+          "name": "minimumHealth",
+          "type": "number",
+          "required": false,
+          "defaultValue": 0.0,
+          "minimum": 0.0,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Minimum health."
+        },
+        {
+          "name": "minimumFood",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 0,
+          "minimum": 0.0,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Minimum food."
+        },
+        {
+          "name": "maximumDistanceFromStart",
+          "type": "number",
+          "required": false,
+          "defaultValue": 0.0,
+          "minimum": 0.0,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Maximum displacement; zero disables."
+        },
+        {
+          "name": "requiredItems",
+          "type": "object",
+          "required": false,
+          "defaultValue": {},
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Required starting counts by item ID."
+        },
+        {
+          "name": "completionItems",
+          "type": "object",
+          "required": false,
+          "defaultValue": {},
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Required final counts by item ID."
+        },
+        {
+          "name": "completionDeltas",
+          "type": "object",
+          "required": false,
+          "defaultValue": {},
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Required positive item deltas by item ID."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "task.complete",
+      "category": "task",
+      "readOnly": false,
+      "summary": "Validate completion conditions and close the task.",
+      "arguments": [],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "task.status",
+      "category": "task",
+      "readOnly": true,
+      "summary": "Read the active task contract and progress.",
+      "arguments": [],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "teleport",
+      "category": "movement",
+      "readOnly": false,
+      "summary": "Request a server-authoritative /tp and wait until the client position matches.",
+      "arguments": [
+        {
+          "name": "x",
+          "type": "number",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "X coordinate."
+        },
+        {
+          "name": "y",
+          "type": "number",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Y coordinate."
+        },
+        {
+          "name": "z",
+          "type": "number",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Z coordinate."
+        },
+        {
+          "name": "yaw",
+          "type": "number",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Final yaw."
+        },
+        {
+          "name": "pitch",
+          "type": "number",
+          "required": true,
+          "defaultValue": null,
+          "minimum": -90.0,
+          "maximum": 90.0,
+          "enumValues": [],
+          "description": "Final pitch."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "teleport.safe",
+      "category": "movement",
+      "readOnly": false,
+      "summary": "Teleport without falling: flight (creative/spectator) or Slow Falling first, then wait until the player is there and report the floor below, any fall, damage, death and incidents.",
+      "arguments": [
+        {
+          "name": "x",
+          "type": "number",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "X coordinate."
+        },
+        {
+          "name": "y",
+          "type": "number",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Y coordinate."
+        },
+        {
+          "name": "z",
+          "type": "number",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Z coordinate."
+        },
+        {
+          "name": "yaw",
+          "type": "number",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Final yaw."
+        },
+        {
+          "name": "pitch",
+          "type": "number",
+          "required": true,
+          "defaultValue": null,
+          "minimum": -90.0,
+          "maximum": 90.0,
+          "enumValues": [],
+          "description": "Final pitch."
+        },
+        {
+          "name": "dimension",
+          "type": "string",
+          "required": false,
+          "defaultValue": "",
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Target dimension id; empty keeps the current one."
+        },
+        {
+          "name": "safety",
+          "type": "string",
+          "required": false,
+          "defaultValue": "auto",
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [
+            "auto",
+            "fly",
+            "slow_falling",
+            "none"
+          ],
+          "description": "auto flies in creative or spectator and slow-falls elsewhere (also for a survival player allowed to fly) and teleports unprotected, with a warning, when the server refuses Slow Falling; slow_falling fails then; fly forces flight; none is a plain teleport with the report."
+        },
+        {
+          "name": "settleTicks",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 20,
+          "minimum": 0.0,
+          "maximum": 200.0,
+          "enumValues": [],
+          "description": "Ticks to watch the player after arriving."
+        },
+        {
+          "name": "timeoutTicks",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 200,
+          "minimum": 20.0,
+          "maximum": 1200.0,
+          "enumValues": [],
+          "description": "Ticks allowed to arrive."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "ui.click",
+      "category": "ui",
+      "readOnly": false,
+      "summary": "Click the current screen at GUI-scaled coordinates.",
+      "arguments": [
+        {
+          "name": "x",
+          "type": "number",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "GUI X coordinate."
+        },
+        {
+          "name": "y",
+          "type": "number",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "GUI Y coordinate."
+        },
+        {
+          "name": "button",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 0,
+          "minimum": 0.0,
+          "maximum": 7.0,
+          "enumValues": [],
+          "description": "Mouse button."
+        },
+        {
+          "name": "modifiers",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 0,
+          "minimum": 0.0,
+          "maximum": 15.0,
+          "enumValues": [],
+          "description": "GLFW modifier mask: Shift=1, Control=2, Alt=4, Super=8."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "ui.gesture",
+      "category": "screen",
+      "readOnly": false,
+      "summary": "Bounded hover/click/double_click/drag, independent of the host cursor; inspect resulting pixels/state.",
+      "arguments": [
+        {
+          "name": "kind",
+          "type": "string",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "hover, click, double_click or drag."
+        },
+        {
+          "name": "points",
+          "type": "array",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "1..40 GUI x/y points."
+        },
+        {
+          "name": "screenEpoch",
+          "type": "integer",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Current control observation screen epoch."
+        },
+        {
+          "name": "ticks",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 2,
+          "minimum": 1.0,
+          "maximum": 40.0,
+          "enumValues": [],
+          "description": "Hold ticks."
+        },
+        {
+          "name": "button",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 0,
+          "minimum": 0.0,
+          "maximum": 2.0,
+          "enumValues": [],
+          "description": "Mouse button."
+        },
+        {
+          "name": "modifiers",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 0,
+          "minimum": 0.0,
+          "maximum": 7.0,
+          "enumValues": [],
+          "description": "Shift=1, Control=2, Alt=4."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "ui.key",
+      "category": "ui",
+      "readOnly": false,
+      "summary": "Dispatch a GLFW key press and release to the current screen.",
+      "arguments": [
+        {
+          "name": "keyCode",
+          "type": "integer",
+          "required": true,
+          "defaultValue": null,
+          "minimum": 32.0,
+          "maximum": 348.0,
+          "enumValues": [],
+          "description": "GLFW key code."
+        },
+        {
+          "name": "scanCode",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 0,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Platform scan code."
+        },
+        {
+          "name": "modifiers",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 0,
+          "minimum": 0.0,
+          "maximum": 63.0,
+          "enumValues": [],
+          "description": "GLFW modifier mask."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "ui.replace_text",
+      "category": "screen",
+      "readOnly": false,
+      "summary": "Replace a visible editable EditBox without clipboard access.",
+      "arguments": [
+        {
+          "name": "text",
+          "type": "string",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "At most 4096 characters."
+        },
+        {
+          "name": "screenEpoch",
+          "type": "integer",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Current epoch from screen.inspect."
+        },
+        {
+          "name": "x",
+          "type": "integer",
+          "required": false,
+          "defaultValue": null,
+          "minimum": 0.0,
+          "maximum": null,
+          "enumValues": [],
+          "description": "GUI X inside the target EditBox; requires y."
+        },
+        {
+          "name": "y",
+          "type": "integer",
+          "required": false,
+          "defaultValue": null,
+          "minimum": 0.0,
+          "maximum": null,
+          "enumValues": [],
+          "description": "GUI Y inside the target EditBox; requires x."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "ui.scroll",
+      "category": "ui",
+      "readOnly": false,
+      "summary": "Scroll the current screen at GUI-scaled coordinates.",
+      "arguments": [
+        {
+          "name": "x",
+          "type": "number",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "GUI X coordinate."
+        },
+        {
+          "name": "y",
+          "type": "number",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "GUI Y coordinate."
+        },
+        {
+          "name": "amount",
+          "type": "number",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Scroll amount; positive scrolls up."
+        },
+        {
+          "name": "modifiers",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 0,
+          "minimum": 0.0,
+          "maximum": 15.0,
+          "enumValues": [],
+          "description": "Shift=1, Control=2, Alt=4, Super=8."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "ui.type",
+      "category": "ui",
+      "readOnly": false,
+      "summary": "Type text into the focused element of the current screen.",
+      "arguments": [
+        {
+          "name": "text",
+          "type": "string",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Text to type."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "wait",
+      "category": "wait",
+      "readOnly": true,
+      "summary": "Wait for client ticks.",
+      "arguments": [
+        {
+          "name": "ticks",
+          "type": "integer",
+          "required": true,
+          "defaultValue": null,
+          "minimum": 0.0,
+          "maximum": 72000.0,
+          "enumValues": [],
+          "description": "Client ticks to wait."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "wait.chunks",
+      "category": "wait",
+      "readOnly": true,
+      "summary": "Wait until the level renderer reports every visible section compiled for consecutive ticks; use after teleports and block changes before capturing screenshots.",
+      "arguments": [
+        {
+          "name": "stableTicks",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 10,
+          "minimum": 1.0,
+          "maximum": 200.0,
+          "enumValues": [],
+          "description": "Consecutive ticks with all sections rendered."
+        },
+        {
+          "name": "timeoutTicks",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 600,
+          "minimum": 1.0,
+          "maximum": 144000.0,
+          "enumValues": [],
+          "description": "Wait timeout."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "wait.screen",
+      "category": "wait",
+      "readOnly": true,
+      "summary": "Wait for a screen whose class or title contains the text.",
+      "arguments": [
+        {
+          "name": "contains",
+          "type": "string",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Screen class/title substring."
+        },
+        {
+          "name": "timeoutTicks",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 1200,
+          "minimum": 1.0,
+          "maximum": 144000.0,
+          "enumValues": [],
+          "description": "Wait timeout."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "wait.stable_frames",
+      "category": "wait",
+      "readOnly": true,
+      "summary": "Wait for a stable frame-time window.",
+      "arguments": [
+        {
+          "name": "maximumMilliseconds",
+          "type": "number",
+          "required": false,
+          "defaultValue": 33.4,
+          "minimum": 0.0,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Maximum frame time."
+        },
+        {
+          "name": "consecutiveFrames",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 20,
+          "minimum": 1.0,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Required consecutive frames."
+        },
+        {
+          "name": "timeoutTicks",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 1200,
+          "minimum": 1.0,
+          "maximum": 144000.0,
+          "enumValues": [],
+          "description": "Wait timeout."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "wait.world",
+      "category": "wait",
+      "readOnly": true,
+      "summary": "Wait for a playable client world; fails at once with the reason when a disconnect screen shows.",
+      "arguments": [
+        {
+          "name": "timeoutTicks",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 1200,
+          "minimum": 1.0,
+          "maximum": 144000.0,
+          "enumValues": [],
+          "description": "Wait timeout."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "window.button",
+      "category": "window_input",
+      "readOnly": false,
+      "summary": "Press or release a window mouse button after window.pointer.",
+      "arguments": [
+        {
+          "name": "button",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 0,
+          "minimum": 0.0,
+          "maximum": 7.0,
+          "enumValues": [],
+          "description": "GLFW mouse button."
+        },
+        {
+          "name": "action",
+          "type": "string",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [
+            "press",
+            "release"
+          ],
+          "description": "press or release."
+        },
+        {
+          "name": "modifiers",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 0,
+          "minimum": 0.0,
+          "maximum": 63.0,
+          "enumValues": [],
+          "description": "GLFW modifiers."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "window.click",
+      "category": "window_input",
+      "readOnly": false,
+      "summary": "Move the pointer, press, hold, then release.",
+      "arguments": [
+        {
+          "name": "x",
+          "type": "number",
+          "required": true,
+          "defaultValue": null,
+          "minimum": 0.0,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Window x."
+        },
+        {
+          "name": "y",
+          "type": "number",
+          "required": true,
+          "defaultValue": null,
+          "minimum": 0.0,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Window y."
+        },
+        {
+          "name": "button",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 0,
+          "minimum": 0.0,
+          "maximum": 7.0,
+          "enumValues": [],
+          "description": "GLFW mouse button."
+        },
+        {
+          "name": "modifiers",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 0,
+          "minimum": 0.0,
+          "maximum": 63.0,
+          "enumValues": [],
+          "description": "GLFW modifiers."
+        },
+        {
+          "name": "ticks",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 2,
+          "minimum": 1.0,
+          "maximum": 40.0,
+          "enumValues": [],
+          "description": "Ticks held."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "window.key",
+      "category": "window_input",
+      "readOnly": false,
+      "summary": "Tap, press or release a key through the GLFW callback.",
+      "arguments": [
+        {
+          "name": "keyCode",
+          "type": "integer",
+          "required": true,
+          "defaultValue": null,
+          "minimum": 32.0,
+          "maximum": 348.0,
+          "enumValues": [],
+          "description": "GLFW key code."
+        },
+        {
+          "name": "scanCode",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 0,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Zero resolves scan code from the key."
+        },
+        {
+          "name": "action",
+          "type": "string",
+          "required": false,
+          "defaultValue": "tap",
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [
+            "tap",
+            "press",
+            "release"
+          ],
+          "description": "tap, press or release."
+        },
+        {
+          "name": "modifiers",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 0,
+          "minimum": 0.0,
+          "maximum": 63.0,
+          "enumValues": [],
+          "description": "GLFW modifiers."
+        },
+        {
+          "name": "ticks",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 2,
+          "minimum": 1.0,
+          "maximum": 40.0,
+          "enumValues": [],
+          "description": "Ticks held."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "window.pointer",
+      "category": "window_input",
+      "readOnly": false,
+      "summary": "Move the virtual pointer through the GLFW callback.",
+      "arguments": [
+        {
+          "name": "x",
+          "type": "number",
+          "required": true,
+          "defaultValue": null,
+          "minimum": 0.0,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Window x."
+        },
+        {
+          "name": "y",
+          "type": "number",
+          "required": true,
+          "defaultValue": null,
+          "minimum": 0.0,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Window y."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "window.release",
+      "category": "window_input",
+      "readOnly": false,
+      "summary": "Release all virtual window keys and buttons.",
+      "arguments": [],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "window.scroll",
+      "category": "window_input",
+      "readOnly": false,
+      "summary": "Move the window pointer and dispatch scroll.",
+      "arguments": [
+        {
+          "name": "x",
+          "type": "number",
+          "required": true,
+          "defaultValue": null,
+          "minimum": 0.0,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Window x."
+        },
+        {
+          "name": "y",
+          "type": "number",
+          "required": true,
+          "defaultValue": null,
+          "minimum": 0.0,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Window y."
+        },
+        {
+          "name": "horizontal",
+          "type": "number",
+          "required": false,
+          "defaultValue": 0.0,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Horizontal offset."
+        },
+        {
+          "name": "vertical",
+          "type": "number",
+          "required": false,
+          "defaultValue": 0.0,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Vertical offset."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "window.type",
+      "category": "window_input",
+      "readOnly": false,
+      "summary": "Type through window character callbacks.",
+      "arguments": [
+        {
+          "name": "text",
+          "type": "string",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Text, at most 4096 characters."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "world.aim.block",
+      "category": "world",
+      "readOnly": false,
+      "summary": "Aim at a loaded block and verify the ray hits it. Targets the block's actual shape, so slabs and lowered paths are hit on their real faces.",
+      "arguments": [
+        {
+          "name": "x",
+          "type": "integer",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Block X."
+        },
+        {
+          "name": "y",
+          "type": "integer",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Block Y."
+        },
+        {
+          "name": "z",
+          "type": "integer",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Block Z."
+        },
+        {
+          "name": "face",
+          "type": "string",
+          "required": false,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [
+            "down",
+            "up",
+            "north",
+            "south",
+            "west",
+            "east"
+          ],
+          "description": "Optional face to hit."
+        },
+        {
+          "name": "verticalFraction",
+          "type": "number",
+          "required": false,
+          "defaultValue": 0.5,
+          "minimum": 0.02,
+          "maximum": 0.98,
+          "enumValues": [],
+          "description": "Height on a side face from 0 (bottom of the shape) to 1 (top); 0.75 targets the upper half."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "world.aim.entity",
+      "category": "world",
+      "readOnly": false,
+      "summary": "Aim at a loaded entity.",
+      "arguments": [
+        {
+          "name": "uuid",
+          "type": "uuid",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Entity UUID."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "world.aim.point",
+      "category": "world",
+      "readOnly": false,
+      "summary": "Aim at an exact world point, wait two ticks and report the actual crosshair hit.",
+      "arguments": [
+        {
+          "name": "x",
+          "type": "number",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "World X."
+        },
+        {
+          "name": "y",
+          "type": "number",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "World Y."
+        },
+        {
+          "name": "z",
+          "type": "number",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "World Z."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "world.attack.entity",
+      "category": "world",
+      "readOnly": false,
+      "summary": "Attack a freshly verified crosshair entity.",
+      "arguments": [
+        {
+          "name": "expectedId",
+          "type": "string",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Expected entity registry ID."
+        },
+        {
+          "name": "uuid",
+          "type": "uuid",
+          "required": false,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Optional exact entity UUID."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "world.checkpoint.clear",
+      "category": "world",
+      "readOnly": false,
+      "summary": "Delete all checkpoints.",
+      "arguments": [],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "world.checkpoint.delete",
+      "category": "world",
+      "readOnly": false,
+      "summary": "Delete one checkpoint.",
+      "arguments": [
+        {
+          "name": "name",
+          "type": "string",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Checkpoint name."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "world.checkpoint.list",
+      "category": "world",
+      "readOnly": true,
+      "summary": "List process-local checkpoints.",
+      "arguments": [],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "world.checkpoint.return",
+      "category": "world",
+      "readOnly": false,
+      "summary": "Navigate to a saved checkpoint.",
+      "arguments": [
+        {
+          "name": "name",
+          "type": "string",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Checkpoint name."
+        },
+        {
+          "name": "radius",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 0,
+          "minimum": 0.0,
+          "maximum": 128.0,
+          "enumValues": [],
+          "description": "Goal radius."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "world.checkpoint.save",
+      "category": "world",
+      "readOnly": false,
+      "summary": "Save a process-local player checkpoint.",
+      "arguments": [
+        {
+          "name": "name",
+          "type": "string",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Checkpoint name."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "world.find.connected",
+      "category": "world",
+      "readOnly": true,
+      "summary": "Find one bounded connected block cluster.",
+      "arguments": [
+        {
+          "name": "x",
+          "type": "integer",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Starting block X."
+        },
+        {
+          "name": "y",
+          "type": "integer",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Starting block Y."
+        },
+        {
+          "name": "z",
+          "type": "integer",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Starting block Z."
+        },
+        {
+          "name": "selector",
+          "type": "string",
+          "required": false,
+          "defaultValue": "#minecraft:logs",
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Block ID or tag prefixed with #."
+        },
+        {
+          "name": "maximumBlocks",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 256,
+          "minimum": 1.0,
+          "maximum": 4096.0,
+          "enumValues": [],
+          "description": "Maximum returned blocks."
+        },
+        {
+          "name": "maximumDistance",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 16,
+          "minimum": 1.0,
+          "maximum": 128.0,
+          "enumValues": [],
+          "description": "Maximum distance from start."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "world.find.nearest",
+      "category": "world",
+      "readOnly": true,
+      "summary": "Find the nearest loaded block matching an ID or tag.",
+      "arguments": [
+        {
+          "name": "selector",
+          "type": "string",
+          "required": false,
+          "defaultValue": "#minecraft:logs",
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Block ID, tag prefixed with #, or wildcard."
+        },
+        {
+          "name": "radius",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 16,
+          "minimum": 1.0,
+          "maximum": 128.0,
+          "enumValues": [],
+          "description": "Loaded search radius."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "world.harvest.tree",
+      "category": "world",
+      "readOnly": false,
+      "summary": "Navigate to and harvest one bounded connected tree with verified normal attack input.",
+      "arguments": [
+        {
+          "name": "searchRadius",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 16,
+          "minimum": 1.0,
+          "maximum": 128.0,
+          "enumValues": [],
+          "description": "Nearest-tree search radius."
+        },
+        {
+          "name": "maximumLogs",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 64,
+          "minimum": 1.0,
+          "maximum": 256.0,
+          "enumValues": [],
+          "description": "Maximum connected logs."
+        },
+        {
+          "name": "minimumDrops",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 1,
+          "minimum": 0.0,
+          "maximum": 256.0,
+          "enumValues": [],
+          "description": "Minimum collected log-item delta."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "world.inspect.block",
+      "category": "world",
+      "readOnly": true,
+      "summary": "Read the block state at one exact loaded position.",
+      "arguments": [
+        {
+          "name": "x",
+          "type": "integer",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Block X."
+        },
+        {
+          "name": "y",
+          "type": "integer",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Block Y."
+        },
+        {
+          "name": "z",
+          "type": "integer",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Block Z."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "world.inspect.blocks",
+      "category": "world",
+      "readOnly": true,
+      "summary": "Scan loaded blocks in a cube around the player, or around centerX/centerY/centerZ when all three are given.",
+      "arguments": [
+        {
+          "name": "selector",
+          "type": "string",
+          "required": false,
+          "defaultValue": "*",
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Exact block ID, #namespace:tag, namespace:* or * for non-air blocks."
+        },
+        {
+          "name": "radius",
+          "type": "integer",
+          "required": true,
+          "defaultValue": null,
+          "minimum": 0.0,
+          "maximum": 32.0,
+          "enumValues": [],
+          "description": "Cube radius."
+        },
+        {
+          "name": "limit",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 256,
+          "minimum": 1.0,
+          "maximum": 4096.0,
+          "enumValues": [],
+          "description": "Maximum records, nearest first."
+        },
+        {
+          "name": "centerX",
+          "type": "integer",
+          "required": false,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Optional scan center X."
+        },
+        {
+          "name": "centerY",
+          "type": "integer",
+          "required": false,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Optional scan center Y."
+        },
+        {
+          "name": "centerZ",
+          "type": "integer",
+          "required": false,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Optional scan center Z."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "world.inspect.crosshair",
+      "category": "world",
+      "readOnly": true,
+      "summary": "Inspect the block or entity the game targets, including mods that retarget the crosshair.",
+      "arguments": [],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "world.inspect.entities",
+      "category": "world",
+      "readOnly": true,
+      "summary": "Scan loaded entities around the player.",
+      "arguments": [
+        {
+          "name": "selector",
+          "type": "string",
+          "required": false,
+          "defaultValue": "*",
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Registry ID or wildcard."
+        },
+        {
+          "name": "radius",
+          "type": "number",
+          "required": true,
+          "defaultValue": null,
+          "minimum": 0.0,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Loaded-entity radius; maximum 128."
+        },
+        {
+          "name": "limit",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 256,
+          "minimum": 1.0,
+          "maximum": 4096.0,
+          "enumValues": [],
+          "description": "Maximum records; safety cap 256."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "world.inspect.ticks",
+      "category": "world",
+      "readOnly": true,
+      "summary": "Read whether the integrated server has a block tick and a fluid tick scheduled at one exact position. Returns data.blockTickScheduled, data.fluidTickScheduled and data.pendingCount (the level's whole queues; data.blockTickCount and data.fluidTickCount split it). Fails with no_integrated_server in a remote world.",
+      "arguments": [
+        {
+          "name": "x",
+          "type": "integer",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Block X."
+        },
+        {
+          "name": "y",
+          "type": "integer",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Block Y."
+        },
+        {
+          "name": "z",
+          "type": "integer",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Block Z."
+        },
+        {
+          "name": "block",
+          "type": "string",
+          "required": false,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Block id to look for; default: the block at the position."
+        },
+        {
+          "name": "fluid",
+          "type": "string",
+          "required": false,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Fluid id to look for (for example minecraft:water or minecraft:flowing_water); default: the fluid at the position."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "world.look",
+      "category": "world",
+      "readOnly": false,
+      "summary": "Look at an exact world-space point from the eye position; use it to aim at a precise part of a face.",
+      "arguments": [
+        {
+          "name": "x",
+          "type": "number",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "World X."
+        },
+        {
+          "name": "y",
+          "type": "number",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "World Y."
+        },
+        {
+          "name": "z",
+          "type": "number",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "World Z."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "world.mine.block",
+      "category": "world",
+      "readOnly": false,
+      "summary": "Aim at and mine one exact loaded block with normal attack input and verify that it changed.",
+      "arguments": [
+        {
+          "name": "x",
+          "type": "integer",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Block X."
+        },
+        {
+          "name": "y",
+          "type": "integer",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Block Y."
+        },
+        {
+          "name": "z",
+          "type": "integer",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Block Z."
+        },
+        {
+          "name": "expectedSelector",
+          "type": "string",
+          "required": false,
+          "defaultValue": "*",
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Expected block ID, #tag, namespace:* or *."
+        },
+        {
+          "name": "maximumTicks",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 300,
+          "minimum": 1.0,
+          "maximum": 1200.0,
+          "enumValues": [],
+          "description": "Maximum mining ticks."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "world.pick_block",
+      "category": "world",
+      "readOnly": false,
+      "summary": "Pick the block under the crosshair with the game's own middle-click code (aim first with world.aim.block). Returns data.hitType (block, entity or miss), data.item, data.count, data.nbt (the picked stack's tag as SNBT, empty when none), data.hasNbt and data.selectedSlot. Creative mode puts the stack in the hotbar; survival only selects a matching stack the player already carries.",
+      "arguments": [
+        {
+          "name": "sneak",
+          "type": "boolean",
+          "required": false,
+          "defaultValue": false,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Hold the sneak key for the pick (some blocks read it)."
+        },
+        {
+          "name": "control",
+          "type": "boolean",
+          "required": false,
+          "defaultValue": false,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Pick with Control held; in creative mode this copies the block entity's data."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "world.turn",
+      "category": "world",
+      "readOnly": false,
+      "summary": "Turn relative to the current view.",
+      "arguments": [
+        {
+          "name": "yawDelta",
+          "type": "number",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Relative yaw."
+        },
+        {
+          "name": "pitchDelta",
+          "type": "number",
+          "required": false,
+          "defaultValue": 0.0,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Relative pitch."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "world.use.block",
+      "category": "world",
+      "readOnly": false,
+      "summary": "Use the held item on the block under the crosshair after verifying its ID (and position when given). With a block item this places against the targeted face exactly like a right-click.",
+      "arguments": [
+        {
+          "name": "expectedId",
+          "type": "string",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Expected targeted block registry ID."
+        },
+        {
+          "name": "x",
+          "type": "integer",
+          "required": false,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Optional exact block X."
+        },
+        {
+          "name": "y",
+          "type": "integer",
+          "required": false,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Optional exact block Y."
+        },
+        {
+          "name": "z",
+          "type": "integer",
+          "required": false,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Optional exact block Z."
+        },
+        {
+          "name": "settleTicks",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 3,
+          "minimum": 0.0,
+          "maximum": 40.0,
+          "enumValues": [],
+          "description": "Ticks to wait before reading the resulting states."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "world.use.entity",
+      "category": "world",
+      "readOnly": false,
+      "summary": "Use a freshly verified crosshair entity.",
+      "arguments": [
+        {
+          "name": "expectedId",
+          "type": "string",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Expected entity registry ID."
+        },
+        {
+          "name": "uuid",
+          "type": "uuid",
+          "required": false,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Optional exact entity UUID."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "world.walk.cardinal",
+      "category": "world",
+      "readOnly": false,
+      "summary": "Walk in a cardinal direction.",
+      "arguments": [
+        {
+          "name": "distance",
+          "type": "number",
+          "required": true,
+          "defaultValue": null,
+          "minimum": 0.0,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Distance in blocks."
+        },
+        {
+          "name": "direction",
+          "type": "string",
+          "required": true,
+          "defaultValue": null,
+          "minimum": null,
+          "maximum": null,
+          "enumValues": [
+            "north",
+            "east",
+            "south",
+            "west"
+          ],
+          "description": "Cardinal direction."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    },
+    {
+      "name": "world.walk.forward",
+      "category": "world",
+      "readOnly": false,
+      "summary": "Walk using normal forward input.",
+      "arguments": [
+        {
+          "name": "distance",
+          "type": "number",
+          "required": true,
+          "defaultValue": null,
+          "minimum": 0.0,
+          "maximum": null,
+          "enumValues": [],
+          "description": "Distance in blocks."
+        }
+      ],
+      "additionalArgumentsIgnored": false,
+      "focusRequirement": "none"
+    }
+  ]
+}
