@@ -22,6 +22,8 @@ config="cma.input.mixins.json"
 config="cma.world.mixins.json"
 [[mixins]]
 config="cma.client.mixins.json"
+[[mixins]]
+config="cma-benchmark.mixins.json"
 
 [[dependencies.cma]]
 modId="neoforge"

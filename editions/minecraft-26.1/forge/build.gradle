@@ -75,6 +75,7 @@ def cmaForgeMixinConfigs = [
         "cma.input.mixins.json",
         "cma.world.mixins.json",
         "cma.client.mixins.json",
+        "cma-benchmark.mixins.json",
 ].join(",")
 
 tasks.named("jar", Jar) {

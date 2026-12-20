@@ -49,7 +49,7 @@ processResources {
     filesMatching('cma*.mixins.json') { filter { it.contains('"refmap"') ? '' : it } }
 }
 
-def cmaForgeMixinConfigs = 'cma.mixins.json,cma.screens.mixins.json,cma.observation.mixins.json,cma.input.mixins.json,cma.world.mixins.json,cma.client.mixins.json,cma.forge.mixins.json'
+def cmaForgeMixinConfigs = 'cma.mixins.json,cma.screens.mixins.json,cma.observation.mixins.json,cma.input.mixins.json,cma.world.mixins.json,cma.client.mixins.json,cma-benchmark.mixins.json,cma.forge.mixins.json'
 
 tasks.named('jar', Jar) {
     if (cmaBaritone.embedded) {

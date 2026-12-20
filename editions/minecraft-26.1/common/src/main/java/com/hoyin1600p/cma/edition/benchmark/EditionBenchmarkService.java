@@ -25,7 +25,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import javax.imageio.ImageIO;
-import java.awt.image.BufferedImage;
+import javax.imageio.ImageReader;
+import javax.imageio.stream.ImageInputStream;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.lang.management.GarbageCollectorMXBean;
@@ -40,6 +41,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.HexFormat;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -111,7 +113,10 @@ public final class EditionBenchmarkService {
     private BenchmarkResult.ContextSnapshot trialStartContext;
     private final List<BenchmarkResult.ContextSnapshot> periodicContext = new ArrayList<>();
     private final Map<String, PendingScreenshot> pendingScreenshots = new LinkedHashMap<>();
+    private final Map<String, ObservationService.CaptureRequest> pendingScreenshotRequests = new LinkedHashMap<>();
+    private final List<String> incompleteScreenshotRequests = new ArrayList<>();
     private final Set<String> requestedConditionScreenshots = new HashSet<>();
+    private int inFlightScreenshotDecodes;
 
     private int currentTrialIndex;
     private int routePointIndex;
@@ -287,6 +292,8 @@ public final class EditionBenchmarkService {
         interruptionOrigin = null;
         periodicContext.clear();
         pendingScreenshots.clear();
+        pendingScreenshotRequests.clear();
+        incompleteScreenshotRequests.clear();
         requestedConditionScreenshots.clear();
         cancelFrames();
         runStartGc = gcSnapshot();
@@ -371,7 +378,7 @@ public final class EditionBenchmarkService {
         }
         String effectiveReason = reason == null || reason.isBlank() ? "Aborted" : reason;
         if (state == State.REPORT_WAIT || state == State.SPARK_WAIT) {
-            pendingScreenshots.clear();
+            cancelPendingBenchmarkScreenshots();
             result.stopReason = effectiveReason;
             result.valid = false;
             result.validityReason = effectiveReason;
@@ -582,7 +589,7 @@ public final class EditionBenchmarkService {
             }
             cancelFrames();
             cancelGpuTimer();
-            pendingScreenshots.clear();
+            cancelPendingBenchmarkScreenshots();
             BenchmarkInstrumentation.setActive(false);
             BenchmarkIsolation.release();
             Minecraft minecraft = activeMinecraft;
@@ -696,10 +703,14 @@ public final class EditionBenchmarkService {
             return;
         }
         if (observationService != null && !observationService.isCaptureIdle()) {
-            if (stateTicks > settings.warmupTicks + REPORT_SCREENSHOT_WAIT_TICKS) {
-                abort("Observation capture did not drain before measurement");
+            if (stateTicks <= settings.warmupTicks + REPORT_SCREENSHOT_WAIT_TICKS) {
+                return;
             }
-            return;
+            recordIncompleteScreenshots();
+            cancelPendingBenchmarkScreenshots();
+            if (result != null) {
+                result.metadata.put("warmupCaptureDrainTimedOut", true);
+            }
         }
         if (result.mode.equals(Mode.DIAGNOSE.externalName) && !sparkStarted && sparkMonitor.isAvailable(platform)) {
             startSpark(minecraft);
@@ -775,12 +786,13 @@ public final class EditionBenchmarkService {
         trial.renderDistance = plan.renderDistance;
         trial.factoryState = settings.factoryState;
         trial.rawIntervalsNanos = finished.intervals();
-        trial.rawCpuNanos = finished.cpuTimes();
+        trial.rawCpuNanos = renderPassObserved ? finished.cpuTimes() : new long[0];
         trial.frameIntervals = BenchmarkFrameStats.fromNanos(trial.rawIntervalsNanos);
         trial.clientCpu = BenchmarkFrameStats.fromNanos(trial.rawCpuNanos);
-        trial.rawGpuNanos = gpu.nanos();
-        trial.rawGpuByFrameNanos = gpu.aligned(trial.rawIntervalsNanos.length);
-        trial.instrumentation.put("gpuUnmatchedFrames", trial.rawIntervalsNanos.length - gpu.byFrame().size());
+        trial.rawGpuNanos = renderPassObserved ? gpu.nanos() : new long[0];
+        trial.rawGpuByFrameNanos = renderPassObserved ? gpu.aligned(trial.rawIntervalsNanos.length) : new long[0];
+        trial.instrumentation.put("gpuUnmatchedFrames",
+                renderPassObserved ? trial.rawIntervalsNanos.length - gpu.byFrame().size() : 0);
         trial.gpuFrame = BenchmarkFrameStats.fromNanos(trial.rawGpuNanos);
         trial.gcDelta = gcSnapshot().delta(trialStartGc);
         trial.startContext = trialStartContext;
@@ -788,8 +800,11 @@ public final class EditionBenchmarkService {
         trial.periodicContext = new ArrayList<>(periodicContext);
         trial.hitches = new ArrayList<>(trialHitches);
         trial.instrumentation.putAll(BenchmarkInstrumentation.snapshot().delta(trialInstrumentationStart).asMap());
-        trial.instrumentation.put("gpuTimerSupported", gpu.supported());
-        trial.instrumentation.put("gpuTimerUnavailableReason", gpu.unavailableReason());
+        boolean gpuSupported = renderPassObserved && gpu.supported();
+        trial.instrumentation.put("gpuTimerSupported", gpuSupported);
+        trial.instrumentation.put("gpuTimerQuery", gpuSupported);
+        trial.instrumentation.put("gpuTimerUnavailableReason",
+                renderPassObserved ? gpu.unavailableReason() : "render pass hook was not observed during this trial");
         trial.segments = segmentResults(gpu.bySegment());
         result.trials.add(trial);
 
@@ -932,19 +947,58 @@ public final class EditionBenchmarkService {
     private void beginReportWait() {
         state = State.REPORT_WAIT;
         reportWaitTicks = 0;
-        if (pendingScreenshots.isEmpty()) {
+        if (pendingScreenshots.isEmpty() && inFlightScreenshotDecodes == 0) {
+            flushIncompleteScreenshotMetadata();
             writeFinalResult();
         }
     }
 
     private void tickReportWait() {
         reportWaitTicks++;
-        if (pendingScreenshots.isEmpty() || reportWaitTicks >= REPORT_SCREENSHOT_WAIT_TICKS) {
+        if ((pendingScreenshots.isEmpty() && inFlightScreenshotDecodes == 0)
+                || reportWaitTicks >= REPORT_SCREENSHOT_WAIT_TICKS) {
             if (!pendingScreenshots.isEmpty()) {
-                result.metadata.put("incompleteScreenshotRequests", new ArrayList<>(pendingScreenshots.keySet()));
-                pendingScreenshots.clear();
+                recordIncompleteScreenshots();
+                cancelPendingBenchmarkScreenshots();
             }
+            if (inFlightScreenshotDecodes > 0 && result != null) {
+                result.metadata.put("inFlightScreenshotDecodesAtWrite", inFlightScreenshotDecodes);
+            }
+            flushIncompleteScreenshotMetadata();
             writeFinalResult();
+        }
+    }
+
+    private void recordIncompleteScreenshots() {
+        for (String token : pendingScreenshots.keySet()) {
+            if (token.startsWith("benchmark:") && !incompleteScreenshotRequests.contains(token)) {
+                incompleteScreenshotRequests.add(token);
+            }
+        }
+    }
+
+    private void cancelPendingBenchmarkScreenshots() {
+        List<ObservationService.CaptureRequest> toCancel = new ArrayList<>();
+        for (String token : new ArrayList<>(pendingScreenshotRequests.keySet())) {
+            if (token.startsWith("benchmark:")) {
+                ObservationService.CaptureRequest request = pendingScreenshotRequests.remove(token);
+                if (request != null) {
+                    toCancel.add(request);
+                }
+                pendingScreenshots.remove(token);
+            }
+        }
+        pendingScreenshots.keySet().removeIf(token -> token.startsWith("benchmark:"));
+        if (observationService != null) {
+            for (ObservationService.CaptureRequest request : toCancel) {
+                observationService.cancel(request);
+            }
+        }
+    }
+
+    private void flushIncompleteScreenshotMetadata() {
+        if (result != null && !incompleteScreenshotRequests.isEmpty()) {
+            result.metadata.put("incompleteScreenshotRequests", new ArrayList<>(incompleteScreenshotRequests));
         }
     }
 
@@ -1011,9 +1065,11 @@ public final class EditionBenchmarkService {
         try {
             ObservationService.CaptureRequest request = observationService.request(
                     minecraft, token, ObservationService.CaptureSource.WORLD);
+            pendingScreenshotRequests.put(token, request);
             request.result().whenComplete((data, error) -> onScreenshotCompleted(token, data, error));
         } catch (RuntimeException exception) {
             pendingScreenshots.remove(token);
+            pendingScreenshotRequests.remove(token);
         }
     }
 
@@ -1022,6 +1078,7 @@ public final class EditionBenchmarkService {
         BenchmarkResult targetResult;
         Path observationRoot;
         synchronized (this) {
+            pendingScreenshotRequests.remove(token);
             pending = pendingScreenshots.remove(token);
             if (pending == null || error != null || data == null || result == null || paths == null
                     || state == State.IDLE || state == State.WRITING
@@ -1030,12 +1087,13 @@ public final class EditionBenchmarkService {
             }
             targetResult = result;
             observationRoot = paths.runtimeDirectory().resolve("observations").toAbsolutePath().normalize();
-        }
-        Object imagePathValue = data.get("imagePath");
-        if (imagePathValue == null) {
-            return;
+            inFlightScreenshotDecodes++;
         }
         try {
+            Object imagePathValue = data.get("imagePath");
+            if (imagePathValue == null) {
+                return;
+            }
             Path image = Path.of(String.valueOf(imagePathValue)).toAbsolutePath().normalize();
             if (!image.startsWith(observationRoot) || !Files.isRegularFile(image)) {
                 return;
@@ -1046,13 +1104,7 @@ public final class EditionBenchmarkService {
             }
             byte[] bytes = Files.readAllBytes(image);
             String digest = sha256(bytes);
-            int width = 0;
-            int height = 0;
-            BufferedImage decoded = ImageIO.read(new ByteArrayInputStream(bytes));
-            if (decoded != null) {
-                width = decoded.getWidth();
-                height = decoded.getHeight();
-            }
+            int[] dimensions = readImageDimensions(bytes);
             BenchmarkResult.ReportScreenshot screenshot = new BenchmarkResult.ReportScreenshot();
             screenshot.label = pending.label;
             screenshot.capturedAt = Instant.now().toString();
@@ -1060,8 +1112,8 @@ public final class EditionBenchmarkService {
             screenshot.trial = pending.trial;
             Object frameId = data.get("frameId");
             screenshot.observationFrameId = frameId instanceof Number number ? number.longValue() : 0L;
-            screenshot.width = width;
-            screenshot.height = height;
+            screenshot.width = dimensions[0];
+            screenshot.height = dimensions[1];
             screenshot.sha256 = digest;
             screenshot.jpegBytes = bytes;
             synchronized (this) {
@@ -1074,6 +1126,29 @@ public final class EditionBenchmarkService {
             }
         } catch (IOException | RuntimeException ignored) {
             // Screenshots enrich the report but never invalidate benchmark measurements.
+        } finally {
+            synchronized (this) {
+                inFlightScreenshotDecodes--;
+            }
+        }
+    }
+
+    private static int[] readImageDimensions(byte[] bytes) throws IOException {
+        try (ImageInputStream stream = ImageIO.createImageInputStream(new ByteArrayInputStream(bytes))) {
+            if (stream == null) {
+                return new int[]{0, 0};
+            }
+            Iterator<ImageReader> readers = ImageIO.getImageReaders(stream);
+            if (!readers.hasNext()) {
+                return new int[]{0, 0};
+            }
+            ImageReader reader = readers.next();
+            try {
+                reader.setInput(stream, true, true);
+                return new int[]{reader.getWidth(0), reader.getHeight(0)};
+            } finally {
+                reader.dispose();
+            }
         }
     }
 
@@ -1112,6 +1187,7 @@ public final class EditionBenchmarkService {
         result.metadata.put("sparkStopInvoked", true);
     }
 
+    @SuppressWarnings("deprecation") // NeoForge 1.21.1 deprecates Abilities.mayfly; vanilla/Fabric use it across 1.18.2-26.4
     private void preparePlayer(Minecraft minecraft) {
         LocalPlayer player = minecraft.player;
         if (player == null) {
@@ -1240,9 +1316,10 @@ public final class EditionBenchmarkService {
                     segment.phase = phaseForSegment(entry.getKey());
                     segment.frames = series.size();
                     segment.frameIntervals = BenchmarkFrameStats.fromNanos(series.intervals());
-                    segment.clientCpu = BenchmarkFrameStats.fromNanos(series.cpuTimes());
+                    segment.clientCpu = BenchmarkFrameStats.fromNanos(
+                            renderPassObserved ? series.cpuTimes() : new long[0]);
                     segment.gpuFrame = BenchmarkFrameStats.fromNanos(
-                            gpuBySegment.getOrDefault(entry.getKey(), new long[0]));
+                            renderPassObserved ? gpuBySegment.getOrDefault(entry.getKey(), new long[0]) : new long[0]);
                     segment.hitchesOver50Ms = (int) trialHitches.stream()
                             .filter(hitch -> entry.getKey().equals(hitch.segment) && hitch.frameMs > 50.0D).count();
                     EditionBenchmarkRoute.RoutePoint first = loadedRoute.route().points.stream()
@@ -1647,6 +1724,7 @@ public final class EditionBenchmarkService {
         private final String gameMode;
         private boolean spectatorCommandSent;
 
+        @SuppressWarnings("deprecation") // NeoForge 1.21.1 deprecates Abilities.mayfly
         private PlayerState(LocalPlayer player, String gameMode) {
             x = player.getX();
             y = player.getY();
@@ -1665,6 +1743,7 @@ public final class EditionBenchmarkService {
             return player == null ? null : new PlayerState(player, BenchmarkCompat.gameModeName(minecraft));
         }
 
+        @SuppressWarnings("deprecation") // NeoForge 1.21.1 deprecates Abilities.mayfly
         void restore(Minecraft minecraft, boolean restoreGameMode) {
             LocalPlayer player = minecraft.player;
             if (player == null) {

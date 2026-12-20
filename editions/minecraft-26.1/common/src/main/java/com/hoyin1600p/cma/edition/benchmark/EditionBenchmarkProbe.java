@@ -188,7 +188,7 @@ final class EditionBenchmarkProbe {
         out.put("diskThroughput", false);
         out.put("gpuUtilization", false);
         out.put("vram", glAvailable && gpuMemorySupported());
-        out.put("createCounters", platform != null && BenchmarkCompat.isModLoaded(platform, "create"));
+        out.put("createCounters", false);
         out.put("createFlywheelInstanceCount", false);
         out.put("serverChunkDiskReadTiming", false);
         out.put("serverTerrainGenerationTiming", false);

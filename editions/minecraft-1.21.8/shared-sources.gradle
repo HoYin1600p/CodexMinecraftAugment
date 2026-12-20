@@ -82,6 +82,9 @@ def sharedEditionSources = [
     'com/hoyin1600p/cma/edition/input/RawKeyNames.java',
 
 
+    'com/hoyin1600p/cma/edition/mixin/benchmark/ClientPacketListenerBenchmarkMixin.java',
+    'com/hoyin1600p/cma/edition/mixin/benchmark/ConnectionBenchmarkMixin.java',
+    'com/hoyin1600p/cma/edition/mixin/benchmark/MinecraftBenchmarkMixin.java',
     'com/hoyin1600p/cma/edition/mixin/client/MinecraftDiagnosticsMixin.java',
     'com/hoyin1600p/cma/edition/mixin/client/package-info.java',
     'com/hoyin1600p/cma/edition/mixin/input/KeyMappingClicks.java',

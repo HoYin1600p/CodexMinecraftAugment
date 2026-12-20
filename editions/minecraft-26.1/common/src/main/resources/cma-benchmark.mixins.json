@@ -1,0 +1,21 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.hoyin1600p.cma.edition.mixin.benchmark",
+  "client": [
+    "MinecraftBenchmarkMixin",
+    "ConnectionBenchmarkMixin",
+    "ClientPacketListenerBenchmarkMixin",
+    "GameRendererBenchmarkMixin",
+    "ChunkSectionsToRenderBenchmarkMixin",
+    "SectionRenderDispatcherScheduleMixin",
+    "SectionRenderDispatcherUploadMixin",
+    "LevelRendererReadyBenchmarkMixin",
+    "EntityRenderDispatcherBenchmarkMixin",
+    "BlockEntityRenderDispatcherBenchmarkMixin",
+    "ParticleEngineBenchmarkMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}

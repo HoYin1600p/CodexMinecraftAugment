@@ -1077,15 +1077,23 @@ def compute_parity(repo_root: Path, edition: str | None = None) -> dict[str, Any
         edition_only = sorted(ed_actions - root_actions)
         coverage = round((len(shared) / len(root_actions) * 100.0), 1) if root_actions else 100.0
         known_differences: list[dict[str, str]] = []
-        if "world.harvest.tree" in shared:
-            known_differences.append(
-                {
-                    "action": "world.harvest.tree",
-                    "field": "focusRequirement",
-                    "root": "focused",
-                    "edition": "none",
-                }
-            )
+        for action in (
+            "world.harvest.tree",
+            "benchmark.status",
+            "benchmark.configure",
+            "benchmark.preflight",
+            "benchmark.run",
+            "benchmark.abort",
+        ):
+            if action in shared:
+                known_differences.append(
+                    {
+                        "action": action,
+                        "field": "focusRequirement",
+                        "root": "focused",
+                        "edition": "none",
+                    }
+                )
         comparisons.append(
             {
                 "edition": key,

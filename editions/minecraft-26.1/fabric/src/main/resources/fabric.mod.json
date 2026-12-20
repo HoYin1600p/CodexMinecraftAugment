@@ -18,7 +18,8 @@
     "cma.observation.mixins.json",
     "cma.input.mixins.json",
     "cma.world.mixins.json",
-    "cma.client.mixins.json"
+    "cma.client.mixins.json",
+    "cma-benchmark.mixins.json"
   ],
   "depends": {
     "fabricloader": ">=0.19.3",

@@ -148,7 +148,7 @@ public final class BenchmarkAnalysis {
 
         double frameMs = frame.averageMs();
         double cpuMs = condition.clientCpu.averageMs();
-        if (frameMs > 0.0D) {
+        if (frameMs > 0.0D && condition.clientCpu.frames() > 0) {
             double share = cpuMs * 100.0D / frameMs;
             if (share >= 75.0D) {
                 findings.add(finding("info", "Client render CPU pressure: " + safe(condition.condition),
@@ -185,10 +185,12 @@ public final class BenchmarkAnalysis {
         }
         boolean gpuEvidence = result.conditions.stream().anyMatch(condition -> condition.gpuFrame != null
                 && condition.gpuFrame.frames() > 0 && condition.clientCpu != null
+                && condition.clientCpu.frames() > 0
                 && condition.gpuFrame.averageMs() > condition.clientCpu.averageMs() * 0.85D);
         if (gpuEvidence) candidates.add("GPU-bound candidate (timer-query work approached or exceeded measured render CPU)");
         boolean renderEvidence = result.conditions.stream().anyMatch(condition -> condition.frameIntervals != null
-                && condition.clientCpu != null && condition.frameIntervals.averageMs() > 0.0D
+                && condition.clientCpu != null && condition.clientCpu.frames() > 0
+                && condition.frameIntervals.averageMs() > 0.0D
                 && condition.clientCpu.averageMs() / condition.frameIntervals.averageMs() >= 0.75D);
         if (renderEvidence) candidates.add("client render-thread-bound candidate");
         if (result.gcDelta != null && result.gcDelta.timeMs() >= 500L) candidates.add("memory/GC pressure");
