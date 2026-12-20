@@ -5,7 +5,7 @@ A standalone Minecraft 1.19.2 client-only edition sharing protocol v1 and the 12
 ## Layout
 
 - `common/` holds version-dependent actions, input callbacks, recipe lookup, pre-1.19.3 rendering/registry/UI adapters, 1.19.2 signed-chat and world-creation hooks, and mixins.
-- Each loader provides lifecycle forwarding, client commands, creative-tab selection, config-screen factories, `ParticleEngineBenchmarkMixin`, and `ScreenDrawScopeMixin` (vanilla `Screen.render` on Fabric; `ForgeHooksClient.drawScreen` on Forge).
+- Each loader provides lifecycle forwarding, client commands, creative-tab selection, config-screen factories, `ParticleEngineBenchmarkMixin`, `WindowFramebufferCaptureMixin` (`remap = false` on Fabric; SRG `m_69495_(J)V` on Forge), and `ScreenDrawScopeMixin` (vanilla `Screen.render` on Fabric; `ForgeHooksClient.drawScreen` on Forge).
 - `shared-sources.gradle` compiles unchanged 26.1 classes, adapters and tests in place through guarded include lists (with 5 post-1.19.2 classes kept locally in `common/`). The protocol records, stores and settings also remain shared with the root edition.
 - Fabric runs the shared and version-specific common tests.
 - `versions/1.19.2.properties` records the build profile; defaults in `gradle.properties` match it. Every listed shared source and test is guarded by a verification task, so a moved or deleted file fails the build instead of silently disappearing from a jar.

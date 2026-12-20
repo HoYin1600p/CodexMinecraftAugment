@@ -173,7 +173,7 @@ GUIDES: dict[str, GuideCard] = {
 - `DisconnectedScreen` right after login: check server log for `ArgumentTypes ... Could not serialize` (corrupt commands packet from bad server start) before relaunching the client; restart the server cleanly.
 
 ## World Creation, Inventory & Capture Idempotency
-- `screen.create_world`: Forge 1.18.2 root and Fabric 1.18.2 call `Minecraft.createLevel` directly; 1.19.2+ editions drive `CreateWorldScreen` (`confirmExperimental=true` default, reports `experimentalConfirmed`; `gameMode` accepts `survival`, `creative`, `adventure`, or `spectator` per live schema) — follow with `wait.world` (controller resets while loading).
+- `screen.create_world`: Forge 1.18.2 root and Fabric 1.18.2 call `Minecraft.createLevel` directly; 1.19.2+ editions drive `CreateWorldScreen` (`confirmExperimental=true` default, reports `experimentalConfirmed`; `gameMode` accepts `survival`/`creative`/`hardcore` on `1.19.2`–`1.21.9`, and `survival`/`creative`/`adventure`/`spectator` on `26.1+`) — follow with `wait.world` (controller resets while loading).
 - `inventory.inspect`: root Forge supports `compact=true`; editions take NO arguments and reject `compact` with HTTP 400.
 - Idempotent capture scripts: fail on command no-op/red rejections, set `/gamemode spectator` before sky/camera `/tp` (gravity drops survival players), check `DeathScreen` before/after cases, and copy `observations/latest.jpg` immediately because the next capture overwrites it.
 - Window size comes from `options.txt` (`overrideWidth`/`overrideHeight`, `0` = 854x480), NOT Prism `instance.cfg`. KDE/KWin may refuse `client.resize` on maximized windows.
@@ -310,7 +310,7 @@ GUIDES: dict[str, GuideCard] = {
 - All 10 editions include native benchmarks (`benchmark.status`, `benchmark.configure`, `benchmark.preflight`, `benchmark.run`, `benchmark.abort`) with concurrent `status`/`abort` bypass and Vulkan-safe GPU timing (all 5 `benchmark.*` actions use `focusRequirement: "none"` on editions vs `"focused"` on root).
 - Editions omit root-only mod integrations (`jei.*`, `shader.*`, `dh.*`, `profile.*`, `defense.*`, `replay.*`, `actor.*`, `clipboard.*`, `vault.*`, `world.inspect.box`) and return **HTTP 503** on `/v1/control`.
 - Editions share the full `PlayerSafety` / `IncidentTracker` / `teleport.safe` / `MoveProgress` / `suppressMouseGrab` contract.
-- `inventory.inspect` takes no args on editions (rejects `compact=true` with HTTP 400). `screen.create_world` drives `CreateWorldScreen` on 1.19.2+ (`confirmExperimental=true`, `gameMode` accepts `survival`/`creative`/`adventure`/`spectator`).
+- `inventory.inspect` takes no args on editions (rejects `compact=true` with HTTP 400). `screen.create_world` drives `CreateWorldScreen` on 1.19.2+ (`confirmExperimental=true`, `gameMode` accepts `survival`/`creative`/`hardcore` on `1.19.2`–`1.21.9`, and `survival`/`creative`/`adventure`/`spectator` on `26.1+`).
 
 ## Building, Output Layout & Parity (`cma targets`)
 - `cma targets list`: prints JSON matrix of every edition/version/loader, Java major, Git-stamped `modVersion` (`<ver>.<commitCount>.<shortSha>`), `jarPath`, and `jarExists` without invoking Gradle.

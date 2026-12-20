@@ -415,7 +415,7 @@
       "support": {
         "root": true,
         "editions": true,
-        "notes": "Identical contract across root and all 6 editions."
+        "notes": "Identical contract across root and all 10 editions."
       }
     },
     {
@@ -482,7 +482,7 @@
       "support": {
         "root": true,
         "editions": true,
-        "notes": "Identical contract across root and all 6 editions."
+        "notes": "Identical contract across root and all 10 editions."
       }
     },
     {
@@ -607,7 +607,7 @@
       "support": {
         "root": true,
         "editions": true,
-        "notes": "Identical contract across root and all 6 editions."
+        "notes": "Identical contract across root and all 10 editions."
       }
     },
     {
@@ -699,7 +699,7 @@
       "support": {
         "root": true,
         "editions": true,
-        "notes": "Identical contract across root and all 6 editions."
+        "notes": "Identical contract across root and all 10 editions."
       }
     },
     {
@@ -846,7 +846,7 @@
       "support": {
         "root": true,
         "editions": false,
-        "notes": "Root Forge 1.18.2 only. All 6 editions return 503 ('Background control sessions are not available in the <edition> edition')."
+        "notes": "Root Forge 1.18.2 only. All 10 editions return 503 ('Background control sessions are not available in the <edition> edition')."
       }
     },
     {

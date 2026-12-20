@@ -165,7 +165,7 @@ Assert-True (($bridge1182BranchLiterals -join ',') -eq 'bridge,status,start,stop
 Assert-True (($bridge1182BranchLiterals -join ',') -eq ($bridge261BranchLiterals -join ',')) `
     "1.18.2 and 26.1 BridgeCommands.java branch literal trees drifted: $($bridge1182BranchLiterals -join ',') vs $($bridge261BranchLiterals -join ',')"
 
-# 5. Shared-source lists across all 6 editions
+# 5. Shared-source lists across all 10 editions
 $expectedProtocolBaritone = @(
     'com/hoyin1600p/cma/baritone/BaritonePolicy.java',
     'com/hoyin1600p/cma/baritone/BaritoneRuntimeUrls.java',

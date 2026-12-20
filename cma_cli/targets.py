@@ -716,14 +716,26 @@ def verify_jar(
                     if _mm:
                         toml_mixin_configs.append(_mm.group(1).strip())
         dangling_refmap_configs: list[str] = []
+        compat_levels: dict[str, str] = {}
         for _n in sorted(names):
             if re.match(r"^cma[^/]*\.mixins\.json$", _n):
                 try:
                     _cfg_obj = json.loads(zf.read(_n).decode("utf-8", errors="replace"))
-                    if isinstance(_cfg_obj, dict) and _cfg_obj.get("refmap"):
-                        dangling_refmap_configs.append(f"{_n}:{_cfg_obj.get('refmap')}")
+                    if isinstance(_cfg_obj, dict):
+                        if _cfg_obj.get("refmap"):
+                            dangling_refmap_configs.append(f"{_n}:{_cfg_obj.get('refmap')}")
+                        if _cfg_obj.get("compatibilityLevel"):
+                            compat_levels[_n] = str(_cfg_obj.get("compatibilityLevel")).strip().upper()
                 except json.JSONDecodeError:
                     pass
+        refmap_data: dict[str, Any] = {}
+        if has_mixin_refmap:
+            try:
+                _rm_obj = json.loads(zf.read("cma.refmap.json").decode("utf-8", errors="replace"))
+                if isinstance(_rm_obj, dict):
+                    refmap_data = _rm_obj
+            except json.JSONDecodeError:
+                refmap_data = {}
 
         is_root_forge = (
             loader == "forge"
@@ -783,6 +795,28 @@ def verify_jar(
                 f"Forge {resolved_mc} JAR {path.name} is missing required production refmap cma.refmap.json.",
                 code="missing_mixin_packaging",
             )
+        if resolved_mc == "1.19.2" and "cma.observation.mixins.json" in names:
+            _mappings = refmap_data.get("mappings") if isinstance(refmap_data.get("mappings"), dict) else {}
+            _wfc = _mappings.get("com/hoyin1600p/cma/edition/mixin/observation/WindowFramebufferCaptureMixin")
+            _flip_target = _wfc.get("flipFrame", "") if isinstance(_wfc, dict) else ""
+            if "m_69495_" not in str(_flip_target):
+                raise CmaError(
+                    f"Forge 1.19.2 JAR {path.name} cma.refmap.json is missing WindowFramebufferCaptureMixin "
+                    f"flipFrame -> m_69495_ mapping (found: {_flip_target!r}).",
+                    code="missing_mixin_packaging",
+                )
+        if resolved_mc == "1.20.6":
+            _bad_compat: list[str] = []
+            for _cfg_name, _lvl in compat_levels.items():
+                _cm = re.match(r"^JAVA_(\d+)$", _lvl)
+                if _cm and int(_cm.group(1)) > 17:
+                    _bad_compat.append(f"{_cfg_name}:{_lvl}")
+            if _bad_compat:
+                raise CmaError(
+                    f"Forge 1.20.6 JAR {path.name} declares Mixin compatibilityLevel above JAVA_17 "
+                    f"(unsupported by Mixin 0.8.5): {', '.join(_bad_compat)}.",
+                    code="incompatible_mixin_level",
+                )
         if resolved_mc in {"1.20.6", "1.21.1", "1.21.4"} or resolved_mc.startswith("26."):
             if has_mixin_refmap or dangling_refmap_configs:
                 raise CmaError(

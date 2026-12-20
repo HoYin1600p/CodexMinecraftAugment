@@ -1,5 +1,25 @@
 # Changelog
 
+## [Unreleased]
+
+- **12 new CMA targets across Minecraft `1.19.2`–`1.21.4` (35 total targets across root Forge `1.18.2` + 10 editions):**
+  - `1.19.2` (`fabric`, `forge` `43.5.2`) with embedded official `cabaletta/baritone` `v1.9.4` release (trust-on-first-use SHA-256 pins; `protocol/actions-1.19.2.json`, 128 actions).
+  - `1.20.1/neoforge` (`47.1.106` via `net.neoforged.moddev.legacyforge` `2.0.148`, `CMA-Loader: neoforge`, SRG `cma.refmap.json`, reusing cached `1.20.1/forge` Baritone).
+  - `1.20.4` (`fabric`, `forge` `49.2.13`, `neoforge` `20.4.253`) with patched pure-Java Baritone (`8269aab` + `1.20.4-exclude-nether-pathfinder.patch`; `protocol/actions-1.20.4.json`, 128 actions).
+  - `1.20.6` (`fabric`, `forge` `50.2.17`, `neoforge` `20.6.144`) with patched pure-Java Baritone (`308d7ad` + `1.20.6-exclude-nether-pathfinder.patch`; `protocol/actions-1.20.6.json`, 128 actions).
+  - `1.21.4` (`fabric`, `forge` `54.1.22`, `neoforge` `21.4.161`) with unmodified pure-Java Baritone `#5117` (`eb8894d`, zero patches; `protocol/actions-1.21.4.json`, 128 actions).
+- **Shared Option B benchmarks, Baritone provenance, and docs:**
+  All 10 standalone editions ship `benchmark.preflight`, `benchmark.configure`, `benchmark.run`, `benchmark.status`, and `benchmark.abort` with concurrent `status`/`abort` bypass, Vulkan-safe GPU timers, and `ObservationService` isolation. Updated `third_party/baritone/NOTICE.md` (35-target provenance table), `protocol/manifest.json`, `protocol/README.md`, `protocol/endpoints.json`, `README.md`, edition `README.md` files, and `cma_cli/guides.py`.
+- **Stricter build, loader, and refmap verification:**
+  - `cma_cli/targets.py` and `scripts/package/CmaEditionJars.Common.ps1`: legacy NeoForge `1.20.1` (`CMA-Loader: neoforge`) detection with contradiction rejection (preserving third-party Forge `[47.2,)` classification), SRG vs Mojmap refmap matrix across `1.18.2`–`26.x`, dangling `"refmap"` checks, whitespace-tolerant `[[mixins]]` parsing, `1.20.6` Forge Mixin `0.8.5` `JAVA_17` compatibility guard, and `1.19.2` Forge `WindowFramebufferCaptureMixin` `m_69495_` refmap guard.
+  - `scripts/cma-edition-build.ps1` and `cma_cli/targets.py`: require `javac` in JDK probes and run Gradle 8.14 / Loom 1.11 / ModDevGradle on exact JDK 21 for Java 17 editions.
+  - Added negative verifier tests in `tests/cma_cli/test_targets_and_package.py` and `scripts/tests/Test-CmaEditionJars.ps1`.
+- **Live-verification fixes across all 12 new Prism instances (`12/12 PASS`):**
+  - Split `1.19.2` `WindowFramebufferCaptureMixin` across `fabric/` (`remap = false` for Intermediary) and `forge/` (default `remap = true` for SRG `m_69495_(J)V`).
+  - Lowered `compatibilityLevel` from `JAVA_21` to `JAVA_17` across all 9 `1.20.6` `cma*.mixins.json` files (Forge `50.2.17` ships Mixin `0.8.5`).
+  - Allowed transient `GenericDirtMessageScreen` while `1.19.2` `screen.create_world` awaits `CreateWorldScreen` during Forge's synchronous datapack reload.
+  - Hardened `1.19.2` `ScreenActions.hasFormatter(EditBox)` (fail-closed `try/catch` + null guards) and `RecipeService` (`!recipe.isSpecial()`, null guard before `recipe.holder.getClass()`).
+
 ## [0.3.33] - 2026-12-19 (Package Sequence 33)
 
 - **Unified `0.3.33` versioning across all 23 targets, CLI, and package metadata:**
