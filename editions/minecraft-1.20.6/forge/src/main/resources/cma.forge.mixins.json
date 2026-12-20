@@ -8,5 +8,5 @@
   "injectors": {
     "defaultRequire": 1
   },
-  "compatibilityLevel": "JAVA_21"
+  "compatibilityLevel": "JAVA_17"
 }
