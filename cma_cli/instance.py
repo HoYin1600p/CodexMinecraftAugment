@@ -2433,7 +2433,8 @@ def quit_instance(
             return out
 
         # Client may close the HTTP socket mid-shutdown after accepting client.quit.
-        if _wait_process_exit_cancellable(pid, start_utc, timeout_seconds=min(3.0, _remaining()), cancel_event=cancel_event, step="quit_wait_initial"):
+        # Cap pre-close grace at half the remaining budget (<= 3s) so post-window-close exit polling always gets time; unchanged for >= 6s timeouts.
+        if _wait_process_exit_cancellable(pid, start_utc, timeout_seconds=min(3.0, _remaining() * 0.5), cancel_event=cancel_event, step="quit_wait_initial"):
             out["exited"] = True
             out["reason"] = "exited"
             out["clientDisposition"] = "closed"

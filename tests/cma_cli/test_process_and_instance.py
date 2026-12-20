@@ -1018,6 +1018,118 @@ class SyntheticPrismInstanceTests(unittest.TestCase):
         self.assertTrue(all(t <= 8 for t in wall_timeouts))
         mock_wm_close.assert_not_called()
 
+    def test_quit_instance_no_bridge_preserves_post_window_close_wait_on_short_timeout(self) -> None:
+        base_inst = resolve_instance("test-inst", prism_root=self.prism_root, shadow_workspace=self.shadow_ws)
+        t0 = datetime(2026, 12, 5, 18, 0, 0, tzinfo=timezone.utc)
+        running_inst = InstanceRecord(
+            {
+                **base_inst,
+                "running": True,
+                "pid": 65433,
+                "processId": 65433,
+                "processMatch": "gameDir",
+                "processStartTimeUtc": "2026-12-05T18:00:00Z",
+            }
+        )
+        live = LivePidInfo(pid=65433, name="javaw", start_time_utc=t0)
+        clock = [100.0]
+        steps: list[str] = []
+        waited: list[float] = []
+
+        def _fake_monotonic() -> float:
+            return clock[0]
+
+        def _fake_wait(_pid: int, _start: object, *, timeout_seconds: float, step: str = "", **_kw: object) -> bool:
+            steps.append(step)
+            budget = max(0.0, float(timeout_seconds))
+            waited.append(budget)
+            if step == "quit_wait_initial":
+                clock[0] += budget
+                return False
+            clock[0] += min(0.3, budget)
+            return budget >= 0.3
+
+        with (
+            mock.patch.object(instance.time, "monotonic", side_effect=_fake_monotonic),
+            mock.patch.object(instance, "get_live_pid_info", return_value=live),
+            mock.patch.object(instance, "is_same_process_alive", return_value=True),
+            mock.patch.object(instance, "resolve_instance", return_value=running_inst),
+            mock.patch.object(instance, "_open_bridge_client", side_effect=ConnectionError("bridge unavailable")),
+            mock.patch.object(instance, "_wait_process_exit_cancellable", side_effect=_fake_wait),
+            mock.patch.object(instance, "close_main_window", return_value=True) as mock_wm_close,
+        ):
+            res = quit_instance(
+                running_inst,
+                prism_root=self.prism_root,
+                shadow_workspace=self.shadow_ws,
+                timeout_seconds=2,
+            )
+
+        self.assertTrue(res["exited"])
+        self.assertEqual(res["reason"], "window_closed_no_bridge")
+        self.assertEqual(res["clientDisposition"], "closed")
+        self.assertEqual(steps, ["quit_wait_initial", "quit_wait_window_close"])
+        self.assertAlmostEqual(waited[0], 1.0, places=3)
+        self.assertGreaterEqual(waited[1], 0.9)
+        self.assertLessEqual(sum(waited), 2.0)
+        mock_wm_close.assert_called_once_with(65433)
+
+    def test_quit_instance_no_bridge_no_window_preserves_short_exit_wait(self) -> None:
+        base_inst = resolve_instance("test-inst", prism_root=self.prism_root, shadow_workspace=self.shadow_ws)
+        t0 = datetime(2026, 12, 5, 18, 0, 0, tzinfo=timezone.utc)
+        running_inst = InstanceRecord(
+            {
+                **base_inst,
+                "running": True,
+                "pid": 65434,
+                "processId": 65434,
+                "processMatch": "gameDir",
+                "processStartTimeUtc": "2026-12-05T18:00:00Z",
+            }
+        )
+        live = LivePidInfo(pid=65434, name="javaw", start_time_utc=t0)
+        clock = [100.0]
+        steps: list[str] = []
+        waited: list[float] = []
+
+        def _fake_monotonic() -> float:
+            return clock[0]
+
+        def _fake_wait(_pid: int, _start: object, *, timeout_seconds: float, step: str = "", **_kw: object) -> bool:
+            steps.append(step)
+            budget = max(0.0, float(timeout_seconds))
+            waited.append(budget)
+            if step == "quit_wait_initial":
+                clock[0] += budget
+                return False
+            clock[0] += min(0.3, budget)
+            return budget >= 0.3
+
+        with (
+            mock.patch.object(instance.time, "monotonic", side_effect=_fake_monotonic),
+            mock.patch.object(instance, "get_live_pid_info", return_value=live),
+            mock.patch.object(instance, "is_same_process_alive", return_value=True),
+            mock.patch.object(instance, "resolve_instance", return_value=running_inst),
+            mock.patch.object(instance, "_open_bridge_client", side_effect=ConnectionError("bridge unavailable")),
+            mock.patch.object(instance, "_wait_process_exit_cancellable", side_effect=_fake_wait),
+            mock.patch.object(instance, "close_main_window", return_value=False) as mock_wm_close,
+        ):
+            res = quit_instance(
+                running_inst,
+                prism_root=self.prism_root,
+                shadow_workspace=self.shadow_ws,
+                timeout_seconds=2,
+            )
+
+        self.assertTrue(res["exited"])
+        self.assertEqual(res["reason"], "exited")
+        self.assertEqual(res["clientDisposition"], "closed")
+        self.assertEqual(steps, ["quit_wait_initial", "quit_wait_no_window"])
+        self.assertAlmostEqual(waited[0], 1.0, places=3)
+        self.assertGreaterEqual(waited[1], 0.9)
+        self.assertLessEqual(sum(waited), 2.0)
+        mock_wm_close.assert_called_once_with(65434)
+
     def test_install_mod_exact_sha_noop_duplicate_collapse_and_disabled_enablement(self) -> None:
         inst = resolve_instance("test-inst", prism_root=self.prism_root, shadow_workspace=self.shadow_ws)
         mods_dir = self.inst_dir / ".minecraft" / "mods"

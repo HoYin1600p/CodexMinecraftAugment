@@ -117,7 +117,13 @@ if ($count -ge [int]$env:CMA_TEST_KILL_ON) { Stop-Process -Id ([int]$env:CMA_TES
     Set-Content -LiteralPath $windowStub -Encoding utf8NoBOM -Value @'
 param([int]$ProcessId)
 Add-Content -LiteralPath $env:CMA_TEST_WINDOWLOG -Value "close $ProcessId"
-if ($env:CMA_TEST_WC_KILL -eq '1') { Stop-Process -Id $ProcessId -Force }
+if ($env:CMA_TEST_WC_KILL -eq '1') {
+    if ($env:CMA_TEST_WC_MARKER) {
+        Set-Content -LiteralPath $env:CMA_TEST_WC_MARKER -Value 'close'
+    } else {
+        Stop-Process -Id $ProcessId -Force
+    }
+}
 $requested = ($env:CMA_TEST_WC_REQUESTED -ne '0')
 [ordered]@{ requested = $requested; reason = if ($requested) { 'close_main_window_sent' } else { 'no_main_window' } } | ConvertTo-Json -Compress
 '@
@@ -125,13 +131,21 @@ $requested = ($env:CMA_TEST_WC_REQUESTED -ne '0')
     $env:CMA_TEST_WC_KILL = '0'
     $env:CMA_TEST_WC_REQUESTED = '1'
     function Invoke-QuitCase {
-        param([int]$KillOn, [bool]$Running = $true, [string]$Throw = '0', [int]$Timeout = 2)
+        param([int]$KillOn, [bool]$Running = $true, [string]$Throw = '0', [int]$Timeout = 2, [string]$ExitMarker = '', [int]$ExitDelayMs = 0)
         $env:CMA_TEST_CALLS = $callLog
         Remove-Item -LiteralPath $windowLog -ErrorAction SilentlyContinue
         Remove-Item -LiteralPath $callLog -ErrorAction SilentlyContinue
         New-Item -ItemType File -Path $callLog -Force | Out-Null
         $proc = $null
-        if ($Running) { $proc = Start-Process -FilePath $hostExecutable -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 120' -PassThru @hidden }
+        if ($Running) {
+            $childCommand = if ($ExitMarker) {
+                $escapedMarker = $ExitMarker.Replace("'", "''")
+                "while (-not (Test-Path -LiteralPath '$escapedMarker')) { Start-Sleep -Milliseconds 25 }; Start-Sleep -Milliseconds $ExitDelayMs"
+            } else {
+                'Start-Sleep 120'
+            }
+            $proc = Start-Process -FilePath $hostExecutable -ArgumentList '-NoProfile', '-Command', $childCommand -PassThru @hidden
+        }
         $env:CMA_TEST_PID = if ($Running) { [string]$proc.Id } else { '0' }
         $env:CMA_TEST_KILL_ON = [string]$KillOn
         $env:CMA_TEST_THROW = $Throw
@@ -172,6 +186,24 @@ $requested = ($env:CMA_TEST_WC_REQUESTED -ne '0')
         $case.result.clientDisposition -ne 'closed' -or $case.result.bridge -ne 'unreachable' -or
         @(Get-Content -LiteralPath $windowLog).Count -ne 1 -or (Get-Content -LiteralPath $windowLog) -ne "close $($case.pid)") {
         throw "quit with no bridge must close the main window of the confirmed process: $($case.result | ConvertTo-Json -Compress)"
+    }
+    # Regression: on short timeouts (<= 3s), pre-close grace wait must leave post-window-close exit polling budget.
+    # Uses a marker file watched by the stand-in game process so no extra process spawn eats the timed window.
+    $markerPath = Join-Path $stubs 'windowclose-marker.txt'
+    Remove-Item -LiteralPath $markerPath -ErrorAction SilentlyContinue
+    $env:CMA_TEST_WC_KILL = '1'
+    $env:CMA_TEST_WC_MARKER = $markerPath
+    $env:CMA_TEST_WC_DELAY_MS = '300'
+    try {
+        $case = Invoke-QuitCase -KillOn 99 -Throw '1' -Timeout 3 -ExitMarker $markerPath -ExitDelayMs 300
+        if ($case.code -ne 0 -or -not $case.result.exited -or $case.result.reason -ne 'window_closed_no_bridge' -or $case.calls -ne 1 -or
+            $case.result.clientDisposition -ne 'closed' -or $case.result.bridge -ne 'unreachable' -or
+            @(Get-Content -LiteralPath $windowLog).Count -ne 1 -or (Get-Content -LiteralPath $windowLog) -ne "close $($case.pid)") {
+            throw "quit with no bridge and delayed window close must wait for exit on short timeout: $($case.result | ConvertTo-Json -Compress)"
+        }
+    } finally {
+        Remove-Item Env:CMA_TEST_WC_MARKER, Env:CMA_TEST_WC_DELAY_MS -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $markerPath -ErrorAction SilentlyContinue
     }
     # The window close is sent but the process stays: exit 1 and the PID is reported, still not killed.
     $env:CMA_TEST_WC_KILL = '0'

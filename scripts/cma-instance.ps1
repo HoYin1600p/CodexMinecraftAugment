@@ -489,7 +489,8 @@ function Invoke-QuitOperation {
         # No bridge (client crashed or is stuck on a loading-error screen before the bridge started): close the
         # confirmed game process's main window, exactly like clicking X. Never terminated.
         # A client that quit may drop the connection before answering; give it a moment before closing anything.
-        $preCloseWait = [Math]::Max(0.0, [Math]::Min(3.0, (Get-QuitRemainingSeconds)))
+        # Cap pre-close grace at half the remaining budget (<= 3s) so post-window-close exit polling always gets time; unchanged for >= 6s timeouts.
+        $preCloseWait = [Math]::Max(0.0, [Math]::Min(3.0, (Get-QuitRemainingSeconds) * 0.5))
         if (Wait-GameProcessExit -ProcessId $pid_ -StartTicks $startTicks -Seconds $preCloseWait) {
             $out.reason = 'exited'
             $out.quitErrors = @($errors | Select-Object -Unique)
