@@ -355,6 +355,50 @@ class TargetsAndJdkSelectionTests(unittest.TestCase):
                 self.assertEqual(sel_26["gradleJvmMajor"], 25)
                 self.assertEqual(sel_26["toolchainJdk"], "/jdks/jdk-25")
 
+    def test_26_4_and_26_4_1_ordering_parity_and_cross_file_consistency(self) -> None:
+        with mock.patch.object(targets, "find_jdks", return_value=SYNTHETIC_JDKS):
+            rows = discover_targets(REPO_ROOT)
+
+        mc26_versions = [
+            row["minecraftVersion"]
+            for row in rows
+            if row["edition"] == "minecraft-26.1" and row["loader"] == "fabric"
+        ]
+        self.assertEqual(mc26_versions, ["26.1.2", "26.2", "26.3", "26.4", "26.4.1"])
+
+        # Manifest-driven parity lookup resolves both 26.4 and 26.4.1 to 26.1 without a fallback.
+        for key in ("26.4", "26.4.1"):
+            parity = targets.compute_parity(REPO_ROOT, edition=key)
+            self.assertEqual(len(parity["comparisons"]), 1)
+            self.assertEqual(parity["comparisons"][0]["edition"], "26.1")
+            self.assertEqual(parity["comparisons"][0]["editionCount"], 129)
+
+        # Removing an entry from manifest.json fails loudly instead of falling back.
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_proto = Path(tmp) / "protocol"
+            tmp_proto.mkdir()
+            manifest_data = json.loads((REPO_ROOT / "protocol" / "manifest.json").read_text(encoding="utf-8"))
+            manifest_data["editions"]["26.1"]["supportedMinecraftVersions"] = [
+                v for v in manifest_data["editions"]["26.1"]["supportedMinecraftVersions"] if v != "26.4.1"
+            ]
+            (tmp_proto / "manifest.json").write_text(json.dumps(manifest_data), encoding="utf-8")
+            for name in ("actions-root-1.18.2.json", "actions-26.1.json"):
+                shutil.copy2(REPO_ROOT / "protocol" / name, tmp_proto / name)
+            with self.assertRaises(targets.UsageError):
+                targets.compute_parity(Path(tmp), edition="26.4.1")
+
+        # Cross-file consistency: discovered targets == Baritone runtimes == SUPPORTED_TARGET_PROFILES.
+        runtimes = json.loads((REPO_ROOT / "third_party" / "baritone" / "runtimes.json").read_text(encoding="utf-8"))
+        rt_targets = runtimes["targets"]
+        discovered_keys = {
+            "root-1.18.2/forge" if r["isRoot"] else f"{r['minecraftVersion']}/{r['loader']}"
+            for r in rows
+        }
+        self.assertEqual(discovered_keys, set(rt_targets.keys()))
+        self.assertEqual({r["minecraftVersion"] for r in rows}, set(targets.SUPPORTED_TARGET_PROFILES))
+        for loader in ("fabric", "forge", "neoforge"):
+            self.assertEqual(rt_targets[f"26.4/{loader}"], rt_targets[f"26.4.1/{loader}"])
+
     def test_targets_build_dry_run_json_for_nested_forge_editions(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             shadow_root = Path(tmp) / "shadow"

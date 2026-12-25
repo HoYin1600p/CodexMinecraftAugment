@@ -100,7 +100,7 @@ Each of the 34 `source-build` targets is built from its pinned 40-hex commit (cl
    git apply <CMA_REPO>/third_party/baritone/patches/<patch>.patch
    ```
 
-3. Run the deterministic build with the target's pinned JDK (`17` for `1.20.1`/`1.20.4`, `21` for `1.20.6`/`1.21.1`/`1.21.4`/`1.21.8`/`1.21.9`, `25` for `26.1.2`/`26.2`/`26.3`/`26.4`):
+3. Run the deterministic build with the target's pinned JDK (`17` for `1.20.1`/`1.20.4`, `21` for `1.20.6`/`1.21.1`/`1.21.4`/`1.21.8`/`1.21.9`, `25` for `26.1.2`/`26.2`/`26.3`/`26.4`/`26.4.1`):
 
    ```bash
    ./gradlew --no-daemon --init-script <CMA_REPO>/third_party/baritone/cma-determinize.init.gradle -Pavailable_loaders=<loader> :<loader>:cmaUnoptimized

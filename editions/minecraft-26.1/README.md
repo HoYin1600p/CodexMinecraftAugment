@@ -70,10 +70,10 @@ pwsh -NoProfile -File scripts/cma-edition-build.ps1 -MinecraftVersion 26.2 [-Loa
 or pass the profile's values to Gradle yourself (each `versions/<version>.properties` line becomes a `-P` property):
 
 ```bash
-./gradlew clean buildAll -Pminecraft_version=26.3 -Pjava_version=25 -Ploaders=fabric,forge,neoforge \
-  -Pfabric_loader_version=0.19.5 -Pfabric_api_version=0.162.0+26.3 -Pforge_version=26.3-66.0.10 \
-  -Pneoforge_version=26.3.0.67-beta -Pforgegradle_version=7.0.40 -Pmoddevgradle_version=2.0.148 \
-  -Pmodmenu_version=22.0.0-alpha.1 -Pmod_version=0.3.0+26.3
+./gradlew clean buildAll -Pminecraft_version=26.4.1 -Pjava_version=25 -Ploaders=fabric,forge,neoforge \
+  -Pfabric_loader_version=0.20.1 -Pfabric_api_version=0.170.1+26.4.1 -Pforge_version=26.4.1-68.0.2 \
+  -Pneoforge_version=26.4.1.5-beta -Pforgegradle_version=7.0.42 -Pmoddevgradle_version=2.0.151 \
+  -Pmodmenu_version=22.0.0-rc.3 -Pmod_version=0.3.34
 ```
 
 Every profile declares `java_version` (25) and `loaders` (a comma-separated list of `fabric`, `forge`, `neoforge`).
@@ -163,7 +163,7 @@ and the Vault Hunters actions (`vault.*`). Background control leases (`/v1/contr
   - `26.2`: `cabaletta/baritone` branch `26.2`, commit `8503cbfe` (`1.19.0+cma.src.8503cbf`)
   - `26.3`: `cabaletta/baritone` branch `26.3`, commit `5bb372ef` (`1.20.0+cma.src.5bb372e`)
   - `26.4` / `26.4.1`: `MMZaini/baritone` branch `26.4`, commit `85d16b1169ea4889ece8f2d290a66d2ae3fd5b8f` (`1.21.0+cma.src.85d16b1`; corresponding-source upstream PR: `https://github.com/cabaletta/baritone/pull/5199`)
-- **Verification scope:** `26.2` and `26.3` (Fabric, Forge, NeoForge) passed full live Prism in-game verification; `26.4` Fabric and NeoForge passed Gradle `runClient` devrun launch-smoke verification; `26.1.2` (Fabric, Forge, NeoForge) and `26.4` Forge are build-and-package verified (no local Prism loader instance on the test machine).
+- **Verification scope:** `26.2`, `26.3`, `26.4` (Fabric `0.20.1` + `0.169.4+26.4`, Forge `67.0.8` [built against `67.0.5`], NeoForge `26.4.0.34-beta`), and `26.4.1` (Fabric `0.20.1` + `0.170.1+26.4.1`, Forge `68.0.2`, NeoForge `26.4.1.5-beta`) passed live Prism in-game smoke verification (`FINAL_MC_JVMS=0`); `26.1.2` (Fabric, Forge, NeoForge) is build-and-package verified (no local Prism loader instance on the test machine).
 - **Actions (6):** `baritone.goto`, `baritone.stop`, `baritone.policy`, `baritone.status`, `world.checkpoint.return`, and `world.harvest.tree` (`world.harvest.tree` uses `focusRequirement: "none"` on editions vs `"focused"` on root). Because the edition action queue runs sequentially, `baritone.status` reports state between actions; use `/cma baritone status` to inspect an in-flight navigation synchronously on the client thread.
 - **Commands:** `/cma baritone status|stop|policy|goto <x> <y> <z> [radius]`.
 - **Configuration (`[baritone]` in `config/cma/cma-client.toml`):** Non-destructive defaults: `enabled = true`, `allowBreak = false`, `allowPlace = false`, `allowInventory = false`, `allowWaterBucketFall = false`, `allowPortals = false`, `chatCommands = false`, `renderPath = false`, `renderGoal = false`, `navigationTimeoutTicks = 12000` (`20..144000`). Call `baritone.policy` to reload `[baritone]` edits from disk and reapply policy without restarting the client.
@@ -181,7 +181,7 @@ Behaviour notes:
 
 - `ui.hover` accepts GUI-scaled `x`/`y` and holds a virtual pointer for screenshot tooltips. It releases on
   screen/epoch change, reset, cancel, `key.release_all` or `clear=true`. `ui.gesture` takes priority while active.
-  No OS cursor movement occurs. This action is shared by the 26.1.2, 26.2, 26.3 and 26.4 profiles.
+  No OS cursor movement occurs. This action is shared by the 26.1.2, 26.2, 26.3, 26.4 and 26.4.1 profiles.
 
 - "Pause on Lost Focus" is always off: every client tick switches it off again (and saves
   `options.txt`) if it was on, so a controlled client keeps running while another window, such as a

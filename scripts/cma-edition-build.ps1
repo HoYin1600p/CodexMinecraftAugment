@@ -24,6 +24,20 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'cma-platform.ps1')
 . (Join-Path $PSScriptRoot 'CmaBuildVersion.Common.ps1')
 
+function ConvertTo-CmaVersionSortKey {
+    param([string]$Version)
+    return (@($Version -split '\.' | ForEach-Object { if ($_ -match '^\d+$') { $_.PadLeft(6, '0') } else { $_ } }) -join '.')
+}
+
+function Test-CmaDeclaredMinecraftMatch {
+    param(
+        [Parameter(Mandatory = $true)][string]$MinecraftVersion,
+        [Parameter(Mandatory = $true)][string]$Declared
+    )
+    $versionPattern = '(?<![0-9.])' + [regex]::Escape($MinecraftVersion) + '(?![0-9.])'
+    return ($Declared -match $versionPattern)
+}
+
 function Get-CmaEditionProfiles {
     param([string]$Root)
     $editionsRoot = Join-Path $Root 'editions'
@@ -31,7 +45,7 @@ function Get-CmaEditionProfiles {
     foreach ($directory in @(Get-ChildItem -LiteralPath $editionsRoot -Directory | Sort-Object Name)) {
         $versionsRoot = Join-Path $directory.FullName 'versions'
         if (-not (Test-Path -LiteralPath $versionsRoot)) { continue }
-        foreach ($file in @(Get-ChildItem -LiteralPath $versionsRoot -Filter '*.properties' -File | Sort-Object Name)) {
+        foreach ($file in @(Get-ChildItem -LiteralPath $versionsRoot -Filter '*.properties' -File | Sort-Object { ConvertTo-CmaVersionSortKey $_.BaseName })) {
             $values = [ordered]@{}
             foreach ($line in Get-Content -LiteralPath $file.FullName) {
                 if ($line -match '^\s*([A-Za-z0-9_.]+)\s*=\s*(.*?)\s*$') { $values[$Matches[1]] = $Matches[2] }
@@ -200,11 +214,10 @@ $jars = foreach ($name in $loaders) {
         try { $metadata = $reader.ReadToEnd() } finally { $reader.Dispose() }
     } finally { $zip.Dispose() }
     if ($metadata -match '\$\{') { throw "$($jar.Name): $metadataEntry still contains unexpanded placeholders." }
-    $versionPattern = '(?<![0-9.])' + [regex]::Escape($MinecraftVersion) + '(?![0-9])'
     $minecraftLine = @($metadata -split "`r?`n" | Where-Object { $_ -match '"minecraft"\s*:' })
     $dependencyBlock = [regex]::Match($metadata, '(?s)modId\s*=\s*"minecraft".*?versionRange\s*=\s*"([^"]*)"')
     $declared = if ($name -eq 'fabric') { $minecraftLine -join ' ' } elseif ($dependencyBlock.Success) { $dependencyBlock.Groups[1].Value } else { '' }
-    if ($declared -notmatch $versionPattern) {
+    if (-not (Test-CmaDeclaredMinecraftMatch -MinecraftVersion $MinecraftVersion -Declared $declared)) {
         throw "$($jar.Name): $metadataEntry declares Minecraft '$declared', not $MinecraftVersion; the loader would refuse it."
     }
     $path = $jar.FullName

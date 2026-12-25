@@ -293,6 +293,11 @@ def select_jdk_for_target(target: dict[str, Any], jdks: list[dict[str, Any]]) ->
     }
 
 
+def _version_sort_key(version: str) -> tuple[tuple[int, int | str], ...]:
+    """Sort dotted version strings numerically (e.g. 26.4 before 26.4.1, 26.9 before 26.10)."""
+    return tuple((0, int(part)) if part.isdigit() else (1, part) for part in version.split("."))
+
+
 def _discover_edition_profiles(repo_root: Path) -> list[dict[str, Any]]:
     editions_root = repo_root / "editions"
     if not editions_root.is_dir():
@@ -302,7 +307,7 @@ def _discover_edition_profiles(repo_root: Path) -> list[dict[str, Any]]:
         versions_dir = edition_dir / "versions"
         if not versions_dir.is_dir():
             continue
-        for prop_file in sorted(versions_dir.glob("*.properties"), key=lambda p: p.name):
+        for prop_file in sorted(versions_dir.glob("*.properties"), key=lambda p: _version_sort_key(p.stem)):
             props = parse_properties_file(prop_file)
             major = int(props.get("java_version", "25"))
             if major not in VALID_JAVA_MAJORS:
@@ -1248,14 +1253,12 @@ def compute_parity(repo_root: Path, edition: str | None = None) -> dict[str, Any
         if key in editions_map:
             selected_keys = [key]
         else:
-            # Check if edition matches a supportedMinecraftVersions entry (e.g. 26.2 / 26.4 -> 26.1)
+            # Check if edition matches a supportedMinecraftVersions entry (e.g. 26.2 / 26.4 / 26.4.1 -> 26.1)
             matched = [
                 k
                 for k, v in editions_map.items()
                 if key in (v.get("supportedMinecraftVersions") or []) or v.get("minecraftVersion") == key
             ]
-            if not matched and key in ("26.4", "26.4.1") and "26.1" in editions_map:
-                matched = ["26.1"]
             if matched:
                 selected_keys = [m for m in matched if m != "root-1.18.2"] or matched
             else:

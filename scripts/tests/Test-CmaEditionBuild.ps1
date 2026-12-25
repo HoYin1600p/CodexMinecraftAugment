@@ -74,6 +74,16 @@ try {
     Assert-True (@($dry.groups).Count -eq 3 -and $dry.workersPerGroup -ge 2) 'Validation must run one group per edition directory.'
     $shared = @($dry.groups | Where-Object { $_.edition -eq 'minecraft-26.1' })
     Assert-True ((@($shared[0].versions) -join ',') -eq '26.1.2,26.2,26.3,26.4,26.4.1') 'Versions sharing a directory must stay together, in order.'
+    Assert-True (Test-CmaDeclaredMinecraftMatch -MinecraftVersion '26.4' -Declared '"minecraft": "26.4"') '26.4 must match exact Fabric 26.4.'
+    Assert-True (Test-CmaDeclaredMinecraftMatch -MinecraftVersion '26.4' -Declared '[26.4]') '26.4 must match exact Forge/NeoForge [26.4].'
+    Assert-True (Test-CmaDeclaredMinecraftMatch -MinecraftVersion '26.4' -Declared '[26.4,26.5)') '26.4 must match range starting at 26.4.'
+    Assert-True (-not (Test-CmaDeclaredMinecraftMatch -MinecraftVersion '26.4' -Declared '"minecraft": "26.4.1"')) '26.4 must reject Fabric 26.4.1.'
+    Assert-True (-not (Test-CmaDeclaredMinecraftMatch -MinecraftVersion '26.4' -Declared '[26.4.1]')) '26.4 must reject Forge/NeoForge [26.4.1].'
+    Assert-True (-not (Test-CmaDeclaredMinecraftMatch -MinecraftVersion '26.4' -Declared '[26.40]')) '26.4 must reject [26.40].'
+    Assert-True (Test-CmaDeclaredMinecraftMatch -MinecraftVersion '26.4.1' -Declared '"minecraft": "26.4.1"') '26.4.1 must match exact Fabric 26.4.1.'
+    Assert-True (Test-CmaDeclaredMinecraftMatch -MinecraftVersion '26.4.1' -Declared '[26.4.1]') '26.4.1 must match exact Forge/NeoForge [26.4.1].'
+    Assert-True (-not (Test-CmaDeclaredMinecraftMatch -MinecraftVersion '26.4.1' -Declared '"minecraft": "26.4"')) '26.4.1 must reject Fabric 26.4.'
+    Assert-True (-not (Test-CmaDeclaredMinecraftMatch -MinecraftVersion '26.4.1' -Declared '[26.4]')) '26.4.1 must reject Forge/NeoForge [26.4].'
 
     $profiles = @(Get-CmaEditionProfiles -Root $repository)
     $legacy = Resolve-CmaEditionProfile -Profiles $profiles -Version '26.2'

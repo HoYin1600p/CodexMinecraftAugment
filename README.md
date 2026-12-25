@@ -4,7 +4,7 @@ CMA (`0.3.34`) is a client-only Minecraft mod with a zero-dependency Python 3.10
 
 ## Supported Targets
 
-All 35 client-only targets embed pure-Java LGPL-3.0 Baritone ([`third_party/baritone/NOTICE.md`](third_party/baritone/NOTICE.md)) and share protocol v1, native benchmarks (`benchmark.*`), `PlayerSafety`, `teleport.safe`, fail-fast `MoveProgress`, and `suppressMouseGrab`.
+All 38 client-only targets (35 published in seq 34; `26.4.1` source-build) embed pure-Java LGPL-3.0 Baritone ([`third_party/baritone/NOTICE.md`](third_party/baritone/NOTICE.md)) and share protocol v1, native benchmarks (`benchmark.*`), `PlayerSafety`, `teleport.safe`, fail-fast `MoveProgress`, and `suppressMouseGrab`.
 
 | MC | Loaders | JDK | Path | Actions |
 | --- | --- | --- | --- | --- |
@@ -18,7 +18,7 @@ All 35 client-only targets embed pure-Java LGPL-3.0 Baritone ([`third_party/bari
 | `1.21.4` | Fabric, Forge, NeoForge | 21 | [`editions/minecraft-1.21.4`](editions/minecraft-1.21.4/README.md) | **128** |
 | `1.21.8` | Fabric, NeoForge | 21 | [`editions/minecraft-1.21.8`](editions/minecraft-1.21.8/README.md) | **128** |
 | `1.21.9` | Fabric, NeoForge | 21 | [`editions/minecraft-1.21.9`](editions/minecraft-1.21.9/README.md) | **128** |
-| `26.1.2`–`26.4` | Fabric, NeoForge, Forge | 25 | [`editions/minecraft-26.1`](editions/minecraft-26.1/README.md) | **129** |
+| `26.1.2`–`26.4.1` | Fabric, NeoForge, Forge | 25 | [`editions/minecraft-26.1`](editions/minecraft-26.1/README.md) | **129** |
 
 ## Quick Start
 
