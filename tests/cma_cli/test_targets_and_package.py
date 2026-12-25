@@ -387,7 +387,12 @@ class TargetsAndJdkSelectionTests(unittest.TestCase):
             with self.assertRaises(targets.UsageError):
                 targets.compute_parity(Path(tmp), edition="26.4.1")
 
-        # Cross-file consistency: discovered targets == Baritone runtimes == SUPPORTED_TARGET_PROFILES.
+        # Cross-file consistency: discovered targets == Baritone runtimes == SUPPORTED_TARGET_PROFILES == manifest.
+        manifest_full = json.loads((REPO_ROOT / "protocol" / "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(
+            manifest_full["editions"]["26.1"]["supportedMinecraftVersions"],
+            mc26_versions,
+        )
         runtimes = json.loads((REPO_ROOT / "third_party" / "baritone" / "runtimes.json").read_text(encoding="utf-8"))
         rt_targets = runtimes["targets"]
         discovered_keys = {

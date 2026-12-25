@@ -32,7 +32,7 @@ function ConvertTo-CmaVersionSortKey {
 function Test-CmaDeclaredMinecraftMatch {
     param(
         [Parameter(Mandatory = $true)][string]$MinecraftVersion,
-        [Parameter(Mandatory = $true)][string]$Declared
+        [AllowEmptyString()][string]$Declared = ''
     )
     $versionPattern = '(?<![0-9.])' + [regex]::Escape($MinecraftVersion) + '(?![0-9.])'
     return ($Declared -match $versionPattern)

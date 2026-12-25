@@ -84,6 +84,7 @@ try {
     Assert-True (Test-CmaDeclaredMinecraftMatch -MinecraftVersion '26.4.1' -Declared '[26.4.1]') '26.4.1 must match exact Forge/NeoForge [26.4.1].'
     Assert-True (-not (Test-CmaDeclaredMinecraftMatch -MinecraftVersion '26.4.1' -Declared '"minecraft": "26.4"')) '26.4.1 must reject Fabric 26.4.'
     Assert-True (-not (Test-CmaDeclaredMinecraftMatch -MinecraftVersion '26.4.1' -Declared '[26.4]')) '26.4.1 must reject Forge/NeoForge [26.4].'
+    Assert-True (-not (Test-CmaDeclaredMinecraftMatch -MinecraftVersion '26.4.1' -Declared '')) 'Empty declared metadata must return false without parameter binding errors.'
 
     $profiles = @(Get-CmaEditionProfiles -Root $repository)
     $legacy = Resolve-CmaEditionProfile -Profiles $profiles -Version '26.2'
