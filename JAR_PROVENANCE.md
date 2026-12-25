@@ -19,7 +19,7 @@ build/libs/CodexMinecraftAugment-forge-1.18.2-0.3.34+385.dac2c9d.jar
 ```
 
 `updates/manifest.json` is the authoritative hash manifest for the root JAR and all
-34 published edition JARs under `libs/editions/` (35 total targets across `1.18.2`–`26.4`).
+37 published edition JARs under `libs/editions/` (38 total targets across `1.18.2`–`26.4.1`).
 
 The complete artifact contains the pinned Baritone 1.8.6 nested runtime. The
 similarly named `-slim` build output omits Baritone and is not the deployment

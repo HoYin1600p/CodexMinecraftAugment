@@ -4,7 +4,7 @@ CMA (`0.3.34`) is a client-only Minecraft mod with a zero-dependency Python 3.10
 
 ## Supported Targets
 
-All 38 client-only targets (35 published in seq 34; `26.4.1` source-build) embed pure-Java LGPL-3.0 Baritone ([`third_party/baritone/NOTICE.md`](third_party/baritone/NOTICE.md)) and share protocol v1, native benchmarks (`benchmark.*`), `PlayerSafety`, `teleport.safe`, fail-fast `MoveProgress`, and `suppressMouseGrab`.
+All 38 client-only targets embed pure-Java LGPL-3.0 Baritone ([`third_party/baritone/NOTICE.md`](third_party/baritone/NOTICE.md)) and share protocol v1, native benchmarks (`benchmark.*`), `PlayerSafety`, `teleport.safe`, fail-fast `MoveProgress`, and `suppressMouseGrab`.
 
 | MC | Loaders | JDK | Path | Actions |
 | --- | --- | --- | --- | --- |
