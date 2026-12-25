@@ -46,7 +46,7 @@
       ],
       "actionCount": 129,
       "nullFieldsSerialized": true,
-      "summary": "Multi-loader 26.1.2 / 26.2 / 26.3 / 26.4 edition catalog with native benchmarks (benchmark.*) and embedded pure-Java Baritone (baritone.goto, baritone.stop, baritone.policy, baritone.status, world.checkpoint.return, world.harvest.tree; world.harvest.tree emits focusRequirement='none' on editions vs 'focused' on root). Adds ui.hover and uses gameMode enum [survival, creative, adventure, spectator] on screen.create_world."
+      "summary": "Multi-loader 26.1.2 / 26.2 / 26.3 / 26.4 / 26.4.1 edition catalog with native benchmarks (benchmark.*) and embedded pure-Java Baritone (baritone.goto, baritone.stop, baritone.policy, baritone.status, world.checkpoint.return, world.harvest.tree; world.harvest.tree emits focusRequirement='none' on editions vs 'focused' on root). Adds ui.hover and uses gameMode enum [survival, creative, adventure, spectator] on screen.create_world."
     }
   },
   "editions": {
@@ -339,7 +339,8 @@
         "26.1.2",
         "26.2",
         "26.3",
-        "26.4"
+        "26.4",
+        "26.4.1"
       ],
       "loaders": [
         "fabric",

@@ -1,6 +1,6 @@
 # CMA 26.x edition (Fabric, Forge and NeoForge)
 
-Minecraft 26.1.2, 26.2, 26.3 and 26.4 client mods for Fabric, Forge and NeoForge that speak the same protocol v1
+Minecraft 26.1.2, 26.2, 26.3, 26.4 and 26.4.1 client mods for Fabric, Forge and NeoForge that speak the same protocol v1
 loopback bridge as the 1.18.2 Forge edition. The goal is full parity with the Forge edition: the core
 test harness (tier 1) is ported with the Forge action contracts, so repository scripts such as
 `scripts/cma-cli.ps1`, `cma-native-plan.ps1`, `cma-fast-session.ps1` and `cma-new-world.ps1` work
@@ -58,7 +58,7 @@ The jars are `fabric/build/libs/CodexMinecraftAugment-fabric-26.1.2-<version>.ja
 unobfuscated, so each jar runs both in its loader's dev run (`<project>/<loader>/run/mods/`) and in a
 normal instance. The unit tests run with the Fabric build.
 
-### Minecraft 26.2, 26.3, 26.4 and other versions
+### Minecraft 26.2, 26.3, 26.4, 26.4.1 and other versions
 
 Build any supported version with the repository script (builds `fabric`, `forge`, `neoforge`, or `all`):
 
@@ -79,10 +79,10 @@ or pass the profile's values to Gradle yourself (each `versions/<version>.proper
 Every profile declares `java_version` (25) and `loaders` (a comma-separated list of `fabric`, `forge`, `neoforge`).
 `settings.gradle` includes only those loader projects, and `buildAll` builds exactly that set. When no `loaders`
 property is supplied the settings include all three. `gradle.properties` is the Minecraft 26.1.2 profile; Forge
-builds for 26.1.2 (64.1.3), 26.2 (65.1.3), 26.3 (66.0.10) and 26.4 from the same sources.
+builds for 26.1.2 (64.1.3), 26.2 (65.1.3), 26.3 (66.0.10), 26.4 (67.0.5) and 26.4.1 (68.0.2) from the same sources.
 
 Each version's Minecraft, Fabric loader, Fabric API, Forge, ForgeGradle, NeoForge, ModDevGradle, Baritone and mod versions live in
-`versions/<minecraft version>.properties` (`26.1.2`, `26.2`, `26.3`, `26.4`); add a file there for a new version. The script
+`versions/<minecraft version>.properties` (`26.1.2`, `26.2`, `26.3`, `26.4`, `26.4.1`); add a file there for a new version. The script
 passes every value of the profile (Gradle configures the selected loader subprojects even for a one-loader build), runs
 on a Java 25 JDK (`JAVA_HOME_25`, or one found under the usual install folders; the machine default may be
 Java 17), uses a CMA-only Gradle user home in the shadow workspace (another idle Gradle daemon can
@@ -94,7 +94,7 @@ section count, swinging, windowing and raw input) are reached through the adapte
 `ClientSettingsCompat`, `ObservationCompat`, `WindowCompat` and `WindowEvents`, plus the adapter-owned mixins
 that hook `InputConstants`. The build selects `common/src/mc<major.minor>` when it exists, otherwise the newest
 adapter directory no newer than the target version. Minecraft 26.1.x uses `mc26.1`, 26.2 uses `mc26.2`, 26.3
-uses `mc26.3`, and 26.4 uses `mc26.4` when present (falling back to `mc26.3`), for every selected loader.
+uses `mc26.3`, and 26.4 / 26.4.1 use `mc26.4` when present (falling back to `mc26.3`), for every selected loader.
 
 Minecraft 26.3 replaced GLFW with SDL3 and moved the OpenGL backend into `renderpearl`. The action contract does
 not change: `mc26.3` keeps GLFW key codes, GLFW modifier bits and zero-based mouse buttons as arguments and converts
@@ -162,7 +162,7 @@ and the Vault Hunters actions (`vault.*`). Background control leases (`/v1/contr
   - `26.1.2`: `cabaletta/baritone` branch `26.1`, commit `ea39f87a` (`1.18.0+cma.src.ea39f87`)
   - `26.2`: `cabaletta/baritone` branch `26.2`, commit `8503cbfe` (`1.19.0+cma.src.8503cbf`)
   - `26.3`: `cabaletta/baritone` branch `26.3`, commit `5bb372ef` (`1.20.0+cma.src.5bb372e`)
-  - `26.4`: `MMZaini/baritone` branch `26.4`, commit `85d16b1169ea4889ece8f2d290a66d2ae3fd5b8f` (`1.21.0+cma.src.85d16b1`; corresponding-source upstream PR: `https://github.com/cabaletta/baritone/pull/5199`)
+  - `26.4` / `26.4.1`: `MMZaini/baritone` branch `26.4`, commit `85d16b1169ea4889ece8f2d290a66d2ae3fd5b8f` (`1.21.0+cma.src.85d16b1`; corresponding-source upstream PR: `https://github.com/cabaletta/baritone/pull/5199`)
 - **Verification scope:** `26.2` and `26.3` (Fabric, Forge, NeoForge) passed full live Prism in-game verification; `26.4` Fabric and NeoForge passed Gradle `runClient` devrun launch-smoke verification; `26.1.2` (Fabric, Forge, NeoForge) and `26.4` Forge are build-and-package verified (no local Prism loader instance on the test machine).
 - **Actions (6):** `baritone.goto`, `baritone.stop`, `baritone.policy`, `baritone.status`, `world.checkpoint.return`, and `world.harvest.tree` (`world.harvest.tree` uses `focusRequirement: "none"` on editions vs `"focused"` on root). Because the edition action queue runs sequentially, `baritone.status` reports state between actions; use `/cma baritone status` to inspect an in-flight navigation synchronously on the client thread.
 - **Commands:** `/cma baritone status|stop|policy|goto <x> <y> <z> [radius]`.

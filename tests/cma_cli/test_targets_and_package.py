@@ -278,12 +278,13 @@ SYNTHETIC_JDKS = [
 
 
 class TargetsAndJdkSelectionTests(unittest.TestCase):
-    def test_discover_targets_returns_all_35_targets_across_root_and_10_editions(self) -> None:
+    def test_discover_targets_returns_all_38_targets_across_root_and_10_editions(self) -> None:
         with mock.patch.object(targets, "find_jdks", return_value=SYNTHETIC_JDKS):
             rows = discover_targets(REPO_ROOT)
 
-        self.assertEqual(len(rows), 35)
+        self.assertEqual(len(rows), 38)
         self.assertIn("26.4", targets.SUPPORTED_TARGET_PROFILES)
+        self.assertIn("26.4.1", targets.SUPPORTED_TARGET_PROFILES)
         editions = {row["edition"] for row in rows}
         self.assertEqual(
             editions,
@@ -343,8 +344,8 @@ class TargetsAndJdkSelectionTests(unittest.TestCase):
                 self.assertIsNone(sel_missing["gradleJvm"])
                 self.assertNotEqual(sel_missing["gradleJvmMajor"], 25)
 
-        # 26.1 edition -> exact JDK 25 (incl. 26.4)
-        for mc_ver in ("26.1.2", "26.2", "26.3", "26.4"):
+        # 26.1 edition -> exact JDK 25 (incl. 26.4, 26.4.1)
+        for mc_ver in ("26.1.2", "26.2", "26.3", "26.4", "26.4.1"):
             with self.subTest(mc_version=mc_ver):
                 sel_26 = select_jdk_for_target(
                     {"isRoot": False, "javaVersion": 25, "minecraftVersion": mc_ver},

@@ -43,6 +43,7 @@ SUPPORTED_TARGET_PROFILES = (
     "26.2",
     "26.3",
     "26.4",
+    "26.4.1",
 )
 _EXACT_SEMVER_RE = re.compile(r"^=?\s*(\d+(?:\.\d+)+)$")
 _EXACT_MAVEN_RE = re.compile(r"^\[\s*(\d+(?:\.\d+)+)\s*\]$")
@@ -1253,7 +1254,7 @@ def compute_parity(repo_root: Path, edition: str | None = None) -> dict[str, Any
                 for k, v in editions_map.items()
                 if key in (v.get("supportedMinecraftVersions") or []) or v.get("minecraftVersion") == key
             ]
-            if not matched and key == "26.4" and "26.1" in editions_map:
+            if not matched and key in ("26.4", "26.4.1") and "26.1" in editions_map:
                 matched = ["26.1"]
             if matched:
                 selected_keys = [m for m in matched if m != "root-1.18.2"] or matched
@@ -1627,14 +1628,14 @@ def register_targets(subparsers: argparse._SubParsersAction[argparse.ArgumentPar
 
     # list
     p_list = t_sub.add_parser("list", help="List full root + edition target matrix with JDKs and JAR status")
-    p_list.add_argument("--mc", help="Filter by Minecraft version (e.g. 1.18.2, 26.2, 26.4)")
+    p_list.add_argument("--mc", help="Filter by Minecraft version (e.g. 1.18.2, 26.2, 26.4, 26.4.1)")
     p_list.add_argument("--loader", choices=["all", *VALID_LOADERS], help="Filter by mod loader")
     _add_common_flags(p_list)
     p_list.set_defaults(handler=_cmd_targets_list, command_name="targets list")
 
     # build
     p_build = t_sub.add_parser("build", help="Build root and/or edition target JARs via Gradle")
-    p_build.add_argument("--mc", default="1.18.2", help="Minecraft version to build (default: 1.18.2; supports up to 26.4)")
+    p_build.add_argument("--mc", default="1.18.2", help="Minecraft version to build (default: 1.18.2; supports up to 26.4.1)")
     p_build.add_argument("--loader", choices=["all", *VALID_LOADERS], default="all", help="Loader(s) to build (default: all)")
     p_build.add_argument("--max-workers", type=int, default=8, help="Gradle --max-workers (default: 8)")
     p_build.add_argument("--shared-gradle-home", action="store_true", help="Use shared ~/.gradle instead of shadow Gradle home")
@@ -1662,7 +1663,7 @@ def register_targets(subparsers: argparse._SubParsersAction[argparse.ArgumentPar
 
     # parity
     p_parity = t_sub.add_parser("parity", help="Compare offline protocol action catalogs (root vs editions)")
-    p_parity.add_argument("--edition", help="Edition key (e.g. 1.18.2-fabric, 1.20.1, 1.21.1, 26.1, 26.4); omit for all")
+    p_parity.add_argument("--edition", help="Edition key (e.g. 1.18.2-fabric, 1.20.1, 1.21.1, 26.1, 26.4, 26.4.1); omit for all")
     _add_common_flags(p_parity)
     p_parity.set_defaults(handler=_cmd_targets_parity, command_name="targets parity")
 

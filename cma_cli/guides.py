@@ -285,7 +285,7 @@ GUIDES: dict[str, GuideCard] = {
     "editions": GuideCard(
         topic="editions",
         title="Multi-Version Editions Matrix & Build Tooling",
-        summary="Forge 1.18.2 root (193 actions) + 10 editions (1.18.2 to 26.4, 35 targets, 128-129 actions), native benchmarks, embedded pure-Java Baritone, Java/Loom/SDL3 caveats.",
+        summary="Forge 1.18.2 root (193 actions) + 10 editions (1.18.2 to 26.4.1, 38 targets, 128-129 actions), native benchmarks, embedded pure-Java Baritone, Java/Loom/SDL3 caveats.",
         body="""# Multi-Version Editions Matrix & Build Tooling
 
 ## Supported Targets (`cma targets list`)
@@ -301,7 +301,7 @@ GUIDES: dict[str, GuideCard] = {
 | 1.21.4 | `editions/minecraft-1.21.4` | Fabric, Forge, NeoForge | JDK 21 | 128 | Unmodified pure-Java Baritone `#5117` source build; Mojang names on Forge `54.1.22` & NeoForge `21.4.161` (no refmap) |
 | 1.21.8 | `editions/minecraft-1.21.8` | Fabric, NeoForge | JDK 21 | 128 | Pure-Java Baritone source build; shared edition harness |
 | 1.21.9 | `editions/minecraft-1.21.9` | Fabric, NeoForge | JDK 21 | 128 | Pure-Java Baritone source build; compiles `21.9.16-beta` with `[21.9.0-beta,)` for Prism `21.9.15-beta` |
-| 26.1.2 / 26.2 / 26.3 / 26.4 | `editions/minecraft-26.1` | Fabric, NeoForge, Forge | JDK 25 | 129 | Pure-Java Baritone source builds; adds `ui.hover`; `26.3`+ uses SDL3 & `renderpearl` (`WindowCompat`); ModDevGradle >=2.0.148 |
+| 26.1.2 / 26.2 / 26.3 / 26.4 / 26.4.1 | `editions/minecraft-26.1` | Fabric, NeoForge, Forge | JDK 25 | 129 | Pure-Java Baritone source builds; adds `ui.hover`; `26.3`+ uses SDL3 & `renderpearl` (`WindowCompat`); ModDevGradle >=2.0.148 |
 
 ## Contract Differences (Root vs Editions)
 - Always query `GET /v1/actions?index=true` on the running client before planning.

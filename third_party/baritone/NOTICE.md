@@ -1,6 +1,6 @@
 # Baritone Third-Party Notice and Provenance
 
-Every Codex Minecraft Augment (CMA) target (root Forge `1.18.2` plus all 34 standalone multi-loader edition targets, 35 targets total) embeds a single pinned, pure-Java `baritone-unoptimized-<loader>` runtime as a separate nested JAR.
+Every Codex Minecraft Augment (CMA) target (root Forge `1.18.2` plus all 37 standalone multi-loader edition targets, 38 targets total) embeds a single pinned, pure-Java `baritone-unoptimized-<loader>` runtime as a separate nested JAR.
 
 - **License:** GNU Lesser General Public License v3.0 or later (`LGPL-3.0-or-later`; full text in [`third_party/baritone/LICENSE`](LICENSE), packaged into every CMA JAR as `META-INF/licenses/baritone-LGPL-3.0-or-later.txt` alongside CMA's `META-INF/licenses/cma-GPL-3.0.txt` and a generated per-target `META-INF/notices/baritone.md`).
 - **Single source of truth:** [`third_party/baritone/runtimes.json`](runtimes.json) (schema v1).
@@ -10,18 +10,18 @@ Every Codex Minecraft Augment (CMA) target (root Forge `1.18.2` plus all 34 stan
 
 CMA is a separate GPL-3.0-licensed application that invokes Baritone exclusively through the public `baritone.api` package and nests each unoptimized Baritone archive as a separate, replaceable JAR inside the complete CMA JAR.
 
-- **Unmodified targets (`vendored`, `release`, and unmodified `source-build`):** `root-1.18.2/forge`, `1.18.2/fabric`, `1.19.2/*`, `1.21.4/*`, `1.21.8/*`, `1.21.9/*`, `26.1.2/*`, `26.2/*`, `26.3/*`, and `26.4/*` (`MMZaini/baritone`, upstream PR `cabaletta/baritone#5199`) are obtained or built without source patches.
+- **Unmodified targets (`vendored`, `release`, and unmodified `source-build`):** `root-1.18.2/forge`, `1.18.2/fabric`, `1.19.2/*`, `1.21.4/*`, `1.21.8/*`, `1.21.9/*`, `26.1.2/*`, `26.2/*`, `26.3/*`, `26.4/*`, and `26.4.1/*` (`MMZaini/baritone`, upstream PR `cabaletta/baritone#5199`) are obtained or built without source patches.
 - **Modified by CMA (`1.20.1/*`, `1.20.4/*`, `1.20.6/*`, `1.21.1/*`):** These twelve targets are modified versions of Baritone under LGPL-3.0-or-later. Their exact modifications are tracked as unified diffs under [`third_party/baritone/patches/`](patches/) (`1.20.1-exclude-nether-pathfinder.patch`, `1.20.4-exclude-nether-pathfinder.patch`, `1.20.6-exclude-nether-pathfinder.patch`, and `1.21.1-exclude-nether-pathfinder.patch`), which together with the pinned upstream commits and durable Git source bundles constitute the corresponding source.
 
 ## Exclusion of `dev.babbaj:nether-pathfinder` Native Code
 
-Unlicensed `dev.babbaj:nether-pathfinder` native code (`license: null` on GitHub; platform binaries `*.dll`, `*.so`, `*.dylib`, `*.jnilib`, and `dev/babbaj/**` classes) is strictly excluded from all 35 CMA targets. Every embedded Baritone JAR is statically audited to contain zero `dev/babbaj/**` classes, zero native libraries, and zero recursive nested JARs:
+Unlicensed `dev.babbaj:nether-pathfinder` native code (`license: null` on GitHub; platform binaries `*.dll`, `*.so`, `*.dylib`, `*.jnilib`, and `dev/babbaj/**` classes) is strictly excluded from all 38 CMA targets. Every embedded Baritone JAR is statically audited to contain zero `dev/babbaj/**` classes, zero native libraries, and zero recursive nested JARs:
 
 - **`1.18.2` (`v1.8.6`) and `1.19.2` (`v1.9.4`):** Pure Java; predate `dev.babbaj:nether-pathfinder` and exclude all native code.
 - **`1.20.1`, `1.20.4`, `1.20.6`, and `1.21.1` (modified by CMA):** Tracked exclusion patches (`1.20.1-exclude-nether-pathfinder.patch`, `1.20.4-exclude-nether-pathfinder.patch`, `1.20.6-exclude-nether-pathfinder.patch`, `1.21.1-exclude-nether-pathfinder.patch`) exclude `dev.babbaj:nether-pathfinder` from packaging (moving it to `compileOnly`, removing it from Fabric `include` and Forge/NeoForge `shadowCommon`) and patch `NetherPathfinderContext.isSupported()` to `return false;`, so `ElytraProcess.create(...)` falls back cleanly to `NullElytraProcess` without loading any `dev.babbaj.*` class.
-- **`1.21.4` through `26.4`:** Use Baritone's in-tree pure-Java `#5117` elytra pathfinder port (reviewed by babbaj; all 14 Java files under `baritone/process/elytra/pathfinder/**` carry LGPL-3.0-or-later headers), completely excluding `dev.babbaj:nether-pathfinder` and native binaries.
+- **`1.21.4` through `26.4.1`:** Use Baritone's in-tree pure-Java `#5117` elytra pathfinder port (reviewed by babbaj; all 14 Java files under `baritone/process/elytra/pathfinder/**` carry LGPL-3.0-or-later headers), completely excluding `dev.babbaj:nether-pathfinder` and native binaries.
 
-## 35-Target Provenance Table
+## 38-Target Provenance Table
 
 Generated directly from `third_party/baritone/runtimes.json`.
 
@@ -62,6 +62,9 @@ Generated directly from `third_party/baritone/runtimes.json`.
 | `26.4/fabric` | `source-build` | `MMZaini/baritone`, branch `26.4`, PR `cabaletta/baritone#5199` | `85d16b1169ea4889ece8f2d290a66d2ae3fd5b8f` | `baritone-unoptimized-fabric-1.21.0+cma.src.85d16b1.jar` | 942269 | `1D3555E7961670C2B2CB9EDF33EC5EE81A08231EDA7FC2F4F91FA4A2D1C11FCC` | `mmzaini-baritone-26.4-85d16b1.bundle` (`E3356E1BA5A00E0392051A0BC41FA743554EA15D411D1E7EC0D689BC9DE5AFCB`) | unmodified |
 | `26.4/forge` | `source-build` | `MMZaini/baritone`, branch `26.4`, PR `cabaletta/baritone#5199` | `85d16b1169ea4889ece8f2d290a66d2ae3fd5b8f` | `baritone-unoptimized-forge-1.21.0+cma.src.85d16b1.jar` | 943595 | `4973B887A2C93E49CDD2EADCA12E0D0324C063A1E537BC512915E1513701DF40` | `mmzaini-baritone-26.4-85d16b1.bundle` (`E3356E1BA5A00E0392051A0BC41FA743554EA15D411D1E7EC0D689BC9DE5AFCB`) | unmodified |
 | `26.4/neoforge` | `source-build` | `MMZaini/baritone`, branch `26.4`, PR `cabaletta/baritone#5199` | `85d16b1169ea4889ece8f2d290a66d2ae3fd5b8f` | `baritone-unoptimized-neoforge-1.21.0+cma.src.85d16b1.jar` | 943682 | `D6AEE7F0F396A71E6E8DF9DC464A65D8D0670A24798AC00488953E6DED7405F8` | `mmzaini-baritone-26.4-85d16b1.bundle` (`E3356E1BA5A00E0392051A0BC41FA743554EA15D411D1E7EC0D689BC9DE5AFCB`) | unmodified |
+| `26.4.1/fabric` | `source-build` | `MMZaini/baritone`, branch `26.4`, PR `cabaletta/baritone#5199` | `85d16b1169ea4889ece8f2d290a66d2ae3fd5b8f` | `baritone-unoptimized-fabric-1.21.0+cma.src.85d16b1.jar` | 942269 | `1D3555E7961670C2B2CB9EDF33EC5EE81A08231EDA7FC2F4F91FA4A2D1C11FCC` | `mmzaini-baritone-26.4-85d16b1.bundle` (`E3356E1BA5A00E0392051A0BC41FA743554EA15D411D1E7EC0D689BC9DE5AFCB`) | unmodified; reused from `26.4/fabric` |
+| `26.4.1/forge` | `source-build` | `MMZaini/baritone`, branch `26.4`, PR `cabaletta/baritone#5199` | `85d16b1169ea4889ece8f2d290a66d2ae3fd5b8f` | `baritone-unoptimized-forge-1.21.0+cma.src.85d16b1.jar` | 943595 | `4973B887A2C93E49CDD2EADCA12E0D0324C063A1E537BC512915E1513701DF40` | `mmzaini-baritone-26.4-85d16b1.bundle` (`E3356E1BA5A00E0392051A0BC41FA743554EA15D411D1E7EC0D689BC9DE5AFCB`) | unmodified; reused from `26.4/forge` |
+| `26.4.1/neoforge` | `source-build` | `MMZaini/baritone`, branch `26.4`, PR `cabaletta/baritone#5199` | `85d16b1169ea4889ece8f2d290a66d2ae3fd5b8f` | `baritone-unoptimized-neoforge-1.21.0+cma.src.85d16b1.jar` | 943682 | `D6AEE7F0F396A71E6E8DF9DC464A65D8D0670A24798AC00488953E6DED7405F8` | `mmzaini-baritone-26.4-85d16b1.bundle` (`E3356E1BA5A00E0392051A0BC41FA743554EA15D411D1E7EC0D689BC9DE5AFCB`) | unmodified; reused from `26.4/neoforge` |
 
 ### Upstream Release Note (`1.18.2/fabric` and `1.19.2`)
 
@@ -69,9 +72,9 @@ The official `cabaletta/baritone` `v1.8.6` Fabric asset (`baritone-unoptimized-f
 
 The official `cabaletta/baritone` `v1.9.4` Fabric and Forge assets (`baritone-unoptimized-fabric-1.9.4.jar`, `baritone-unoptimized-forge-1.9.4.jar`) also predated GitHub's release-asset `digest` API field (`githubDigest: null` as checked `2026-12-20T17:22:30Z`); their SHA-256 pins in `runtimes.json` are trust-on-first-use pins computed locally on initial download and strictly audited for zero native binaries, zero `dev/babbaj/**`, and zero nested JARs.
 
-### `26.4` Upstream PR Provenance
+### `26.4` / `26.4.1` Upstream PR Provenance
 
-The `26.4/fabric`, `26.4/forge`, and `26.4/neoforge` targets are source-built from audited commit `85d16b1169ea4889ece8f2d290a66d2ae3fd5b8f` on `MMZaini/baritone` branch `26.4` (corresponding-source upstream pull request `https://github.com/cabaletta/baritone/pull/5199`, `cabaletta/baritone#5199`), carrying the pure-Java `#5117` pathfinder and zero CMA patches.
+The `26.4/fabric`, `26.4/forge`, `26.4/neoforge`, `26.4.1/fabric`, `26.4.1/forge`, and `26.4.1/neoforge` targets are source-built from audited commit `85d16b1169ea4889ece8f2d290a66d2ae3fd5b8f` on `MMZaini/baritone` branch `26.4` (corresponding-source upstream pull request `https://github.com/cabaletta/baritone/pull/5199`, `cabaletta/baritone#5199`), carrying the pure-Java `#5117` pathfinder and zero CMA patches. The nested Baritone JARs declare compatible `26.4.1` ranges (`~26.4` on Fabric, `[26.4, 26.5)` on Forge and NeoForge).
 
 ## Rebuilding Embedded Artifacts
 
@@ -85,9 +88,9 @@ From a clean checkout of `cabaletta/baritone` at commit `1d090d4292542f855963aa7
 
 Verify the resulting `build/libs/baritone-unoptimized-forge-1.8.6.jar` SHA-256 against `third_party/baritone/runtimes.json` before updating `vendor/baritone/`.
 
-### Source-Built Edition Targets (`1.20.1` through `26.4`)
+### Source-Built Edition Targets (`1.20.1` through `26.4.1`)
 
-Each of the 31 `source-build` targets is built from its pinned 40-hex commit (cloned from the upstream repository or restored offline from its SHA-256-verified durable `git bundle` archive) using the tracked Gradle init script `third_party/baritone/cma-determinize.init.gradle` (SHA-256 `8F23F62F3290BF5E828F77D2BFBBA82B6BE5EE3A57129C55E25800EB24DD7358`), which registers `:<loader>:cmaUnoptimized` to run Baritone's `Determinizer` over `remapJar` into `dist/baritone-unoptimized-<loader>-<mod_version>.jar`.
+Each of the 34 `source-build` targets is built from its pinned 40-hex commit (cloned from the upstream repository or restored offline from its SHA-256-verified durable `git bundle` archive) using the tracked Gradle init script `third_party/baritone/cma-determinize.init.gradle` (SHA-256 `8F23F62F3290BF5E828F77D2BFBBA82B6BE5EE3A57129C55E25800EB24DD7358`), which registers `:<loader>:cmaUnoptimized` to run Baritone's `Determinizer` over `remapJar` into `dist/baritone-unoptimized-<loader>-<mod_version>.jar`.
 
 1. Clone the pinned repository or durable bundle (`git clone <sourceBundleFile> baritone-src`), check out the exact 40-hex `commit` from the table above, and verify `git rev-parse HEAD` matches.
 2. For `1.20.1`, `1.20.4`, `1.20.6`, or `1.21.1`, apply the tracked exclusion patch from the CMA repository:
