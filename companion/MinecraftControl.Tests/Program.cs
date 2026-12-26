@@ -160,6 +160,7 @@ fake.CorruptHash=false;
 Check(IsError(corrupt) && corrupt["content"]!.AsArray().Count==1,"image SHA-256 mismatch is rejected without returning pixels");
 var detached=Reply(await Tool("minecraft_detach",new JsonObject {["sessionId"]=mcpSession,["gapReview"]="reported"}));
 Check(detached["result"]?["status"]?.ToString()=="RELEASED" && !fake.Owned,"MCP detach releases ownership after reported gaps");
+await MinecraftControl.Tests.MinecraftToolsTests.VerifyAllToolsAndRemainingContracts(tools,Tool,Reply,IsError,key,()=>fake.Owned,Check);
 toServer.Dispose();
 try {await mcpHost.StopAsync(new CancellationTokenSource(5000).Token);}catch(OperationCanceledException) {}
 
