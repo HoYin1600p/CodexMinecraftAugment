@@ -44,6 +44,7 @@ cma mcp config --client claude                   # or: codex, json, all
 - **Protocol:** [`protocol/README.md`](protocol/README.md) · [`protocol/manifest.json`](protocol/manifest.json) (live `/v1/actions` is authoritative)
 - **Tools & Tests:** [`tools/README.md`](tools/README.md) (`mc-check`, `cma-drive`, `mc-logscan`, `mcworld`, `cma-cake-soak`) · [`tests/cma-selftest/README.md`](tests/cma-selftest/README.md) · [`companion/README.md`](companion/README.md)
 - **Releases:** [`history/CHANGE_FINGERPRINTS.md`](history/CHANGE_FINGERPRINTS.md) · [`updates/manifest.json`](updates/manifest.json) · [`JAR_PROVENANCE.md`](JAR_PROVENANCE.md)
+- **Security & Privacy:** [`SECURITY.md`](SECURITY.md) · [`PRIVACY.md`](PRIVACY.md)
 - **Bugs & Gaps:** [GitHub Issues](https://github.com/HoYin1600p/CodexMinecraftAugment/issues) (agents: `cma guide safety`)
 - **Shadow Workspace:** Kept outside Git (`CMA_SHADOW_ROOT` / `CMA_CODEX_WORKSPACES_ROOT` > saved root > `WORKSPACES` > `%LOCALAPPDATA%\codex-workspaces` or `$XDG_DATA_HOME/codex-workspaces`).
 

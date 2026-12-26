@@ -5385,6 +5385,45 @@ class TestMcpServerEndToEnd(unittest.TestCase):
             self.assertIn(f"`{tool_name}`", sec_text, f"SECURITY.md missing guard tool {tool_name}")
         self.assertIn("`minecraft_act`", sec_text)
 
+    def test_privacy_md_and_pyproject_urls_exist(self) -> None:
+        privacy_path = REPO_ROOT / "PRIVACY.md"
+        self.assertTrue(privacy_path.is_file(), "PRIVACY.md must exist at repository root")
+        privacy_text = privacy_path.read_text(encoding="utf-8")
+        for token in (
+            "127.0.0.1",
+            "telemetry",
+            "bridge-token.txt",
+            "--export-root",
+            "CMA-created export",
+            "allowMultiplayerControl = false",
+            "https://github.com/HoYin1600p/CodexMinecraftAugment/issues",
+            "https://github.com/HoYin1600p/CodexMinecraftAugment/security/advisories",
+        ):
+            self.assertIn(token, privacy_text, f"PRIVACY.md missing expected privacy statement: {token}")
+
+        readme_raw = (REPO_ROOT / "README.md").read_bytes()
+        self.assertLessEqual(len(readme_raw), 5_000, "README.md must stay <= 5,000 bytes")
+        readme_text = readme_raw.decode("utf-8")
+        self.assertIn("SECURITY.md", readme_text)
+        self.assertIn("PRIVACY.md", readme_text)
+
+        pyproject_text = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+        if tomllib is not None:
+            urls = tomllib.loads(pyproject_text).get("project", {}).get("urls", {})
+        else:  # pragma: no cover - Python 3.10 fallback
+            urls = {}
+            in_urls = False
+            for raw_line in pyproject_text.splitlines():
+                line = raw_line.strip()
+                if line.startswith("["):
+                    in_urls = line == "[project.urls]"
+                elif in_urls and "=" in line:
+                    k, v = line.split("=", 1)
+                    urls[k.strip()] = v.strip().strip('"')
+        self.assertEqual(urls.get("Homepage"), "https://github.com/HoYin1600p/CodexMinecraftAugment")
+        self.assertEqual(urls.get("Repository"), "https://github.com/HoYin1600p/CodexMinecraftAugment")
+        self.assertEqual(urls.get("Issues"), "https://github.com/HoYin1600p/CodexMinecraftAugment/issues")
+
 
 if __name__ == "__main__":
     unittest.main()
