@@ -478,9 +478,12 @@ class LoopbackHttpTransportTest {
     @Test
     void enforcesRequestBodyLimit() throws Exception {
         restart(new BridgeSettings(0, 1024, 16, 1000, 1200, false));
-        String oversized = "{\"padding\":\"" + "x".repeat(2048) + "\"}";
-
-        assertEquals(413, send("POST", "/v1/actions", oversized, true).statusCode());
+        int[] paddingSizes = {2048, 2048, 65536, 65536, 2048};
+        for (int paddingSize : paddingSizes) {
+            String oversized = "{\"padding\":\"" + "x".repeat(paddingSize) + "\"}";
+            assertEquals(413, send("POST", "/v1/actions", oversized, true).statusCode(),
+                    "Expected clean HTTP 413 for oversized body with padding=" + paddingSize);
+        }
     }
 
     @Test
