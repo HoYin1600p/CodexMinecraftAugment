@@ -5296,7 +5296,7 @@ class TestMcpServerEndToEnd(unittest.TestCase):
             "minecraft_instances": (True, False, True, False),
             "minecraft_attach": (False, False, False, False),
             "minecraft_observe": (True, False, False, False),
-            "minecraft_schema": (True, False, True, False),
+            "minecraft_schema": (False, False, False, False),
             "minecraft_act": (False, True, False, True),
             "minecraft_run": (False, True, False, True),
             "minecraft_wait": (True, False, True, False),

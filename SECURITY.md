@@ -24,8 +24,9 @@ or private local file paths.
   `expected_pid`, `expected_start_time`, and `expected_screen_epoch` guards,
   while `cma_reset` and lifecycle tools require explicit `confirm: true`.
 - **Private shadow-workspace storage:** Runtime registries, tokens, evidence
-  sessions, gap reports, and bounded exports stay inside the external shadow
-  workspace rather than the Git repository.
+  sessions, and gap reports stay inside the external shadow workspace rather
+  than the Git repository. Bounded exports default to `<shadow>/mcp-exports`
+  unless an explicit `--export-root` directory is configured.
 - **Token redaction:** MCP responses and error payloads redact discovered
   bridge and lease tokens before returning output.
 - **No blind retries:** Neither the Python MCP server nor the optional Windows

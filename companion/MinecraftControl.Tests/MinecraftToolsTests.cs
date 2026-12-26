@@ -9,7 +9,7 @@ internal static class MinecraftToolsTests {
             ["minecraft_instances"] = (true, false, true, false),
             ["minecraft_attach"] = (false, false, false, false),
             ["minecraft_observe"] = (true, false, false, false),
-            ["minecraft_schema"] = (true, false, true, false),
+            ["minecraft_schema"] = (false, false, false, false),
             ["minecraft_act"] = (false, true, false, true),
             ["minecraft_run"] = (false, true, false, true),
             ["minecraft_wait"] = (true, false, true, false),
