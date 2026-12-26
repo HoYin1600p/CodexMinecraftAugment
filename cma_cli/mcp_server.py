@@ -1247,7 +1247,7 @@ class CmaMcpServer:
                     "readOnlyHint": False,
                     "destructiveHint": True,
                     "idempotentHint": False,
-                    "openWorldHint": False,
+                    "openWorldHint": True,
                 },
                 "inputSchema": _input_schema(
                     {
@@ -1389,7 +1389,7 @@ class CmaMcpServer:
                     "readOnlyHint": False,
                     "destructiveHint": True,
                     "idempotentHint": False,
-                    "openWorldHint": False,
+                    "openWorldHint": True,
                 },
                 "inputSchema": _input_schema(
                     {
@@ -1412,7 +1412,7 @@ class CmaMcpServer:
                     "readOnlyHint": False,
                     "destructiveHint": True,
                     "idempotentHint": False,
-                    "openWorldHint": False,
+                    "openWorldHint": True,
                 },
                 "inputSchema": _input_schema(
                     {
@@ -1721,7 +1721,7 @@ class CmaMcpServer:
                     "annotations": {
                         "readOnlyHint": False,
                         "destructiveHint": True,
-                        "idempotentHint": True,
+                        "idempotentHint": False,
                         "openWorldHint": False,
                     },
                     "inputSchema": _input_schema(

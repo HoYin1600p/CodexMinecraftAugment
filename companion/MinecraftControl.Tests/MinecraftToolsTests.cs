@@ -8,10 +8,10 @@ internal static class MinecraftToolsTests {
         new Dictionary<string, (bool, bool, bool, bool)> {
             ["minecraft_instances"] = (true, false, true, false),
             ["minecraft_attach"] = (false, false, false, false),
-            ["minecraft_observe"] = (true, false, true, false),
+            ["minecraft_observe"] = (true, false, false, false),
             ["minecraft_schema"] = (true, false, true, false),
-            ["minecraft_act"] = (false, true, false, false),
-            ["minecraft_run"] = (false, true, false, false),
+            ["minecraft_act"] = (false, true, false, true),
+            ["minecraft_run"] = (false, true, false, true),
             ["minecraft_wait"] = (true, false, true, false),
             ["minecraft_stop"] = (false, false, true, false),
             ["minecraft_report_gap"] = (false, false, false, false),
