@@ -710,9 +710,12 @@ class TestMcpServerEndToEnd(unittest.TestCase):
         export_root = self.tmp_root / "approved-exports"
         srv = self._make_server(export_root=export_root)
 
-        # H2 / R2-L4: cma_artifact_read is pure read-only; cma_observe omits readOnlyHint because capture=true writes observation files/history
+        # H2: All 25 Python tools declare explicit 4-hint boolean annotations; cma_artifact_read is pure read-only, while cma_observe/cma_export are non-read-only because capture/export write files
         tools_by_name = {t["name"]: t for t in srv.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]}
-        self.assertNotIn("annotations", tools_by_name["cma_observe"])
+        self.assertEqual(
+            tools_by_name["cma_observe"]["annotations"],
+            {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False, "openWorldHint": False},
+        )
         self.assertIn("writes", tools_by_name["cma_observe"]["description"].lower())
         self.assertTrue(tools_by_name["cma_artifact_read"]["annotations"]["readOnlyHint"])
         for pure_ro in (
@@ -727,8 +730,15 @@ class TestMcpServerEndToEnd(unittest.TestCase):
             "cma_guide",
             "cma_session_status",
         ):
-            self.assertTrue(tools_by_name[pure_ro]["annotations"]["readOnlyHint"], pure_ro)
-        self.assertNotIn("annotations", tools_by_name["cma_export"])
+            self.assertEqual(
+                tools_by_name[pure_ro]["annotations"],
+                {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
+                pure_ro,
+            )
+        self.assertEqual(
+            tools_by_name["cma_export"]["annotations"],
+            {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": False, "openWorldHint": False},
+        )
         self.assertNotIn("save_path", tools_by_name["cma_observe"]["inputSchema"]["properties"])
         self.assertNotIn("save_path", tools_by_name["cma_artifact_read"]["inputSchema"]["properties"])
 
@@ -5234,6 +5244,89 @@ class TestMcpServerEndToEnd(unittest.TestCase):
             self.assertFalse(res_ready["isError"])
             self.assertIs(ready_mock.call_args.kwargs.get("skip_observe"), True)
             self.assertFalse(expected_ws.exists())
+
+    def test_all_mcp_tools_declare_explicit_boolean_annotations_and_descriptions(self) -> None:
+        import re
+
+        hint_keys = ("readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint")
+        expected_python: dict[str, tuple[bool, bool, bool, bool]] = {
+            "cma_instances": (True, False, True, False),
+            "cma_set_default_instance": (False, False, True, False),
+            "cma_status": (True, False, True, False),
+            "cma_actions_list": (True, False, True, False),
+            "cma_action_schema": (True, False, True, False),
+            "cma_call": (False, True, False, False),
+            "cma_events": (True, False, True, False),
+            "cma_observe": (False, False, False, False),
+            "cma_artifacts_list": (True, False, True, False),
+            "cma_artifact_read": (True, False, True, False),
+            "cma_export": (False, True, False, False),
+            "cma_plan_run": (False, True, False, False),
+            "cma_plan_commands": (False, True, False, False),
+            "cma_plan_status": (True, False, True, False),
+            "cma_plan_cancel": (False, False, True, False),
+            "cma_auth_arm": (False, False, True, False),
+            "cma_lease": (False, False, False, False),
+            "cma_reset": (False, True, True, False),
+            "cma_guide": (True, False, True, False),
+            "cma_session_status": (True, False, True, False),
+            "cma_session_event": (False, False, False, False),
+            "cma_session_gap": (False, False, False, False),
+            "cma_instance_launch": (False, False, False, False),
+            "cma_instance_ready": (False, False, False, False),
+            "cma_instance_quit": (False, True, True, False),
+        }
+        srv = self._make_server(allow_lifecycle=True)
+        tools = srv.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
+        by_name = {t["name"]: t for t in tools}
+        self.assertEqual(set(by_name.keys()), set(expected_python.keys()))
+        for name, expected_tuple in expected_python.items():
+            tool = by_name[name]
+            desc = tool.get("description")
+            self.assertIsInstance(desc, str, name)
+            self.assertTrue(desc.strip(), f"Blank description for {name}")
+            ann = tool.get("annotations")
+            self.assertIsInstance(ann, dict, f"Missing annotations for {name}")
+            self.assertEqual(set(ann.keys()), set(hint_keys), name)
+            for key, exp_val in zip(hint_keys, expected_tuple):
+                self.assertIs(type(ann[key]), bool, f"{name}.{key} must be exact bool")
+                self.assertIs(ann[key], exp_val, f"{name}.{key} mismatch")
+
+        expected_csharp: dict[str, tuple[bool, bool, bool, bool]] = {
+            "minecraft_instances": (True, False, True, False),
+            "minecraft_attach": (False, False, False, False),
+            "minecraft_observe": (True, False, True, False),
+            "minecraft_schema": (True, False, True, False),
+            "minecraft_act": (False, True, False, False),
+            "minecraft_run": (False, True, False, False),
+            "minecraft_wait": (True, False, True, False),
+            "minecraft_stop": (False, False, True, False),
+            "minecraft_report_gap": (False, False, False, False),
+            "minecraft_desktop_handoff": (False, False, False, False),
+            "minecraft_detach": (False, False, True, False),
+        }
+        cs_path = REPO_ROOT / "companion" / "MinecraftControl" / "MinecraftTools.cs"
+        cs_text = cs_path.read_text(encoding="utf-8")
+        pattern = re.compile(
+            r'\[McpServerTool\('
+            r'Name="(?P<name>minecraft_[a-z_]+)",'
+            r'ReadOnly=(?P<ro>true|false),'
+            r'Destructive=(?P<dest>true|false),'
+            r'Idempotent=(?P<idem>true|false),'
+            r'OpenWorld=(?P<ow>true|false)'
+            r'\),Description\("(?P<desc>[^"]+)"\)\]'
+        )
+        found_csharp: dict[str, tuple[bool, bool, bool, bool]] = {}
+        for match in pattern.finditer(cs_text):
+            tname = match.group("name")
+            self.assertTrue(match.group("desc").strip(), f"Blank C# description for {tname}")
+            found_csharp[tname] = (
+                match.group("ro") == "true",
+                match.group("dest") == "true",
+                match.group("idem") == "true",
+                match.group("ow") == "true",
+            )
+        self.assertEqual(found_csharp, expected_csharp)
 
 
 if __name__ == "__main__":
