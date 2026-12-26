@@ -18,5 +18,10 @@ dependencies = []
 [project.scripts]
 cma = "cma_cli.cli:main"
 
+[project.urls]
+Homepage = "https://github.com/HoYin1600p/CodexMinecraftAugment"
+Repository = "https://github.com/HoYin1600p/CodexMinecraftAugment"
+Issues = "https://github.com/HoYin1600p/CodexMinecraftAugment/issues"
+
 [tool.setuptools.packages.find]
 include = ["cma_cli*"]

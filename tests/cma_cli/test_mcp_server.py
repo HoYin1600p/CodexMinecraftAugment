@@ -5385,6 +5385,31 @@ class TestMcpServerEndToEnd(unittest.TestCase):
             self.assertIn(f"`{tool_name}`", sec_text, f"SECURITY.md missing guard tool {tool_name}")
         self.assertIn("`minecraft_act`", sec_text)
 
+    def test_privacy_md_and_pyproject_urls_exist(self) -> None:
+        privacy_path = REPO_ROOT / "PRIVACY.md"
+        self.assertTrue(privacy_path.is_file(), "PRIVACY.md must exist at repository root")
+        privacy_text = privacy_path.read_text(encoding="utf-8")
+        for token in (
+            "127.0.0.1",
+            "telemetry",
+            "bridge-token.txt",
+            "--export-root",
+            "allowMultiplayerControl = false",
+        ):
+            self.assertIn(token, privacy_text, f"PRIVACY.md missing expected privacy statement: {token}")
+
+        readme_text = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("SECURITY.md", readme_text)
+        self.assertIn("PRIVACY.md", readme_text)
+
+        pyproject_path = REPO_ROOT / "pyproject.toml"
+        self.assertIsNotNone(tomllib, "Python 3.11+ tomllib required for pyproject validation")
+        pyproject_data = tomllib.loads(pyproject_path.read_text(encoding="utf-8"))
+        urls = pyproject_data.get("project", {}).get("urls", {})
+        self.assertEqual(urls.get("Homepage"), "https://github.com/HoYin1600p/CodexMinecraftAugment")
+        self.assertEqual(urls.get("Repository"), "https://github.com/HoYin1600p/CodexMinecraftAugment")
+        self.assertEqual(urls.get("Issues"), "https://github.com/HoYin1600p/CodexMinecraftAugment/issues")
+
 
 if __name__ == "__main__":
     unittest.main()
