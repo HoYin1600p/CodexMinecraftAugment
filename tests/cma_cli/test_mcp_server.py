@@ -5398,14 +5398,25 @@ class TestMcpServerEndToEnd(unittest.TestCase):
         ):
             self.assertIn(token, privacy_text, f"PRIVACY.md missing expected privacy statement: {token}")
 
-        readme_text = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        readme_raw = (REPO_ROOT / "README.md").read_bytes()
+        self.assertLessEqual(len(readme_raw), 5_000, "README.md must stay <= 5,000 bytes")
+        readme_text = readme_raw.decode("utf-8")
         self.assertIn("SECURITY.md", readme_text)
         self.assertIn("PRIVACY.md", readme_text)
 
-        pyproject_path = REPO_ROOT / "pyproject.toml"
-        self.assertIsNotNone(tomllib, "Python 3.11+ tomllib required for pyproject validation")
-        pyproject_data = tomllib.loads(pyproject_path.read_text(encoding="utf-8"))
-        urls = pyproject_data.get("project", {}).get("urls", {})
+        pyproject_text = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+        if tomllib is not None:
+            urls = tomllib.loads(pyproject_text).get("project", {}).get("urls", {})
+        else:  # pragma: no cover - Python 3.10 fallback
+            urls = {}
+            in_urls = False
+            for raw_line in pyproject_text.splitlines():
+                line = raw_line.strip()
+                if line.startswith("["):
+                    in_urls = line == "[project.urls]"
+                elif in_urls and "=" in line:
+                    k, v = line.split("=", 1)
+                    urls[k.strip()] = v.strip().strip('"')
         self.assertEqual(urls.get("Homepage"), "https://github.com/HoYin1600p/CodexMinecraftAugment")
         self.assertEqual(urls.get("Repository"), "https://github.com/HoYin1600p/CodexMinecraftAugment")
         self.assertEqual(urls.get("Issues"), "https://github.com/HoYin1600p/CodexMinecraftAugment/issues")
