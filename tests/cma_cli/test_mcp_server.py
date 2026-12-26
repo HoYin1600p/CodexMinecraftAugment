@@ -5394,7 +5394,10 @@ class TestMcpServerEndToEnd(unittest.TestCase):
             "telemetry",
             "bridge-token.txt",
             "--export-root",
+            "CMA-created export",
             "allowMultiplayerControl = false",
+            "https://github.com/HoYin1600p/CodexMinecraftAugment/issues",
+            "https://github.com/HoYin1600p/CodexMinecraftAugment/security/advisories",
         ):
             self.assertIn(token, privacy_text, f"PRIVACY.md missing expected privacy statement: {token}")
 

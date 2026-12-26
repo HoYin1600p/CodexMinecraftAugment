@@ -29,8 +29,9 @@ telemetry, analytics, or personal data for the publisher.
 ## Your Choices and Data Retention
 
 - All local data remains under your control. Delete the external shadow
-  workspace directory, `config/cma/bridge-token.txt`, or any configured
-  `--export-root` folder at any time to remove stored state.
+  workspace directory, `config/cma/bridge-token.txt`, or any CMA-created export
+  files under a configured `--export-root` directory (without deleting unrelated
+  files in a shared folder) at any time to remove stored state.
 - Do not include credentials, tokens, or private local paths in public GitHub
   issues.
 
