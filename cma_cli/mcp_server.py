@@ -519,6 +519,21 @@ def _input_schema(
     return schema
 
 
+def _tool_def(
+    name: str,
+    *,
+    description: str,
+    annotations: dict[str, bool],
+    input_schema: dict[str, Any],
+) -> dict[str, Any]:
+    return {
+        "name": name,
+        "description": description,
+        "annotations": dict(annotations),
+        "inputSchema": input_schema,
+    }
+
+
 def _target_props(*, include_session_guard: bool = False) -> dict[str, Any]:
     props: dict[str, Any] = {
         "instance": {
@@ -1139,35 +1154,35 @@ class CmaMcpServer:
 
         # 1. Instances & health
         _reg(
-            {
-                "name": "cma_instances",
-                "description": "Discover Prism Launcher instances, running status, MC version, loader, bridge port, PID, and current MCP default (never exposes tokens).",
-                "annotations": {
+            _tool_def(
+                "cma_instances",
+                description="Discover Prism Launcher instances, running status, MC version, loader, bridge port, PID, and current MCP default (never exposes tokens).",
+                annotations={
                     "readOnlyHint": True,
                     "destructiveHint": False,
                     "idempotentHint": True,
                     "openWorldHint": False,
                 },
-                "inputSchema": _input_schema(
+                input_schema=_input_schema(
                     {
                         "running_only": {"type": "boolean", "description": "If true, return only currently running instances."},
                         "query": {"type": "string", "minLength": 1, "description": "Optional case-insensitive substring filter matching instanceId or display name."},
                     }
                 ),
-            },
+            ),
             self._tool_instances,
         )
         _reg(
-            {
-                "name": "cma_set_default_instance",
-                "description": "Select or clear the default Prism instance ID/name used when bridge tools omit `instance`.",
-                "annotations": {
+            _tool_def(
+                "cma_set_default_instance",
+                description="Select or clear the default Prism instance ID/name used when bridge tools omit `instance`.",
+                annotations={
                     "readOnlyHint": False,
                     "destructiveHint": False,
                     "idempotentHint": True,
                     "openWorldHint": False,
                 },
-                "inputSchema": _input_schema(
+                input_schema=_input_schema(
                     {
                         "instance": {
                             "type": ["string", "null"],
@@ -1175,36 +1190,36 @@ class CmaMcpServer:
                         },
                     }
                 ),
-            },
+            ),
             self._tool_set_default_instance,
         )
         _reg(
-            {
-                "name": "cma_status",
-                "description": "Query live bridge /v1/health, /v1/status (armed, multiplayer gate, queue, PlayerSafety, recentIncidents), /v1/control capability, and local TOML summary.",
-                "annotations": {
+            _tool_def(
+                "cma_status",
+                description="Query live bridge /v1/health, /v1/status (armed, multiplayer gate, queue, PlayerSafety, recentIncidents), /v1/control capability, and local TOML summary.",
+                annotations={
                     "readOnlyHint": True,
                     "destructiveHint": False,
                     "idempotentHint": True,
                     "openWorldHint": False,
                 },
-                "inputSchema": _input_schema(_target_props()),
-            },
+                input_schema=_input_schema(_target_props()),
+            ),
             self._tool_status,
         )
 
         # 2. Action discovery & dispatch
         _reg(
-            {
-                "name": "cma_actions_list",
-                "description": "List or search CMA actions from authoritative live /v1/actions (or explicit offline=true + edition fallback to protocol/*.json).",
-                "annotations": {
+            _tool_def(
+                "cma_actions_list",
+                description="List or search CMA actions from authoritative live /v1/actions (or explicit offline=true + edition fallback to protocol/*.json).",
+                annotations={
                     "readOnlyHint": True,
                     "destructiveHint": False,
                     "idempotentHint": True,
                     "openWorldHint": False,
                 },
-                "inputSchema": _input_schema(
+                input_schema=_input_schema(
                     {
                         **_target_props(),
                         "category": {"type": "string", "minLength": 1, "description": "Optional prefix/category filter (e.g. 'world', 'screen', 'vault')."},
@@ -1214,20 +1229,20 @@ class CmaMcpServer:
                         "edition": {"type": "string", "minLength": 1, "description": "Offline edition key (e.g. 'root-1.18.2', '26.1') when offline=true."},
                     }
                 ),
-            },
+            ),
             self._tool_actions_list,
         )
         _reg(
-            {
-                "name": "cma_action_schema",
-                "description": "Fetch full argument schema, constraints, and defaults for one CMA action (live /v1/actions/{name} or explicit offline=true).",
-                "annotations": {
+            _tool_def(
+                "cma_action_schema",
+                description="Fetch full argument schema, constraints, and defaults for one CMA action (live /v1/actions/{name} or explicit offline=true).",
+                annotations={
                     "readOnlyHint": True,
                     "destructiveHint": False,
                     "idempotentHint": True,
                     "openWorldHint": False,
                 },
-                "inputSchema": _input_schema(
+                input_schema=_input_schema(
                     {
                         **_target_props(),
                         "action": {"type": "string", "minLength": 1, "description": "Exact CMA action name (e.g. 'screen.inspect', 'world.use.block')."},
@@ -1236,20 +1251,20 @@ class CmaMcpServer:
                     },
                     required=["action"],
                 ),
-            },
+            ),
             self._tool_action_schema,
         )
         _reg(
-            {
-                "name": "cma_call",
-                "description": "Submit any allowlisted non-lifecycle CMA action and wait for terminal result + attached PlayerSafety incidents. Never auto-arms; reserves `client.quit` for `cma_instance_quit`.",
-                "annotations": {
+            _tool_def(
+                "cma_call",
+                description="Submit any allowlisted non-lifecycle CMA action and wait for terminal result + attached PlayerSafety incidents. Never auto-arms; reserves `client.quit` for `cma_instance_quit`.",
+                annotations={
                     "readOnlyHint": False,
                     "destructiveHint": True,
                     "idempotentHint": False,
                     "openWorldHint": True,
                 },
-                "inputSchema": _input_schema(
+                input_schema=_input_schema(
                     {
                         **_target_props(include_session_guard=True),
                         "action": {"type": "string", "minLength": 1, "description": "Exact CMA action name."},
@@ -1261,20 +1276,20 @@ class CmaMcpServer:
                     },
                     required=["action"],
                 ),
-            },
+            ),
             self._tool_call,
         )
         _reg(
-            {
-                "name": "cma_events",
-                "description": "Poll bridge events from GET /v1/events with optional bounded long-poll waitMillis.",
-                "annotations": {
+            _tool_def(
+                "cma_events",
+                description="Poll bridge events from GET /v1/events with optional bounded long-poll waitMillis.",
+                annotations={
                     "readOnlyHint": True,
                     "destructiveHint": False,
                     "idempotentHint": True,
                     "openWorldHint": False,
                 },
-                "inputSchema": _input_schema(
+                input_schema=_input_schema(
                     {
                         **_target_props(),
                         "after": {"type": "integer", "minimum": 0, "maximum": 9007199254740991, "description": "Return events strictly after this sequence number (default 0)."},
@@ -1282,22 +1297,22 @@ class CmaMcpServer:
                         "wait_millis": {"type": "integer", "minimum": 0, "maximum": 60000, "description": "Optional long-poll wait in ms (0..60000, clamped to bridge maxEventWaitMillis, default 0)."},
                     }
                 ),
-            },
+            ),
             self._tool_events,
         )
 
         # 3. Observation, artifacts & bounded export
         _reg(
-            {
-                "name": "cma_observe",
-                "description": "Read latest observation metadata and optional frame-matched inline JPEG screenshot (MCP ImageContent, SHA-256 verified, bounded by --max-image-bytes). When capture=true, triggers observe.capture which writes latest.jpg, latest.json, and capture history.",
-                "annotations": {
+            _tool_def(
+                "cma_observe",
+                description="Read latest observation metadata and optional frame-matched inline JPEG screenshot (MCP ImageContent, SHA-256 verified, bounded by --max-image-bytes). When capture=true, triggers observe.capture which writes latest.jpg, latest.json, and capture history.",
+                annotations={
                     "readOnlyHint": False,
                     "destructiveHint": False,
                     "idempotentHint": False,
                     "openWorldHint": False,
                 },
-                "inputSchema": _input_schema(
+                input_schema=_input_schema(
                     {
                         **_target_props(),
                         "capture": {"type": "boolean", "description": "If true, submit observe.capture (writes observation files/history) before reading latest observation (default false)."},
@@ -1306,40 +1321,40 @@ class CmaMcpServer:
                         "include_image": {"type": "boolean", "description": "If true, attach frame-matched JPEG as native MCP ImageContent (default false)."},
                     }
                 ),
-            },
+            ),
             self._tool_observe,
         )
         _reg(
-            {
-                "name": "cma_artifacts_list",
-                "description": "List approved bridge artifacts (screenshots, hover captures, diagnostics) from GET /v1/artifacts.",
-                "annotations": {
+            _tool_def(
+                "cma_artifacts_list",
+                description="List approved bridge artifacts (screenshots, hover captures, diagnostics) from GET /v1/artifacts.",
+                annotations={
                     "readOnlyHint": True,
                     "destructiveHint": False,
                     "idempotentHint": True,
                     "openWorldHint": False,
                 },
-                "inputSchema": _input_schema(
+                input_schema=_input_schema(
                     {
                         **_target_props(),
                         "category": {"type": "string", "minLength": 1, "description": "Optional artifact category filter."},
                         "limit": {"type": "integer", "minimum": 1, "maximum": 512, "description": "Maximum artifacts to return (1..512, default 128)."},
                     }
                 ),
-            },
+            ),
             self._tool_artifacts_list,
         )
         _reg(
-            {
-                "name": "cma_artifact_read",
-                "description": "Read-only bounded fetch of an approved bridge artifact (inline MCP ImageContent for images or bounded text). Reports `verified=true` only when checked against `expected_sha256` or a bridge SHA-256 header.",
-                "annotations": {
+            _tool_def(
+                "cma_artifact_read",
+                description="Read-only bounded fetch of an approved bridge artifact (inline MCP ImageContent for images or bounded text). Reports `verified=true` only when checked against `expected_sha256` or a bridge SHA-256 header.",
+                annotations={
                     "readOnlyHint": True,
                     "destructiveHint": False,
                     "idempotentHint": True,
                     "openWorldHint": False,
                 },
-                "inputSchema": _input_schema(
+                input_schema=_input_schema(
                     {
                         **_target_props(),
                         "artifact_id": {"type": "string", "minLength": 64, "maxLength": 64, "description": "64-hex artifact ID from cma_artifacts_list or action result."},
@@ -1348,20 +1363,20 @@ class CmaMcpServer:
                     },
                     required=["artifact_id"],
                 ),
-            },
+            ),
             self._tool_artifact_read,
         )
         _reg(
-            {
-                "name": "cma_export",
-                "description": "Stream an observation screenshot or bridge artifact to a relative path inside the approved shadow export root (`<shadow>/mcp-exports` or `--export-root`). Defaults to create-new (`overwrite=false`) and requires verified SHA-256 for artifacts unless `allow_unverified=true`.",
-                "annotations": {
+            _tool_def(
+                "cma_export",
+                description="Stream an observation screenshot or bridge artifact to a relative path inside the approved shadow export root (`<shadow>/mcp-exports` or `--export-root`). Defaults to create-new (`overwrite=false`) and requires verified SHA-256 for artifacts unless `allow_unverified=true`.",
+                annotations={
                     "readOnlyHint": False,
                     "destructiveHint": True,
                     "idempotentHint": False,
                     "openWorldHint": False,
                 },
-                "inputSchema": _input_schema(
+                input_schema=_input_schema(
                     {
                         **_target_props(),
                         "kind": {"type": "string", "enum": ["observation", "artifact"], "description": "Whether to export the latest observation JPEG or a bridge artifact."},
@@ -1376,22 +1391,22 @@ class CmaMcpServer:
                     },
                     required=["kind", "relative_path"],
                 ),
-            },
+            ),
             self._tool_export,
         )
 
         # 4. Native plans & command batches
         _reg(
-            {
-                "name": "cma_plan_run",
-                "description": "Submit a native CMA plan (POST /v1/plans) and optionally wait for terminal completion (reserves `client.quit` for `cma_instance_quit`).",
-                "annotations": {
+            _tool_def(
+                "cma_plan_run",
+                description="Submit a native CMA plan (POST /v1/plans) and optionally wait for terminal completion (reserves `client.quit` for `cma_instance_quit`).",
+                annotations={
                     "readOnlyHint": False,
                     "destructiveHint": True,
                     "idempotentHint": False,
                     "openWorldHint": True,
                 },
-                "inputSchema": _input_schema(
+                input_schema=_input_schema(
                     {
                         **_target_props(include_session_guard=True),
                         "plan": {"type": "object", "description": "Native plan JSON object (name, steps, optional cleanup/retry)."},
@@ -1401,20 +1416,20 @@ class CmaMcpServer:
                     },
                     required=["plan"],
                 ),
-            },
+            ),
             self._tool_plan_run,
         )
         _reg(
-            {
-                "name": "cma_plan_commands",
-                "description": "Run an inline batch of Minecraft slash commands via chunked native plans (<60 KiB per chunk, automatic 429 pacing).",
-                "annotations": {
+            _tool_def(
+                "cma_plan_commands",
+                description="Run an inline batch of Minecraft slash commands via chunked native plans (<60 KiB per chunk, automatic 429 pacing).",
+                annotations={
                     "readOnlyHint": False,
                     "destructiveHint": True,
                     "idempotentHint": False,
                     "openWorldHint": True,
                 },
-                "inputSchema": _input_schema(
+                input_schema=_input_schema(
                     {
                         **_target_props(include_session_guard=True),
                         "commands": {
@@ -1431,20 +1446,20 @@ class CmaMcpServer:
                     },
                     required=["commands"],
                 ),
-            },
+            ),
             self._tool_plan_commands,
         )
         _reg(
-            {
-                "name": "cma_plan_status",
-                "description": "List recent plans or inspect one plan snapshot (and optionally its events).",
-                "annotations": {
+            _tool_def(
+                "cma_plan_status",
+                description="List recent plans or inspect one plan snapshot (and optionally its events).",
+                annotations={
                     "readOnlyHint": True,
                     "destructiveHint": False,
                     "idempotentHint": True,
                     "openWorldHint": False,
                 },
-                "inputSchema": _input_schema(
+                input_schema=_input_schema(
                     {
                         **_target_props(),
                         "plan_id": {"type": "string", "minLength": 1, "description": "Optional plan UUID; omit to list recent plans."},
@@ -1454,62 +1469,62 @@ class CmaMcpServer:
                         "wait_millis": {"type": "integer", "minimum": 0, "maximum": 60000, "description": "Optional long-poll wait ms on single plan snapshot (0..60000, default 0)."},
                     }
                 ),
-            },
+            ),
             self._tool_plan_status,
         )
         _reg(
-            {
-                "name": "cma_plan_cancel",
-                "description": "Request cooperative cancellation of an active native plan (POST /v1/plans/{id}/cancel).",
-                "annotations": {
+            _tool_def(
+                "cma_plan_cancel",
+                description="Request cooperative cancellation of an active native plan (POST /v1/plans/{id}/cancel).",
+                annotations={
                     "readOnlyHint": False,
                     "destructiveHint": True,
                     "idempotentHint": True,
                     "openWorldHint": False,
                 },
-                "inputSchema": _input_schema(
+                input_schema=_input_schema(
                     {
                         **_target_props(),
                         "plan_id": {"type": "string", "minLength": 1, "description": "Plan UUID to cancel."},
                     },
                     required=["plan_id"],
                 ),
-            },
+            ),
             self._tool_plan_cancel,
         )
 
         # 5. Auth, lease & emergency reset
         _reg(
-            {
-                "name": "cma_auth_arm",
-                "description": "Explicitly arm or disarm the running loopback bridge (POST /v1/auth/arm|disarm). Respects local allowMultiplayerControl=false gate.",
-                "annotations": {
+            _tool_def(
+                "cma_auth_arm",
+                description="Explicitly arm or disarm the running loopback bridge (POST /v1/auth/arm|disarm). Respects local allowMultiplayerControl=false gate.",
+                annotations={
                     "readOnlyHint": False,
                     "destructiveHint": False,
                     "idempotentHint": True,
                     "openWorldHint": False,
                 },
-                "inputSchema": _input_schema(
+                input_schema=_input_schema(
                     {
                         **_target_props(include_session_guard=True),
                         "action": {"type": "string", "enum": ["arm", "disarm"], "description": "Whether to arm or disarm the bridge."},
                     },
                     required=["action"],
                 ),
-            },
+            ),
             self._tool_auth_arm,
         )
         _reg(
-            {
-                "name": "cma_lease",
-                "description": "Manage root Forge 1.18.2 background-control leases (/v1/control) using private handles only (raw leaseToken is never returned).",
-                "annotations": {
+            _tool_def(
+                "cma_lease",
+                description="Manage root Forge 1.18.2 background-control leases (/v1/control) using private handles only (raw leaseToken is never returned).",
+                annotations={
                     "readOnlyHint": False,
                     "destructiveHint": True,
                     "idempotentHint": False,
                     "openWorldHint": False,
                 },
-                "inputSchema": _input_schema(
+                input_schema=_input_schema(
                     {
                         **_target_props(include_session_guard=True),
                         "operation": {"type": "string", "enum": ["status", "claim", "renew", "release"], "description": "Lease operation."},
@@ -1518,78 +1533,78 @@ class CmaMcpServer:
                     },
                     required=["operation"],
                 ),
-            },
+            ),
             self._tool_lease,
         )
         _reg(
-            {
-                "name": "cma_reset",
-                "description": "Emergency stop (POST /v1/reset): cancels active/queued work, releases all CMA input, stops Baritone (all editions). Strictly requires confirm=true.",
-                "annotations": {
+            _tool_def(
+                "cma_reset",
+                description="Emergency stop (POST /v1/reset): cancels active/queued work, releases all CMA input, stops Baritone (all editions). Strictly requires confirm=true.",
+                annotations={
                     "readOnlyHint": False,
                     "destructiveHint": True,
                     "idempotentHint": False,
                     "openWorldHint": False,
                 },
-                "inputSchema": _input_schema(
+                input_schema=_input_schema(
                     {
                         **_target_props(include_session_guard=True),
                         "confirm": {"type": "boolean", "description": "Must be explicitly true to execute emergency reset."},
                     },
                     required=["confirm"],
                 ),
-            },
+            ),
             self._tool_reset,
         )
 
         # 6. Offline guides
         _reg(
-            {
-                "name": "cma_guide",
-                "description": "Read, list, or search built-in concise offline CMA guides (`commands`, `mcp`, `plans`, `testing`, `safety`, etc.).",
-                "annotations": {
+            _tool_def(
+                "cma_guide",
+                description="Read, list, or search built-in concise offline CMA guides (`commands`, `mcp`, `plans`, `testing`, `safety`, etc.).",
+                annotations={
                     "readOnlyHint": True,
                     "destructiveHint": False,
                     "idempotentHint": True,
                     "openWorldHint": False,
                 },
-                "inputSchema": _input_schema(
+                input_schema=_input_schema(
                     {
                         "action": {"type": "string", "enum": ["list", "read", "search"], "description": "Operation (default 'list')."},
                         "topic": {"type": "string", "minLength": 1, "description": "Topic name when action='read'."},
                         "query": {"type": "string", "minLength": 1, "description": "Search query when action='search'."},
                     }
                 ),
-            },
+            ),
             self._tool_guide,
         )
 
         # 7. Evidence session tools (read status + log events/gaps into an existing active session)
         _reg(
-            {
-                "name": "cma_session_status",
-                "description": "Check active CMA evidence session status for the current context (read-only).",
-                "annotations": {
+            _tool_def(
+                "cma_session_status",
+                description="Check active CMA evidence session status for the current context (read-only).",
+                annotations={
                     "readOnlyHint": True,
                     "destructiveHint": False,
                     "idempotentHint": True,
                     "openWorldHint": False,
                 },
-                "inputSchema": _input_schema({}),
-            },
+                input_schema=_input_schema({}),
+            ),
             self._tool_session_status,
         )
         _reg(
-            {
-                "name": "cma_session_event",
-                "description": "Append a structured event (source, change, test, decision, note, finding, handoff) to the active CMA evidence session.",
-                "annotations": {
+            _tool_def(
+                "cma_session_event",
+                description="Append a structured event (source, change, test, decision, note, finding, handoff) to the active CMA evidence session.",
+                annotations={
                     "readOnlyHint": False,
                     "destructiveHint": False,
                     "idempotentHint": False,
                     "openWorldHint": False,
                 },
-                "inputSchema": _input_schema(
+                input_schema=_input_schema(
                     {
                         "type": {
                             "type": "string",
@@ -1602,20 +1617,20 @@ class CmaMcpServer:
                     },
                     required=["type", "message"],
                 ),
-            },
+            ),
             self._tool_session_event,
         )
         _reg(
-            {
-                "name": "cma_session_gap",
-                "description": "File a private CMA workflow-gap report into the active evidence session. New gaps require task, phase, expected, actual, and attempted (non-empty); cma_version defaults to the running CMA version and update_status defaults to 'not-checked' when omitted. Repeat gaps with repeat_of (prior gap UUID) require actual and inherit omitted fields.",
-                "annotations": {
+            _tool_def(
+                "cma_session_gap",
+                description="File a private CMA workflow-gap report into the active evidence session. New gaps require task, phase, expected, actual, and attempted (non-empty); cma_version defaults to the running CMA version and update_status defaults to 'not-checked' when omitted. Repeat gaps with repeat_of (prior gap UUID) require actual and inherit omitted fields.",
+                annotations={
                     "readOnlyHint": False,
                     "destructiveHint": False,
                     "idempotentHint": False,
                     "openWorldHint": False,
                 },
-                "inputSchema": _input_schema(
+                input_schema=_input_schema(
                     {
                         "task": {"type": "string", "minLength": 1, "description": "Intended task being performed (required for new gaps)."},
                         "phase": {
@@ -1658,23 +1673,23 @@ class CmaMcpServer:
                     },
                     required=["actual"],
                 ),
-            },
+            ),
             self._tool_session_gap,
         )
 
         # 8. Gated Prism lifecycle tools (ONLY exposed & callable when --allow-lifecycle is explicitly passed!)
         if self.allow_lifecycle:
             _reg(
-                {
-                    "name": "cma_instance_launch",
-                    "description": "[GATED --allow-lifecycle] Launch an authorized Prism instance via PrismLauncher --launch. Requires confirm=true.",
-                    "annotations": {
+                _tool_def(
+                    "cma_instance_launch",
+                    description="[GATED --allow-lifecycle] Launch an authorized Prism instance via PrismLauncher --launch. Requires confirm=true.",
+                    annotations={
                         "readOnlyHint": False,
                         "destructiveHint": False,
                         "idempotentHint": False,
                         "openWorldHint": True,
                     },
-                    "inputSchema": _input_schema(
+                    input_schema=_input_schema(
                         {
                             "instance": {"type": "string", "minLength": 1, "pattern": _NON_BLANK_PATTERN, "description": "Prism instance folder ID or exact display name."},
                             "confirm": {"type": "boolean", "description": "Must be explicitly true (confirms owner authorization for launching this instance)."},
@@ -1685,20 +1700,20 @@ class CmaMcpServer:
                         },
                         required=["instance", "confirm"],
                     ),
-                },
+                ),
                 self._tool_instance_launch,
             )
             _reg(
-                {
-                    "name": "cma_instance_ready",
-                    "description": "[GATED --allow-lifecycle] Ensure an authorized Prism instance is running with a live bridge, optionally entering or creating a world.",
-                    "annotations": {
+                _tool_def(
+                    "cma_instance_ready",
+                    description="[GATED --allow-lifecycle] Ensure an authorized Prism instance is running with a live bridge, optionally entering or creating a world.",
+                    annotations={
                         "readOnlyHint": False,
                         "destructiveHint": False,
                         "idempotentHint": False,
                         "openWorldHint": True,
                     },
-                    "inputSchema": _input_schema(
+                    input_schema=_input_schema(
                         {
                             "instance": {"type": "string", "minLength": 1, "pattern": _NON_BLANK_PATTERN, "description": "Prism instance folder ID or exact display name."},
                             "confirm": {"type": "boolean", "description": "Must be explicitly true (confirms owner authorization for launching/readying this instance)."},
@@ -1711,20 +1726,20 @@ class CmaMcpServer:
                         },
                         required=["instance", "confirm"],
                     ),
-                },
+                ),
                 self._tool_instance_ready,
             )
             _reg(
-                {
-                    "name": "cma_instance_quit",
-                    "description": "[GATED --allow-lifecycle] Gracefully quit a running Prism instance via client.quit and verify exact PID exit (never force-kills). Requires confirm=true.",
-                    "annotations": {
+                _tool_def(
+                    "cma_instance_quit",
+                    description="[GATED --allow-lifecycle] Gracefully quit a running Prism instance via client.quit and verify exact PID exit (never force-kills). Requires confirm=true.",
+                    annotations={
                         "readOnlyHint": False,
                         "destructiveHint": True,
                         "idempotentHint": False,
                         "openWorldHint": False,
                     },
-                    "inputSchema": _input_schema(
+                    input_schema=_input_schema(
                         {
                             "instance": {"type": "string", "minLength": 1, "pattern": _NON_BLANK_PATTERN, "description": "Prism instance folder ID or exact display name."},
                             "confirm": {"type": "boolean", "description": "Must be explicitly true (confirms owner authorization to quit this client)."},
@@ -1734,7 +1749,7 @@ class CmaMcpServer:
                         },
                         required=["instance", "confirm"],
                     ),
-                },
+                ),
                 self._tool_instance_quit,
             )
 
