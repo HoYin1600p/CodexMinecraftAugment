@@ -5264,9 +5264,9 @@ class TestMcpServerEndToEnd(unittest.TestCase):
             "cma_plan_run": (False, True, False, True),
             "cma_plan_commands": (False, True, False, True),
             "cma_plan_status": (True, False, True, False),
-            "cma_plan_cancel": (False, False, True, False),
+            "cma_plan_cancel": (False, True, True, False),
             "cma_auth_arm": (False, False, True, False),
-            "cma_lease": (False, False, False, False),
+            "cma_lease": (False, True, False, False),
             "cma_reset": (False, True, True, False),
             "cma_guide": (True, False, True, False),
             "cma_session_status": (True, False, True, False),
@@ -5299,11 +5299,11 @@ class TestMcpServerEndToEnd(unittest.TestCase):
             "minecraft_schema": (False, False, False, False),
             "minecraft_act": (False, True, False, True),
             "minecraft_run": (False, True, False, True),
-            "minecraft_wait": (True, False, True, False),
-            "minecraft_stop": (False, False, True, False),
+            "minecraft_wait": (False, False, False, False),
+            "minecraft_stop": (False, True, True, False),
             "minecraft_report_gap": (False, False, False, False),
-            "minecraft_desktop_handoff": (False, False, False, False),
-            "minecraft_detach": (False, False, True, False),
+            "minecraft_desktop_handoff": (False, True, False, False),
+            "minecraft_detach": (False, True, False, False),
         }
         cs_path = REPO_ROOT / "companion" / "MinecraftControl" / "MinecraftTools.cs"
         cs_text = cs_path.read_text(encoding="utf-8")

@@ -1463,7 +1463,7 @@ class CmaMcpServer:
                 "description": "Request cooperative cancellation of an active native plan (POST /v1/plans/{id}/cancel).",
                 "annotations": {
                     "readOnlyHint": False,
-                    "destructiveHint": False,
+                    "destructiveHint": True,
                     "idempotentHint": True,
                     "openWorldHint": False,
                 },
@@ -1505,7 +1505,7 @@ class CmaMcpServer:
                 "description": "Manage root Forge 1.18.2 background-control leases (/v1/control) using private handles only (raw leaseToken is never returned).",
                 "annotations": {
                     "readOnlyHint": False,
-                    "destructiveHint": False,
+                    "destructiveHint": True,
                     "idempotentHint": False,
                     "openWorldHint": False,
                 },

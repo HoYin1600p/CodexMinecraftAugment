@@ -12,11 +12,11 @@ internal static class MinecraftToolsTests {
             ["minecraft_schema"] = (false, false, false, false),
             ["minecraft_act"] = (false, true, false, true),
             ["minecraft_run"] = (false, true, false, true),
-            ["minecraft_wait"] = (true, false, true, false),
-            ["minecraft_stop"] = (false, false, true, false),
+            ["minecraft_wait"] = (false, false, false, false),
+            ["minecraft_stop"] = (false, true, true, false),
             ["minecraft_report_gap"] = (false, false, false, false),
-            ["minecraft_desktop_handoff"] = (false, false, false, false),
-            ["minecraft_detach"] = (false, false, true, false),
+            ["minecraft_desktop_handoff"] = (false, true, false, false),
+            ["minecraft_detach"] = (false, true, false, false),
         };
 
     public static async Task VerifyAllToolsAndRemainingContracts(
