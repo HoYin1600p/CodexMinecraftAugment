@@ -1528,7 +1528,7 @@ class CmaMcpServer:
                 "annotations": {
                     "readOnlyHint": False,
                     "destructiveHint": True,
-                    "idempotentHint": True,
+                    "idempotentHint": False,
                     "openWorldHint": False,
                 },
                 "inputSchema": _input_schema(

@@ -79,7 +79,7 @@ public sealed class MinecraftTools(PipeClient client) {
         ObjectRequired(plan,"plan") is {} invalid?Task.FromResult(invalid):Invoke("run",new {sessionId,plan,requestId,deadlineSeconds},ct);
     [McpServerTool(Name="minecraft_wait",ReadOnly=false,Destructive=false,Idempotent=false,OpenWorld=false),Description("Wait once for this session's job, up to 30 seconds; returns compact current/terminal state. Prefer this over repeated polling.")]
     public Task<CallToolResult> Wait(string sessionId,string jobId,int timeoutSeconds=30,CancellationToken ct=default)=>Invoke("wait",new {sessionId,jobId,timeoutSeconds},ct);
-    [McpServerTool(Name="minecraft_stop",ReadOnly=false,Destructive=true,Idempotent=true,OpenWorld=false),Description("Cancel the owned job, release virtual input and verify cleanup. Does not kill Minecraft. Reattachment is required before further mutations.")]
+    [McpServerTool(Name="minecraft_stop",ReadOnly=false,Destructive=true,Idempotent=false,OpenWorld=false),Description("Cancel the owned job, release virtual input and verify cleanup. Does not kill Minecraft. Reattachment is required before further mutations.")]
     public Task<CallToolResult> Stop(string sessionId,CancellationToken ct)=>Invoke("stop",new {sessionId},ct);
     [McpServerTool(Name="minecraft_report_gap",ReadOnly=false,Destructive=false,Idempotent=false,OpenWorld=false),Description("Immediately file a private CMA workflow limitation even when no Windows control was used. All reports stay in the shadow workspace. Do not put credentials in reports.")]
     public Task<CallToolResult> ReportGap(string sessionId,string expected,string actual,string attemptedRoute,CancellationToken ct)=>Invoke("report_gap",new {sessionId,expected,actual,attemptedRoute},ct);
