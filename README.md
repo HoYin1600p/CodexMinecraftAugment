@@ -1,7 +1,5 @@
 # Codex Minecraft Augment (CMA)
 
-[![M8ven Score](https://m8ven.ai/badge/mcp/hoyin1600p/codexminecraftaugment)](https://m8ven.ai/mcp/hoyin1600p/codexminecraftaugment?s=readme)
-
 CMA (`0.3.34`) is a client-only Minecraft mod with a zero-dependency Python 3.10+ CLI (`cma`) and stdio MCP server (`cma mcp`) for **Windows, Linux, and macOS**. Coding agents and scripts drive real clients over an authenticated IPv4 loopback (`127.0.0.1`) HTTP/1.1 bridge (off/disarmed by default; 256-bit Bearer token in `config/cma/bridge-token.txt`; `allowMultiplayerControl = false`).
 
 ## Supported Targets
@@ -52,3 +50,5 @@ cma mcp config --client claude                   # or: codex, json, all
 ## License
 
 GPL-3.0 (`HoYin1600p`, [`LICENSE`](LICENSE)). Composite-control and state APIs were designed after auditing [Codex Client Control](https://github.com/q761070659/Codex-Client-Control) ([`third_party/codex-client-control/AUDIT.md`](third_party/codex-client-control/AUDIT.md)).
+
+[![M8ven Score](https://m8ven.ai/badge/mcp/hoyin1600p/codexminecraftaugment)](https://m8ven.ai/mcp/hoyin1600p/codexminecraftaugment?s=readme)
