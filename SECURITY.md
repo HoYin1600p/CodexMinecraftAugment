@@ -15,14 +15,20 @@ or private local file paths.
   `127.0.0.1` and requires a per-instance bearer token stored outside tracked
   repository files.
 - **Default-off multiplayer control:** Bridge actions are blocked on
-  multiplayer servers unless local configuration explicitly enables
-  `allowMultiplayerControl = true`.
+  multiplayer servers by default (`allowMultiplayerControl = false`) unless
+  local configuration explicitly sets `allowMultiplayerControl = true`.
 - **Opt-in Prism lifecycle tools:** The Python MCP server (`cma mcp`) hides and
   blocks instance launch, ready, and quit tools unless `--allow-lifecycle` is
   explicitly passed.
-- **Fail-closed safety guards:** Mutating MCP operations support optional
-  `expected_pid`, `expected_start_time`, and `expected_screen_epoch` guards,
-  while `cma_reset` and lifecycle tools require explicit `confirm: true`.
+- **Fail-closed safety guards:** Guard parameters apply only to the tools
+  whose schemas declare them (other tools do not enforce them):
+  - `expected_pid` and `expected_start_time`: `cma_call`, `cma_plan_run`,
+    `cma_plan_commands`, `cma_auth_arm`, `cma_lease`, `cma_reset`, and
+    `cma_instance_quit`.
+  - `expected_screen_epoch` (companion `screenEpoch`): `cma_call` and
+    `minecraft_act` for GUI mutations.
+  - `confirm: true`: required on `cma_reset`, `cma_instance_launch`,
+    `cma_instance_ready`, and `cma_instance_quit`.
 - **Private shadow-workspace storage:** Runtime registries, tokens, evidence
   sessions, and gap reports stay inside the external shadow workspace rather
   than the Git repository. Bounded exports default to `<shadow>/mcp-exports`

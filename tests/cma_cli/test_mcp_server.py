@@ -5273,7 +5273,7 @@ class TestMcpServerEndToEnd(unittest.TestCase):
             "cma_session_event": (False, False, False, False),
             "cma_session_gap": (False, False, False, False),
             "cma_instance_launch": (False, False, False, True),
-            "cma_instance_ready": (False, False, False, False),
+            "cma_instance_ready": (False, False, False, True),
             "cma_instance_quit": (False, True, False, False),
         }
         srv = self._make_server(allow_lifecycle=True)
@@ -5295,7 +5295,7 @@ class TestMcpServerEndToEnd(unittest.TestCase):
         expected_csharp: dict[str, tuple[bool, bool, bool, bool]] = {
             "minecraft_instances": (True, False, True, False),
             "minecraft_attach": (False, False, False, False),
-            "minecraft_observe": (True, False, False, False),
+            "minecraft_observe": (False, False, False, False),
             "minecraft_schema": (False, False, False, False),
             "minecraft_act": (False, True, False, True),
             "minecraft_run": (False, True, False, True),
@@ -5327,6 +5327,63 @@ class TestMcpServerEndToEnd(unittest.TestCase):
                 match.group("ow") == "true",
             )
         self.assertEqual(found_csharp, expected_csharp)
+
+    def test_security_md_matches_mcp_tool_guard_schemas(self) -> None:
+        sec_path = REPO_ROOT / "SECURITY.md"
+        self.assertTrue(sec_path.is_file(), "SECURITY.md must exist at repository root")
+        sec_text = sec_path.read_text(encoding="utf-8")
+        for token in (
+            "127.0.0.1",
+            "allowMultiplayerControl = false",
+            "--allow-lifecycle",
+            "--export-root",
+            "do not enforce them",
+        ):
+            self.assertIn(token, sec_text, f"SECURITY.md missing expected contract text: {token}")
+
+        srv = self._make_server(allow_lifecycle=True)
+        tools = srv.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
+
+        pid_tools = {
+            t["name"]
+            for t in tools
+            if "expected_pid" in t["inputSchema"].get("properties", {})
+            and "expected_start_time" in t["inputSchema"].get("properties", {})
+        }
+        epoch_tools = {
+            t["name"]
+            for t in tools
+            if "expected_screen_epoch" in t["inputSchema"].get("properties", {})
+        }
+        confirm_tools = {
+            t["name"]
+            for t in tools
+            if "confirm" in t["inputSchema"].get("required", [])
+        }
+
+        expected_pid_tools = {
+            "cma_call",
+            "cma_plan_run",
+            "cma_plan_commands",
+            "cma_auth_arm",
+            "cma_lease",
+            "cma_reset",
+            "cma_instance_quit",
+        }
+        expected_epoch_tools = {"cma_call"}
+        expected_confirm_tools = {
+            "cma_reset",
+            "cma_instance_launch",
+            "cma_instance_ready",
+            "cma_instance_quit",
+        }
+
+        self.assertEqual(pid_tools, expected_pid_tools)
+        self.assertEqual(epoch_tools, expected_epoch_tools)
+        self.assertEqual(confirm_tools, expected_confirm_tools)
+        for tool_name in expected_pid_tools | expected_epoch_tools | expected_confirm_tools:
+            self.assertIn(f"`{tool_name}`", sec_text, f"SECURITY.md missing guard tool {tool_name}")
+        self.assertIn("`minecraft_act`", sec_text)
 
 
 if __name__ == "__main__":
