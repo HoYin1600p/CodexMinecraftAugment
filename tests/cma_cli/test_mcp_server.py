@@ -5272,7 +5272,7 @@ class TestMcpServerEndToEnd(unittest.TestCase):
             "cma_session_status": (True, False, True, False),
             "cma_session_event": (False, False, False, False),
             "cma_session_gap": (False, False, False, False),
-            "cma_instance_launch": (False, False, False, False),
+            "cma_instance_launch": (False, False, False, True),
             "cma_instance_ready": (False, False, False, False),
             "cma_instance_quit": (False, True, False, False),
         }

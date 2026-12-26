@@ -1672,7 +1672,7 @@ class CmaMcpServer:
                         "readOnlyHint": False,
                         "destructiveHint": False,
                         "idempotentHint": False,
-                        "openWorldHint": False,
+                        "openWorldHint": True,
                     },
                     "inputSchema": _input_schema(
                         {
