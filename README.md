@@ -52,3 +52,4 @@ cma mcp config --client claude                   # or: codex, json, all
 GPL-3.0 (`HoYin1600p`, [`LICENSE`](LICENSE)). Composite-control and state APIs were designed after auditing [Codex Client Control](https://github.com/q761070659/Codex-Client-Control) ([`third_party/codex-client-control/AUDIT.md`](third_party/codex-client-control/AUDIT.md)).
 
 [![M8ven Score](https://m8ven.ai/badge/mcp/hoyin1600p/codexminecraftaugment)](https://m8ven.ai/mcp/hoyin1600p/codexminecraftaugment?s=readme)
+<!-- m8ven-verify: 6b3658813fd8949f31e3b8729214439db092eb7bab882ef8abaac939 -->
